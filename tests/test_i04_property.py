@@ -13,7 +13,7 @@ import tempfile
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CAND_AGNI = REPO_ROOT / "build-i01-cand" / ("agni.exe" if sys.platform == "win32" else "agni")
+CAND_AGNI = Path(os.environ.get("AGNI_BIN", REPO_ROOT / "build-release" / ("agni.exe" if sys.platform == "win32" else "agni")))
 
 
 def _run_agni(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:

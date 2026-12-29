@@ -6,30 +6,41 @@ import std::random::splitmix::SplitMix64;
 import std::string::String;
 import std::string::StringView;
 
-// Durability profile constants
+/// Strict durability profile requiring explicit `dir_sync` for namespace persistence.
 pub const DURABILITY_STRICT_SYNC: u8 = 0;
+/// Buffered directory profile making `fsync` persist both data and entry existence.
 pub const DURABILITY_BUFFERED_DIR: u8 = 1;
 
-// Task states
+/// Task state indicating the task is ready to run.
 pub const TASK_READY: u8 = 0;
+/// Task state indicating the task is parked awaiting a wakeup.
 pub const TASK_WAITING: u8 = 1;
+/// Task state indicating the task was cancelled before completion.
 pub const TASK_CANCELLED: u8 = 2;
+/// Task state indicating the task has finished.
 pub const TASK_DONE: u8 = 3;
 
-// Scheduler outcomes
+/// Scheduler outcome indicating all tasks finished cleanly.
 pub const SIM_OUTCOME_OK: u8 = 0;
+/// Scheduler outcome indicating waiting tasks remain with none ready.
 pub const SIM_OUTCOME_DEADLOCK: u8 = 1;
+/// Scheduler outcome indicating the step cap was exhausted.
 pub const SIM_OUTCOME_STEP_LIMIT: u8 = 2;
+/// Scheduler outcome indicating the virtual time cap was exhausted.
 pub const SIM_OUTCOME_TIME_LIMIT: u8 = 3;
 
-// Fault actions
+/// Fault action indicating no fault was injected.
 pub const FAULT_NONE: u8 = 0;
+/// Fault action returning an I/O error without crashing the node.
 pub const FAULT_ERROR: u8 = 1;
+/// Fault action truncating a write to `max_bytes` before failing.
 pub const FAULT_SHORT_WRITE: u8 = 2;
+/// Fault action triggering an immediate simulated crash.
 pub const FAULT_CRASH: u8 = 3;
 
-// Fault phases
+/// Fault injection phase evaluated immediately before an operation executes.
 pub const PHASE_BEFORE: u8 = 0;
+/// Fault injection phase evaluated immediately after an operation executes.
 pub const PHASE_AFTER: u8 = 1;
 
 /// Normalized event record for deterministic trace comparison and divergence detection.
@@ -50,6 +61,7 @@ pub struct SimTrace {
     pub events: ArrayList<TraceEvent>;
 }
 
+/// Creates a `SimTrace` recording up to `max_events` when `enabled` is true.
 pub fn SimTrace::new(enabled: bool, max_events: usize): SimTrace {
     return SimTrace {
         enabled: enabled,
@@ -58,6 +70,7 @@ pub fn SimTrace::new(enabled: bool, max_events: usize): SimTrace {
     };
 }
 
+/// Appends one normalized trace event if tracing is enabled and under capacity.
 pub mut fn SimTrace.record(
     virtual_time: u64,
     service: StringView,
@@ -70,15 +83,17 @@ pub mut fn SimTrace.record(
         return;
     }
     let step = self.events.len() as u64;
-    self.events.push(TraceEvent {
-        step: step,
-        virtual_time: virtual_time,
-        service: String::from(service),
-        resource: String::from(resource),
-        operation: String::from(operation),
-        result_class: String::from(result_class),
-        fault_rule: fault_rule,
-    });
+    self.events.push(
+        TraceEvent {
+            step: step,
+            virtual_time: virtual_time,
+            service: String::from(service),
+            resource: String::from(resource),
+            operation: String::from(operation),
+            result_class: String::from(result_class),
+            fault_rule: fault_rule,
+        }
+    );
 }
 
 /// Returns -1 if traces are identical, or the 0-based first divergent step index.
@@ -91,17 +106,18 @@ pub fn first_trace_divergence(expected: &SimTrace, actual: &SimTrace): i64 {
     for (i in 0..min_len) {
         let a = &expected.events[i];
         let b = &actual.events[i];
-        if (a.step != b.step ||
-            a.virtual_time != b.virtual_time ||
-            a.service.view() != b.service.view() ||
-            a.resource.view() != b.resource.view() ||
-            a.operation.view() != b.operation.view() ||
-            a.result_class.view() != b.result_class.view() ||
-            a.fault_rule != b.fault_rule) {
+        if (
+            a.step != b.step || a.virtual_time != b.virtual_time ||
+                a.service.view() != b.service.view() || a.resource.view() != b.resource.view() ||
+                a.operation.view() != b.operation.view() ||
+                a.result_class.view() != b.result_class.view() || a.fault_rule != b.fault_rule
+        ) {
+            // bounded trace length fits in i64
             return i as i64;
         }
     }
     if (expected.events.len() != actual.events.len()) {
+        // bounded trace length fits in i64
         return min_len as i64;
     }
     return -1;
@@ -113,8 +129,8 @@ pub struct FaultRule {
     pub resource: String;
     pub operation: String;
     pub occurrence: u64; // 1-based after filtering
-    pub phase: u8;       // PHASE_BEFORE or PHASE_AFTER
-    pub action: u8;      // FAULT_ERROR, FAULT_SHORT_WRITE, FAULT_CRASH
+    pub phase: u8; // PHASE_BEFORE or PHASE_AFTER
+    pub action: u8; // FAULT_ERROR, FAULT_SHORT_WRITE, FAULT_CRASH
     pub max_bytes: usize;
     pub repeat_once: bool;
     pub required: bool;
@@ -122,6 +138,8 @@ pub struct FaultRule {
     pub consumed_count: u64;
 }
 
+/// Constructs a single-shot `FaultRule` for the specified service, resource, operation, occurrence, and phase.
+// agni:allow(public_excessive_parameters) - agni-sim-rule/1 fault directive fields
 pub fn FaultRule::make(
     service: StringView,
     resource: StringView,
@@ -147,6 +165,7 @@ pub fn FaultRule::make(
     };
 }
 
+/// Matched fault rule result returned by `FaultPlan.check`.
 pub struct FaultHit: Copy {
     pub action: u8;
     pub max_bytes: usize;
@@ -158,6 +177,7 @@ pub struct FaultPlan {
     pub rules: ArrayList<FaultRule>;
 }
 
+/// Creates an empty `FaultPlan`.
 pub fn FaultPlan::new(): FaultPlan {
     return FaultPlan { rules: ArrayList<FaultRule>::new() };
 }
@@ -167,7 +187,9 @@ pub mut fn FaultPlan.add_rule(rule: FaultRule): bool {
     if (rule.occurrence == 0) {
         return false;
     }
-    if (rule.action != FAULT_ERROR && rule.action != FAULT_SHORT_WRITE && rule.action != FAULT_CRASH) {
+    if (
+        rule.action != FAULT_ERROR && rule.action != FAULT_SHORT_WRITE && rule.action != FAULT_CRASH
+    ) {
         return false;
     }
     if (rule.action == FAULT_SHORT_WRITE && rule.max_bytes == 0) {
@@ -175,11 +197,12 @@ pub mut fn FaultPlan.add_rule(rule: FaultRule): bool {
     }
     for (i in 0..self.rules.len()) {
         let existing = &self.rules[i];
-        if (existing.service.view() == rule.service.view() &&
-            existing.resource.view() == rule.resource.view() &&
-            existing.operation.view() == rule.operation.view() &&
-            existing.occurrence == rule.occurrence &&
-            existing.phase == rule.phase) {
+        if (
+            existing.service.view() == rule.service.view() &&
+                existing.resource.view() == rule.resource.view() &&
+                existing.operation.view() == rule.operation.view() &&
+                existing.occurrence == rule.occurrence && existing.phase == rule.phase
+        ) {
             return false;
         }
     }
@@ -187,6 +210,7 @@ pub mut fn FaultPlan.add_rule(rule: FaultRule): bool {
     return true;
 }
 
+/// Evaluates fault rules for `(service, resource, operation, phase)` and returns the first matching hit.
 pub mut fn FaultPlan.check(
     service: StringView,
     resource: StringView,
@@ -195,16 +219,20 @@ pub mut fn FaultPlan.check(
 ): FaultHit {
     for (i in 0..self.rules.len()) {
         let r = &mut self.rules[i];
-        if (r.service.view() == service &&
-            (r.resource.view() == "*" || r.resource.view() == resource) &&
-            r.operation.view() == operation &&
-            r.phase == phase) {
+        if (
+            r.service.view() == service &&
+                (r.resource.view() == "*" || r.resource.view() == resource) &&
+                r.operation.view() == operation && r.phase == phase
+        ) {
             r.matched_count += 1;
-            if (r.matched_count == r.occurrence && (!r.repeat_once || r.consumed_count == 0)) {
+            if (
+                r.matched_count == r.occurrence && (!r.repeat_once || r.consumed_count == 0)
+            ) {
                 r.consumed_count += 1;
                 return FaultHit {
                     action: r.action,
                     max_bytes: r.max_bytes,
+                    // bounded rule index fits in i64
                     rule_index: i as i64,
                 };
             }
@@ -225,6 +253,7 @@ pub fn FaultPlan.all_required_triggered(): bool {
 
 // --- TimeDriver ---
 
+/// Scheduled virtual timer entry tracked by `TimeDriver`.
 pub struct TimerEntry: Copy {
     pub id: u64;
     pub deadline: u64;
@@ -241,6 +270,7 @@ pub struct TimeDriver {
     pub timers: ArrayList<TimerEntry>;
 }
 
+/// Creates a `TimeDriver` initialized at monotonic time 0.
 pub fn TimeDriver::new(): TimeDriver {
     return TimeDriver {
         monotonic_ns: 0,
@@ -271,16 +301,19 @@ pub mut fn TimeDriver.schedule(delay_ns: u64, tag: u64): u64 {
     }
     let id = self.next_seq;
     self.next_seq += 1;
-    self.timers.push(TimerEntry {
-        id: id,
-        deadline: self.monotonic_ns + delay_ns,
-        seq: id,
-        tag: tag,
-        active: true,
-    });
+    self.timers.push(
+        TimerEntry {
+            id: id,
+            deadline: self.monotonic_ns + delay_ns,
+            seq: id,
+            tag: tag,
+            active: true,
+        }
+    );
     return id;
 }
 
+/// Cancels an active timer by ID, returning `true` if it was active.
 pub mut fn TimeDriver.cancel(timer_id: u64): bool {
     for (i in 0..self.timers.len()) {
         if (self.timers[i].id == timer_id && self.timers[i].active) {
@@ -291,6 +324,7 @@ pub mut fn TimeDriver.cancel(timer_id: u64): bool {
     return false;
 }
 
+/// Returns the number of currently active scheduled timers.
 pub fn TimeDriver.active_timer_count(): usize {
     var count: usize = 0;
     for (i in 0..self.timers.len()) {
@@ -338,7 +372,10 @@ pub mut fn TimeDriver.drain_ready(): ArrayList<u64> {
                 best_idx = i;
             } else {
                 let prev = &self.timers[best_idx];
-                if (t.deadline < prev.deadline || (t.deadline == prev.deadline && t.seq < prev.seq)) {
+                if (
+                    t.deadline < prev.deadline ||
+                        (t.deadline == prev.deadline && t.seq < prev.seq)
+                ) {
                     best_idx = i;
                 }
             }
@@ -354,6 +391,7 @@ pub mut fn TimeDriver.drain_ready(): ArrayList<u64> {
 
 // --- StorageModel ---
 
+/// Simulated file entry holding separate volatile and durable bytes and existence flags.
 pub struct StorageEntry {
     pub name: String;
     pub volatile_data: ArrayList<u8>;
@@ -362,11 +400,13 @@ pub struct StorageEntry {
     pub durable_exists: bool;
 }
 
+/// Simulated open file handle tracked across crashes.
 pub struct OpenHandle: Copy {
     pub id: u64;
     pub valid: bool;
 }
 
+/// Result of a simulated storage write operation.
 pub struct StorageWriteResult: Copy {
     pub ok: bool;
     pub bytes_written: usize;
@@ -382,6 +422,7 @@ pub struct StorageModel {
     pub crashed: bool;
 }
 
+/// Creates an empty `StorageModel` using the given `DURABILITY_*` profile.
 pub fn StorageModel::new(profile: u8): StorageModel {
     return StorageModel {
         profile: profile,
@@ -403,12 +444,14 @@ fn clone_bytes(src: Slice<u8>): ArrayList<u8> {
 fn find_storage_entry(entries: &ArrayList<StorageEntry>, name: StringView): i64 {
     for (i in 0..entries.len()) {
         if (entries[i].name.view() == name) {
+            // bounded storage table index fits in i64
             return i as i64;
         }
     }
     return -1;
 }
 
+/// Allocates a new valid simulated handle ID.
 pub mut fn StorageModel.open_handle(): u64 {
     let id = self.next_handle_id;
     self.next_handle_id += 1;
@@ -416,6 +459,7 @@ pub mut fn StorageModel.open_handle(): u64 {
     return id;
 }
 
+/// Marks the handle with `id` closed/invalid.
 pub mut fn StorageModel.close_handle(id: u64) {
     for (i in 0..self.handles.len()) {
         if (self.handles[i].id == id) {
@@ -425,6 +469,7 @@ pub mut fn StorageModel.close_handle(id: u64) {
     }
 }
 
+/// Returns the number of currently open valid handles.
 pub fn StorageModel.open_handle_count(): usize {
     var c: usize = 0;
     for (i in 0..self.handles.len()) {
@@ -435,6 +480,7 @@ pub fn StorageModel.open_handle_count(): usize {
     return c;
 }
 
+/// Simulates a sudden crash, invalidating open handles and discarding non-durable writes.
 pub mut fn StorageModel.crash(time_ns: u64, trace: &mut SimTrace) {
     self.crashed = true;
     // Invalidate all open process handles.
@@ -450,11 +496,13 @@ pub mut fn StorageModel.crash(time_ns: u64, trace: &mut SimTrace) {
     trace.record(time_ns, "storage", "*", "crash", "crashed", -1);
 }
 
+/// Restarts the simulated storage node after a crash.
 pub mut fn StorageModel.reboot(time_ns: u64, trace: &mut SimTrace) {
     self.crashed = false;
     trace.record(time_ns, "storage", "*", "reboot", "ok", -1);
 }
 
+/// Writes `data` to `name` in volatile storage, applying configured pre/post write faults.
 pub mut fn StorageModel.write_file(
     name: StringView,
     data: Slice<u8>,
@@ -488,14 +536,17 @@ pub mut fn StorageModel.write_file(
     }
     let idx = find_storage_entry(&self.entries, name);
     if (idx < 0) {
-        self.entries.push(StorageEntry {
-            name: String::from(name),
-            volatile_data: move slice_copy,
-            durable_data: ArrayList<u8>::new(),
-            volatile_exists: true,
-            durable_exists: false,
-        });
+        self.entries.push(
+            StorageEntry {
+                name: String::from(name),
+                volatile_data: move slice_copy,
+                durable_data: ArrayList<u8>::new(),
+                volatile_exists: true,
+                durable_exists: false,
+            }
+        );
     } else {
+        // non-negative index verified by idx >= 0
         let e = &mut self.entries[idx as usize];
         e.volatile_data = move slice_copy;
         e.volatile_exists = true;
@@ -519,6 +570,7 @@ pub mut fn StorageModel.write_file(
     return StorageWriteResult { ok: true, bytes_written: n, crashed: false };
 }
 
+/// Flushes volatile bytes of `name` to durable storage according to the durability profile.
 pub mut fn StorageModel.fsync(
     name: StringView,
     time_ns: u64,
@@ -538,10 +590,12 @@ pub mut fn StorageModel.fsync(
         return false;
     }
     let idx = find_storage_entry(&self.entries, name);
+    // non-negative index checked before cast
     if (idx < 0 || !self.entries[idx as usize].volatile_exists) {
         trace.record(time_ns, "storage", name, "fsync", "not_found", -1);
         return false;
     }
+    // non-negative index verified above
     let e = &mut self.entries[idx as usize];
     e.durable_data = clone_bytes(e.volatile_data.as_slice());
     if (self.profile == DURABILITY_STRICT_SYNC) {
@@ -562,6 +616,7 @@ pub mut fn StorageModel.fsync(
     return true;
 }
 
+/// Atomically replaces `dst_name` with `src_name` in volatile storage.
 pub mut fn StorageModel.rename_replace(
     src_name: StringView,
     dst_name: StringView,
@@ -582,25 +637,34 @@ pub mut fn StorageModel.rename_replace(
         return false;
     }
     let src_idx = find_storage_entry(&self.entries, src_name);
+    // non-negative index checked before cast
     if (src_idx < 0 || !self.entries[src_idx as usize].volatile_exists) {
         return false;
     }
-    let src_bytes = clone_bytes(self.entries[src_idx as usize].volatile_data.as_slice());
+    let src_bytes = clone_bytes(
+        // non-negative index verified above
+        self.entries[src_idx as usize].volatile_data.as_slice()
+    );
     let dst_idx = find_storage_entry(&self.entries, dst_name);
     if (dst_idx < 0) {
-        self.entries.push(StorageEntry {
-            name: String::from(dst_name),
-            volatile_data: move src_bytes,
-            durable_data: ArrayList<u8>::new(),
-            volatile_exists: true,
-            durable_exists: false,
-        });
+        self.entries.push(
+            StorageEntry {
+                name: String::from(dst_name),
+                volatile_data: move src_bytes,
+                durable_data: ArrayList<u8>::new(),
+                volatile_exists: true,
+                durable_exists: false,
+            }
+        );
     } else {
+        // non-negative index verified by dst_idx >= 0
         let d = &mut self.entries[dst_idx as usize];
         d.volatile_data = move src_bytes;
         d.volatile_exists = true;
     }
+    // non-negative index verified above
     self.entries[src_idx as usize].volatile_exists = false;
+    // non-negative index verified above
     self.entries[src_idx as usize].volatile_data = ArrayList<u8>::new();
 
     let post = faults.check("storage", dst_name, "rename", PHASE_AFTER);
@@ -616,6 +680,7 @@ pub mut fn StorageModel.rename_replace(
     return true;
 }
 
+/// Flushes directory namespace entries and volatile contents to durable storage.
 pub mut fn StorageModel.dir_sync(
     time_ns: u64,
     faults: &mut FaultPlan,
@@ -651,16 +716,20 @@ pub mut fn StorageModel.dir_sync(
     return true;
 }
 
+/// Reads the current volatile bytes of `name`, or returns `null` if absent.
 pub fn StorageModel.read_file(name: StringView): ArrayList<u8>? {
     let idx = find_storage_entry(&self.entries, name);
+    // non-negative index checked before cast
     if (idx < 0 || !self.entries[idx as usize].volatile_exists) {
         return null;
     }
+    // non-negative index verified above
     return clone_bytes(self.entries[idx as usize].volatile_data.as_slice());
 }
 
 // --- Cooperative TaskDriver ---
 
+/// Cooperative simulated task state entry.
 pub struct TaskRecord: Copy {
     pub id: u64;
     pub state: u8;
@@ -678,6 +747,7 @@ pub struct TaskDriver {
     pub seeded_choice: bool;
 }
 
+/// Creates a `TaskDriver` with deterministic `seed`, step budget `max_steps`, and selection mode.
 pub fn TaskDriver::new(seed: u64, max_steps: u64, seeded_choice: bool): TaskDriver {
     return TaskDriver {
         tasks: ArrayList<TaskRecord>::new(),
@@ -689,13 +759,17 @@ pub fn TaskDriver::new(seed: u64, max_steps: u64, seeded_choice: bool): TaskDriv
     };
 }
 
+/// Spawns a new ready task and returns its logical ID.
 pub mut fn TaskDriver.spawn(): u64 {
     let id = self.next_id;
     self.next_id += 1;
-    self.tasks.push(TaskRecord { id: id, state: TASK_READY, wait_reason: 0, wake_count: 0 });
+    self.tasks.push(
+        TaskRecord { id: id, state: TASK_READY, wait_reason: 0, wake_count: 0 }
+    );
     return id;
 }
 
+/// Parks a ready task in `TASK_WAITING` with `wait_reason`.
 pub mut fn TaskDriver.park(task_id: u64, wait_reason: u64): bool {
     for (i in 0..self.tasks.len()) {
         if (self.tasks[i].id == task_id && self.tasks[i].state == TASK_READY) {
@@ -723,6 +797,7 @@ pub mut fn TaskDriver.wake(task_id: u64): bool {
     return false;
 }
 
+/// Marks an unfinished task as `TASK_CANCELLED`.
 pub mut fn TaskDriver.cancel(task_id: u64): bool {
     for (i in 0..self.tasks.len()) {
         if (self.tasks[i].id == task_id && self.tasks[i].state != TASK_DONE) {
@@ -733,6 +808,7 @@ pub mut fn TaskDriver.cancel(task_id: u64): bool {
     return false;
 }
 
+/// Marks a task as `TASK_DONE`.
 pub mut fn TaskDriver.complete(task_id: u64): bool {
     for (i in 0..self.tasks.len()) {
         if (self.tasks[i].id == task_id && self.tasks[i].state != TASK_DONE) {
@@ -743,10 +819,13 @@ pub mut fn TaskDriver.complete(task_id: u64): bool {
     return false;
 }
 
+/// Returns the number of tasks still in `TASK_READY` or `TASK_WAITING`.
 pub fn TaskDriver.unfinished_count(): usize {
     var n: usize = 0;
     for (i in 0..self.tasks.len()) {
-        if (self.tasks[i].state == TASK_READY || self.tasks[i].state == TASK_WAITING) {
+        if (
+            self.tasks[i].state == TASK_READY || self.tasks[i].state == TASK_WAITING
+        ) {
             n += 1;
         }
     }

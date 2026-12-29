@@ -113,8 +113,16 @@ void TestCodecRoundTripAndTamper()
 
     const auto k_Encoded = FormatBuildDemand(k_Secret, rec);
     Check(k_Encoded.has_value(), "FormatBuildDemand should succeed");
+    if (!k_Encoded.has_value())
+    {
+        return;
+    }
     const auto k_Decoded = ParseBuildDemand(k_Secret, *k_Encoded);
     Check(k_Decoded.has_value(), "ParseBuildDemand should succeed");
+    if (!k_Decoded.has_value())
+    {
+        return;
+    }
     Check(*k_Decoded == rec, "decoded BuildDemandRecord must match original");
 
     // Wrong secret must fail MAC check.

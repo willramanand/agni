@@ -139,7 +139,7 @@ struct BuildDemandPlan
 };
 
 inline constexpr uint32_t k_BuildDemandVersion = 1;
-inline constexpr size_t k_BuildDemandMaxBytes = 16U * 1024U * 1024U;
+inline constexpr size_t k_BuildDemandMaxBytes = size_t{16} * size_t{1024} * size_t{1024};
 inline constexpr size_t k_BuildDemandMaxUnits = 65536;
 inline constexpr size_t k_BuildDemandMaxCgus = 65536;
 inline constexpr size_t k_BuildDemandMaxFns = 262144;

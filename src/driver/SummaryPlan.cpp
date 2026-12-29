@@ -722,17 +722,15 @@ auto SummaryPlan::PrepareFnReuse(const FileRequest& fileRequest, const FilePlan&
             program.m_BodySummaries = &*m_Bodies;
         }
 
-        const FnReuseMode k_InnerMode =
-            k_BuildMode == BuildFnReuseMode::Use ? FnReuseMode::Use
-            : k_BuildMode == BuildFnReuseMode::Verify ? FnReuseMode::Verify
-                                                      : FnReuseMode::Observe;
+        const FnReuseMode k_InnerMode = k_BuildMode == BuildFnReuseMode::Use      ? FnReuseMode::Use
+                                        : k_BuildMode == BuildFnReuseMode::Verify ? FnReuseMode::Verify
+                                                                                  : FnReuseMode::Observe;
         m_FnReusePlan = PlanFunctionReuse(program, m_FnReuseSecret, m_FnReuseContextDigest,
                                           m_LoadedFnSummaries ? &*m_LoadedFnSummaries : nullptr, k_InnerMode, false);
         const ObjectStore k_ObjStore(AbsolutePath(fileRequest.m_CacheRoot / "objects"), m_FnReuseSecret);
-        m_BuildDemandPlan =
-            PlanBuildDemandReuse(program, m_FnReuseSecret, m_FnReuseContextDigest,
-                                 m_LoadedBuildDemand ? &*m_LoadedBuildDemand : nullptr, *m_FnReusePlan, k_ObjStore,
-                                 k_BuildMode);
+        m_BuildDemandPlan = PlanBuildDemandReuse(program, m_FnReuseSecret, m_FnReuseContextDigest,
+                                                 m_LoadedBuildDemand ? &*m_LoadedBuildDemand : nullptr, *m_FnReusePlan,
+                                                 k_ObjStore, k_BuildMode);
         for (const auto& dec : m_BuildDemandPlan->m_Decisions)
         {
             if (dec.m_BodyRequired && !dec.m_Reason.empty())
@@ -1190,14 +1188,13 @@ auto SummaryPlan::PublishBuildReuse(const FileRequest& fileRequest, const Progra
                 res = k_LinksOk;
                 return;
             }
-            const auto k_FnSummaries = CollectFunctionSummaries(
-                program, m_FnReuseSecret, m_FnReuseContextDigest, m_FnReusePlan ? &*m_FnReusePlan : nullptr,
-                m_LoadedFnSummaries ? &*m_LoadedFnSummaries : nullptr);
+            const auto k_FnSummaries = CollectFunctionSummaries(program, m_FnReuseSecret, m_FnReuseContextDigest,
+                                                                m_FnReusePlan ? &*m_FnReusePlan : nullptr,
+                                                                m_LoadedFnSummaries ? &*m_LoadedFnSummaries : nullptr);
             const auto k_FnFormatted = FormatFnSummaries(m_FnReuseSecret, k_FnSummaries, FnSummarySizeBound());
-            const auto k_Demand = CollectBuildDemandRecord(program, cgus, artifacts.m_Keys, artifacts.m_Digests,
-                                                           artifacts.m_Sizes, artifacts.m_Callees, m_FnReuseSecret,
-                                                           m_FnReuseContextDigest,
-                                                           m_FnReusePlan ? &*m_FnReusePlan : nullptr);
+            const auto k_Demand = CollectBuildDemandRecord(
+                program, cgus, artifacts.m_Keys, artifacts.m_Digests, artifacts.m_Sizes, artifacts.m_Callees,
+                m_FnReuseSecret, m_FnReuseContextDigest, m_FnReusePlan ? &*m_FnReusePlan : nullptr);
             const auto k_DemandFormatted = FormatBuildDemand(m_FnReuseSecret, k_Demand, k_BuildDemandMaxBytes);
             if (!k_FnFormatted || !k_DemandFormatted)
             {

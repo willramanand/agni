@@ -31,7 +31,8 @@ void TestBytePairDotProductMath()
     Check(k_Byte.IsBounded() && k_Byte.m_Lo == Wide{0} && k_Byte.m_Hi == Wide{255}, "u8 range [0, 255]");
 
     const IntInterval k_Widen = IntervalWiden(k_Byte, k_U8, k_I32);
-    Check(k_Widen.IsBounded() && k_Widen.m_Lo == Wide{0} && k_Widen.m_Hi == Wide{255}, "widen u8->i32 preserves [0,255]");
+    Check(k_Widen.IsBounded() && k_Widen.m_Lo == Wide{0} && k_Widen.m_Hi == Wide{255},
+          "widen u8->i32 preserves [0,255]");
 
     const IntInterval k_Prod = IntervalMul(k_Widen, k_Widen);
     Check(k_Prod.IsBounded() && k_Prod.m_Lo == Wide{0} && k_Prod.m_Hi == Wide{65025}, "u8*u8 in [0, 65025]");
@@ -86,7 +87,8 @@ void TestLatticeLawsAndSub()
     Check(k_Prod.m_Lo == Wide{-30} && k_Prod.m_Hi == Wide{40}, "mul [-5,10]*[-3,4]=[-30,40]");
     const IntInterval k_Joined = IntervalJoin(IntInterval::Bottom(), k_A);
     Check(k_Joined.IsBounded() && k_Joined.m_Lo == Wide{-5} && k_Joined.m_Hi == Wide{10}, "join(bot, A) == A");
-    const IntInterval k_Disjoint = IntervalIntersect(IntInterval::Range(Wide{0}, Wide{3}), IntInterval::Range(Wide{5}, Wide{8}));
+    const IntInterval k_Disjoint =
+        IntervalIntersect(IntInterval::Range(Wide{0}, Wide{3}), IntInterval::Range(Wide{5}, Wide{8}));
     Check(k_Disjoint.IsBottom(), "disjoint intersection must be Bottom");
 }
 

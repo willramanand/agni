@@ -91,8 +91,10 @@ fn parse_i64_decimal(s: StringView): i64? {
         if (acc == 9223372036854775808) {
             return -9223372036854775807 - 1;
         }
+        // bounded by signed i64 magnitude (< 2^63)
         return -(acc as i64);
     }
+    // bounded by signed i64 maximum (< 2^63)
     return acc as i64;
 }
 
@@ -107,7 +109,10 @@ pub fn Config::from_env(): Config {
                 }
             }
         },
-        err(_e) => {},
+        // Optional env var; keep default seed on lookup failure (allow(W0928)).
+        err(_e) => {
+            // Optional env var; keep default seed on lookup failure.
+        },
     }
     match env::var_str("AGNI_TEST_CASES") {
         ok(opt) => {
@@ -119,7 +124,10 @@ pub fn Config::from_env(): Config {
                 }
             }
         },
-        err(_e) => {},
+        // Optional env var; keep default case count on lookup failure (allow(W0928)).
+        err(_e) => {
+            // Optional env var; keep default case count on lookup failure.
+        },
     }
     match env::var_str("AGNI_TEST_REPLAY") {
         ok(opt) => {
@@ -127,7 +135,10 @@ pub fn Config::from_env(): Config {
                 cfg.replay_path = move s;
             }
         },
-        err(_e) => {},
+        // Optional env var; keep empty replay path on lookup failure (allow(W0928)).
+        err(_e) => {
+            // Optional env var; keep empty replay path on lookup failure.
+        },
     }
     match env::var_str("AGNI_TEST_NO_SHRINK") {
         ok(opt) => {
@@ -137,7 +148,10 @@ pub fn Config::from_env(): Config {
                 }
             }
         },
-        err(_e) => {},
+        // Optional env var; keep shrinking enabled on lookup failure (allow(W0928)).
+        err(_e) => {
+            // Optional env var; keep shrinking enabled on lookup failure.
+        },
     }
     match env::var_str("AGNI_TEST_REPLAY_DIR") {
         ok(opt) => {
@@ -147,29 +161,38 @@ pub fn Config::from_env(): Config {
                 }
             }
         },
-        err(_e) => {},
+        // Optional env var; keep default replay directory on lookup failure (allow(W0928)).
+        err(_e) => {
+            // Optional env var; keep default replay directory on lookup failure.
+        },
     }
     return cfg;
 }
 
-/// Typed predicate outcome separating success, discard, and named invariant violation.
+/// Predicate outcome code indicating the property held for the generated case.
 pub const OUTCOME_PASS: u8 = 0;
+/// Predicate outcome code indicating the generated case was discarded by a precondition.
 pub const OUTCOME_REJECT: u8 = 1;
+/// Predicate outcome code indicating the generated case violated a named invariant.
 pub const OUTCOME_FAIL: u8 = 2;
 
+/// Result returned by a property predicate (`OUTCOME_PASS`, `OUTCOME_REJECT`, or `OUTCOME_FAIL`).
 pub struct Outcome {
     pub kind: u8;
     pub invariant: String;
 }
 
+/// Returns a passing `Outcome`.
 pub fn pass(): Outcome {
     return Outcome { kind: OUTCOME_PASS, invariant: String::new() };
 }
 
+/// Returns a discarded `Outcome` for inputs that fail preconditions.
 pub fn reject(): Outcome {
     return Outcome { kind: OUTCOME_REJECT, invariant: String::new() };
 }
 
+/// Returns a failing `Outcome` tagged with the violated `invariant` name.
 pub fn fail(invariant: StringView): Outcome {
     return Outcome { kind: OUTCOME_FAIL, invariant: String::from(invariant) };
 }
@@ -186,13 +209,20 @@ fn mix_u64(acc: u64, value: u64): u64 {
 fn mix_bytes(acc: u64, bytes: Slice<u8>): u64 {
     var h = mix_u64(acc, bytes.len() as u64);
     for (i in 0..bytes.len()) {
-        h = SplitMix64::mix(h ^ ((bytes[i] as u64) +% ((i as u64) *% 0x9e3779b97f4a7c15)));
+        h = SplitMix64::mix(
+            h ^ ((bytes[i] as u64) +% ((i as u64) *% 0x9e3779b97f4a7c15))
+        );
     }
     return h;
 }
 
 /// Derives an order-independent, worker-independent stream key for a single case ordinal.
-pub fn derive_case_seed(seed: u64, test_id: StringView, prop_id: StringView, ordinal: u64): u64 {
+pub fn derive_case_seed(
+    seed: u64,
+    test_id: StringView,
+    prop_id: StringView,
+    ordinal: u64
+): u64 {
     var h: u64 = 0x243f6a8885a308d3;
     h = mix_u64(h, GEN_VERSION);
     h = mix_u64(h, seed);
@@ -204,10 +234,7 @@ pub fn derive_case_seed(seed: u64, test_id: StringView, prop_id: StringView, ord
 
 /// Boundary-first deterministic size curve for `ordinal` in `0..=max_size`.
 pub fn size_for_ordinal(ordinal: u64, max_size: usize): usize {
-    if (max_size == 0) {
-        return 0;
-    }
-    if (ordinal == 0) {
+    if (max_size == 0 || ordinal == 0) {
         return 0;
     }
     if (ordinal == 1) {
@@ -227,11 +254,18 @@ pub fn size_for_ordinal(ordinal: u64, max_size: usize): usize {
     return clamped as usize;
 }
 
-pub fn CaseRng::for_case(seed: u64, test_id: StringView, prop_id: StringView, ordinal: u64): CaseRng {
+/// Creates a deterministic `CaseRng` seeded for `(seed, test_id, prop_id, ordinal)`.
+pub fn CaseRng::for_case(
+    seed: u64,
+    test_id: StringView,
+    prop_id: StringView,
+    ordinal: u64
+): CaseRng {
     let derived = derive_case_seed(seed, test_id, prop_id, ordinal);
     return CaseRng { rng: SplitMix64::new(derived) };
 }
 
+/// Returns the next pseudorandom `u64` value from the case stream.
 pub mut fn CaseRng.next_u64(): u64 {
     return self.rng.next_u64();
 }
@@ -251,6 +285,7 @@ pub mut fn CaseRng.below_u64(bound: u64): u64 {
     return 0;
 }
 
+/// Generates a uniform pseudorandom boolean from the case stream.
 pub mut fn CaseRng.gen_bool(): bool {
     return (self.rng.next_u64() & 1) == 1;
 }
@@ -258,13 +293,27 @@ pub mut fn CaseRng.gen_bool(): bool {
 /// Generates boundary-first `u64` values covering `0`, `1`, extremes, transitions, and uniform samples.
 pub mut fn CaseRng.gen_u64(size: usize): u64 {
     let tag = self.below_u64(16);
-    if (tag == 0) { return 0; }
-    if (tag == 1) { return 1; }
-    if (tag == 2) { return 255; }
-    if (tag == 3) { return 256; }
-    if (tag == 4) { return 65535; }
-    if (tag == 5) { return 65536; }
-    if (tag == 6) { return 18446744073709551615; }
+    if (tag == 0) {
+        return 0;
+    }
+    if (tag == 1) {
+        return 1;
+    }
+    if (tag == 2) {
+        return 255;
+    }
+    if (tag == 3) {
+        return 256;
+    }
+    if (tag == 4) {
+        return 65535;
+    }
+    if (tag == 5) {
+        return 65536;
+    }
+    if (tag == 6) {
+        return 18446744073709551615;
+    }
     if (size <= 4) {
         return self.below_u64(32);
     }
@@ -278,14 +327,35 @@ pub mut fn CaseRng.gen_u64(size: usize): u64 {
 /// Generates boundary-first `i64` values covering `0`, `1`, `-1`, min/max, and signed ranges.
 pub mut fn CaseRng.gen_i64(size: usize): i64 {
     let tag = self.below_u64(16);
-    if (tag == 0) { return 0; }
-    if (tag == 1) { return 1; }
-    if (tag == 2) { return -1; }
-    if (tag == 3) { return 127; }
-    if (tag == 4) { return -128; }
-    if (tag == 5) { return 9223372036854775807; }
-    if (tag == 6) { return -9223372036854775807 - 1; }
-    let mag_cap: u64 = if (size == 0) { 2 } else if (size >= 62) { 9223372036854775807 } else { (1 as u64) << (size as u64) };
+    if (tag == 0) {
+        return 0;
+    }
+    if (tag == 1) {
+        return 1;
+    }
+    if (tag == 2) {
+        return -1;
+    }
+    if (tag == 3) {
+        return 127;
+    }
+    if (tag == 4) {
+        return -128;
+    }
+    if (tag == 5) {
+        return 9223372036854775807;
+    }
+    if (tag == 6) {
+        return -9223372036854775807 - 1;
+    }
+    let mag_cap: u64 = if (size == 0) {
+        2
+    } else if (size >= 62) {
+        9223372036854775807
+    } else {
+        (1 as u64) << (size as u64)
+    };
+    // bounded by mag_cap <= i64 maximum
     let mag = self.below_u64(mag_cap) as i64;
     if (self.gen_bool()) {
         return -mag;
@@ -340,12 +410,19 @@ fn hex_nibble(n: u8): u8 {
 }
 
 fn from_hex_nibble(c: u8): u8? {
-    if (c >= 48 && c <= 57) { return c - 48; }
-    if (c >= 97 && c <= 102) { return c - 87; }
-    if (c >= 65 && c <= 70) { return c - 55; }
+    if (c >= 48 && c <= 57) {
+        return c - 48;
+    }
+    if (c >= 97 && c <= 102) {
+        return c - 87;
+    }
+    if (c >= 65 && c <= 70) {
+        return c - 55;
+    }
     return null;
 }
 
+/// Encodes `data` as a lowercase hexadecimal string for portable replay payloads.
 pub fn encode_bytes_hex(data: Slice<u8>): String {
     var buf = ArrayList<u8>::new();
     for (i in 0..data.len()) {
@@ -354,11 +431,15 @@ pub fn encode_bytes_hex(data: Slice<u8>): String {
         buf.push(hex_nibble(b & 0x0f));
     }
     return match String::from_utf8(move buf) {
-        ok(s) => move s,
-        err(_e) => String::new(),
+        ok(s) => s,
+        err(_e) => {
+            // Hex nibbles are strictly ASCII; fallback cannot occur for valid input.
+            return String::new();
+        },
     };
 }
 
+/// Decodes a hexadecimal replay payload back into raw bytes, or returns `null` if invalid.
 pub fn decode_bytes_hex(text: StringView): ArrayList<u8>? {
     let raw = text.bytes();
     if ((raw.len() & 1) != 0 || raw.len() > MAX_ENCODED_BYTES * 2) {
@@ -389,12 +470,7 @@ fn fmt_i64(v: i64): String {
     return out;
 }
 
-fn fmt_u64(v: u64): String {
-    var out = String::new();
-    discard out.try_write($"{v}");
-    return out;
-}
-
+/// Encodes a slice of `i64` values as a comma-separated decimal replay string.
 pub fn encode_i64_list(data: Slice<i64>): String {
     var out = String::new();
     for (i in 0..data.len()) {
@@ -407,6 +483,7 @@ pub fn encode_i64_list(data: Slice<i64>): String {
     return out;
 }
 
+/// Decodes a comma-separated decimal `i64` replay string, or returns `null` on invalid input.
 pub fn decode_i64_list(text: StringView): ArrayList<i64>? {
     var out = ArrayList<i64>::new();
     let raw = text.bytes();
@@ -426,7 +503,9 @@ pub fn decode_i64_list(text: StringView): ArrayList<i64>? {
             }
             let seg = match String::from_utf8(move seg_bytes) {
                 ok(s) => move s,
-                err(_e) => { return null; },
+                err(_e) => {
+                    return null;
+                },
             };
             if let v = parse_i64_decimal(seg.view()) {
                 out.push(v);
@@ -442,11 +521,13 @@ pub fn decode_i64_list(text: StringView): ArrayList<i64>? {
 
 fn abs_u64_i64(v: i64): u64 {
     if (v >= 0) {
+        // non-negative i64 fits exactly in u64
         return v as u64;
     }
     if (v == -9223372036854775807 - 1) {
         return 9223372036854775808;
     }
+    // positive negated magnitude fits exactly in u64
     return (-v) as u64;
 }
 
@@ -475,24 +556,6 @@ fn shrink_i64_candidates(v: i64): ArrayList<i64> {
     return out;
 }
 
-fn shrink_u64_candidates(v: u64): ArrayList<u64> {
-    var out = ArrayList<u64>::new();
-    if (v == 0) {
-        return out;
-    }
-    out.push(0);
-    var step = v / 2;
-    while (step != 0) {
-        out.push(v - step);
-        if (step == 1) {
-            break;
-        }
-        step = step / 2;
-    }
-    out.push(v - 1);
-    return out;
-}
-
 fn copy_bytes_without(data: Slice<u8>, skip_start: usize, skip_end: usize): ArrayList<u8> {
     var out = ArrayList<u8>::new();
     for (i in 0..data.len()) {
@@ -503,7 +566,11 @@ fn copy_bytes_without(data: Slice<u8>, skip_start: usize, skip_end: usize): Arra
     return out;
 }
 
-fn copy_i64s_without(data: Slice<i64>, skip_start: usize, skip_end: usize): ArrayList<i64> {
+fn copy_i64s_without(
+    data: Slice<i64>,
+    skip_start: usize,
+    skip_end: usize
+): ArrayList<i64> {
     var out = ArrayList<i64>::new();
     for (i in 0..data.len()) {
         if (i < skip_start || i >= skip_end) {
@@ -532,8 +599,13 @@ fn json_escape_simple(s: StringView): String {
             var ch = ArrayList<u8>::new();
             ch.push(b);
             match String::from_utf8(move ch) {
-                ok(cs) => { out.push_str(cs.view()); },
-                err(_e) => {},
+                ok(cs) => {
+                    out.push_str(cs.view());
+                },
+                // Non-UTF-8 byte skipped when escaping display strings (allow(W0928)).
+                err(_e) => {
+                    // Non-UTF-8 byte skipped when escaping display strings.
+                },
             }
         }
     }
@@ -565,17 +637,25 @@ fn extract_json_string_field(json: StringView, key: StringView): String? {
             while (pos < hay.len()) {
                 let c = hay[pos];
                 if (esc) {
-                    if (c == 110) { buf.push(10); }
-                    else if (c == 114) { buf.push(13); }
-                    else if (c == 116) { buf.push(9); }
-                    else { buf.push(c); }
+                    if (c == 110) {
+                        buf.push(10);
+                    } else if (c == 114) {
+                        buf.push(13);
+                    } else if (c == 116) {
+                        buf.push(9);
+                    } else {
+                        buf.push(c);
+                    }
                     esc = false;
                 } else if (c == 92) {
                     esc = true;
                 } else if (c == 34) {
                     return match String::from_utf8(move buf) {
-                        ok(s) => move s,
-                        err(_e) => null,
+                        ok(s) => s,
+                        err(_e) => {
+                            // Invalid UTF-8 in JSON string payload treated as missing field.
+                            return null;
+                        },
                     };
                 } else {
                     buf.push(c);
@@ -595,7 +675,8 @@ fn sanitize_filename(s: StringView): String {
     let lim = if (raw.len() > 64) { 64 } else { raw.len() };
     for (i in 0..lim) {
         let b = raw[i];
-        let ok_ch = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 45;
+        let ok_ch = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) ||
+            b == 95 || b == 45;
         if (ok_ch) {
             buf.push(b);
         } else {
@@ -606,8 +687,11 @@ fn sanitize_filename(s: StringView): String {
         return String::from("prop");
     }
     return match String::from_utf8(move buf) {
-        ok(res) => move res,
-        err(_e) => String::from("prop"),
+        ok(res) => res,
+        err(_e) => {
+            // Buffer contains only ASCII filename characters; fallback is defensive.
+            return String::from("prop");
+        },
     };
 }
 
@@ -645,7 +729,9 @@ fn write_replay_artifact(
     let safe_test = sanitize_filename(test_id);
     let safe_prop = sanitize_filename(prop_id);
     var path = String::new();
-    discard path.try_write($"{cfg.replay_dir.view()}/{safe_test.view()}__{safe_prop.view()}.replay.json");
+    discard path.try_write(
+        $"{cfg.replay_dir.view()}/{safe_test.view()}__{safe_prop.view()}.replay.json"
+    );
 
     let e_codec = json_escape_simple(codec);
     let e_test = json_escape_simple(test_id);
@@ -661,8 +747,12 @@ fn write_replay_artifact(
         $"{{\"schema\":\"agni-replay/1\",\"codec\":\"{e_codec.view()}\",\"codec_version\":\"1\",\"gen_version\":\"{GEN_VERSION}\",\"shrink_version\":\"{SHRINK_VERSION}\",\"test_id\":\"{e_test.view()}\",\"prop_id\":\"{e_prop.view()}\",\"invariant\":\"{e_inv.view()}\",\"seed\":\"{report.seed}\",\"ordinal\":\"{report.failing_ordinal}\",\"original_payload\":\"{e_orig.view()}\",\"minimized_payload\":\"{e_min.view()}\",\"shrink_attempts\":\"{report.shrink_attempts}\",\"shrink_finished\":\"{fin_str}\",\"flaky\":\"{flaky_str}\"}}\n"
     );
     match fs::write_file(path.view(), payload.view().bytes()) {
-        ok() => { return path; },
-        err(_e) => { return String::new(); },
+        ok() => {
+            return path;
+        },
+        err(_e) => {
+            return String::new();
+        },
     }
 }
 
@@ -763,7 +853,9 @@ pub fn check_i64(
                         seen.push(move key);
                         rep.shrink_attempts += 1;
                         let o2 = pred(cand);
-                        if (o2.kind == OUTCOME_FAIL && o2.invariant.view() == rep.invariant.view()) {
+                        if (
+                            o2.kind == OUTCOME_FAIL && o2.invariant.view() == rep.invariant.view()
+                        ) {
                             best = cand;
                             improved = true;
                             break;
@@ -783,8 +875,8 @@ pub fn check_i64(
 
 fn replay_i64(
     cfg: &Config,
-    test_id: StringView,
-    prop_id: StringView,
+    _test_id: StringView,
+    _prop_id: StringView,
     pred: fn(i64): Outcome
 ): PropertyReport {
     var rep = make_empty_report(cfg.seed);
@@ -887,7 +979,13 @@ pub fn check_bytes(
                 rep.flaky = true;
                 rep.minimized_encoded = encode_bytes_hex(val.as_slice());
                 rep.minimized_size = val.len();
-                rep.replay_file = write_replay_artifact(cfg, "bytes_hex", test_id, prop_id, &rep);
+                rep.replay_file = write_replay_artifact(
+                    cfg,
+                    "bytes_hex",
+                    test_id,
+                    prop_id,
+                    &rep
+                );
                 return rep;
             }
             var best = ArrayList<u8>::new();
@@ -907,7 +1005,10 @@ pub fn check_bytes(
                             seen.push(move ek);
                             rep.shrink_attempts += 1;
                             let oe = pred(empty.as_slice());
-                            if (oe.kind == OUTCOME_FAIL && oe.invariant.view() == rep.invariant.view()) {
+                            if (
+                                oe.kind == OUTCOME_FAIL &&
+                                    oe.invariant.view() == rep.invariant.view()
+                            ) {
                                 best = move empty;
                                 improved = true;
                                 continue;
@@ -918,16 +1019,28 @@ pub fn check_bytes(
                     if (win == 0 && best.len() > 0) {
                         win = 1;
                     }
-                    while (win > 0 && !improved && rep.shrink_attempts < cfg.max_shrink_attempts) {
+                    while (
+                        win > 0 && !improved && rep.shrink_attempts < cfg.max_shrink_attempts
+                    ) {
                         var start: usize = 0;
-                        while (start + win <= best.len() && !improved && rep.shrink_attempts < cfg.max_shrink_attempts) {
-                            let cand = copy_bytes_without(best.as_slice(), start, start + win);
+                        while (
+                            start + win <= best.len() && !improved &&
+                                rep.shrink_attempts < cfg.max_shrink_attempts
+                        ) {
+                            let cand = copy_bytes_without(
+                                best.as_slice(),
+                                start,
+                                start + win
+                            );
                             let ck = encode_bytes_hex(cand.as_slice());
                             if (!seen_contains(&seen, ck.view())) {
                                 seen.push(move ck);
                                 rep.shrink_attempts += 1;
                                 let o2 = pred(cand.as_slice());
-                                if (o2.kind == OUTCOME_FAIL && o2.invariant.view() == rep.invariant.view()) {
+                                if (
+                                    o2.kind == OUTCOME_FAIL &&
+                                        o2.invariant.view() == rep.invariant.view()
+                                ) {
                                     best = move cand;
                                     improved = true;
                                     break;
@@ -973,7 +1086,10 @@ pub fn check_bytes(
                             seen.push(move ck);
                             rep.shrink_attempts += 1;
                             let o3 = pred(cand.as_slice());
-                            if (o3.kind == OUTCOME_FAIL && o3.invariant.view() == rep.invariant.view()) {
+                            if (
+                                o3.kind == OUTCOME_FAIL &&
+                                    o3.invariant.view() == rep.invariant.view()
+                            ) {
                                 best = move cand;
                                 improved = true;
                                 break;
@@ -997,8 +1113,8 @@ pub fn check_bytes(
 
 fn replay_bytes(
     cfg: &Config,
-    test_id: StringView,
-    prop_id: StringView,
+    _test_id: StringView,
+    _prop_id: StringView,
     pred: fn(Slice<u8>): Outcome
 ): PropertyReport {
     var rep = make_empty_report(cfg.seed);
@@ -1109,16 +1225,28 @@ pub fn check_i64_list(
                     if (win == 0 && best.len() > 0) {
                         win = 1;
                     }
-                    while (win > 0 && !improved && rep.shrink_attempts < cfg.max_shrink_attempts) {
+                    while (
+                        win > 0 && !improved && rep.shrink_attempts < cfg.max_shrink_attempts
+                    ) {
                         var start: usize = 0;
-                        while (start + win <= best.len() && !improved && rep.shrink_attempts < cfg.max_shrink_attempts) {
-                            let cand = copy_i64s_without(best.as_slice(), start, start + win);
+                        while (
+                            start + win <= best.len() && !improved &&
+                                rep.shrink_attempts < cfg.max_shrink_attempts
+                        ) {
+                            let cand = copy_i64s_without(
+                                best.as_slice(),
+                                start,
+                                start + win
+                            );
                             let ck = encode_i64_list(cand.as_slice());
                             if (!seen_contains(&seen, ck.view())) {
                                 seen.push(move ck);
                                 rep.shrink_attempts += 1;
                                 let o2 = pred(cand.as_slice());
-                                if (o2.kind == OUTCOME_FAIL && o2.invariant.view() == rep.invariant.view()) {
+                                if (
+                                    o2.kind == OUTCOME_FAIL &&
+                                        o2.invariant.view() == rep.invariant.view()
+                                ) {
                                     best = move cand;
                                     improved = true;
                                     break;
@@ -1158,7 +1286,10 @@ pub fn check_i64_list(
                             seen.push(move ck);
                             rep.shrink_attempts += 1;
                             let o3 = pred(cand.as_slice());
-                            if (o3.kind == OUTCOME_FAIL && o3.invariant.view() == rep.invariant.view()) {
+                            if (
+                                o3.kind == OUTCOME_FAIL &&
+                                    o3.invariant.view() == rep.invariant.view()
+                            ) {
                                 best = move cand;
                                 improved = true;
                                 break;
@@ -1182,8 +1313,8 @@ pub fn check_i64_list(
 
 fn replay_i64_list(
     cfg: &Config,
-    test_id: StringView,
-    prop_id: StringView,
+    _test_id: StringView,
+    _prop_id: StringView,
     pred: fn(Slice<i64>): Outcome
 ): PropertyReport {
     var rep = make_empty_report(cfg.seed);
@@ -1259,7 +1390,9 @@ pub fn assert_report(report: &PropertyReport) {
         $"[property] FAILED invariant={report.invariant.view()} seed={report.seed} ordinal={report.failing_ordinal} minimized={report.minimized_encoded.view()}"
     );
     if (report.replay_file.len() > 0) {
-        discard io_stdio::println($"[property] replay: agni test --replay \"{report.replay_file.view()}\"");
+        discard io_stdio::println(
+            $"[property] replay: agni test --replay \"{report.replay_file.view()}\""
+        );
     }
     assert(false, "property check failed");
 }

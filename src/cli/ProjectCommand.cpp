@@ -620,11 +620,12 @@ auto RunProject(const ProjectRequest& invocation) -> int
                 Cp::AnalyzeGraphAccess(*report.m_Graph, k_TargetName, k_ProfileName, *polRes ? &**polRes : nullptr);
             if (!options.m_AccessDiff.empty())
             {
-                const auto k_PrevRead = Agni::ReadBounded(options.m_AccessDiff, 16U * 1024U * 1024U);
+                const auto k_PrevRead =
+                    Agni::ReadBounded(options.m_AccessDiff, size_t{16} * size_t{1024} * size_t{1024});
                 if (k_PrevRead.m_Status != Agni::BoundedRead::Status::Ok)
                 {
-                    return k_EmitError(Cp::Error("PKG0950", "cannot read previous access report: " +
-                                                                options.m_AccessDiff.string()));
+                    return k_EmitError(
+                        Cp::Error("PKG0950", "cannot read previous access report: " + options.m_AccessDiff.string()));
                 }
                 const auto k_DiffRes = Cp::DiffAccessReportJson(k_PrevRead.m_Text, k_AccessReport);
                 if (!k_DiffRes)

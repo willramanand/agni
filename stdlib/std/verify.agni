@@ -19,34 +19,42 @@ pub struct NonEmptyIdent {
     raw: String;
 }
 
+/// Validates and constructs a `NonEmptyIdent`, rejecting empty or non-identifier ASCII input.
 pub fn NonEmptyIdent::try_new(text: StringView): NonEmptyIdent fails ContractError {
     let bytes = text.bytes();
     if (bytes.len() == 0) {
-        return err(ContractError {
-            code: String::from("CONTRACT_EMPTY"),
-            message: String::from("identifier must not be empty"),
-        });
+        return err(
+            ContractError {
+                code: String::from("CONTRACT_EMPTY"),
+                message: String::from("identifier must not be empty"),
+            }
+        );
     }
     for (i in 0..bytes.len()) {
         let b = bytes[i];
         let is_alpha = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
         let is_digit = b >= 48 && b <= 57;
         if (i == 0 && !is_alpha) {
-            return err(ContractError {
-                code: String::from("CONTRACT_IDENT_HEAD"),
-                message: String::from("identifier must start with ASCII letter or '_'"),
-            });
+            return err(
+                ContractError {
+                    code: String::from("CONTRACT_IDENT_HEAD"),
+                    message: String::from("identifier must start with ASCII letter or '_'"),
+                }
+            );
         }
         if (!is_alpha && !is_digit) {
-            return err(ContractError {
-                code: String::from("CONTRACT_IDENT_CHAR"),
-                message: String::from("identifier contains invalid character"),
-            });
+            return err(
+                ContractError {
+                    code: String::from("CONTRACT_IDENT_CHAR"),
+                    message: String::from("identifier contains invalid character"),
+                }
+            );
         }
     }
     return ok(NonEmptyIdent { raw: String::from(text) });
 }
 
+/// Returns the validated identifier as a `StringView`.
 pub fn NonEmptyIdent.view(): StringView {
     return self.raw.view();
 }
@@ -56,16 +64,20 @@ pub struct Port: Copy {
     value: u16;
 }
 
+/// Validates and constructs a non-zero `Port`.
 pub fn Port::try_new(v: u16): Port fails ContractError {
     if (v == 0) {
-        return err(ContractError {
-            code: String::from("CONTRACT_PORT_ZERO"),
-            message: String::from("port must be in 1..=65535"),
-        });
+        return err(
+            ContractError {
+                code: String::from("CONTRACT_PORT_ZERO"),
+                message: String::from("port must be in 1..=65535"),
+            }
+        );
     }
     return ok(Port { value: v });
 }
 
+/// Returns the raw numeric port value.
 pub fn Port.get(): u16 {
     return self.value;
 }
@@ -76,33 +88,61 @@ pub struct Subrange: Copy {
     end: usize;
 }
 
+/// Validates and constructs a half-open `Subrange` within `[0, len]`.
 pub fn Subrange::try_new(start: usize, end: usize, len: usize): Subrange fails ContractError {
     if (start > end || end > len) {
-        return err(ContractError {
-            code: String::from("CONTRACT_SUBRANGE"),
-            message: String::from("subrange violates start <= end <= len"),
-        });
+        return err(
+            ContractError {
+                code: String::from("CONTRACT_SUBRANGE"),
+                message: String::from("subrange violates start <= end <= len"),
+            }
+        );
     }
     return ok(Subrange { start: start, end: end });
 }
 
-pub fn Subrange.start_idx(): usize { return self.start; }
-pub fn Subrange.end_idx(): usize { return self.end; }
-pub fn Subrange.len(): usize { return self.end - self.start; }
+/// Returns the inclusive start index of the subrange.
+pub fn Subrange.start_idx(): usize {
+    return self.start;
+}
+
+/// Returns the exclusive end index of the subrange.
+pub fn Subrange.end_idx(): usize {
+    return self.end;
+}
+
+/// Returns the number of elements covered by the subrange.
+pub fn Subrange.len(): usize {
+    return self.end - self.start;
+}
 
 // --- I08.2 Bounded BFS Finite-State Explorer ---
 
+/// Exploration outcome indicating all reachable states satisfied invariants within bounds.
 pub const VERIFY_COMPLETE_FOR_MODEL: u8 = 0;
+/// Exploration outcome indicating an invariant or transition violation was found.
 pub const VERIFY_COUNTEREXAMPLE: u8 = 1;
+/// Exploration outcome indicating a non-terminal deadlock state was reached.
 pub const VERIFY_DEADLOCK: u8 = 2;
+/// Exploration outcome indicating search stopped early due to state, transition, or depth limits.
 pub const VERIFY_INCOMPLETE: u8 = 3;
+/// Exploration outcome indicating empty initial states or an invalid model transition.
 pub const VERIFY_INVALID_MODEL: u8 = 4;
 
+/// Returns the canonical string label for a `VERIFY_*` outcome code.
 pub fn outcome_name(code: u8): StringView {
-    if (code == VERIFY_COMPLETE_FOR_MODEL) { return "complete_for_model"; }
-    if (code == VERIFY_COUNTEREXAMPLE) { return "counterexample"; }
-    if (code == VERIFY_DEADLOCK) { return "deadlock"; }
-    if (code == VERIFY_INCOMPLETE) { return "incomplete"; }
+    if (code == VERIFY_COMPLETE_FOR_MODEL) {
+        return "complete_for_model";
+    }
+    if (code == VERIFY_COUNTEREXAMPLE) {
+        return "counterexample";
+    }
+    if (code == VERIFY_DEADLOCK) {
+        return "deadlock";
+    }
+    if (code == VERIFY_INCOMPLETE) {
+        return "incomplete";
+    }
     return "invalid_model";
 }
 
@@ -114,6 +154,7 @@ pub struct ExploreLimits: Copy {
     pub forbid_deadlock: bool;
 }
 
+/// Returns default exploration bounds (`100000` states, `1000000` transitions, depth `128`).
 pub fn ExploreLimits::default(): ExploreLimits {
     return ExploreLimits {
         max_states: 100000,
@@ -131,14 +172,17 @@ pub struct StateKey: Copy {
     pub w3: u64;
 }
 
+/// Constructs a `StateKey` from a single `u64` in word 0 with remaining words zeroed.
 pub fn StateKey::from_u64(v: u64): StateKey {
     return StateKey { w0: v, w1: 0, w2: 0, w3: 0 };
 }
 
+/// Constructs a `StateKey` from four explicit `u64` words.
 pub fn StateKey::from_4(a: u64, b: u64, c: u64, d: u64): StateKey {
     return StateKey { w0: a, w1: b, w2: c, w3: d };
 }
 
+/// Returns `true` when all four words of `a` and `b` are equal.
 pub fn state_key_eq(a: StateKey, b: StateKey): bool {
     return a.w0 == b.w0 && a.w1 == b.w1 && a.w2 == b.w2 && a.w3 == b.w3;
 }
@@ -158,6 +202,7 @@ pub struct StepResult: Copy {
     pub invariant_ok: bool;
 }
 
+/// Summary and optional counterexample trace produced by `explore_bfs`.
 pub struct ExploreReport {
     pub outcome: u8;
     pub states_visited: usize;
@@ -208,6 +253,7 @@ fn table_find(tbl: &HashTable, nodes: &ArrayList<VisitedNode>, key: StateKey): i
         if (idx < 0) {
             return -1;
         }
+        // non-negative index verified by idx >= 0
         if (state_key_eq(nodes[idx as usize].state, key)) {
             return idx;
         }
@@ -224,6 +270,7 @@ fn table_insert(tbl: &mut HashTable, nodes: &ArrayList<VisitedNode>, node_idx: u
     while (tbl.buckets[slot] >= 0) {
         slot = (slot + 1) & tbl.mask;
     }
+    // bounded node index fits in i64
     tbl.buckets[slot] = node_idx as i64;
 }
 
@@ -235,9 +282,12 @@ fn reconstruct_trace(
     has_extra: bool
 ): ArrayList<StateKey> {
     var rev_states = ArrayList<StateKey>::new();
+    // bounded node index fits in i64
     var cur = end_node_idx as i64;
     while (cur >= 0) {
+        // non-negative index verified by cur >= 0
         rev_states.push(nodes[cur as usize].state);
+        // non-negative index verified by cur >= 0
         cur = nodes[cur as usize].parent;
     }
     var out = ArrayList<StateKey>::new();
@@ -260,10 +310,13 @@ fn reconstruct_actions(
     has_extra: bool
 ): ArrayList<u32> {
     var rev = ArrayList<u32>::new();
+    // bounded node index fits in i64
     var cur = end_node_idx as i64;
     while (cur >= 0) {
+        // non-negative index verified by cur >= 0
         let p = nodes[cur as usize].parent;
         if (p >= 0) {
+            // non-negative index verified by cur >= 0
             rev.push(nodes[cur as usize].via_action);
         }
         cur = p;
@@ -306,8 +359,14 @@ pub fn explore_bfs(
         trace_actions: ArrayList<u32>::new(),
     };
 
-    if (initial_states.len() == 0 || limits.max_states == 0 || limits.max_transitions == 0) {
-        report.outcome = if (initial_states.len() == 0) { VERIFY_INVALID_MODEL } else { VERIFY_INCOMPLETE };
+    if (
+        initial_states.len() == 0 || limits.max_states == 0 || limits.max_transitions == 0
+    ) {
+        report.outcome = if (initial_states.len() == 0) {
+            VERIFY_INVALID_MODEL
+        } else {
+            VERIFY_INCOMPLETE
+        };
         report.shortest_trace_guaranteed = false;
         report.incomplete_reason = String::from(
             if (initial_states.len() == 0) { "empty_initial_states" } else { "zero_limit" }
@@ -358,7 +417,13 @@ pub fn explore_bfs(
                 report.outcome = VERIFY_DEADLOCK;
                 report.states_visited = nodes.len();
                 report.shortest_trace_guaranteed = !truncated;
-                report.trace_states = reconstruct_trace(&nodes, head, 0, cur_node.state, false);
+                report.trace_states = reconstruct_trace(
+                    &nodes,
+                    head,
+                    0,
+                    cur_node.state,
+                    false
+                );
                 report.trace_actions = reconstruct_actions(&nodes, head, 0, false);
                 return report;
             }
@@ -389,7 +454,13 @@ pub fn explore_bfs(
                 report.outcome = VERIFY_COUNTEREXAMPLE;
                 report.states_visited = nodes.len();
                 report.shortest_trace_guaranteed = !truncated;
-                report.trace_states = reconstruct_trace(&nodes, head, act as i64, step.next_state, true);
+                report.trace_states = reconstruct_trace(
+                    &nodes,
+                    head,
+                    act,
+                    step.next_state,
+                    true
+                );
                 report.trace_actions = reconstruct_actions(&nodes, head, act, true);
                 return report;
             }
@@ -409,12 +480,15 @@ pub fn explore_bfs(
                     continue;
                 }
                 let next_idx = nodes.len();
-                nodes.push(VisitedNode {
-                    state: step.next_state,
-                    parent: head as i64,
-                    via_action: act,
-                    depth: cur_node.depth + 1,
-                });
+                nodes.push(
+                    VisitedNode {
+                        state: step.next_state,
+                        // bounded queue head index fits in i64
+                        parent: head as i64,
+                        via_action: act,
+                        depth: cur_node.depth + 1,
+                    }
+                );
                 table_insert(&mut tbl, &nodes, next_idx);
             }
         }

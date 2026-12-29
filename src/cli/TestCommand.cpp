@@ -549,7 +549,7 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     {
         propEnv.emplace_back("AGNI_TEST_NO_SHRINK", "1");
     }
-    for (auto& var : propEnv)
+    for (const auto& var : propEnv)
     {
         (void)var.Apply();
     }

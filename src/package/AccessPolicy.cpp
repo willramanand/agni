@@ -35,9 +35,8 @@ namespace
 {
 
 constexpr std::array<std::string_view, 15> k_ValidCategories{
-    "fs.read",     "fs.write",  "net.connect", "net.listen",      "process.spawn",
-    "env.read",    "env.write", "clock",       "random.os",       "stdio",
-    "native.link", "ffi.call",  "dylib.load",  "unsafe.boundary", "unknown"};
+    "fs.read",   "fs.write", "net.connect", "net.listen", "process.spawn", "env.read",        "env.write", "clock",
+    "random.os", "stdio",    "native.link", "ffi.call",   "dylib.load",    "unsafe.boundary", "unknown"};
 
 auto Trim(std::string_view sv) -> std::string_view
 {
@@ -97,7 +96,8 @@ auto ContainsIdentifierToken(std::string_view text, std::string_view token) -> b
     size_t pos = 0;
     while ((pos = text.find(token, pos)) != std::string_view::npos)
     {
-        const bool k_LeftOk = pos == 0 || (!std::isalnum(static_cast<unsigned char>(text[pos - 1])) && text[pos - 1] != '_');
+        const bool k_LeftOk =
+            pos == 0 || (!std::isalnum(static_cast<unsigned char>(text[pos - 1])) && text[pos - 1] != '_');
         const size_t k_End = pos + token.size();
         const bool k_RightOk =
             k_End == text.size() || (!std::isalnum(static_cast<unsigned char>(text[k_End])) && text[k_End] != '_');
@@ -207,7 +207,7 @@ void ScanSourceFileForAccesses(const Fs::path& filePath, const std::string& relP
         }
     }
 
-    auto recordFact = [&](std::string cat, std::string sym, size_t lineNo)
+    const auto k_RecordFact = [&](std::string cat, std::string sym, size_t lineNo)
     {
         AccessFact f{std::move(cat), scope, std::move(sym), relPath, lineNo};
         if (std::ranges::find(outFacts, f) == outFacts.end())
@@ -232,14 +232,13 @@ void ScanSourceFileForAccesses(const Fs::path& filePath, const std::string& relP
         {
             continue;
         }
-        if (k_Line.find("extern C") != std::string_view::npos ||
-            k_Line.find("extern \"C\"") != std::string_view::npos)
+        if (k_Line.find("extern C") != std::string_view::npos || k_Line.find("extern \"C\"") != std::string_view::npos)
         {
-            recordFact("ffi.call", "extern_c", k_LineNo);
+            k_RecordFact("ffi.call", "extern_c", k_LineNo);
         }
         if (ContainsIdentifierToken(k_Line, "unsafe"))
         {
-            recordFact("unsafe.boundary", "unsafe", k_LineNo);
+            k_RecordFact("unsafe.boundary", "unsafe", k_LineNo);
         }
 
         for (const auto& imp : imports)
@@ -250,13 +249,12 @@ void ScanSourceFileForAccesses(const Fs::path& filePath, const std::string& relP
             // Filesystem read / write (canonical std::fs)
             if (k_Mod == "std::fs" || k_Mod.starts_with("std::fs::"))
             {
-                for (const std::string_view k_ReadOp :
-                     {"read_file", "read_bytes", "read_to_string", "read_dir", "open", "metadata", "exists",
-                      "canonical", "symlink_metadata"})
+                for (const std::string_view k_ReadOp : {"read_file", "read_bytes", "read_to_string", "read_dir", "open",
+                                                        "metadata", "exists", "canonical", "symlink_metadata"})
                 {
                     if (k_MatchesCallPrefix(k_Line, al, k_ReadOp) || k_Mod == "std::fs::" + std::string(k_ReadOp))
                     {
-                        recordFact("fs.read", "std::fs::" + std::string(k_ReadOp), k_LineNo);
+                        k_RecordFact("fs.read", "std::fs::" + std::string(k_ReadOp), k_LineNo);
                     }
                 }
                 for (const std::string_view k_WriteOp :
@@ -265,7 +263,7 @@ void ScanSourceFileForAccesses(const Fs::path& filePath, const std::string& relP
                 {
                     if (k_MatchesCallPrefix(k_Line, al, k_WriteOp) || k_Mod == "std::fs::" + std::string(k_WriteOp))
                     {
-                        recordFact("fs.write", "std::fs::" + std::string(k_WriteOp), k_LineNo);
+                        k_RecordFact("fs.write", "std::fs::" + std::string(k_WriteOp), k_LineNo);
                     }
                 }
             }
@@ -276,14 +274,14 @@ void ScanSourceFileForAccesses(const Fs::path& filePath, const std::string& relP
                 {
                     if (k_MatchesCallPrefix(k_Line, al, k_ConnOp) || ContainsIdentifierToken(k_Line, k_ConnOp))
                     {
-                        recordFact("net.connect", "std::net::" + std::string(k_ConnOp), k_LineNo);
+                        k_RecordFact("net.connect", "std::net::" + std::string(k_ConnOp), k_LineNo);
                     }
                 }
                 for (const std::string_view k_ListOp : {"listen", "bind", "TcpListener"})
                 {
                     if (k_MatchesCallPrefix(k_Line, al, k_ListOp) || ContainsIdentifierToken(k_Line, k_ListOp))
                     {
-                        recordFact("net.listen", "std::net::" + std::string(k_ListOp), k_LineNo);
+                        k_RecordFact("net.listen", "std::net::" + std::string(k_ListOp), k_LineNo);
                     }
                 }
             }
@@ -294,7 +292,7 @@ void ScanSourceFileForAccesses(const Fs::path& filePath, const std::string& relP
                 {
                     if (k_MatchesCallPrefix(k_Line, al, k_ProcOp) || ContainsIdentifierToken(k_Line, k_ProcOp))
                     {
-                        recordFact("process.spawn", "std::process::" + std::string(k_ProcOp), k_LineNo);
+                        k_RecordFact("process.spawn", "std::process::" + std::string(k_ProcOp), k_LineNo);
                     }
                 }
             }
@@ -305,14 +303,14 @@ void ScanSourceFileForAccesses(const Fs::path& filePath, const std::string& relP
                 {
                     if (k_MatchesCallPrefix(k_Line, al, k_EnvRead) || k_Mod == "std::env::" + std::string(k_EnvRead))
                     {
-                        recordFact("env.read", "std::env::" + std::string(k_EnvRead), k_LineNo);
+                        k_RecordFact("env.read", "std::env::" + std::string(k_EnvRead), k_LineNo);
                     }
                 }
                 for (const std::string_view k_EnvWrite : {"set_var", "remove_var"})
                 {
                     if (k_MatchesCallPrefix(k_Line, al, k_EnvWrite))
                     {
-                        recordFact("env.write", "std::env::" + std::string(k_EnvWrite), k_LineNo);
+                        k_RecordFact("env.write", "std::env::" + std::string(k_EnvWrite), k_LineNo);
                     }
                 }
             }
@@ -323,14 +321,14 @@ void ScanSourceFileForAccesses(const Fs::path& filePath, const std::string& relP
                 {
                     if (k_MatchesCallPrefix(k_Line, al, k_Clk) || ContainsIdentifierToken(k_Line, k_Clk))
                     {
-                        recordFact("clock", "std::time::" + std::string(k_Clk), k_LineNo);
+                        k_RecordFact("clock", "std::time::" + std::string(k_Clk), k_LineNo);
                     }
                 }
             }
             // OS entropy (std::random::os; SplitMix64 is pure!)
             if (k_Mod == "std::random::os" || k_Mod.starts_with("std::random::os::"))
             {
-                recordFact("random.os", "std::random::os", k_LineNo);
+                k_RecordFact("random.os", "std::random::os", k_LineNo);
             }
             // Stdio (std::io::stdio / std::io)
             if (k_Mod == "std::io::stdio" || k_Mod == "std::io")
@@ -339,15 +337,15 @@ void ScanSourceFileForAccesses(const Fs::path& filePath, const std::string& relP
                 {
                     if (k_MatchesCallPrefix(k_Line, al, k_StdioOp))
                     {
-                        recordFact("stdio", "std::io::stdio::" + std::string(k_StdioOp), k_LineNo);
+                        k_RecordFact("stdio", "std::io::stdio::" + std::string(k_StdioOp), k_LineNo);
                     }
                 }
             }
             // Dynamic library loading (std::dylib -> dylib.load + unknown!)
             if (k_Mod == "std::dylib" || k_Mod.starts_with("std::dylib::"))
             {
-                recordFact("dylib.load", "std::dylib", k_LineNo);
-                recordFact("unknown", "std::dylib::opaque_code", k_LineNo);
+                k_RecordFact("dylib.load", "std::dylib", k_LineNo);
+                k_RecordFact("unknown", "std::dylib::opaque_code", k_LineNo);
             }
         }
     }
@@ -363,8 +361,7 @@ auto SourceKindOf(const Package& pkg, const Graph& graph) -> std::string
     {
         return "git";
     }
-    if (pkg.m_Id == graph.m_Entry ||
-        std::ranges::find(graph.m_Members, pkg.m_Id) != graph.m_Members.end())
+    if (pkg.m_Id == graph.m_Entry || std::ranges::find(graph.m_Members, pkg.m_Id) != graph.m_Members.end())
     {
         return "workspace";
     }
@@ -439,14 +436,16 @@ auto ParseCategoryArray(const toml::node& node, std::string_view fieldName, std:
     const auto* arr = node.as_array();
     if (arr == nullptr)
     {
-        return std::unexpected(Error("PKG0950", "agni-access.toml: `" + std::string(fieldName) + "` must be an array of strings"));
+        return std::unexpected(
+            Error("PKG0950", "agni-access.toml: `" + std::string(fieldName) + "` must be an array of strings"));
     }
     for (const auto& elem : *arr)
     {
         const auto* str = elem.as_string();
         if (str == nullptr)
         {
-            return std::unexpected(Error("PKG0950", "agni-access.toml: `" + std::string(fieldName) + "` entries must be strings"));
+            return std::unexpected(
+                Error("PKG0950", "agni-access.toml: `" + std::string(fieldName) + "` entries must be strings"));
         }
         const std::string& val = str->get();
         if (!IsValidAccessCategory(val))
@@ -499,19 +498,20 @@ auto ParseAccessPolicy(std::string_view tomlText, const Fs::path& sourcePath)
     const toml::parse_result k_Parsed = toml::parse(tomlText, sourcePath.string());
     if (!k_Parsed)
     {
-        return std::unexpected(Error("PKG0950", "invalid agni-access.toml: " + std::string(k_Parsed.error().description())));
+        return std::unexpected(
+            Error("PKG0950", "invalid agni-access.toml: " + std::string(k_Parsed.error().description())));
     }
     const toml::table& tbl = k_Parsed.table();
 
     // Reject unknown top-level keys strictly.
     static const std::set<std::string_view> k_AllowedTop{"version", "mode", "default", "unknown", "deny", "grant"};
-    for (const auto& [k_Key, k_Val] : tbl)
+    for (const auto& [key, val] : tbl)
     {
-        (void)k_Val;
-        if (!k_AllowedTop.contains(k_Key.str()))
+        (void)val;
+        if (!k_AllowedTop.contains(key.str()))
         {
             return std::unexpected(
-                Error("PKG0950", "agni-access.toml: unknown top-level key `" + std::string(k_Key.str()) + "`"));
+                Error("PKG0950", "agni-access.toml: unknown top-level key `" + std::string(key.str()) + "`"));
         }
     }
 
@@ -601,8 +601,8 @@ auto ParseAccessPolicy(std::string_view tomlText, const Fs::path& sourcePath)
         {
             return std::unexpected(Error("PKG0950", "agni-access.toml: `[[grant]]` must be an array of tables"));
         }
-        static const std::set<std::string_view> k_AllowedGrant{"member", "via", "package", "source", "scope", "allow",
-                                                               "deny"};
+        static const std::set<std::string_view> k_AllowedGrant{"member", "via",   "package", "source",
+                                                               "scope",  "allow", "deny"};
         for (const auto& item : *arr)
         {
             const auto* gTbl = item.as_table();
@@ -610,13 +610,13 @@ auto ParseAccessPolicy(std::string_view tomlText, const Fs::path& sourcePath)
             {
                 return std::unexpected(Error("PKG0950", "agni-access.toml: each `[[grant]]` entry must be a table"));
             }
-            for (const auto& [k_Key, k_Val] : *gTbl)
+            for (const auto& [key, val] : *gTbl)
             {
-                (void)k_Val;
-                if (!k_AllowedGrant.contains(k_Key.str()))
+                (void)val;
+                if (!k_AllowedGrant.contains(key.str()))
                 {
-                    return std::unexpected(Error("PKG0950", "agni-access.toml: unknown grant key `" +
-                                                                std::string(k_Key.str()) + "`"));
+                    return std::unexpected(
+                        Error("PKG0950", "agni-access.toml: unknown grant key `" + std::string(key.str()) + "`"));
                 }
             }
             AccessGrant g;
@@ -716,7 +716,7 @@ auto LoadAccessPolicyIfPresent(const Fs::path& workspaceRoot) -> std::expected<s
     {
         return std::nullopt;
     }
-    const auto k_Read = ReadBounded(k_PolicyPath, 1024U * 1024U);
+    const auto k_Read = ReadBounded(k_PolicyPath, size_t{1024} * size_t{1024});
     if (k_Read.m_Status != BoundedRead::Status::Ok)
     {
         return std::unexpected(Error("PKG0950", "cannot read agni-access.toml"));
@@ -746,12 +746,12 @@ auto AnalyzeGraphAccess(const Graph& graph, const std::string& targetName, const
 
     // 2. Fixed-point transitive propagation (cycle-safe; converges in <= |V| rounds)
     //    maintaining deterministic shortest witness paths!
-    for (auto& [k_Id, k_Sum] : report.m_Packages)
+    for (auto& [k_Id, sum] : report.m_Packages)
     {
-        k_Sum.m_TransitiveRuntime = k_Sum.m_DirectRuntime;
-        for (const auto& cat : k_Sum.m_DirectRuntime)
+        sum.m_TransitiveRuntime = sum.m_DirectRuntime;
+        for (const auto& cat : sum.m_DirectRuntime)
         {
-            k_Sum.m_WitnessPaths[cat] = {k_Sum.m_PackageName};
+            sum.m_WitnessPaths[cat] = {sum.m_PackageName};
         }
     }
 
@@ -761,7 +761,7 @@ auto AnalyzeGraphAccess(const Graph& graph, const std::string& targetName, const
     while (changed && rounds++ < k_MaxRounds)
     {
         changed = false;
-        for (auto& [k_Id, k_Sum] : report.m_Packages)
+        for (auto& [k_Id, sum] : report.m_Packages)
         {
             const auto k_PkgIt = graph.m_Packages.find(k_Id);
             if (k_PkgIt == graph.m_Packages.end())
@@ -778,10 +778,10 @@ auto AnalyzeGraphAccess(const Graph& graph, const std::string& targetName, const
                 }
                 for (const auto& cat : k_DepSumIt->second.m_TransitiveRuntime)
                 {
-                    if (k_Sum.m_TransitiveRuntime.insert(cat).second)
+                    if (sum.m_TransitiveRuntime.insert(cat).second)
                     {
                         changed = true;
-                        std::vector<std::string> witness = {k_Sum.m_PackageName};
+                        std::vector<std::string> witness = {sum.m_PackageName};
                         if (const auto k_Wit = k_DepSumIt->second.m_WitnessPaths.find(cat);
                             k_Wit != k_DepSumIt->second.m_WitnessPaths.end())
                         {
@@ -791,7 +791,7 @@ auto AnalyzeGraphAccess(const Graph& graph, const std::string& targetName, const
                         {
                             witness.push_back(k_DepSumIt->second.m_PackageName);
                         }
-                        k_Sum.m_WitnessPaths[cat] = std::move(witness);
+                        sum.m_WitnessPaths[cat] = std::move(witness);
                     }
                 }
             }
@@ -927,15 +927,14 @@ auto EvaluateAccessPolicy(const Graph& graph, const AccessReport& report, const 
                         reason = "unknown access denied by policy (`unknown = \"deny\"`)";
                     }
                 }
-                else if (policy.m_Default == AccessDefaultDecision::Allow)
-                {
-                    allowed = true;
-                }
                 else
                 {
-                    allowed = false;
-                    reason = matchedTestOnly ? "grant applies only to test scope, not runtime"
-                                             : "no matching runtime grant for path";
+                    allowed = (policy.m_Default == AccessDefaultDecision::Allow);
+                    if (!allowed)
+                    {
+                        reason = matchedTestOnly ? "grant applies only to test scope, not runtime"
+                                                 : "no matching runtime grant for path";
+                    }
                 }
             }
 
@@ -954,8 +953,8 @@ auto EvaluateAccessPolicy(const Graph& graph, const AccessReport& report, const 
                     v.m_File = fact.m_File;
                     v.m_Line = fact.m_Line;
                     std::ostringstream rem;
-                    rem << "add [[grant]] for package = \"" << sum.m_PackageName << "\", scope = \"runtime\", allow = [\""
-                        << cat << "\"] in agni-access.toml if intended";
+                    rem << "add [[grant]] for package = \"" << sum.m_PackageName
+                        << "\", scope = \"runtime\", allow = [\"" << cat << "\"] in agni-access.toml if intended";
                     v.m_Remediation = rem.str();
                     violations.push_back(std::move(v));
                 }
@@ -1040,8 +1039,7 @@ auto FormatAccessReportJson(const AccessReport& report) -> std::string
         << ",\"target\":" << Agni::Support::JsonString(report.m_Target)
         << ",\"profile\":" << Agni::Support::JsonString(report.m_Profile)
         << ",\"complete\":" << (report.m_Complete ? "true" : "false")
-        << ",\"has_policy\":" << (report.m_HasPolicy ? "true" : "false")
-        << ",\"policy_mode\":"
+        << ",\"has_policy\":" << (report.m_HasPolicy ? "true" : "false") << ",\"policy_mode\":"
         << Agni::Support::JsonString(report.m_PolicyMode == AccessPolicyMode::Enforce ? "enforce" : "report")
         << ",\"enforced_failure\":" << (report.m_EnforcedFailure ? "true" : "false") << ",\"packages\":{";
     size_t pIdx = 0;
@@ -1054,8 +1052,7 @@ auto FormatAccessReportJson(const AccessReport& report) -> std::string
         out << Agni::Support::JsonString(k_Id) << ":{\"name\":" << Agni::Support::JsonString(k_Sum.m_PackageName)
             << ",\"version\":" << Agni::Support::JsonString(k_Sum.m_Version)
             << ",\"source\":" << Agni::Support::JsonString(k_Sum.m_SourceKind)
-            << ",\"impl_digest\":" << Agni::Support::JsonString(k_Sum.m_ImplementationDigest)
-            << ",\"direct_runtime\":";
+            << ",\"impl_digest\":" << Agni::Support::JsonString(k_Sum.m_ImplementationDigest) << ",\"direct_runtime\":";
         k_WriteSet(k_Sum.m_DirectRuntime);
         out << ",\"direct_test\":";
         k_WriteSet(k_Sum.m_DirectTest);
@@ -1196,7 +1193,7 @@ auto DiffAccessReportJson(std::string_view previousJson, const AccessReport& cur
         return std::nullopt;
     };
 
-    auto parseStringArrayAfter = [&](std::string_view chunk, std::string_view key) -> std::set<std::string>
+    const auto k_ParseStringArrayAfter = [&](std::string_view chunk, std::string_view key) -> std::set<std::string>
     {
         std::set<std::string> items;
         const size_t k_At = chunk.find(key);
@@ -1303,8 +1300,8 @@ auto DiffAccessReportJson(std::string_view previousJson, const AccessReport& cur
         }
         const std::string_view k_Chunk = k_Body.substr(k_ObjStart, pos - k_ObjStart);
         PrevPkg pp;
-        pp.m_Direct = parseStringArrayAfter(k_Chunk, "\"direct_runtime\":");
-        pp.m_Transitive = parseStringArrayAfter(k_Chunk, "\"transitive_runtime\":");
+        pp.m_Direct = k_ParseStringArrayAfter(k_Chunk, "\"direct_runtime\":");
+        pp.m_Transitive = k_ParseStringArrayAfter(k_Chunk, "\"transitive_runtime\":");
         prevPkgs.emplace(std::move(*pkgId), std::move(pp));
     }
 

@@ -481,8 +481,7 @@ auto Timings::DetailJson(bool llvmLoaded) const -> std::string
         << ",\"predicted_skips\":" << m_BuildFnReusePredictedSkips
         << ",\"adopted_skips\":" << m_BuildFnReuseAdoptedSkips
         << ",\"object_valid_units\":" << m_BuildFnReuseObjectValidUnits
-        << ",\"object_valid_cgus\":" << m_BuildFnReuseObjectValidCgus
-        << ",\"dirty_units\":" << m_BuildFnReuseDirtyUnits
+        << ",\"object_valid_cgus\":" << m_BuildFnReuseObjectValidCgus << ",\"dirty_units\":" << m_BuildFnReuseDirtyUnits
         << ",\"missing_object_units\":" << m_BuildFnReuseMissingObjectUnits
         << ",\"observe_actual_hits\":" << m_BuildFnReuseObserveActualHits
         << ",\"observe_overpredicted\":" << m_BuildFnReuseObserveOverpredicted
