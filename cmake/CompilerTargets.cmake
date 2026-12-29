@@ -457,7 +457,6 @@ add_library(agni_partition STATIC
   src/partition/ConcreteExpansion.cpp
   src/partition/CreateInstance.cpp
   src/partition/DemandGraph.cpp
-  src/cache/BuildDemand.cpp
   src/partition/ExpandingGenerics.cpp
   src/partition/FinishExpression.cpp
   src/partition/InstanceOrigins.cpp
@@ -491,6 +490,7 @@ agni_host_core(agni_partition)
 
 # The driver coordinates persisted verdicts, replay and standard artifacts.
 add_library(agni_codegen STATIC
+  src/cache/BuildDemand.cpp
   src/cache/StdlibCache.cpp
   src/cache/StdlibEligibility.cpp
   src/cache/StdlibFiles.cpp
