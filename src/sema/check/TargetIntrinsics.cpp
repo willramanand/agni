@@ -535,6 +535,25 @@ void Checker::NoteImportUse(const Module* home)
         m_Unit.m_ImplicitImportUses.push_back(home);
     }
 }
+void Checker::NoteConstModuleUse(const Module* home)
+{
+    if (!home || home == &m_Module)
+    {
+        return;
+    }
+    if (auto* ctx = g_ActiveBodyCtx)
+    {
+        if (std::ranges::find(ctx->m_ConsumedConstModules, home) == ctx->m_ConsumedConstModules.end())
+        {
+            ctx->m_ConsumedConstModules.push_back(home);
+        }
+        return;
+    }
+    if (std::ranges::find(m_Unit.m_ConsumedConstModules, home) == m_Unit.m_ConsumedConstModules.end())
+    {
+        m_Unit.m_ConsumedConstModules.push_back(home);
+    }
+}
 auto Checker::Symbols() -> BodySymbols&
 {
     return m_Symbols;

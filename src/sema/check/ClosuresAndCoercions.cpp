@@ -1175,6 +1175,7 @@ auto Checker::Lookup(const std::string& name, Span span) -> Binding
                 return {};
             }
             WarnConstantDeprecated(m_Program, m_Unit, m_S, FindUnitByModule(m_Program, target->m_Name), c, span);
+            NoteConstModuleUse(target);
             Binding b{c.m_Type, c.m_Symbol, false, c.m_Expr->m_Constant, c.m_Expr->m_FloatingConstant, c.m_LinkName};
             b.m_View = StaticViewLiteral(c) ? &c : nullptr;
             b.m_Composite = CompositeConstant(c) ? &c : nullptr;
@@ -1245,6 +1246,7 @@ auto Checker::Lookup(const std::string& name, Span span) -> Binding
                     return {};
                 }
                 WarnConstantDeprecated(m_Program, m_Unit, m_S, m_Program.m_Units[symbol->m_Unit].get(), constant, span);
+                NoteConstModuleUse(&m_Program.m_Units[symbol->m_Unit]->m_Module);
                 Binding b{constant.m_Type,
                           constant.m_Symbol,
                           false,

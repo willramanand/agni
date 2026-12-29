@@ -266,6 +266,7 @@ class Checker : private FunctionContext
     // D1105: a method found in `home` through a module import counts that import as used
     // (W0922), though the source may never spell its name.
     void NoteImportUse(const Module* home);
+    void NoteConstModuleUse(const Module* home);
     BodySymbols m_Symbols{m_Program, m_Unit, m_S, m_Scopes};
     EditorLinks m_Links{m_Program, m_Unit, m_S, m_Scopes, m_Symbols};
     int m_IfFormLocals = 0; // D1121: `$ifN` locals of `return if ..;` statement forms

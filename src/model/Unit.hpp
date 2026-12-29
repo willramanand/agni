@@ -28,6 +28,11 @@ struct Unit
     // import, D569). Written by the unit's own checker only; the unused-import
     // lint reads it after the check.
     std::vector<const Module*> m_ImplicitImportUses;
+    // FR-933: modules whose constants were resolved/inlined (composite structs,
+    // static views, defaults, re-exported facade constants) into this unit.
+    // Surface::CollectDependencies folds these with Decl|Inline so editing a
+    // pub const in a path dependency always invalidates consumers.
+    std::vector<const Module*> m_ConsumedConstModules;
     struct ImportedSymbol
     {
         enum class Kind

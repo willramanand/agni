@@ -90,6 +90,7 @@ struct WorkerOutcome
     std::vector<Structure*> m_TouchedNonRootStructs;
     std::vector<Enumeration*> m_TouchedNonRootEnums;
     std::vector<const Module*> m_ImplicitImportUses;
+    std::vector<const Module*> m_ConsumedConstModules;
     size_t m_DeltaAliasResultPositions = 0;
     size_t m_DeltaRootResultPositions = 0;
     size_t m_DeltaStdResultPositions = 0;

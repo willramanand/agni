@@ -1191,6 +1191,7 @@ auto Checker::FieldDefault(const Structure& structure, size_t index, Span span) 
             RecordPoisoned();
             return nullptr;
         }
+        NoteConstModuleUse(&candidate->m_Module);
         auto e = MakeExpr();
         e->m_Kind = Expr::Kind::Name;
         e->m_Text = k_Name;

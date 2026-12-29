@@ -274,6 +274,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 if (const Constant* c = LookupConstantOrAbort(u->m_Module, k_ConstName); c && c->m_LinkName == k_Link)
                 {
                     found = c;
+                    NoteConstModuleUse(&u->m_Module);
                 }
                 break;
             }
@@ -287,6 +288,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     if (c.m_LinkName == k_Link)
                     {
                         found = &c;
+                        NoteConstModuleUse(&u->m_Module);
                         break;
                     }
                 }

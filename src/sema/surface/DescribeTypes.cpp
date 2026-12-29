@@ -163,6 +163,11 @@ void CompositeConstantText(const Expr& e, std::string& out)
             CompositeConstantText(*arg, out);
         }
     }
+    if (e.m_UpdateBase)
+    {
+        out += " ..";
+        CompositeConstantText(*e.m_UpdateBase, out);
+    }
     if (e.m_Count && e.m_Count->m_Constant)
     {
         out += " x";

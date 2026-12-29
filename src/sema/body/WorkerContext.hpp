@@ -66,6 +66,7 @@ struct BodyCheckContext
     std::vector<Structure*> m_TouchedNonRootStructs;
     std::vector<Enumeration*> m_TouchedNonRootEnums;
     std::vector<const Module*> m_ImplicitImportUses;
+    std::vector<const Module*> m_ConsumedConstModules;
     bool m_HasConstFor = false;
     bool m_ReclaimFailed = false;
     bool m_SnapshotReclaimFailed = false;

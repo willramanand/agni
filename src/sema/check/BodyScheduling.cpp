@@ -918,6 +918,7 @@ auto Checker::RunSpeculativeWorker(Checker& parent, Function& orig, bool isSynth
     out.m_TouchedNonRootStructs = std::move(ctx.m_TouchedNonRootStructs);
     out.m_TouchedNonRootEnums = std::move(ctx.m_TouchedNonRootEnums);
     out.m_ImplicitImportUses = std::move(ctx.m_ImplicitImportUses);
+    out.m_ConsumedConstModules = std::move(ctx.m_ConsumedConstModules);
     out.m_DeltaAliasResultPositions = ctx.m_DeltaAliasResultPositions;
     out.m_DeltaRootResultPositions = ctx.m_DeltaRootResultPositions;
     out.m_DeltaStdResultPositions = ctx.m_DeltaStdResultPositions;
@@ -989,6 +990,10 @@ void Checker::CommitWorkerOutcome(Function& orig, WorkerOutcome& out, BodyResult
     for (const Module* home : out.m_ImplicitImportUses)
     {
         NoteImportUse(home);
+    }
+    for (const Module* home : out.m_ConsumedConstModules)
+    {
+        NoteConstModuleUse(home);
     }
     for (auto& r : out.m_ConstForReqs)
     {

@@ -127,6 +127,7 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
     std::unordered_map<std::string_view, std::pair<size_t, const Function*>> fnByLink;
     std::unordered_map<std::string_view, size_t> constByLink;
     std::unordered_map<const Function*, size_t> unitOfFn;
+    std::unordered_map<const Module*, size_t> unitOfMod;
     std::vector<uint8_t> unitHasInlineOrConst(k_N, 0);
     std::vector<std::unordered_set<std::string_view>> unitInlineConstNames(k_N);
     for (size_t u = 0; u < k_N; ++u)
@@ -136,6 +137,7 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
             continue;
         }
         const auto& m = program.m_Units[u]->m_Module;
+        unitOfMod.emplace(&m, u);
         for (const auto& s : m.m_Structures)
         {
             if (!s.m_Type.m_Name.Empty())
@@ -268,7 +270,7 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
                             if (k_Dep < k_N && k_Dep != u && !program.m_Units[k_Dep]->m_ShippedStd && !seen[k_Dep])
                             {
                                 seen[k_Dep] = 1;
-                                maskMap[k_Dep] |= k_MInline;
+                                maskMap[k_Dep] |= (k_MDecl | k_MInline);
                                 queue.push_back(k_Dep);
                             }
                         }
@@ -301,6 +303,16 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
             if (k_Sym.m_Unit < k_N && unitInlineConstNames[k_Sym.m_Unit].contains(k_Sym.m_Name))
             {
                 mark(k_Sym.m_Unit, k_MDecl | k_MInline);
+            }
+        }
+        for (const Module* cm : program.m_Units[u]->m_ConsumedConstModules)
+        {
+            if (const auto k_Mit = unitOfMod.find(cm); k_Mit != unitOfMod.end())
+            {
+                if (!mark(k_Mit->second, k_MDecl | k_MInline))
+                {
+                    return std::unexpected(std::move(depError));
+                }
             }
         }
         bool sawFoldedConst = false;
@@ -639,9 +651,18 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
             }
             for (const size_t k_Dep : *k_Order)
             {
-                if (unitHasInlineOrConst[k_Dep] && !mark(k_Dep, k_MInline))
+                if (unitHasInlineOrConst[k_Dep] && !mark(k_Dep, k_MDecl | k_MInline))
                 {
                     return std::unexpected(std::move(depError));
+                }
+                for (const auto& [k_SymName, k_Sym] : program.m_Units[k_Dep]->m_ImportedSymbols)
+                {
+                    (void)k_SymName;
+                    if (k_Sym.m_Reexported && k_Sym.m_Unit < k_N && unitHasInlineOrConst[k_Sym.m_Unit] &&
+                        !mark(k_Sym.m_Unit, k_MDecl | k_MInline))
+                    {
+                        return std::unexpected(std::move(depError));
+                    }
                 }
             }
         }
