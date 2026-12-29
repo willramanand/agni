@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
@@ -195,107 +197,180 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
     const uint8_t k_MBorrow = SurfaceFacetMask(SurfaceFacet::BorrowExport);
     const uint8_t k_MInline = SurfaceFacetMask(SurfaceFacet::Inline);
 
-    auto ownerOfNominal = [&](std::string_view name, const Structure*& stOut, const Enumeration*& enOut) -> size_t
+    struct NominalOwner
     {
-        stOut = nullptr;
-        enOut = nullptr;
-        if (program.m_Structures)
-        {
-            if (const auto k_Sit = program.m_Structures->find(std::string(name));
-                k_Sit != program.m_Structures->end() && k_Sit->second)
-            {
-                stOut = k_Sit->second->m_InstanceOf ? k_Sit->second->m_InstanceOf : k_Sit->second;
-            }
-        }
-        if (program.m_Enumerations)
-        {
-            if (const auto k_Eit = program.m_Enumerations->find(std::string(name));
-                k_Eit != program.m_Enumerations->end() && k_Eit->second)
-            {
-                enOut = k_Eit->second->m_InstanceOf ? k_Eit->second->m_InstanceOf : k_Eit->second;
-            }
-        }
-        if (const auto k_It = nominalUnit.find(name); k_It != nominalUnit.end())
-        {
-            return k_It->second;
-        }
-        if (stOut && !stOut->m_Type.m_Name.Empty())
-        {
-            if (const auto k_It = nominalUnit.find(stOut->m_Type.m_Name.Str()); k_It != nominalUnit.end())
-            {
-                return k_It->second;
-            }
-        }
-        if (enOut && !enOut->m_Type.m_Name.Empty())
-        {
-            if (const auto k_It = nominalUnit.find(enOut->m_Type.m_Name.Str()); k_It != nominalUnit.end())
-            {
-                return k_It->second;
-            }
-        }
-        return SIZE_MAX;
+        size_t m_Unit = SIZE_MAX;
+        const Structure* m_Struct = nullptr;
+        const Enumeration* m_Enum = nullptr;
     };
+    std::unordered_map<std::string_view, NominalOwner> nominalInfo;
+    if (program.m_Structures)
+    {
+        nominalInfo.reserve(program.m_Structures->size() + (program.m_Enumerations ? program.m_Enumerations->size() : 0));
+        for (const auto& [k_Name, k_Ptr] : *program.m_Structures)
+        {
+            if (!k_Ptr)
+            {
+                continue;
+            }
+            const Structure* base = k_Ptr->m_InstanceOf ? k_Ptr->m_InstanceOf : k_Ptr;
+            size_t owner = SIZE_MAX;
+            if (const auto k_It = nominalUnit.find(k_Name); k_It != nominalUnit.end())
+            {
+                owner = k_It->second;
+            }
+            else if (!base->m_Type.m_Name.Empty())
+            {
+                if (const auto k_It2 = nominalUnit.find(base->m_Type.m_Name.Str()); k_It2 != nominalUnit.end())
+                {
+                    owner = k_It2->second;
+                }
+            }
+            nominalInfo.emplace(k_Name, NominalOwner{owner, base, nullptr});
+        }
+    }
+    if (program.m_Enumerations)
+    {
+        for (const auto& [k_Name, k_Ptr] : *program.m_Enumerations)
+        {
+            if (!k_Ptr)
+            {
+                continue;
+            }
+            const Enumeration* base = k_Ptr->m_InstanceOf ? k_Ptr->m_InstanceOf : k_Ptr;
+            size_t owner = SIZE_MAX;
+            if (const auto k_It = nominalUnit.find(k_Name); k_It != nominalUnit.end())
+            {
+                owner = k_It->second;
+            }
+            else if (!base->m_Type.m_Name.Empty())
+            {
+                if (const auto k_It2 = nominalUnit.find(base->m_Type.m_Name.Str()); k_It2 != nominalUnit.end())
+                {
+                    owner = k_It2->second;
+                }
+            }
+            auto [it, inserted] = nominalInfo.emplace(k_Name, NominalOwner{owner, nullptr, base});
+            if (!inserted)
+            {
+                it->second.m_Enum = base;
+                if (it->second.m_Unit == SIZE_MAX)
+                {
+                    it->second.m_Unit = owner;
+                }
+            }
+        }
+    }
+    for (const auto& [k_Name, k_U] : nominalUnit)
+    {
+        nominalInfo.emplace(k_Name, NominalOwner{k_U, nullptr, nullptr});
+    }
 
+    // Precompute DeepImportOrder once per unit (eliminates O(N^3 log N) sorting
+    // inside transitive inline propagation).
+    std::vector<std::vector<size_t>> unitOrders(k_N);
     for (size_t u = 0; u < k_N; ++u)
     {
-        if (!program.m_Units[u] || program.m_Units[u]->m_ShippedStd || program.m_Units[u]->m_SnapshotHydrated ||
-            replayed(program, u))
+        if (!program.m_Units[u])
         {
             continue;
         }
+        auto ordRes = DeepImportOrder(program, u);
+        if (!ordRes)
+        {
+            return std::unexpected(ordRes.error());
+        }
+        unitOrders[u] = std::move(*ordRes);
+    }
+
+    auto ownerOfNominal = [&](std::string_view name, const Structure*& stOut, const Enumeration*& enOut) -> size_t
+    {
+        if (const auto k_It = nominalInfo.find(name); k_It != nominalInfo.end())
+        {
+            stOut = k_It->second.m_Struct;
+            enOut = k_It->second.m_Enum;
+            return k_It->second.m_Unit;
+        }
+        stOut = nullptr;
+        enOut = nullptr;
+        return SIZE_MAX;
+    };
+
+    std::vector<size_t> activeUnits;
+    activeUnits.reserve(k_N);
+    for (size_t u = 0; u < k_N; ++u)
+    {
+        if (program.m_Units[u] && !program.m_Units[u]->m_ShippedStd && !program.m_Units[u]->m_SnapshotHydrated &&
+            !replayed(program, u))
+        {
+            activeUnits.push_back(u);
+        }
+    }
+    if (activeUnits.empty())
+    {
+        return {};
+    }
+
+    const auto k_ProcessUnit = [&](size_t u)
+    {
         auto& maskMap = program.m_ConsumedSurfaces[u];
         maskMap.clear();
 
-        std::string depError;
-        auto mark = [&](size_t target, uint8_t bits) -> bool
+        std::vector<uint32_t> seenStamp;
+        uint32_t curStamp = 0;
+        std::vector<size_t> queue;
+        auto mark = [&](size_t target, uint8_t bits)
         {
-            if (target != u && target < k_N && bits != 0)
+            if (target == u || target >= k_N || bits == 0)
             {
-                maskMap[target] |= bits;
-                if ((bits & k_MInline) != 0)
+                return;
+            }
+            uint8_t& slot = maskMap[target];
+            const bool k_NewInline = ((bits & k_MInline) != 0) && ((slot & k_MInline) == 0);
+            slot = static_cast<uint8_t>(slot | bits);
+            if (k_NewInline)
+            {
+                if (seenStamp.empty())
                 {
-                    std::vector<size_t> queue{target};
-                    std::vector<uint8_t> seen(k_N, 0);
-                    seen[target] = 1;
-                    for (size_t qi = 0; qi < queue.size(); ++qi)
+                    seenStamp.assign(k_N, 0);
+                }
+                if (++curStamp == 0)
+                {
+                    std::fill(seenStamp.begin(), seenStamp.end(), 0);
+                    curStamp = 1;
+                }
+                queue.clear();
+                queue.push_back(target);
+                seenStamp[target] = curStamp;
+                for (size_t qi = 0; qi < queue.size(); ++qi)
+                {
+                    for (const size_t k_Dep : unitOrders[queue[qi]])
                     {
-                        const auto k_Order = DeepImportOrder(program, queue[qi]);
-                        if (!k_Order)
+                        if (k_Dep < k_N && k_Dep != u && !program.m_Units[k_Dep]->m_ShippedStd &&
+                            seenStamp[k_Dep] != curStamp)
                         {
-                            depError = k_Order.error();
-                            return false;
-                        }
-                        for (const size_t k_Dep : *k_Order)
-                        {
-                            if (k_Dep < k_N && k_Dep != u && !program.m_Units[k_Dep]->m_ShippedStd && !seen[k_Dep])
+                            seenStamp[k_Dep] = curStamp;
+                            uint8_t& depSlot = maskMap[k_Dep];
+                            const bool k_NeedExpand = (depSlot & k_MInline) == 0;
+                            depSlot = static_cast<uint8_t>(depSlot | k_MDecl | k_MInline);
+                            if (k_NeedExpand)
                             {
-                                seen[k_Dep] = 1;
-                                maskMap[k_Dep] |= (k_MDecl | k_MInline);
                                 queue.push_back(k_Dep);
                             }
                         }
                     }
                 }
             }
-            return true;
         };
 
-        const auto k_UnitOrder = DeepImportOrder(program, u);
-        if (!k_UnitOrder)
+        for (const size_t k_Dep : unitOrders[u])
         {
-            return std::unexpected(k_UnitOrder.error());
-        }
-        for (const size_t k_Dep : *k_UnitOrder)
-        {
-            if (!mark(k_Dep, k_MDecl))
-            {
-                return std::unexpected(std::move(depError));
-            }
+            mark(k_Dep, k_MDecl);
         }
         // Only other units can contribute. Preserve the import index checks above.
         if (k_N == 1)
         {
-            continue;
+            return;
         }
         for (const auto& [k_SymName, k_Sym] : program.m_Units[u]->m_ImportedSymbols)
         {
@@ -309,15 +384,12 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
         {
             if (const auto k_Mit = unitOfMod.find(cm); k_Mit != unitOfMod.end())
             {
-                if (!mark(k_Mit->second, k_MDecl | k_MInline))
-                {
-                    return std::unexpected(std::move(depError));
-                }
+                mark(k_Mit->second, k_MDecl | k_MInline);
             }
         }
         bool sawFoldedConst = false;
 
-        std::unordered_set<std::string> visitedLayoutNominals;
+        std::unordered_set<std::string_view> visitedLayoutNominals;
         std::function<void(const Type&, bool)> markType = [&](const Type& t, bool byValue)
         {
             if (t.m_Form == Type::Form::Array)
@@ -644,32 +716,40 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
         }
         if (sawFoldedConst)
         {
-            const auto k_Order = DeepImportOrder(program, u);
-            if (!k_Order)
+            for (const size_t k_Dep : unitOrders[u])
             {
-                return std::unexpected(k_Order.error());
-            }
-            for (const size_t k_Dep : *k_Order)
-            {
-                if (unitHasInlineOrConst[k_Dep] && !mark(k_Dep, k_MDecl | k_MInline))
+                if (unitHasInlineOrConst[k_Dep])
                 {
-                    return std::unexpected(std::move(depError));
+                    mark(k_Dep, k_MDecl | k_MInline);
                 }
                 for (const auto& [k_SymName, k_Sym] : program.m_Units[k_Dep]->m_ImportedSymbols)
                 {
                     (void)k_SymName;
-                    if (k_Sym.m_Reexported && k_Sym.m_Unit < k_N && unitHasInlineOrConst[k_Sym.m_Unit] &&
-                        !mark(k_Sym.m_Unit, k_MDecl | k_MInline))
+                    if (k_Sym.m_Reexported && k_Sym.m_Unit < k_N && unitHasInlineOrConst[k_Sym.m_Unit])
                     {
-                        return std::unexpected(std::move(depError));
+                        mark(k_Sym.m_Unit, k_MDecl | k_MInline);
                     }
                 }
             }
         }
-        if (!depError.empty())
+    };
+
+    const size_t k_Workers = FrontendWorkers(activeUnits.size());
+    if (k_Workers <= 1 || activeUnits.size() < 4)
+    {
+        for (const size_t k_U : activeUnits)
         {
-            return std::unexpected(std::move(depError));
+            k_ProcessUnit(k_U);
         }
+    }
+    else
+    {
+        (void)RunPool(k_Workers, activeUnits.size(),
+                      [&](size_t idx)
+                      {
+                          k_ProcessUnit(activeUnits[idx]);
+                          return true;
+                      });
     }
     return {};
 }

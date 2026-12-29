@@ -348,7 +348,11 @@ struct Program
         // L4.4: 4-facet split hashes (`decl`, `layout`, `borrow_export`,
         // `inline_body`) and per-unit replace bits indexed alongside `hashes`.
         std::vector<SplitSurfaceHash> m_SplitHashes;
+        std::vector<uint8_t> m_SplitReady;
         std::vector<uint8_t> m_ReplaceBits;
+        std::vector<uint8_t> m_ReplaceReady;
+        std::vector<Digest> m_UnitSurfaceKeys;
+        std::vector<uint8_t> m_UnitSurfaceKeyReady;
         // P2 b1: fingerprint() of each hashed unit's interface_text and that text's
         // size
         // ("" = not computed), so metadata.json need not format the interfaces

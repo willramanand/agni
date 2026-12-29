@@ -38,6 +38,7 @@
 #include "link/VendorNotices.hpp"
 #include "model/BodySummaries.hpp"
 #include "model/Function.hpp"
+#include "model/Interface.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/SummaryStale.hpp"
@@ -48,6 +49,7 @@
 #include "platform/FileStat.hpp"
 #include "platform/Files.hpp"
 #include "Progress.hpp"
+#include "StageTimer.hpp"
 #include "Target.hpp"
 
 namespace Agni
@@ -144,6 +146,7 @@ struct ValidationPass final : ArtifactValidation
     }
     void ReadCopies(UnitInputs& unitInput)
     {
+        const StageScope k_CopyScope("artifact_validation.copy_keys");
         m_Artifacts.m_BaseKeys = m_Artifacts.m_Keys;
         if (m_CacheState.k_UseStore && !m_FileRequest.m_NoIncremental)
         { // P2 b8: as the manifest
@@ -158,31 +161,74 @@ struct ValidationPass final : ArtifactValidation
                 byBase.emplace(record.m_Base, &record);
             }
         }
-        CopyKeyMemo copyMemo;
+        // Populate callee lists first (cheap map/cache lookup), then precompute
+        // all surface split hashes/keys and UnitInputs before running CopyKey in parallel!
+        std::vector<size_t> toKey;
+        toKey.reserve(k_CguCount);
         for (size_t i = 0; i < k_CguCount; ++i)
         {
             if (const auto k_Found = byBase.find(m_Artifacts.m_BaseKeys[i]); k_Found != byBase.end())
             {
                 m_Artifacts.m_Callees[i] = k_Found->second->m_Callees;
-                const size_t k_CguUnit = (m_Cgus.m_Cgus[i].m_WholeProgram || m_Cgus.m_Cgus[i].m_Instances)
-                                             ? SIZE_MAX
-                                             : m_Cgus.m_Cgus[i].m_Unit;
-                m_Artifacts.m_Keys[i] = CopyKey(m_CacheState.k_Secret, m_Artifacts.m_BaseKeys[i], m_Program, m_Cgus,
-                                                k_Found->second->m_Callees, unitInput, k_CguUnit, copyMemo);
+                toKey.push_back(i);
             }
             else if (m_CacheState.k_UseStore && !m_FileRequest.m_NoIncremental && m_Snapshots.m_StdCache &&
                      m_Snapshots.m_StdCache->Enabled() && IsStdCacheEligible(m_Program, m_Cgus, i))
             {
                 if (auto stdCallees = m_Snapshots.m_StdCache->GetCallees(m_Artifacts.m_BaseKeys[i]))
                 {
-                    const auto& callees = m_Artifacts.m_Callees[i].emplace(std::move(*stdCallees));
-                    const size_t k_CguUnit = (m_Cgus.m_Cgus[i].m_WholeProgram || m_Cgus.m_Cgus[i].m_Instances)
-                                                 ? SIZE_MAX
-                                                 : m_Cgus.m_Cgus[i].m_Unit;
-                    m_Artifacts.m_Keys[i] = CopyKey(m_CacheState.k_Secret, m_Artifacts.m_BaseKeys[i], m_Program, m_Cgus,
-                                                    callees, unitInput, k_CguUnit, copyMemo);
+                    m_Artifacts.m_Callees[i].emplace(std::move(*stdCallees));
+                    toKey.push_back(i);
                 }
             }
+        }
+        if (toKey.empty())
+        {
+            return;
+        }
+        const size_t k_Workers = m_FileRequest.m_Jobs ? std::min(m_FileRequest.m_Jobs, toKey.size())
+                                                      : DefaultWorkers(toKey.size());
+        (void)PrecomputeInterfaceSurfaces(m_Program, k_Workers);
+        for (size_t u = 0; u < m_Program.m_Units.size(); ++u)
+        {
+            (void)unitInput(u);
+        }
+        if (k_Workers <= 1 || toKey.size() < 4)
+        {
+            CopyKeyMemo copyMemo;
+            for (const size_t k_I : toKey)
+            {
+                const size_t k_CguUnit = (m_Cgus.m_Cgus[k_I].m_WholeProgram || m_Cgus.m_Cgus[k_I].m_Instances)
+                                             ? SIZE_MAX
+                                             : m_Cgus.m_Cgus[k_I].m_Unit;
+                m_Artifacts.m_Keys[k_I] = CopyKey(m_CacheState.k_Secret, m_Artifacts.m_BaseKeys[k_I], m_Program, m_Cgus,
+                                                  *m_Artifacts.m_Callees[k_I], unitInput, k_CguUnit, copyMemo);
+            }
+        }
+        else
+        {
+            // Partition toKey into k_Workers contiguous chunks so each worker reuses
+            // one CopyKeyMemo across all CGUs in its chunk with zero contention!
+            const size_t k_ChunkCount = std::min(k_Workers, toKey.size());
+            RunPool(k_ChunkCount, k_ChunkCount,
+                    [&](size_t w)
+                    {
+                        const size_t k_Begin = (toKey.size() * w) / k_ChunkCount;
+                        const size_t k_End = (toKey.size() * (w + 1)) / k_ChunkCount;
+                        CopyKeyMemo copyMemo;
+                        for (size_t idx = k_Begin; idx < k_End; ++idx)
+                        {
+                            const size_t k_I = toKey[idx];
+                            const size_t k_CguUnit =
+                                (m_Cgus.m_Cgus[k_I].m_WholeProgram || m_Cgus.m_Cgus[k_I].m_Instances)
+                                    ? SIZE_MAX
+                                    : m_Cgus.m_Cgus[k_I].m_Unit;
+                            m_Artifacts.m_Keys[k_I] =
+                                CopyKey(m_CacheState.k_Secret, m_Artifacts.m_BaseKeys[k_I], m_Program, m_Cgus,
+                                        *m_Artifacts.m_Callees[k_I], unitInput, k_CguUnit, copyMemo);
+                        }
+                        return true;
+                    });
         }
     }
     void CheckStandardObjects(const std::vector<char>& present, std::vector<ObjectReads>& reads,

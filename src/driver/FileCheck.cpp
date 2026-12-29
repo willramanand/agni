@@ -10,6 +10,7 @@
 #include <string>
 
 #include "analysis/PassReport.hpp"
+#include "base/concurrency/WorkerLimits.hpp"
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
 #include "borrow/Check.hpp"
@@ -272,24 +273,45 @@ auto CheckOwnership(Program& program, Source& source, Timings& timings) -> std::
     {
         return {};
     }
-    if (const auto k_Collected = CollectConsumedSurfaces(program); !k_Collected)
+    const auto k_Collected = timings.Measure("post_borrow_surfaces",
+                                             [&]
+                                             {
+                                                 return CollectConsumedSurfaces(program);
+                                             });
+    if (!k_Collected)
     {
         std::fprintf(stderr, "internal error: %s\n", k_Collected.error().c_str());
         std::fflush(stderr);
         std::abort();
     }
-    if (const auto k_Verified = VerifyPostBorrowSurfaces(program); !k_Verified)
+    const auto k_Verified = timings.Measure("post_borrow_verify",
+                                            [&]
+                                            {
+                                                program.m_InterfaceSurfaces.reset();
+                                                if (program.m_BodySummaries && program.m_BodySummaries->m_SkippedUnits > 0)
+                                                {
+                                                    (void)PrecomputeInterfaceSurfaces(
+                                                        program, FrontendWorkers(program.m_Units.size()));
+                                                }
+                                                return VerifyPostBorrowSurfaces(program);
+                                            });
+    if (!k_Verified)
     {
         return std::unexpected(SummaryStale{});
     }
     // R9 step 4: the async state-machine layout needs the checked, borrow-checked
     // bodies.
-    if (!ReportPinning(program, source))
-    {
-        return {};
-    }
-    AsyncTransform(program, false, k_Report.m_Work);
-    if (HasThreadBail() || !source.m_Diagnostics.empty())
+    const bool k_Pinned = timings.Measure("async_transform",
+                                          [&]
+                                          {
+                                              if (!ReportPinning(program, source))
+                                              {
+                                                  return false;
+                                              }
+                                              AsyncTransform(program, false, k_Report.m_Work);
+                                              return true;
+                                          });
+    if (!k_Pinned || HasThreadBail() || !source.m_Diagnostics.empty())
     {
         return {};
     }

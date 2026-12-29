@@ -45,6 +45,7 @@
 #include "lowering/api/Emit.hpp"
 #include "lowering/api/Options.hpp"
 #include "model/Function.hpp"
+#include "model/Interface.hpp"
 #include "model/SummaryStale.hpp"
 #include "NativeTools.hpp"
 #include "Noop.hpp"
@@ -560,7 +561,11 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 return {};
             }
         }
-        CopyKeyMemo copyMemo;
+        std::vector<std::size_t> copyKeyMisses;
+        if (k_Copying)
+        {
+            copyKeyMisses.reserve(m_Artifacts.m_Misses.size());
+        }
         for (const unsigned long long k_Cgu : m_Artifacts.m_Misses)
         {
             const auto& outcome = outcomes[k_Cgu];
@@ -655,13 +660,56 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
             }
             if (k_Copying)
             {
-                // What this lowering referenced, answered against this program state.
-                const auto& callees = m_Artifacts.m_Callees[k_Cgu].emplace(outcome.m_Counts.m_CrossUnitCallees);
-                const std::size_t k_CguUnit = (m_Cgus.m_Cgus[k_Cgu].m_WholeProgram || m_Cgus.m_Cgus[k_Cgu].m_Instances)
-                                                  ? SIZE_MAX
-                                                  : m_Cgus.m_Cgus[k_Cgu].m_Unit;
-                m_Artifacts.m_Keys[k_Cgu] = CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program, m_Cgus, callees,
-                                                    m_UnitInput, k_CguUnit, copyMemo);
+                m_Artifacts.m_Callees[k_Cgu].emplace(outcome.m_Counts.m_CrossUnitCallees);
+                copyKeyMisses.push_back(static_cast<std::size_t>(k_Cgu));
+            }
+        }
+        if (k_Copying && !copyKeyMisses.empty())
+        {
+            const StageScope k_CopyScope("cgu_codegen.copy_keys");
+            const std::size_t k_CopyWorkers =
+                fileRequest.m_Jobs ? std::min(fileRequest.m_Jobs, copyKeyMisses.size())
+                                   : DefaultWorkers(copyKeyMisses.size());
+            (void)PrecomputeInterfaceSurfaces(m_Program, k_CopyWorkers);
+            for (std::size_t u = 0; u < m_Program.m_Units.size(); ++u)
+            {
+                (void)m_UnitInput(u);
+            }
+            if (k_CopyWorkers <= 1 || copyKeyMisses.size() < 4)
+            {
+                CopyKeyMemo copyMemo;
+                for (const std::size_t k_Cgu : copyKeyMisses)
+                {
+                    const std::size_t k_CguUnit = (m_Cgus.m_Cgus[k_Cgu].m_WholeProgram || m_Cgus.m_Cgus[k_Cgu].m_Instances)
+                                                      ? SIZE_MAX
+                                                      : m_Cgus.m_Cgus[k_Cgu].m_Unit;
+                    m_Artifacts.m_Keys[k_Cgu] =
+                        CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program, m_Cgus,
+                                *m_Artifacts.m_Callees[k_Cgu], m_UnitInput, k_CguUnit, copyMemo);
+                }
+            }
+            else
+            {
+                const std::size_t k_ChunkCount = std::min(k_CopyWorkers, copyKeyMisses.size());
+                RunPool(k_ChunkCount, k_ChunkCount,
+                        [&](std::size_t w)
+                        {
+                            const std::size_t k_Begin = (copyKeyMisses.size() * w) / k_ChunkCount;
+                            const std::size_t k_End = (copyKeyMisses.size() * (w + 1)) / k_ChunkCount;
+                            CopyKeyMemo copyMemo;
+                            for (std::size_t idx = k_Begin; idx < k_End; ++idx)
+                            {
+                                const std::size_t k_Cgu = copyKeyMisses[idx];
+                                const std::size_t k_CguUnit =
+                                    (m_Cgus.m_Cgus[k_Cgu].m_WholeProgram || m_Cgus.m_Cgus[k_Cgu].m_Instances)
+                                        ? SIZE_MAX
+                                        : m_Cgus.m_Cgus[k_Cgu].m_Unit;
+                                m_Artifacts.m_Keys[k_Cgu] =
+                                    CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program, m_Cgus,
+                                            *m_Artifacts.m_Callees[k_Cgu], m_UnitInput, k_CguUnit, copyMemo);
+                            }
+                            return true;
+                        });
             }
         }
         if (fileRequest.m_ExplainCache)

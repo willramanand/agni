@@ -209,14 +209,24 @@ auto UnitSplitSurfaceHash(const Program& program, size_t unit) -> std::expected<
     {
         return std::unexpected("unit_split_surface_hash: unit index out of range");
     }
+    if (program.m_InterfaceSurfaces && unit < program.m_InterfaceSurfaces->m_SplitReady.size() &&
+        program.m_InterfaceSurfaces->m_SplitReady[unit] != 0)
+    {
+        return program.m_InterfaceSurfaces->m_SplitHashes[unit];
+    }
     return ComputeUnitSplitSurfaceHash(program, unit);
 }
 
 auto UnitHasReplaceBit(const Program& program, size_t unit) -> bool
 {
-    if (unit >= program.m_Units.size())
+    if (unit >= program.m_Units.size() || !program.m_Units[unit])
     {
         return false;
+    }
+    if (program.m_InterfaceSurfaces && unit < program.m_InterfaceSurfaces->m_ReplaceReady.size() &&
+        program.m_InterfaceSurfaces->m_ReplaceReady[unit] != 0)
+    {
+        return program.m_InterfaceSurfaces->m_ReplaceBits[unit] != 0;
     }
     return ComputeModuleReplaceBit(program.m_Units[unit]->m_Module);
 }
@@ -226,6 +236,11 @@ auto UnitSurfaceKey(const Program& program, size_t unit) -> Digest
     if (unit >= program.m_Units.size() || !program.m_Units[unit])
     {
         return Digest{};
+    }
+    if (program.m_InterfaceSurfaces && unit < program.m_InterfaceSurfaces->m_UnitSurfaceKeyReady.size() &&
+        program.m_InterfaceSurfaces->m_UnitSurfaceKeyReady[unit] != 0)
+    {
+        return program.m_InterfaceSurfaces->m_UnitSurfaceKeys[unit];
     }
     const auto& here = *program.m_Units[unit];
     Hasher hasher;
@@ -342,7 +357,11 @@ void EnsureInterfaceSurfaces(const Program& program)
         auto surfaces = std::make_unique<Program::InterfaceSurfaces>();
         surfaces->m_Hashes.resize(k_Count);
         surfaces->m_SplitHashes.resize(k_Count);
+        surfaces->m_SplitReady.resize(k_Count, 0);
         surfaces->m_ReplaceBits.resize(k_Count, 0);
+        surfaces->m_ReplaceReady.resize(k_Count, 0);
+        surfaces->m_UnitSurfaceKeys.resize(k_Count);
+        surfaces->m_UnitSurfaceKeyReady.resize(k_Count, 0);
         surfaces->m_InterfaceFingerprints.resize(k_Count);
         surfaces->m_UnitsByModule.reserve(k_Count);
         for (size_t i = 0; i < k_Count; ++i)
@@ -357,9 +376,25 @@ void EnsureInterfaceSurfaces(const Program& program)
     {
         surfaces.m_SplitHashes.resize(k_Count);
     }
+    if (surfaces.m_SplitReady.size() != k_Count)
+    {
+        surfaces.m_SplitReady.resize(k_Count, 0);
+    }
     if (surfaces.m_ReplaceBits.size() != k_Count)
     {
         surfaces.m_ReplaceBits.resize(k_Count, 0);
+    }
+    if (surfaces.m_ReplaceReady.size() != k_Count)
+    {
+        surfaces.m_ReplaceReady.resize(k_Count, 0);
+    }
+    if (surfaces.m_UnitSurfaceKeys.size() != k_Count)
+    {
+        surfaces.m_UnitSurfaceKeys.resize(k_Count);
+    }
+    if (surfaces.m_UnitSurfaceKeyReady.size() != k_Count)
+    {
+        surfaces.m_UnitSurfaceKeyReady.resize(k_Count, 0);
     }
     if (surfaces.m_InterfaceFingerprints.size() != k_Count)
     {
@@ -461,6 +496,84 @@ auto PrecomputeInterfaceSurfaces(const Program& program, size_t workers) -> std:
     }
     if (toCompute.empty())
     {
+        // Still ensure all units' split hashes / replace bits / surface keys are populated
+        // in parallel so O2 CopyKey, AppendImportedSurfaces, and Summary::Write hit O(1).
+        std::vector<size_t> missingSplit;
+        missingSplit.reserve(k_Count);
+        for (size_t u = 0; u < k_Count; ++u)
+        {
+            if (program.m_Units[u] && (surfaces.m_SplitReady[u] == 0 || surfaces.m_ReplaceReady[u] == 0 ||
+                                       surfaces.m_UnitSurfaceKeyReady[u] == 0))
+            {
+                missingSplit.push_back(u);
+            }
+        }
+        if (!missingSplit.empty())
+        {
+            std::vector<std::string> splitErrs(missingSplit.size());
+            const auto k_FillOne = [&](size_t idx) -> bool
+            {
+                const size_t k_U = missingSplit[idx];
+                if (surfaces.m_SplitReady[k_U] == 0)
+                {
+                    const auto k_SplitRes = ComputeUnitSplitSurfaceHash(program, k_U);
+                    if (!k_SplitRes)
+                    {
+                        splitErrs[idx] = k_SplitRes.error();
+                        return false;
+                    }
+                    surfaces.m_SplitHashes[k_U] = *k_SplitRes;
+                    surfaces.m_SplitReady[k_U] = 1;
+                }
+                if (surfaces.m_ReplaceReady[k_U] == 0)
+                {
+                    surfaces.m_ReplaceBits[k_U] = ComputeModuleReplaceBit(program.m_Units[k_U]->m_Module) ? 1 : 0;
+                    surfaces.m_ReplaceReady[k_U] = 1;
+                }
+                if (surfaces.m_UnitSurfaceKeyReady[k_U] == 0)
+                {
+                    const auto& here = *program.m_Units[k_U];
+                    Hasher h;
+                    h.Update("agni-unit-skey-1\n");
+                    const auto k_Put = [&](std::string_view sv)
+                    {
+                        UpdateDecimalLine(h, sv.size());
+                        h.Update(sv);
+                    };
+                    k_Put(here.m_Module.m_Name);
+                    k_Put(here.m_PackageId);
+                    k_Put(here.m_Source ? here.m_Source->m_Path : std::string_view{});
+                    if (here.m_Module.m_LanguageMode != LanguageMode::Legacy)
+                    {
+                        k_Put(LanguageModeName(here.m_Module.m_LanguageMode));
+                    }
+                    surfaces.m_UnitSurfaceKeys[k_U] = h.GetDigest();
+                    surfaces.m_UnitSurfaceKeyReady[k_U] = 1;
+                }
+                return true;
+            };
+            if (workers <= 1 || missingSplit.size() < 4)
+            {
+                for (size_t idx = 0; idx < missingSplit.size(); ++idx)
+                {
+                    if (!k_FillOne(idx))
+                    {
+                        return std::unexpected(splitErrs[idx]);
+                    }
+                }
+            }
+            else
+            {
+                (void)RunPool(std::min(workers, missingSplit.size()), missingSplit.size(), k_FillOne);
+                for (const auto& e : splitErrs)
+                {
+                    if (!e.empty())
+                    {
+                        return std::unexpected(e);
+                    }
+                }
+            }
+        }
         return {};
     }
     if (workers <= 1 || toCompute.size() < 4)
@@ -473,6 +586,29 @@ auto PrecomputeInterfaceSurfaces(const Program& program, size_t workers) -> std:
                 {
                     return std::unexpected(k_Hashed.error());
                 }
+            }
+        }
+        for (size_t u = 0; u < k_Count; ++u)
+        {
+            if (program.m_Units[u] && surfaces.m_SplitReady[u] == 0)
+            {
+                const auto k_SplitRes = ComputeUnitSplitSurfaceHash(program, u);
+                if (!k_SplitRes)
+                {
+                    return std::unexpected(k_SplitRes.error());
+                }
+                surfaces.m_SplitHashes[u] = *k_SplitRes;
+                surfaces.m_SplitReady[u] = 1;
+            }
+            if (program.m_Units[u] && surfaces.m_ReplaceReady[u] == 0)
+            {
+                surfaces.m_ReplaceBits[u] = ComputeModuleReplaceBit(program.m_Units[u]->m_Module) ? 1 : 0;
+                surfaces.m_ReplaceReady[u] = 1;
+            }
+            if (program.m_Units[u] && surfaces.m_UnitSurfaceKeyReady[u] == 0)
+            {
+                surfaces.m_UnitSurfaceKeys[u] = UnitSurfaceKey(program, u);
+                surfaces.m_UnitSurfaceKeyReady[u] = 1;
             }
         }
         return {};
@@ -572,7 +708,9 @@ auto PrecomputeInterfaceSurfaces(const Program& program, size_t workers) -> std:
                 }
                 surfaces.m_InterfaceFingerprints[k_At] = std::move(slot->m_Fp);
                 surfaces.m_SplitHashes[k_At] = slot->m_Split;
+                surfaces.m_SplitReady[k_At] = 1;
                 surfaces.m_ReplaceBits[k_At] = slot->m_ReplaceBit ? 1 : 0;
+                surfaces.m_ReplaceReady[k_At] = 1;
                 folded.clear();
                 for (const auto k_Index : slot->m_Named)
                 {
@@ -588,6 +726,71 @@ auto PrecomputeInterfaceSurfaces(const Program& program, size_t workers) -> std:
                     slot->m_Hasher.Update(k_Digest);
                 }
                 memo[k_At] = slot->m_Hasher.GetHexDigest();
+            }
+        }
+    }
+    // Fill split hashes / replace bits / surface keys for any units not reached via unitImports
+    // (e.g. root unit 0 or units reached only via m_ConsumedSurfaces / CopyKey).
+    std::vector<size_t> extraSplit;
+    for (size_t u = 0; u < k_Count; ++u)
+    {
+        if (program.m_Units[u] && (surfaces.m_SplitReady[u] == 0 || surfaces.m_ReplaceReady[u] == 0 ||
+                                   surfaces.m_UnitSurfaceKeyReady[u] == 0))
+        {
+            extraSplit.push_back(u);
+        }
+    }
+    if (!extraSplit.empty())
+    {
+        std::vector<std::string> extraErrs(extraSplit.size());
+        (void)RunPool(std::min(workers, extraSplit.size()), extraSplit.size(),
+                      [&](size_t idx)
+                      {
+                          const size_t k_U = extraSplit[idx];
+                          if (surfaces.m_SplitReady[k_U] == 0)
+                          {
+                              const auto k_SplitRes = ComputeUnitSplitSurfaceHash(program, k_U);
+                              if (!k_SplitRes)
+                              {
+                                  extraErrs[idx] = k_SplitRes.error();
+                                  return false;
+                              }
+                              surfaces.m_SplitHashes[k_U] = *k_SplitRes;
+                              surfaces.m_SplitReady[k_U] = 1;
+                          }
+                          if (surfaces.m_ReplaceReady[k_U] == 0)
+                          {
+                              surfaces.m_ReplaceBits[k_U] =
+                                  ComputeModuleReplaceBit(program.m_Units[k_U]->m_Module) ? 1 : 0;
+                              surfaces.m_ReplaceReady[k_U] = 1;
+                          }
+                          if (surfaces.m_UnitSurfaceKeyReady[k_U] == 0)
+                          {
+                              const auto& here = *program.m_Units[k_U];
+                              Hasher h;
+                              h.Update("agni-unit-skey-1\n");
+                              const auto k_Put = [&](std::string_view sv)
+                              {
+                                  UpdateDecimalLine(h, sv.size());
+                                  h.Update(sv);
+                              };
+                              k_Put(here.m_Module.m_Name);
+                              k_Put(here.m_PackageId);
+                              k_Put(here.m_Source ? here.m_Source->m_Path : std::string_view{});
+                              if (here.m_Module.m_LanguageMode != LanguageMode::Legacy)
+                              {
+                                  k_Put(LanguageModeName(here.m_Module.m_LanguageMode));
+                              }
+                              surfaces.m_UnitSurfaceKeys[k_U] = h.GetDigest();
+                              surfaces.m_UnitSurfaceKeyReady[k_U] = 1;
+                          }
+                          return true;
+                      });
+        for (const auto& e : extraErrs)
+        {
+            if (!e.empty())
+            {
+                return std::unexpected(e);
             }
         }
     }
@@ -660,7 +863,9 @@ auto InterfaceSurfaceHash(const Program& program, size_t unit)
             return std::unexpected(k_SplitRes.error());
         }
         surfaces.m_SplitHashes[k_At] = *k_SplitRes;
+        surfaces.m_SplitReady[k_At] = 1;
         surfaces.m_ReplaceBits[k_At] = ComputeModuleReplaceBit(module) ? 1 : 0;
+        surfaces.m_ReplaceReady[k_At] = 1;
         const auto k_ReexportsRes = ImportedSymbolIdentities(program, k_At, true);
         if (!k_ReexportsRes)
         {

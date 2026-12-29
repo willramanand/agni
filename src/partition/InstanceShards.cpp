@@ -213,11 +213,46 @@ void AssignInstanceShards(const Program& program, const Instantiator& instantiat
             userIndices.push_back(i);
         }
     }
-    const size_t k_StdBuckets = stdGroups.size();
+    // At -O2 (`CrossUnitInline`), split large pure-std instance groups (>64 members)
+    // deterministically so a single giant `<std-instances>` shard (e.g. `std.fmt$free`)
+    // never stalls parallel O2 codegen on one core.
+    constexpr size_t k_O2StdInstancesPerBucket = 64;
+    size_t totalStdShards = 0;
+    for (const auto& [k_GroupKey, members] : stdGroups)
+    {
+        (void)k_GroupKey;
+        if (result.m_CrossUnitInline && members.size() > k_O2StdInstancesPerBucket)
+        {
+            totalStdShards += (members.size() + k_O2StdInstancesPerBucket - 1) / k_O2StdInstancesPerBucket;
+        }
+        else
+        {
+            ++totalStdShards;
+        }
+    }
     size_t stdOrdinal = 0;
     for (auto& [k_GroupKey, members] : stdGroups)
     {
-        EmitInstanceShard(instantiator, result, members, stdOrdinal++, k_StdBuckets, true);
+        (void)k_GroupKey;
+        if (result.m_CrossUnitInline && members.size() > k_O2StdInstancesPerBucket)
+        {
+            std::sort(members.begin(), members.end(),
+                      [&](size_t a, size_t b)
+                      {
+                          return result.m_Instances[a]->m_LinkName < result.m_Instances[b]->m_LinkName;
+                      });
+            for (size_t off = 0; off < members.size(); off += k_O2StdInstancesPerBucket)
+            {
+                const size_t k_End = std::min(members.size(), off + k_O2StdInstancesPerBucket);
+                std::vector<size_t> chunk(members.begin() + static_cast<std::ptrdiff_t>(off),
+                                          members.begin() + static_cast<std::ptrdiff_t>(k_End));
+                EmitInstanceShard(instantiator, result, chunk, stdOrdinal++, totalStdShards, true);
+            }
+        }
+        else
+        {
+            EmitInstanceShard(instantiator, result, members, stdOrdinal++, totalStdShards, true);
+        }
     }
     if (userIndices.empty())
     {

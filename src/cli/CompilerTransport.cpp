@@ -120,7 +120,7 @@ void AppendCompilerPhaseBreakdown(const std::filesystem::path& timingsFile, bool
         return total;
     };
     const double k_Frontend = k_Sum({"read", "lex", "parse", "load_modules", "resolve_and_typecheck", "reference_loans",
-                                     "async_transform", "lint"});
+                                     "post_borrow_surfaces", "post_borrow_verify", "async_transform", "lint"});
     const double k_Cache = k_Sum({"snapshots_load", "std_snapshot_write", "pkg_snapshot_write", "summary_read",
                                   "fn_reuse_plan", "checked_actions", "summary_verify", "load_reachability",
                                   "unit_inputs", "artifact_validation", "publish_objects", "metadata"});
