@@ -71,8 +71,11 @@ fn main(): i32 {
 - A fallible body returns `ok(value)` (`ok()` for `void`) or `err(error)`; a plain `return value;` is a type
   error (`E0102`, "expected Result<i32,...>").
 - `try expr` yields the success value, or returns the error from the current function at once (running its
-  deferred calls and cleanup first). The enclosing function must fail with the same error type: `try` in a
-  function that cannot fail is `E0302`.
+  deferred calls and cleanup first). The enclosing function must fail with the same error type (or wrap it
+  via `wraps`): `try` on a `Result` in a function that cannot fail — or returns only an optional `U?` — is
+  `E0302`. In a callable returning an optional `U?`, `try opt` propagates a genuine optional `T?` as an
+  ordinary `return null;` (keeping normal `E0208` linear obligations); crossing families (`T?` in `U fails E`
+  or `U? fails E`) is rejected (`E0302`) — convert explicitly with `ok_or(...)` or `?? return ok(null)`.
 - `match` with `ok(name)` and `err(name)` arms handles both sides.
 
 ## Results must be handled

@@ -83,6 +83,10 @@ fn main(): i32 {
   use `opt.contains(&raw)` (`import std::option;`) for an exact payload match.
 - `let x = opt ?? return;` / `return expr;` / `break;` / `continue;` (or `var x = ...`) unwraps `opt`
   into a local binding or exits immediately when `opt` is `null`.
+- Inside a function, method, or closure whose outer return type is an optional `U?`, prefix `try opt`
+  unwraps a genuine optional `T?` to `T` or exits as an ordinary `return null;` (running defers, cleanup,
+  and normal linear-value checks `E0208`). Mixing families (`T?` inside `U fails E` or `U? fails E`, or
+  `T fails E` inside `U?`) is rejected (`E0302`); use `ok_or(...)` or `?? return ok(null)` explicitly.
 - `if let name = expr { ... }` runs the block with the payload bound to `name` when `expr` is not `null`; as an expression (`let x = if let v = opt { v } else { return ...; };`), each branch yields a value or diverges.
   `if let v = &o` / `&mut o` binds a reference to the payload in place instead of a copy.
   `if (cond)` and `if let name = ..` drop condition/scrutinee temporaries before entering either arm (bind a guard such as `Mutex::lock()` to a local first when it must cover the arm), whereas `match` and `if let .variant = ..` keep scrutinee temporaries alive through the arm.
@@ -403,9 +407,11 @@ fn main(): i32 {
 ### Matching `StringView` literals
 
 An exact `StringView` scrutinee can be matched against ordinary (`"..."`) or raw (`"""..."""`)
-non-interpolated string literals. The scrutinee is evaluated once and arms are tested byte-exact in
-written order. `|` alternatives (`E0003`) and guards (`E0102`) are rejected, a final `_`
-wildcard is required (`E0310`), and duplicate or unreachable arms are rejected (`E0311`):
+non-interpolated string literals, including ordered `|`-separated alternatives sharing a single arm body
+(`"VEC4" | "MAT2" => 4,`). The scrutinee is evaluated once and arms/alternatives are tested byte-exact in
+written order. Guards (`E0102`) and non-text or range alternatives (`E0003`) are rejected, a final `_`
+wildcard is required (`E0310`), and duplicate (including identical decoded bytes in ordinary vs raw
+spellings) or unreachable arms are rejected (`E0311`):
 
 ```agni run expect-exit=42
 module enums::text_match;
@@ -414,7 +420,7 @@ import std::string::StringView;
 
 fn code(kind: StringView): i32 {
     return match kind {
-        "A" => 10,
+        "A" | "ALPHA" => 10,
         "B" => 32,
         """raw\n""" => 99,
         _ => 0,
@@ -422,7 +428,7 @@ fn code(kind: StringView): i32 {
 }
 
 fn main(): i32 {
-    return code("A") + code("B") + code("other");
+    return code("ALPHA") + code("B") + code("other");
 }
 ```
 
