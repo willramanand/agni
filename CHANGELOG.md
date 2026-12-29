@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.18.0
+
+- chore(ci): refresh agent bundle and fix pass-reporting and Linux fr930 test assertions ([a5d18088d](https://github.com/willramanand/agni/commit/a5d18088dbaf9d13d3edd9a11afea00ce79e8f16))
+- chore(ci): format C++, resolve clang-tidy findings, and update stdlib audit limits ([b07f48c67](https://github.com/willramanand/agni/commit/b07f48c67fe2245bfc010860c6b64260ef43fa05))
+- test(lang,cmake): align text-match negative case with FR-930 and fix FR CTest invocation ([f7e1e67f0](https://github.com/willramanand/agni/commit/f7e1e67f073325dcb22106354258cf455ea7030f))
+- test(cmake): register Kiln wishlist regression suites in fast CTest ([e595fbeb0](https://github.com/willramanand/agni/commit/e595fbeb082353afcf3d5a12e9fc2a502aea3c86))
+- docs(spec,manual): document FR-930 text-match alternatives and FR-931 optional try ([4997b4a9e](https://github.com/willramanand/agni/commit/4997b4a9e1a3befe2c10eb4fd0936705b79c1550))
+- feat(sema,borrow,lowering): support prefix try on optionals in optional-returning callables (FR-931) ([63b59eaae](https://github.com/willramanand/agni/commit/63b59eaae55fc0b8a349fdcdea9becde3a2b9445))
+- feat(syntax,sema,lowering,fmt): support ordered text-literal match alternatives (FR-930) ([25622db7f](https://github.com/willramanand/agni/commit/25622db7f50dc761ff61f1a61f6a4c090f63ae60))
+- fix(fmt,borrow): fix primitive cast &lt; in agni\_fmt (FR-928) and add E0002 hot spots + W0978 70% warning (SEQ 54) ([0f425a5a7](https://github.com/willramanand/agni/commit/0f425a5a7e28391d8f026bb3ffe2ce6a8ac6c146))
+- perf(surfaces,codegen): memoize and parallelize O2 CopyKey, surface deps, and std shards (FR-929, SEQ 51) ([6ee87c15a](https://github.com/willramanand/agni/commit/6ee87c15aa36cbf8ec90dfbe29e894786784440c))
+- fix(sema,cache): track consumed constant defining modules across facades and defaults (FR-933) ([7ed034b7c](https://github.com/willramanand/agni/commit/7ed034b7ca0a7de1c59c93c72c2ae84580295e86))
+- fix(driver,lowering): use agni\_cpu\_detect at O0/O1 on Windows, hash test-modules contents in fn-summary slot, and time surfaces/diagnostics ([e3db72314](https://github.com/willramanand/agni/commit/e3db72314c4557d54bb31e1ff1668df47a7e4905))
+- feat(reload): enable O1 --dev-shared-deps and hot-PDB resolution for --lib reloadable (Phase 1) ([ca3b54d87](https://github.com/willramanand/agni/commit/ca3b54d87edd630bd4f6a5aad23127bdc5e66cb2))
+- fix(sema,cache,link,driver): SEQ 48 #1-#4 fixes, sharded dev-deps DLLs, and static snapshot labels ([1d5495e47](https://github.com/willramanand/agni/commit/1d5495e477d769ea15102fa3aef60eddb902a3e9))
+
 ## 0.17.1
 
 - chore(ci): resolve sibling binaries from get\_compiler() in cli-registry and async suites ([f32bab677](https://github.com/willramanand/agni/commit/f32bab67746521d43394f5660fb45e9288fdd959))
