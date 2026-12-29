@@ -98,7 +98,7 @@ foreach(fr_suite IN ITEMS
   fr930_text_match_alternatives
   fr931_optional_try)
   string(REPLACE "_" "-" _fr_name "${fr_suite}")
-  add_test(NAME "${_fr_name}" COMMAND "${Python3_EXECUTABLE}" -I -m unittest
+  add_test(NAME "${_fr_name}" COMMAND "${Python3_EXECUTABLE}" -I
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${fr_suite}.py")
   set_tests_properties("${_fr_name}" PROPERTIES LABELS fast TIMEOUT 180
     ENVIRONMENT "AGNI_BIN=$<TARGET_FILE:agni>")

@@ -13433,12 +13433,12 @@ fn main(): i32 { return f("a"); }
 ''',
                 ),
                 (
-                    "pattern_or",
+                    "pattern_or_wildcard",
                     r'''module main;
 import std::string::StringView;
 fn f(s: StringView): i32 {
     return match s {
-        "a" | "b" => 1,
+        "a" | _ => 1,
         _ => 0,
     };
 }
