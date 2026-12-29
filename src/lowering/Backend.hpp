@@ -429,6 +429,8 @@ class Backend
     auto Returning(const Type& type) -> Passing;
     // Where the current function builds its result: `%ret` (sret) or `%retslot` (Direct).
     Addr m_ResultSlot;
+    // Logical return type of the current function (used by optional `try` early returns).
+    Type m_CurrentReturnType;
     // The result goes through the sret pointer `%ret` (result_slot) rather than `%retslot`.
     bool m_ResultIndirect = false;
     // The IR signature of `f`; EmitDefinitions() registers the CGU's own before any body is lowered, and a
@@ -784,6 +786,7 @@ class Backend
                     std::map<size_t, std::string>& retries);
     auto Coalesce(const Expr& e, const Addr& dest = {}) -> Value;
     auto Attempt(const Expr& e, const Addr& dest = {}) -> Value;
+    auto AttemptOptional(const Expr& e, const Addr& dest) -> Value;
     // `try new T { .. }` (RF1.l): agni_try_allocate; null -> drop the payload, return the error.
     auto AttemptNew(const Expr& e, const Addr& dest) -> Value;
     void RecordErrorTrace(uint32_t kind, size_t offset);

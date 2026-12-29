@@ -392,10 +392,16 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
     }
     if (expected && MentionsUnbound(f, f.m_Result, bound))
     {
-        const Type k_ResultExpected = k_Beta ? PeelAwaitExpected(*expected) : *expected;
-        const bool k_SkipAnyErr = k_Beta && IsProjectedExpected(k_ResultExpected) && k_ResultExpected.m_Error &&
-                                  IsAnyErrorType(*k_ResultExpected.m_Error) && f.m_Result.m_Form != Type::Form::Result;
-        if (!k_SkipAnyErr)
+        const Type k_RawExpected = k_Beta ? PeelAwaitExpected(*expected) : *expected;
+        const bool k_IsTryOpt =
+            k_Beta && IsProjectedExpected(k_RawExpected) && k_RawExpected.m_Error && IsTryOptionalType(*k_RawExpected.m_Error);
+        const bool k_SkipAnyErr = k_Beta && IsProjectedExpected(k_RawExpected) && k_RawExpected.m_Error &&
+                                  IsAnyErrorType(*k_RawExpected.m_Error) && f.m_Result.m_Form != Type::Form::Result;
+        const bool k_SkipTryOpt = k_IsTryOpt && f.m_Result.m_Form != Type::Form::Optional;
+        const Type k_ResultExpected =
+            k_IsTryOpt && k_RawExpected.m_Element ? Type::Compose(Type::Form::Optional, *k_RawExpected.m_Element)
+                                                  : k_RawExpected;
+        if (!k_SkipAnyErr && !k_SkipTryOpt)
         {
             // A clash is not an error here: the ordinary result check reports it.
             Bindings trial = bound;

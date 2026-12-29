@@ -347,11 +347,58 @@ auto Backend::AttemptNew(const Expr& e, const Addr& dest) -> Value
     }
     return owner;
 }
+auto Backend::AttemptOptional(const Expr& e, const Addr& dest) -> Value
+{
+    const auto& from = e.m_Args[0]->m_Type;
+    const Type& returnType = m_AsyncFrame ? m_AsyncFrame->m_Body->m_Result : m_CurrentReturnType;
+    if (from.m_Form != Type::Form::Optional || returnType.m_Form != Type::Form::Optional)
+    {
+        FailInternal("internal error: optional try requires optional operand and optional return");
+        return {};
+    }
+    const auto k_Optional = View(*e.m_Args[0]);
+    const auto k_Present = OptionalPresent(k_Optional, from);
+    Consume(*e.m_Args[0]);
+    const auto k_Absent = Label();
+    const auto k_Success = Label();
+    m_Fn.Br(k_Present, k_Success, k_Absent);
+    Begin(k_Absent);
+    auto temporaries = m_PendingTemporaries;
+    if (m_AsyncFrame || Memory(returnType) || m_ResultIndirect || m_CResult.m_Kind == CPass::Kind::Coerce)
+    {
+        OptionalNone(m_ResultSlot, returnType);
+        FinishReturn();
+    }
+    else
+    {
+        FlushTemporaries();
+        CleanupFrom(0);
+        m_Fn.Ret(m_Fn.NullPointer());
+        m_Fn.SetEnded(true);
+    }
+    Begin(k_Success);
+    m_PendingTemporaries = std::move(temporaries);
+    if (e.m_Type.m_Form == Type::Form::Named && e.m_Type.m_Name == "void")
+    {
+        return {};
+    }
+    const auto k_Payload = OptionalPayload(k_Optional, from);
+    if (dest)
+    {
+        Copy(dest, k_Payload);
+        return {};
+    }
+    return m_Fn.Load(k_Payload);
+}
 auto Backend::Attempt(const Expr& e, const Addr& dest) -> Value
 {
     if (e.m_Args[0]->m_Kind == Expr::Kind::New && e.m_Args[0]->m_Text == "try")
     {
         return AttemptNew(e, dest);
+    }
+    if (e.m_Args[0]->m_Type.m_Form == Type::Form::Optional)
+    {
+        return AttemptOptional(e, dest);
     }
     const auto& from = e.m_Args[0]->m_Type;
     const auto k_Result = View(*e.m_Args[0]);

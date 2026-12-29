@@ -502,8 +502,84 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             FailNonthrowing(m_S, "E0303", "`try` cannot leave a `defer`", e->m_Span);
             return;
         }
+        const bool k_ResultOnlyForm =
+            (e->m_Args[0] && e->m_Args[0]->m_Kind == Expr::Kind::New) || e->m_Text == "$return";
+        if (m_Result.m_Form == Type::Form::Optional && !k_ResultOnlyForm)
+        {
+            if (e->m_Args[0]->m_Kind == Expr::Kind::Null)
+            {
+                RejectTry(DiagnosticRules::k_TryOperand, *e,
+                          "try on bare `null` has no payload type",
+                          "Use `return null;` directly or propagate a typed optional.", e->m_Args[0].Get());
+                return;
+            }
+            if (m_Module.m_LanguageMode == LanguageMode::Beta2026 && expected && e->m_Args[0] &&
+                (e->m_Args[0]->m_Kind == Expr::Kind::Call || e->m_Args[0]->m_Kind == Expr::Kind::MethodCall ||
+                 e->m_Args[0]->m_Kind == Expr::Kind::Await))
+            {
+                Expression(e->m_Args[0], MakeTryOptionalExpected(*expected));
+            }
+            else
+            {
+                Expression(e->m_Args[0]);
+            }
+            if (Aborted())
+            {
+                return;
+            }
+            if (e->m_Args[0]->m_Kind == Expr::Kind::Present && !e->m_Args[0]->m_Args.empty())
+            {
+                RejectTry(DiagnosticRules::k_TryOperand, *e,
+                          "try in an optional-returning function requires a genuine optional operand, found '" +
+                              DisplayType(e->m_Args[0]->m_Args[0]->m_Type) + "'",
+                          "Use the value directly without `try`.", e->m_Args[0].Get());
+                return;
+            }
+            const Type& opType = e->m_Args[0]->m_Type;
+            if (opType.m_Form == Type::Form::Result)
+            {
+                RejectTry(DiagnosticRules::k_TryOperand, *e,
+                          "try cannot propagate a Result error in a function returning an optional",
+                          "Handle the Result locally or change the enclosing function to return a compatible Result.",
+                          e->m_Args[0].Get());
+                return;
+            }
+            if (opType.Reference() && opType.m_Element && opType.m_Element->m_Form == Type::Form::Optional)
+            {
+                RejectTry(DiagnosticRules::k_TryOperand, *e,
+                          "try cannot propagate from a reference to optional storage ('" + DisplayType(opType) + "')",
+                          "Inspect the optional in place with borrowed `if let value = ...`.", e->m_Args[0].Get());
+                return;
+            }
+            if (opType.m_Form != Type::Form::Optional)
+            {
+                RejectTry(DiagnosticRules::k_TryOperand, *e,
+                          "try in an optional-returning function requires an optional operand, found '" +
+                              DisplayType(opType) + "'",
+                          "Use the value directly or pass an optional expression.", e->m_Args[0].Get());
+                return;
+            }
+            e->m_Wrap = -1;
+            e->m_Type = *opType.m_Element;
+            break;
+        }
         if (m_Result.m_Form != Type::Form::Result)
         {
+            if (!k_ResultOnlyForm && e->m_Args[0])
+            {
+                auto opHint = Hint(e->m_Args[0]);
+                if (Aborted())
+                {
+                    return;
+                }
+                if (opHint && opHint->m_Form == Type::Form::Optional)
+                {
+                    RejectTry(DiagnosticRules::k_TryContract, *e,
+                              "propagating an absent value with try requires an optional return type",
+                              "Handle absence locally with `??` or `if let`, or return an optional.");
+                    return;
+                }
+            }
             RejectTry(DiagnosticRules::k_TryContract, *e,
                       "try requires an enclosing fallible function with the same error type",
                       "Handle the result locally or review the enclosing failure contract.");
@@ -542,6 +618,18 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (e->m_Args[0]->m_Type.m_Form != Type::Form::Result)
         {
+            if (e->m_Args[0]->m_Type.m_Form == Type::Form::Optional)
+            {
+                const bool k_OptionalSuccess = m_Result.m_Element && m_Result.m_Element->m_Form == Type::Form::Optional;
+                RejectTry(
+                    DiagnosticRules::k_TryOperand, *e,
+                    "try cannot propagate an optional in a fallible function returning a Result",
+                    k_OptionalSuccess
+                        ? "Handle absence explicitly with `?? return ok(null)` or convert it with `ok_or(...)`."
+                        : "Handle absence locally or convert it to an error with `ok_or(...)`.",
+                    e->m_Args[0].Get());
+                return;
+            }
             RejectTry(DiagnosticRules::k_TryOperand, *e, "try requires exactly the enclosing function's error type",
                       "Use the value directly. Only a Result can propagate a failure.", e->m_Args[0].Get());
             return;

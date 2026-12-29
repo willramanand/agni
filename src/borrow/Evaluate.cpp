@@ -171,6 +171,31 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         {
             return Unknown(e.m_Type);
         }
+        if (e.m_Args[0]->m_Type.m_Form == Type::Form::Optional)
+        {
+            if (value.m_Absences.Contains(0))
+            {
+                auto absentState = state;
+                absentState.SetHeldResults(k_Outer);
+                // FR-931: absence exits as an ordinary `return null;` (errorExit = false),
+                // enforcing open move holes (E0206), earlier unhandled results (E0301),
+                // and live linear obligations (E0208).
+                CheckResults(absentState, e.m_Span, false);
+                if (BorrowAborted())
+                {
+                    return Unknown(e.m_Type);
+                }
+            }
+            if (!value.Present())
+            {
+                state.SetReachable(false);
+                return Unknown(e.m_Type);
+            }
+            state.SetHeldResults(k_Outer);
+            auto payload = ProjectValue(value, {k_OptionalPayload}, e.m_Type);
+            payload.m_Moves = std::move(value.m_Moves);
+            return payload;
+        }
         if (!value.m_Results.Empty())
         {
             state.SetHeldResults(k_Outer);

@@ -111,6 +111,12 @@ inline auto IsAnyErrorType(const Type& t) noexcept -> bool
 }
 
 [[nodiscard]]
+inline auto IsTryOptionalType(const Type& t) noexcept -> bool
+{
+    return t.m_Form == Type::Form::Named && t.m_Name == "$try_opt";
+}
+
+[[nodiscard]]
 inline auto IsAwaitOutputType(const Type& t) noexcept -> bool
 {
     return t.m_Form == Type::Form::Named && t.m_Name == "$await_out";
@@ -119,13 +125,20 @@ inline auto IsAwaitOutputType(const Type& t) noexcept -> bool
 [[nodiscard]]
 inline auto IsProjectedExpected(const Type& t) noexcept -> bool
 {
-    return t.m_Form == Type::Form::Result && t.m_Error && (IsAnyErrorType(*t.m_Error) || IsAwaitOutputType(*t.m_Error));
+    return t.m_Form == Type::Form::Result && t.m_Error &&
+           (IsAnyErrorType(*t.m_Error) || IsTryOptionalType(*t.m_Error) || IsAwaitOutputType(*t.m_Error));
 }
 
 [[nodiscard]]
 inline auto MakeTryExpected(const Type& okType) -> Type
 {
     return Type::Result(okType, Type{"$any_err"});
+}
+
+[[nodiscard]]
+inline auto MakeTryOptionalExpected(const Type& payloadType) -> Type
+{
+    return Type::Result(payloadType, Type{"$try_opt"});
 }
 
 [[nodiscard]]

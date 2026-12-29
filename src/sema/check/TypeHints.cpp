@@ -477,8 +477,9 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         {
             return {};
         }
-        return inner && inner->m_Form == Type::Form::Result ? std::optional<Type>{*inner->m_Element}
-                                                            : std::optional<Type>{};
+        return inner && (inner->m_Form == Type::Form::Result || inner->m_Form == Type::Form::Optional)
+                   ? std::optional<Type>{*inner->m_Element}
+                   : std::optional<Type>{};
     }
     if (e->m_Kind == Expr::Kind::Initializer && e->m_Text == "$tuple")
     {

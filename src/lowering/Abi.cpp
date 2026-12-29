@@ -506,6 +506,7 @@ void Backend::BeginFunction(const Function& f)
         LocateAt(f.m_Span.m_Start);
     }
     m_ResultSlot = {};
+    m_CurrentReturnType = returned;
     m_CResult = callee.m_CAbi ? callee.m_CResult : CPass{};
     m_ResultIndirect = callee.m_CAbi ? m_CResult.m_Kind == CPass::Kind::Indirect : k_Result == Passing::Indirect;
     if (m_ResultIndirect)
