@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-AGNI = Path(os.environ.get("AGNI_BIN", ROOT / "build-release" / "agni.exe"))
+AGNI = Path(os.environ.get("AGNI_BIN", ROOT / "build-release" / ("agni.exe" if sys.platform == "win32" else "agni")))
 sys.path.insert(0, str(ROOT / "tests"))
 import borrow_shapes as shapes  # noqa: E402
 

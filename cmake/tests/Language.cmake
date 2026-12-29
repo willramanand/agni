@@ -91,6 +91,19 @@ add_test(NAME integration-test-infra COMMAND "${Python3_EXECUTABLE}" -I
 set_tests_properties(integration-test-infra PROPERTIES LABELS fast TIMEOUT 300
   ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")
 
+foreach(fr_suite IN ITEMS
+  fr933_pub_const_cache
+  fr929_seq51_parallel_surfaces
+  fr928_and_e0002
+  fr930_text_match_alternatives
+  fr931_optional_try)
+  string(REPLACE "_" "-" _fr_name "${fr_suite}")
+  add_test(NAME "${_fr_name}" COMMAND "${Python3_EXECUTABLE}" -I -m unittest
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${fr_suite}.py")
+  set_tests_properties("${_fr_name}" PROPERTIES LABELS fast TIMEOUT 180
+    ENVIRONMENT "AGNI_BIN=$<TARGET_FILE:agni>")
+endforeach()
+
 # Specialized CLI, payload, vendor, and package consumer tests.
 add_test(NAME file-request COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_file_request.py"
