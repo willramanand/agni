@@ -4051,6 +4051,7 @@ def _section_timings_detail() -> list[tuple[str, type[unittest.TestCase]]]:
         "warm_outcome",
     )
     ALLOWED_BUCKETS = STANDARD_BUCKETS + (
+        "build_fn_reuse_miss",
         "check_miss_reason",
         "fn_reuse_miss",
         "warm_ineligible_reason",
@@ -4093,7 +4094,7 @@ def _section_timings_detail() -> list[tuple[str, type[unittest.TestCase]]]:
         expr = expr.strip()
         if re.fullmatch(r'"[a-z0-9_]+"', expr):
             return True
-        if expr in ("warm.m_IneligibleReason", "warm.m_MissReason", "decision.m_Reason"):
+        if expr in ("warm.m_IneligibleReason", "warm.m_MissReason", "decision.m_Reason", "dec.m_Reason"):
             return True
         match = re.fullmatch(r'.+\?\s*"([a-z0-9_]+)"\s*:\s*"([a-z0-9_]+)"', expr, re.DOTALL)
         return bool(match)

@@ -291,7 +291,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::toml::value` (65 items, `stdlib/std/toml/value.agni`)
 - `std::toml::writer` (4 items, `stdlib/std/toml/writer.agni`)
 - `std::uuid` (44 items, `stdlib/std/uuid.agni`)
-- `std::verify` (27 items, `stdlib/std/verify.agni`)
+- `std::verify` (28 items, `stdlib/std/verify.agni`)
 - `std::xml` (43 items, `stdlib/std/xml.agni`)
 - `std::xml::document` (16 items, `stdlib/std/xml/document.agni`)
 - `std::xml::error` (12 items, `stdlib/std/xml/error.agni`)
@@ -8285,7 +8285,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ContractError` | struct | `pub struct ContractError` | Recoverable typed contract error returned by checked constructors. |
+| `ContractError:` | struct | `pub struct ContractError: fmt::Describe` | Recoverable typed contract error returned by checked constructors. |
+| `ContractError.description` | fn | `pub fn ContractError.description(): StringView` | Returns the human-readable description of the contract violation. |
 | `NonEmptyIdent` | struct | `pub struct NonEmptyIdent` | Non-empty ASCII identifier with private field enforcing validity at every construction site. |
 | `NonEmptyIdent::try_new` | fn | `pub fn NonEmptyIdent::try_new(text: StringView): NonEmptyIdent fails ContractError` | Validates and constructs a `NonEmptyIdent`, rejecting empty or non-identifier ASCII input. |
 | `NonEmptyIdent.view` | fn | `pub fn NonEmptyIdent.view(): StringView` | Returns the validated identifier as a `StringView`. |

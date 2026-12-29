@@ -2,6 +2,7 @@
 module std::verify;
 
 import std::collection::array_list::ArrayList;
+import std::fmt;
 import std::random::splitmix::SplitMix64;
 import std::string::String;
 import std::string::StringView;
@@ -9,9 +10,16 @@ import std::string::StringView;
 // --- I08.1 Lightweight checked-constructor contracts (ordinary Agni, zero grammar changes) ---
 
 /// Recoverable typed contract error returned by checked constructors.
-pub struct ContractError {
+pub struct ContractError: fmt::Describe {
+    /// Stable symbolic error code identifying the violated precondition.
     pub code: String;
+    /// Human-readable description of the contract failure.
     pub message: String;
+}
+
+/// Returns the human-readable description of the contract violation.
+pub fn ContractError.description(): StringView {
+    return self.message.view();
 }
 
 /// Non-empty ASCII identifier with private field enforcing validity at every construction site.
@@ -20,6 +28,7 @@ pub struct NonEmptyIdent {
 }
 
 /// Validates and constructs a `NonEmptyIdent`, rejecting empty or non-identifier ASCII input.
+/// @fails ContractError when `text` is empty, does not start with an ASCII letter or `_`, or contains non-identifier characters.
 pub fn NonEmptyIdent::try_new(text: StringView): NonEmptyIdent fails ContractError {
     let bytes = text.bytes();
     if (bytes.len() == 0) {
@@ -65,6 +74,7 @@ pub struct Port: Copy {
 }
 
 /// Validates and constructs a non-zero `Port`.
+/// @fails ContractError when `v` is `0`.
 pub fn Port::try_new(v: u16): Port fails ContractError {
     if (v == 0) {
         return err(
@@ -89,6 +99,7 @@ pub struct Subrange: Copy {
 }
 
 /// Validates and constructs a half-open `Subrange` within `[0, len]`.
+/// @fails ContractError when `start > end` or `end > len`.
 pub fn Subrange::try_new(start: usize, end: usize, len: usize): Subrange fails ContractError {
     if (start > end || end > len) {
         return err(
@@ -148,9 +159,13 @@ pub fn outcome_name(code: u8): StringView {
 
 /// Effective exploration bounds (default: 100k states, 1M transitions, depth 128).
 pub struct ExploreLimits: Copy {
+    /// Maximum distinct states explored before returning `VERIFY_INCOMPLETE`.
     pub max_states: usize;
+    /// Maximum transitions evaluated before returning `VERIFY_INCOMPLETE`.
     pub max_transitions: usize;
+    /// Maximum BFS depth explored from initial states.
     pub max_depth: usize;
+    /// When `true`, non-terminal states with no enabled actions report `VERIFY_DEADLOCK`.
     pub forbid_deadlock: bool;
 }
 
@@ -166,9 +181,13 @@ pub fn ExploreLimits::default(): ExploreLimits {
 
 /// Canonical fixed-width 32-byte (4 x u64) state key with injective full equality (collision-safe).
 pub struct StateKey: Copy {
+    /// First 64-bit word of the canonical state key.
     pub w0: u64;
+    /// Second 64-bit word of the canonical state key.
     pub w1: u64;
+    /// Third 64-bit word of the canonical state key.
     pub w2: u64;
+    /// Fourth 64-bit word of the canonical state key.
     pub w3: u64;
 }
 
@@ -196,21 +215,33 @@ fn state_key_hash(k: StateKey): u64 {
 
 /// Step outcome returned by a model's deterministic transition function.
 pub struct StepResult: Copy {
+    /// Whether the action was valid for the source state.
     pub valid: bool;
+    /// Resulting canonical state key after applying the action.
     pub next_state: StateKey;
+    /// Whether transition-level invariants held on this step.
     pub transition_ok: bool;
+    /// Whether state-level invariants held on `next_state`.
     pub invariant_ok: bool;
 }
 
 /// Summary and optional counterexample trace produced by `explore_bfs`.
 pub struct ExploreReport {
+    /// Final outcome discriminant (`VERIFY_*`).
     pub outcome: u8;
+    /// Total distinct reachable states visited.
     pub states_visited: usize;
+    /// Total transitions evaluated.
     pub transitions_checked: usize;
+    /// Deepest BFS layer reached during exploration.
     pub max_depth_reached: usize;
+    /// Whether any returned counterexample or deadlock trace is guaranteed shortest.
     pub shortest_trace_guaranteed: bool;
+    /// Reason string when `outcome` is `VERIFY_INCOMPLETE` or `VERIFY_INVALID_MODEL`.
     pub incomplete_reason: String;
+    /// Sequence of states along a counterexample or deadlock trace.
     pub trace_states: ArrayList<StateKey>;
+    /// Sequence of action IDs corresponding to edges in `trace_states`.
     pub trace_actions: ArrayList<u32>;
 }
 

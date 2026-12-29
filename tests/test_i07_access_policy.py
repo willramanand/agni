@@ -1,4 +1,4 @@
-"""End-to-end verification of I07 dependency access reporting, diffing, and warm-cache policy enforcement (Drills D06 & D11)."""
+"""End-to-end verification of I07 dependency access reporting, diffing, and warm-cache policy enforcement (Drills 6 & 11)."""
 
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ class AccessPolicyCliTests(unittest.TestCase):
         p_chk1 = _run_agni(proj, ["check"])
         self.assertEqual(p_chk1.returncode, 0, p_chk1.stdout + p_chk1.stderr)
 
-        # 3. Drill D06 & D11: Policy-only edit adding enforcing `agni-access.toml` denying `stdio`
+        # 3. Drills 6 & 11: Policy-only edit adding enforcing `agni-access.toml` denying `stdio`
         #    MUST reject warm cached `build`, `run`, AND `check` BEFORE returning cached success or launching binary!
         (proj / "agni-access.toml").write_text(
             'version = 1\nmode = "enforce"\ndefault = "deny"\nunknown = "deny"\n',
