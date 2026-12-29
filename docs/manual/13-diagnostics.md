@@ -716,6 +716,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `W0975` | lint `unexplained_empty_error_arm`. Empty err(_) match arm requires an explanatory comment | [2](02-toolchain.md) |
 | `W0976` | lint `public_excessive_parameters`. Public functions with more than six parameters should group related inputs into an options struct | [2](02-toolchain.md) |
 | `W0977` | lint `raw_integer_discriminant`. Use a typed enum instead of a raw integer for a public discriminant parameter | [2](02-toolchain.md) |
+| `W0978` | borrow analysis approached its work budget (>= 70%); split the function before further edits hit E0002 | 13 |
 | `W0700` | doc check: `pub` item without a `///` doc comment | 13 |
 | `E0700` | doc check: `W0700` in a `std` module (an error there) | 13 |
 | `W0701` | doc check: detached `///` block or a second block on an already documented field | 13 |

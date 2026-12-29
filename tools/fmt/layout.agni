@@ -795,8 +795,11 @@ fn type_atom(src: StringView, p: &mut Layout, outer_result: bool) {
         }
         return;
     }
+    let head = p.tok;
+    var qualified = false;
     identifier(src, p);
     while (p.failed == 0 && eat(src, p, "::")) {
+        qualified = true;
         identifier(src, p);
     }
     // Beta2026: associated and module-qualified types use `::`, not `.`.
@@ -816,7 +819,16 @@ fn type_atom(src: StringView, p: &mut Layout, outer_result: bool) {
         close_angle(src, p);
         return;
     }
-    if (at(src, p, "<")) {
+    // FR-928: mirror C++ Parser::ParseType (`k_PrimitiveCast`) so `x as i32 < y`
+    // does not try to parse `<` as type arguments on a primitive cast target.
+    let primitive_cast = p.in_cast && qualified == false &&
+        (is(src, head, "i8") || is(src, head, "i16") || is(src, head, "i32") ||
+            is(src, head, "i64") || is(src, head, "i128") || is(src, head, "u8") ||
+            is(src, head, "u16") || is(src, head, "u32") || is(src, head, "u64") ||
+            is(src, head, "u128") || is(src, head, "isize") || is(src, head, "usize") ||
+            is(src, head, "f32") || is(src, head, "f64") || is(src, head, "bool") ||
+            is(src, head, "char") || is(src, head, "void") || is(src, head, "never"));
+    if (at(src, p, "<") && primitive_cast == false) {
         type_arguments(src, p);
     }
 }
@@ -961,7 +973,8 @@ fn parse_type_scoped(src: StringView, p: &mut Layout, outer_result: bool) {
     }
     if (
         at(src, p, "?") || at(src, p, "??") || at(src, p, "[") ||
-            (at(src, p, "*") && p.in_cast == false) || at(src, p, "<")
+            (at(src, p, "*") && p.in_cast == false) ||
+            (at(src, p, "<") && p.in_cast == false)
     ) {
         fail(p); // repeated `?`, suffix after `?`, or generic type after the head
     }

@@ -432,6 +432,35 @@ void BorrowChecker::Forward(State start)
         std::optional<Keyed> keyed;
         keyed.emplace(CurrentRefRegions() ? &joinKeys : nullptr, k_At, block.m_LoopHead);
         std::optional<State> joined;
+        Span joinSpan{};
+        auto findBlockSpan = [&](uint32_t blockId) -> Span
+        {
+            for (const auto& step : graph.BlockSteps(blockId))
+            {
+                if (step.m_Stmt && step.m_Stmt->m_Span.m_End > step.m_Stmt->m_Span.m_Start)
+                {
+                    return step.m_Stmt->m_Span;
+                }
+                if (step.m_Arm && step.m_Arm->m_Span.m_End > step.m_Arm->m_Span.m_Start)
+                {
+                    return step.m_Arm->m_Span;
+                }
+            }
+            return {};
+        };
+        joinSpan = findBlockSpan(k_At);
+        if (joinSpan.m_End <= joinSpan.m_Start)
+        {
+            for (const uint32_t k_Succ : graph.BlockSuccessors(k_At))
+            {
+                joinSpan = findBlockSpan(k_Succ);
+                if (joinSpan.m_End > joinSpan.m_Start)
+                {
+                    break;
+                }
+            }
+        }
+        const uint64_t k_JoinBefore = BorrowWork();
         if (k_At == 0)
         {
             joined = std::move(initial);
@@ -469,10 +498,12 @@ void BorrowChecker::Forward(State start)
         keyed.reset();
         if (BorrowAborted())
         {
+            RecordStatementWork(joinSpan, k_JoinBefore);
             return;
         }
         if (!joined)
         {
+            RecordStatementWork(joinSpan, k_JoinBefore);
             continue;
         }
         if (share && !entry[k_At])
@@ -495,9 +526,11 @@ void BorrowChecker::Forward(State start)
             const SiteScope k_EdgeScope(Site::Edge);
             if (*entry[k_At] == *joined)
             {
+                RecordStatementWork(joinSpan, k_JoinBefore);
                 continue;
             }
         }
+        RecordStatementWork(joinSpan, k_JoinBefore);
         entry[k_At] = std::move(joined);
         ++m_ForwardRuns;
         const auto k_AtSuccs = graph.BlockSuccessors(k_At);
@@ -548,6 +581,8 @@ auto BorrowChecker::OraclePass(const State& start) -> std::vector<std::optional<
     const size_t k_Moves = facts ? facts->m_Moves.size() : 0;
     const size_t k_Uses = facts ? facts->m_Uses.size() : 0;
     const size_t k_Diagnostics = m_Source.m_Diagnostics.size();
+    const size_t k_Warnings = m_Source.m_Warnings.size();
+    auto savedStatementWork = m_StatementWork;
     const auto k_Counters = std::tuple(m_ForwardRuns, m_ForwardSteps, m_ForwardScans, m_PruneScans, m_EndLocals,
                                        m_Phase2Runs, m_Validations, m_ExitHits, m_ExitMisses, ReviveCount(), m_Scope);
     std::vector<std::optional<State>> entries;
@@ -615,8 +650,11 @@ auto BorrowChecker::OraclePass(const State& start) -> std::vector<std::optional<
     std::tie(m_ForwardRuns, m_ForwardSteps, m_ForwardScans, m_PruneScans, m_EndLocals, m_Phase2Runs, m_Validations,
              m_ExitHits, m_ExitMisses, ReviveCount(), m_Scope) = k_Counters;
     m_RegionChecks = true;
+    m_StatementWork = std::move(savedStatementWork);
     m_Source.m_Diagnostics.erase(m_Source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(k_Diagnostics),
                                  m_Source.m_Diagnostics.end());
+    m_Source.m_Warnings.erase(m_Source.m_Warnings.begin() + static_cast<std::ptrdiff_t>(k_Warnings),
+                              m_Source.m_Warnings.end());
     if (facts)
     {
         facts->m_Moves.erase(facts->m_Moves.begin() + static_cast<std::ptrdiff_t>(k_Moves), facts->m_Moves.end());
@@ -775,7 +813,13 @@ void BorrowChecker::Analyse()
         m_Function.m_ReplacementSpans.resize(m_Function.m_Parameters.size());
         m_Function.m_ReplacementCalls.clear();
     }
+    const uint64_t k_BeforeLiveness = BorrowWork();
     ComputeLiveness();
+    const uint64_t k_AfterLiveness = BorrowWork();
+    if (k_AfterLiveness > k_BeforeLiveness)
+    {
+        m_LivenessWork += k_AfterLiveness - k_BeforeLiveness;
+    }
     if (BorrowAborted())
     {
         return;

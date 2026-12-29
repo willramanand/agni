@@ -1,7 +1,9 @@
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "borrow/Engine.hpp"
 #include "borrow/LoanSet.hpp"
@@ -12,6 +14,60 @@
 
 namespace Agni::BorrowInternal
 {
+void BorrowChecker::AttachBudgetNotes(Diagnostic& diag, uint64_t budget) const
+{
+    struct HotSpot
+    {
+        Span m_Span;
+        uint64_t m_Units;
+    };
+    std::vector<HotSpot> spots;
+    spots.reserve(m_StatementWork.size());
+    for (const auto& [k_Key, k_Units] : m_StatementWork)
+    {
+        if (k_Units == 0)
+        {
+            continue;
+        }
+        const Span k_Span{static_cast<size_t>(k_Key >> 32u), static_cast<size_t>(k_Key & 0xFFFFFFFFu)};
+        if (k_Span.m_End <= k_Span.m_Start || k_Span.m_End > m_Source.m_Text.size())
+        {
+            continue;
+        }
+        spots.push_back({k_Span, k_Units});
+    }
+    std::sort(spots.begin(), spots.end(),
+              [](const HotSpot& a, const HotSpot& b)
+              {
+                  if (a.m_Units != b.m_Units)
+                  {
+                      return a.m_Units > b.m_Units;
+                  }
+                  if (a.m_Span.m_Start != b.m_Span.m_Start)
+                  {
+                      return a.m_Span.m_Start < b.m_Span.m_Start;
+                  }
+                  return a.m_Span.m_End < b.m_Span.m_End;
+              });
+    const size_t k_TopCount = std::min<size_t>(spots.size(), 3);
+    for (size_t i = 0; i < k_TopCount; ++i)
+    {
+        const uint64_t k_Pct = budget > 0 ? std::min<uint64_t>(100, (spots[i].m_Units * 100) / budget) : 0;
+        diag.m_Related.push_back(
+            {m_Source.Locate(spots[i].m_Span),
+             "costliest borrow-check statement #" + std::to_string(i + 1) + ": " +
+                 std::to_string(spots[i].m_Units) + " units (" + std::to_string(k_Pct) + "% of budget)"});
+    }
+    const auto& sites = SiteUnits();
+    std::string breakdown = "borrow-check work breakdown: liveness=" + std::to_string(m_LivenessWork) +
+                            ", other=" + std::to_string(sites[static_cast<size_t>(Site::Other)]) +
+                            ", version=" + std::to_string(sites[static_cast<size_t>(Site::Version)]) +
+                            ", edge=" + std::to_string(sites[static_cast<size_t>(Site::Edge)]) +
+                            ", interval=" + std::to_string(sites[static_cast<size_t>(Site::Interval)]) +
+                            ", region=" + std::to_string(sites[static_cast<size_t>(Site::Region)]);
+    diag.m_Related.push_back({m_Source.Locate(m_Function.m_Span), std::move(breakdown)});
+}
+
 void BorrowChecker::Run(bool checkCancellation, uint64_t* runCounter)
 {
     // Include dense reruns, cancellation checks and default-on instance checks.
@@ -20,6 +76,8 @@ void BorrowChecker::Run(bool checkCancellation, uint64_t* runCounter)
         ++*runCounter;
     }
     m_Cancellation = checkCancellation;
+    m_StatementWork.clear();
+    m_LivenessWork = 0;
     BorrowWork() = m_Spent;
     SiteUnits() = {};
     SiteUnits()[static_cast<size_t>(Site::Other)] = m_Spent; // split sums to `units`
@@ -96,16 +154,36 @@ void BorrowChecker::Run(bool checkCancellation, uint64_t* runCounter)
     if (BorrowAbort() == BorrowAbort::WorkBudget)
     {
         BorrowAbort() = BorrowAbort::None;
-        FailBorrow(m_Source, "E0002",
-                   "borrow analysis of '" + m_Function.m_Name + "' exceeds its work budget (" +
-                       std::to_string(BorrowWork()) + " > " + std::to_string(k_Budget) + " for " +
-                       std::to_string(k_Bytes) + " source bytes); split the function or pass --borrow-work-scale 0",
-                   m_Function.m_Span);
+        Diagnostic diag{"E0002",
+                        "borrow analysis of '" + m_Function.m_Name + "' exceeds its work budget (" +
+                            std::to_string(BorrowWork()) + " > " + std::to_string(k_Budget) + " for " +
+                            std::to_string(k_Bytes) +
+                            " source bytes); split the function or pass --borrow-work-scale 0",
+                        m_Function.m_Span, m_Source.Locate(m_Function.m_Span)};
+        AttachBudgetNotes(diag, k_Budget);
+        FailBorrow(m_Source, std::move(diag));
         return;
     }
     if (BorrowAborted())
     {
         return;
+    }
+    // SEQ 54: warn at >= 70% of the borrow work budget before a small edit trips E0002.
+    if (k_Budget != UINT64_MAX && !m_Cancellation && !m_OracleSink)
+    {
+        const uint64_t k_WarnThreshold = (k_Budget / 10) * 7;
+        if (BorrowWork() >= k_WarnThreshold)
+        {
+            const uint64_t k_Pct = std::min<uint64_t>(100, (BorrowWork() * 100) / k_Budget);
+            Diagnostic warn{"W0978",
+                            "borrow analysis of '" + m_Function.m_Name + "' used " + std::to_string(k_Pct) +
+                                "% of its work budget (" + std::to_string(BorrowWork()) + " / " +
+                                std::to_string(k_Budget) + " for " + std::to_string(k_Bytes) +
+                                " source bytes); split the function before it hits E0002",
+                            m_Function.m_Span, m_Source.Locate(m_Function.m_Span)};
+            AttachBudgetNotes(warn, k_Budget);
+            m_Source.m_Warnings.push_back(std::move(warn));
+        }
     }
     // Only reached when analyse() returned with no abort, so the fault hits
     // exactly the bodies analyse() raised nothing on; a rejected body keeps its

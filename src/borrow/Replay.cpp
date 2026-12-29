@@ -61,6 +61,7 @@ auto TryCheckBody(Source& source, Function& function, Program& program, const Ag
     const TypeFlagsScope k_FlagsScope(program);
     const Agni::Borrow::Engine k_Engine = policy.m_Engine;
     const size_t k_First = source.m_Diagnostics.size();
+    const size_t k_FirstWarn = source.m_Warnings.size();
     // The facts sink's sizes before the body, so a replay can drop the sparse
     // run's facts.
     struct FactsMark
@@ -103,6 +104,8 @@ auto TryCheckBody(Source& source, Function& function, Program& program, const Ag
         // one budget).
         source.m_Diagnostics.erase(source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(k_First),
                                    source.m_Diagnostics.end());
+        source.m_Warnings.erase(source.m_Warnings.begin() + static_cast<std::ptrdiff_t>(k_FirstWarn),
+                                source.m_Warnings.end());
         k_Mark.Cut();
     }
     BorrowAbort() = BorrowAbort::None;
@@ -132,6 +135,8 @@ auto TryCheckBody(Source& source, Function& function, Program& program, const Ag
         // still bounded. The log keeps both runs' units.
         source.m_Diagnostics.erase(source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(k_First),
                                    source.m_Diagnostics.end());
+        source.m_Warnings.erase(source.m_Warnings.begin() + static_cast<std::ptrdiff_t>(k_FirstWarn),
+                                source.m_Warnings.end());
         k_Mark.Cut();
         replay.m_AddressedMiss = true;
         // The sparse partial joins the meter on every exit, a rerun that rejects
@@ -157,6 +162,8 @@ auto TryCheckBody(Source& source, Function& function, Program& program, const Ag
     const auto k_Offset = static_cast<std::ptrdiff_t>(k_First);
     std::vector<Diagnostic> sparse(source.m_Diagnostics.begin() + k_Offset, source.m_Diagnostics.end());
     source.m_Diagnostics.erase(source.m_Diagnostics.begin() + k_Offset, source.m_Diagnostics.end());
+    source.m_Warnings.erase(source.m_Warnings.begin() + static_cast<std::ptrdiff_t>(k_FirstWarn),
+                            source.m_Warnings.end());
     k_Mark.Cut();
     replay.m_SparseFirst = sparse.front();
     replay.m_SparseUnits = BorrowWork();

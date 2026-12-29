@@ -216,6 +216,23 @@ class BorrowChecker
     uint64_t m_SharedJoins = 0; // sp6i (D422): head joins keyed by an owner head
     uint64_t m_OracleRuns = 0;  // D410 oracle passes run (forward-work line: tests see it ran)
     size_t m_EndLocals = 0;     // most locals still in a state when the body ends or returns
+    // SEQ 54: per-statement/join work attribution for E0002 hot-spot notes and W0978 70% budget warnings.
+    std::unordered_map<uint64_t, uint64_t> m_StatementWork;
+    uint64_t m_LivenessWork = 0;
+    void RecordStatementWork(Span span, uint64_t before)
+    {
+        const uint64_t k_Now = BorrowWork();
+        if (k_Now <= before || span.m_End <= span.m_Start)
+        {
+            return;
+        }
+        const uint64_t k_Key = (static_cast<uint64_t>(static_cast<uint32_t>(span.m_Start)) << 32u) |
+                               static_cast<uint32_t>(span.m_End);
+        auto& slot = m_StatementWork[k_Key];
+        const uint64_t k_Delta = k_Now - before;
+        slot = k_Delta > UINT64_MAX - slot ? UINT64_MAX : slot + k_Delta;
+    }
+    void AttachBudgetNotes(Diagnostic& diag, uint64_t budget) const;
     int m_Scope = 0;
     // FR-646: loop-exit states captured during a `Simple` step for `Step::Kind::LoopExit` edges.
     std::vector<std::pair<const Stmt*, State>> m_PendingLoopExits;

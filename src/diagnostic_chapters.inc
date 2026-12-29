@@ -582,6 +582,9 @@ static constexpr DiagnosticChapter links_W0976[] = {
 static constexpr DiagnosticChapter links_W0977[] = {
     {"02-toolchain.md", "The toolchain", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0978[] = {
+    {"13-diagnostics.md", "Reading diagnostics", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0700[] = {
     {"13-diagnostics.md", "Reading diagnostics", "Doc checks", "doc-checks"},
     {nullptr, nullptr, nullptr, nullptr}};

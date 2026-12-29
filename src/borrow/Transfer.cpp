@@ -654,6 +654,23 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
         }
         k_StartStep(index);
         m_Scope = step.m_Level;
+        const Span k_StepSpan = step.m_Stmt ? step.m_Stmt->m_Span : (step.m_Arm ? step.m_Arm->m_Span : Span{});
+        struct StepWorkGuard
+        {
+            BorrowChecker& m_Self;
+            Span m_Span;
+            uint64_t m_Before;
+            StepWorkGuard(BorrowChecker& self, Span span, uint64_t before)
+                : m_Self(self), m_Span(span), m_Before(before)
+            {
+            }
+            StepWorkGuard(const StepWorkGuard&) = delete;
+            auto operator=(const StepWorkGuard&) -> StepWorkGuard& = delete;
+            ~StepWorkGuard()
+            {
+                m_Self.RecordStatementWork(m_Span, m_Before);
+            }
+        } const k_StepWork{*this, k_StepSpan, BorrowWork()};
         switch (step.m_Kind)
         {
         case Step::Kind::Enter:
