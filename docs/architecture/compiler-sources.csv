@@ -1377,7 +1377,7 @@ src/cache/FnReusePlan.cpp,src/cache/FnReusePlan.cpp,cache,src/cache/FnReusePlan.
 src/cache/FnSummary.hpp,src/cache/FnSummary.hpp,cache,src/cache/FnSummary.hpp,7,all,,canonical MAC-authenticated per-function summary codec
 src/cache/FnSummary.cpp,src/cache/FnSummary.cpp,cache,src/cache/FnSummary.cpp,7,all,agni_frontend,canonical MAC-authenticated per-function summary codec
 src/cache/BuildDemand.hpp,src/cache/BuildDemand.hpp,cache,src/cache/BuildDemand.hpp,7,all,,MAC-authenticated build demand record and O0 leaf reuse planner
-src/cache/BuildDemand.cpp,src/cache/BuildDemand.cpp,cache,src/cache/BuildDemand.cpp,7,all,agni_partition,MAC-authenticated build demand record and O0 leaf reuse planner
+src/cache/BuildDemand.cpp,src/cache/BuildDemand.cpp,cache,src/cache/BuildDemand.cpp,7,all,agni_codegen,MAC-authenticated build demand record and O0 leaf reuse planner
 src/driver/CheckCache.hpp,src/driver/CheckCache.hpp,driver,src/driver/CheckCache.hpp,7,all,,incremental exact-success check cache probe and publication
 src/driver/CheckCache.cpp,src/driver/CheckCache.cpp,driver,src/driver/CheckCache.cpp,7,all,agni_compiler,incremental exact-success check cache probe and publication
 src/partition/SpecializationStats.hpp,src/partition/SpecializationStats.hpp,partition,src/partition/SpecializationStats.hpp,7,all,,specialization telemetry and fan-out counters
