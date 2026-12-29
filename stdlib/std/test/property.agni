@@ -16,13 +16,21 @@ const MAX_ENCODED_BYTES: usize = 65536;
 
 /// Configuration for property generation, shrinking, and replay.
 pub struct Config {
+    /// Target number of valid (non-discarded) cases to run.
     pub cases: u64;
+    /// Maximum generated value/collection size parameter.
     pub max_size: usize;
+    /// Maximum discarded precondition cases before reporting exhaustion.
     pub max_discards: u64;
+    /// Base deterministic seed for deriving per-case streams.
     pub seed: u64;
+    /// Maximum candidate evaluations allowed during shrinking.
     pub max_shrink_attempts: u64;
+    /// When `true`, skips shrinking after finding a failing case.
     pub no_shrink: bool;
+    /// Optional path to an existing `agni-replay/1` file to replay instead of generating.
     pub replay_path: String;
+    /// Output directory for persisting generated replay artifacts on failure.
     pub replay_dir: String;
 }
 
@@ -178,7 +186,9 @@ pub const OUTCOME_FAIL: u8 = 2;
 
 /// Result returned by a property predicate (`OUTCOME_PASS`, `OUTCOME_REJECT`, or `OUTCOME_FAIL`).
 pub struct Outcome {
+    /// Outcome discriminant (`OUTCOME_PASS`, `OUTCOME_REJECT`, or `OUTCOME_FAIL`).
     pub kind: u8;
+    /// Violated invariant name when `kind == OUTCOME_FAIL`.
     pub invariant: String;
 }
 
@@ -402,7 +412,7 @@ pub mut fn CaseRng.gen_i64_list(size: usize, max_len: usize): ArrayList<i64> {
     return out;
 }
 
-fn hex_nibble(n: u8): u8 {
+fn prop_hex_digit(n: u8): u8 {
     if (n < 10) {
         return 48 + n;
     }
@@ -427,8 +437,8 @@ pub fn encode_bytes_hex(data: Slice<u8>): String {
     var buf = ArrayList<u8>::new();
     for (i in 0..data.len()) {
         let b = data[i];
-        buf.push(hex_nibble((b >> 4) & 0x0f));
-        buf.push(hex_nibble(b & 0x0f));
+        buf.push(prop_hex_digit((b >> 4) & 0x0f));
+        buf.push(prop_hex_digit(b & 0x0f));
     }
     return match String::from_utf8(move buf) {
         ok(s) => s,
@@ -697,21 +707,37 @@ fn sanitize_filename(s: StringView): String {
 
 /// Complete report from running a property test or replay.
 pub struct PropertyReport {
+    /// Whether all evaluated cases satisfied the property.
     pub passed: bool;
+    /// Whether the failing case did not reproduce deterministically on re-check.
     pub flaky: bool;
+    /// Whether `max_discards` was hit before reaching `cases`.
     pub exhausted: bool;
+    /// Number of valid non-discarded cases evaluated.
     pub valid_cases: u64;
+    /// Number of cases rejected by preconditions.
     pub discarded_cases: u64;
+    /// Case ordinal of the first failing input.
     pub failing_ordinal: u64;
+    /// Seed used for the property run.
     pub seed: u64;
+    /// Name of the violated invariant when `passed == false`.
     pub invariant: String;
+    /// Encoded payload of the initial failing input before shrinking.
     pub original_encoded: String;
+    /// Encoded payload of the minimized counterexample after shrinking.
     pub minimized_encoded: String;
+    /// Size metric of the original failing input.
     pub original_size: usize;
+    /// Size metric of the minimized counterexample.
     pub minimized_size: usize;
+    /// Number of shrink candidates evaluated.
     pub shrink_attempts: u64;
+    /// Whether shrinking reached a local minimum within `max_shrink_attempts`.
     pub shrink_finished: bool;
+    /// Path to the persisted `agni-replay/1` file if written.
     pub replay_file: String;
+    /// Status string recorded when running in replay mode.
     pub replay_status: String;
 }
 

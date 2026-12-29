@@ -1,4 +1,4 @@
-"""End-to-end verification of I09 public demonstrations and Drill D12 export validation."""
+"""End-to-end verification of I09 public demonstrations and Drill 12 export validation."""
 
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ class PublicDemosAndExportTests(unittest.TestCase):
                 places=12,
             )
 
-        # Drill D12: inject private-path canary into a copy and verify export_public_bundle refuses & preserves prior dst!
+        # Drill 12: inject private-path canary into a copy and verify export_public_bundle refuses & preserves prior dst!
         src_copy = self.tmp / "poison_src"
         shutil.copytree(PUBLIC_ROOT / "data" / "runs" / "2026-12-28-aa-flat25-build", src_copy)
         m_path = src_copy / "manifest.json"

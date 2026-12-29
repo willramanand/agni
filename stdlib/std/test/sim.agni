@@ -45,19 +45,29 @@ pub const PHASE_AFTER: u8 = 1;
 
 /// Normalized event record for deterministic trace comparison and divergence detection.
 pub struct TraceEvent {
+    /// Zero-based sequence index of this trace event.
     pub step: u64;
+    /// Virtual monotonic timestamp in nanoseconds when recorded.
     pub virtual_time: u64;
+    /// Subsystem name (`"storage"`, etc.).
     pub service: String;
+    /// Target resource name or `"*"`.
     pub resource: String;
+    /// Operation name (`"write"`, `"fsync"`, `"rename"`, `"crash"`, etc.).
     pub operation: String;
+    /// Outcome classification label (`"ok"`, `"short_write"`, `"crashed"`, etc.).
     pub result_class: String;
+    /// Index of the matched fault rule, or `-1` if no fault applied.
     pub fault_rule: i64;
 }
 
 /// Bounded deterministic simulation trace.
 pub struct SimTrace {
+    /// Whether event recording is active.
     pub enabled: bool;
+    /// Maximum number of events retained in `events`.
     pub max_events: usize;
+    /// Recorded trace events in chronological order.
     pub events: ArrayList<TraceEvent>;
 }
 
@@ -125,16 +135,27 @@ pub fn first_trace_divergence(expected: &SimTrace, actual: &SimTrace): i64 {
 
 /// Fault directive corresponding to `agni-sim-rule/1`.
 pub struct FaultRule {
+    /// Service name matched by this rule.
     pub service: String;
+    /// Resource name or `"*"` wildcard matched by this rule.
     pub resource: String;
+    /// Operation name matched by this rule.
     pub operation: String;
+    /// One-based matching occurrence on which the fault fires.
     pub occurrence: u64; // 1-based after filtering
+    /// Injection phase (`PHASE_BEFORE` or `PHASE_AFTER`).
     pub phase: u8; // PHASE_BEFORE or PHASE_AFTER
+    /// Fault action (`FAULT_ERROR`, `FAULT_SHORT_WRITE`, or `FAULT_CRASH`).
     pub action: u8; // FAULT_ERROR, FAULT_SHORT_WRITE, FAULT_CRASH
+    /// Byte cap applied when `action == FAULT_SHORT_WRITE`.
     pub max_bytes: usize;
+    /// When `true`, fires at most once.
     pub repeat_once: bool;
+    /// When `true`, `all_required_triggered` fails if this rule never fires.
     pub required: bool;
+    /// Total matching invocations observed so far.
     pub matched_count: u64;
+    /// Number of times this rule has injected its fault.
     pub consumed_count: u64;
 }
 
@@ -167,13 +188,17 @@ pub fn FaultRule::make(
 
 /// Matched fault rule result returned by `FaultPlan.check`.
 pub struct FaultHit: Copy {
+    /// Action to perform (`FAULT_NONE` when no rule matched).
     pub action: u8;
+    /// Maximum bytes allowed for `FAULT_SHORT_WRITE`.
     pub max_bytes: usize;
+    /// Index of the triggered rule in `FaultPlan.rules`, or `-1`.
     pub rule_index: i64;
 }
 
 /// Ordered deterministic fault plan with occurrence counting and required-rule verification.
 pub struct FaultPlan {
+    /// Registered fault rules evaluated in insertion order.
     pub rules: ArrayList<FaultRule>;
 }
 
@@ -255,18 +280,27 @@ pub fn FaultPlan.all_required_triggered(): bool {
 
 /// Scheduled virtual timer entry tracked by `TimeDriver`.
 pub struct TimerEntry: Copy {
+    /// Unique logical timer ID.
     pub id: u64;
+    /// Virtual monotonic deadline in nanoseconds.
     pub deadline: u64;
+    /// Tie-breaking sequence number assigned at schedule time.
     pub seq: u64;
+    /// Caller-supplied tag returned when the timer fires.
     pub tag: u64;
+    /// Whether the timer is still pending.
     pub active: bool;
 }
 
 /// Deterministic virtual clock + timer driver (monotonic ticks unaffected by wall jumps).
 pub struct TimeDriver {
+    /// Current virtual monotonic time in nanoseconds.
     pub monotonic_ns: u64;
+    /// Signed offset applied to simulated wall-clock reads.
     pub wall_offset_ns: i64;
+    /// Next logical sequence/ID counter.
     pub next_seq: u64;
+    /// Registered timer entries.
     pub timers: ArrayList<TimerEntry>;
 }
 
@@ -393,32 +427,47 @@ pub mut fn TimeDriver.drain_ready(): ArrayList<u64> {
 
 /// Simulated file entry holding separate volatile and durable bytes and existence flags.
 pub struct StorageEntry {
+    /// Logical file name within the simulated directory.
     pub name: String;
+    /// Uncommitted in-memory file bytes visible before a crash.
     pub volatile_data: ArrayList<u8>;
+    /// Persisted file bytes restored after a crash and reboot.
     pub durable_data: ArrayList<u8>;
+    /// Whether the file exists in the volatile view.
     pub volatile_exists: bool;
+    /// Whether the file entry is durably persisted.
     pub durable_exists: bool;
 }
 
 /// Simulated open file handle tracked across crashes.
 pub struct OpenHandle: Copy {
+    /// Unique logical handle ID.
     pub id: u64;
+    /// Whether the handle is currently open and valid.
     pub valid: bool;
 }
 
 /// Result of a simulated storage write operation.
 pub struct StorageWriteResult: Copy {
+    /// Whether the full write completed without fault or crash.
     pub ok: bool;
+    /// Number of bytes written to volatile storage before completion or short-write fault.
     pub bytes_written: usize;
+    /// Whether a crash fault triggered during the write.
     pub crashed: bool;
 }
 
 /// Deterministic volatile/durable storage model with explicit fsync, dir_sync, rename_replace, and crash().
 pub struct StorageModel {
+    /// Durability profile (`DURABILITY_STRICT_SYNC` or `DURABILITY_BUFFERED_DIR`).
     pub profile: u8;
+    /// Stored file entries tracked by name.
     pub entries: ArrayList<StorageEntry>;
+    /// Open and closed simulated file handles.
     pub handles: ArrayList<OpenHandle>;
+    /// Next logical handle ID to assign.
     pub next_handle_id: u64;
+    /// Whether the node is currently in a crashed state awaiting `reboot`.
     pub crashed: bool;
 }
 
@@ -731,19 +780,29 @@ pub fn StorageModel.read_file(name: StringView): ArrayList<u8>? {
 
 /// Cooperative simulated task state entry.
 pub struct TaskRecord: Copy {
+    /// Unique logical task ID.
     pub id: u64;
+    /// Current lifecycle state (`TASK_READY`, `TASK_WAITING`, `TASK_CANCELLED`, or `TASK_DONE`).
     pub state: u8;
+    /// Opaque wait reason tag while parked.
     pub wait_reason: u64;
+    /// Number of times this task has been woken.
     pub wake_count: u64;
 }
 
 /// Cooperative deterministic task driver with logical IDs, seeded pick, deadlock detection, and caps.
 pub struct TaskDriver {
+    /// Registered cooperative tasks.
     pub tasks: ArrayList<TaskRecord>;
+    /// Next logical task ID to allocate.
     pub next_id: u64;
+    /// Deterministic PRNG used when `seeded_choice` is enabled.
     pub rng: SplitMix64;
+    /// Number of scheduling steps executed so far.
     pub steps: u64;
+    /// Maximum scheduling steps permitted before `SIM_OUTCOME_STEP_LIMIT`.
     pub max_steps: u64;
+    /// When `true`, chooses ready tasks via `rng`; otherwise picks smallest ready ID.
     pub seeded_choice: bool;
 }
 
