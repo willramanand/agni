@@ -107,8 +107,9 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
     const auto k_Text = lines.str();
     const auto k_Borrow = k_Text.find("\nprogress: borrow 2/2 ");
     return stopped == reject && counters.m_User.m_BodiesChecked == 1 && counters.m_Standard.m_BodiesChecked == 1 &&
-           counters.m_User.m_BorrowRuns == 1 && counters.m_Standard.m_BorrowRuns == 1 && stages.size() == 10 &&
-           stages.contains("resolve_and_typecheck.bodies") && k_Text.starts_with("progress: check 2/2 ") &&
+           counters.m_User.m_BorrowRuns == 1 && counters.m_Standard.m_BorrowRuns == 1 && stages.size() == 12 &&
+           stages.contains("resolve_and_typecheck.bodies") && stages.contains("resolve_and_typecheck.surfaces") &&
+           stages.contains("resolve_and_typecheck.diagnostics") && k_Text.starts_with("progress: check 2/2 ") &&
            k_Borrow != std::string::npos && k_Text.find('\n', k_Borrow + 1) == k_Text.size() - 1 &&
            !Agni::Progress::Enabled() && !Agni::Progress::g_State.m_Item && !Agni::Progress::g_State.m_Phase;
 }

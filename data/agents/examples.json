@@ -717,7 +717,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "4638e0ea738a78569bb24b0e07ab3c12f744550988d6c3f7702dd0df7cace515",
-      "source_anchor": "docs/manual/09-errors.md:147",
+      "source_anchor": "docs/manual/09-errors.md:150",
       "symbol_ids": [
         "errors::inspect::Failure",
         "errors::inspect::read"
@@ -746,7 +746,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "2675b61dea8417de55cacadea3b72da7b38f4243db8075d764d13f474382bc46",
-      "source_anchor": "docs/manual/09-errors.md:243",
+      "source_anchor": "docs/manual/09-errors.md:246",
       "symbol_ids": [
         "errors::wrapping::IoError",
         "errors::wrapping::ParseError",
@@ -1232,7 +1232,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "5a2a246d4f9fa142a1411182aa700728d5063e8b7cab6168fca1a9f04facd150",
-      "source_anchor": "docs/manual/09-errors.md:299",
+      "source_anchor": "docs/manual/09-errors.md:302",
       "symbol_ids": [
         "errors::wrap_twice::IoError",
         "errors::wrap_twice::LoadError"
@@ -1540,7 +1540,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "c6c563e61b835afb7cb44b5767f46a19e4dc15603d25355393d8819a2a854481",
-      "source_anchor": "docs/manual/09-errors.md:183",
+      "source_anchor": "docs/manual/09-errors.md:186",
       "symbol_ids": [
         "errors::try_outside::ReadError",
         "errors::try_outside::read_value"
@@ -1568,7 +1568,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "b3109c9ed06086a82694d33e3aa23837f5de1d379e4bc8abd768ddee6f6cc734",
-      "source_anchor": "docs/manual/09-errors.md:83",
+      "source_anchor": "docs/manual/09-errors.md:86",
       "symbol_ids": [
         "errors::unhandled::ReadError",
         "errors::unhandled::read_value"

@@ -272,7 +272,8 @@ fn main(): i32 {
                 )
                 rb = run_agni(["build", "--release"], cwd=root)
                 self.assertEqual(rb.returncode, 0, rb.stderr + rb.stdout)
-                exes = list((root / ".agni").rglob("fr930_inc.exe"))
+                exe_name = "fr930_inc.exe" if sys.platform == "win32" else "fr930_inc"
+                exes = [p for p in (root / ".agni").rglob(exe_name) if p.is_file()]
                 self.assertTrue(exes, f"missing built exe under {root / '.agni'}")
                 rr = subprocess.run([str(exes[0])], cwd=root, capture_output=True, text=True, check=False)
                 return rr.returncode
