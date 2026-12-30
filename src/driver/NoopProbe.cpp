@@ -136,7 +136,7 @@ auto ReuseOutput(FileSession& session, const NoopRequest& request, const NoopHit
     {
         if (!fileRequest.m_Runner.empty() && request.m_Target != nullptr)
         {
-            const auto k_Doctor = Cli::InspectTarget(*request.m_Target, fileRequest.m_TargetSdk, false);
+            const auto k_Doctor = Cli::InspectTarget(*request.m_Target, fileRequest.m_TargetSdk, false, false);
             const Fs::path k_Sysroot =
                 k_Doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
             const auto k_Exec = Cli::ResolveExecutionPlan(*request.m_Target, fileRequest.m_Runner, k_Sysroot);

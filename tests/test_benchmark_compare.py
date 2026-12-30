@@ -205,6 +205,19 @@ class BenchmarkCompareTests(unittest.TestCase):
             self.assertEqual(len(rows), 6)
             self.assertEqual({r["budget_id"] for r in rows}, {"B01", "B14"})
 
+    def test_12_absolute_allowance_applies_larger_of_percent_or_abs(self) -> None:
+        # B07: max(10%, 15ms). On 20ms baseline, +11ms is 1.55x (>1.10) but within +15ms (1.75x).
+        base = _record(benchmarks={"B07": {"samples": [20.0] * 10, "unit": "ms", "budget_id": "B07"}})
+        cand_ok = _record(benchmarks={"B07": {"samples": [31.0] * 10, "unit": "ms", "budget_id": "B07"}})
+        rep_ok = bc.compare_records(base, cand_ok, resamples=1000, seed=11)
+        self.assertEqual(rep_ok["overall_verdict"], "pass")
+        self.assertAlmostEqual(rep_ok["results"][0]["effective_upper_bound"], 1.75, places=6)
+        self.assertAlmostEqual(rep_ok["results"][0]["median_delta"], 11.0, places=6)
+
+        cand_bad = _record(benchmarks={"B07": {"samples": [37.0] * 10, "unit": "ms", "budget_id": "B07"}})
+        rep_bad = bc.compare_records(base, cand_bad, resamples=1000, seed=11)
+        self.assertEqual(rep_bad["overall_verdict"], "fail")
+
 
 if __name__ == "__main__":
     unittest.main()

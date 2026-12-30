@@ -242,16 +242,23 @@ def compare_records(
         budget_id = c_budget or b_budget or (bench_id if bench_id in rules else None)
         rule = rules.get(budget_id) if budget_id else None
         upper_bound = float(rule["upper_bound"]) if rule else 1.05
+        abs_allowance = float(rule.get("abs_allowance", 0.0)) if rule else 0.0
         lower_bound = float(rule["lower_bound"]) if rule else 0.95
         budget_name = rule["name"] if rule else bench_id
         unit = c_unit or b_unit or (rule["unit"] if rule else "ms")
+
+        baseline_median = float(statistics.median(b_samples))
+        candidate_median = float(statistics.median(c_samples))
+        effective_upper_bound = upper_bound
+        if abs_allowance > 0.0 and baseline_median > 0.0:
+            effective_upper_bound = max(upper_bound, (baseline_median + abs_allowance) / baseline_median)
 
         ratios = paired_slowdown_ratios(b_samples, c_samples, label=bench_id)
         median_ratio = float(statistics.median(ratios))
         p95_ratio = nearest_rank_p95(ratios)
         ci_low, ci_high = bootstrap_median_ci95(ratios, resamples=resamples, seed=seed + offset)
         verdict, improvement, reason = adjudicate_bounds(
-            ci_low, ci_high, upper_bound=upper_bound, lower_bound=lower_bound
+            ci_low, ci_high, upper_bound=effective_upper_bound, lower_bound=lower_bound
         )
 
         results.append({
@@ -260,8 +267,9 @@ def compare_records(
             "budget_name": budget_name,
             "unit": unit,
             "n_pairs": len(ratios),
-            "baseline_median": float(statistics.median(b_samples)),
-            "candidate_median": float(statistics.median(c_samples)),
+            "baseline_median": baseline_median,
+            "candidate_median": candidate_median,
+            "median_delta": candidate_median - baseline_median,
             "baseline_p95": nearest_rank_p95(b_samples),
             "candidate_p95": nearest_rank_p95(c_samples),
             "paired_slowdown_median": median_ratio,
@@ -271,6 +279,8 @@ def compare_records(
             "resamples": resamples,
             "seed": seed + offset,
             "upper_bound": upper_bound,
+            "abs_allowance": abs_allowance,
+            "effective_upper_bound": effective_upper_bound,
             "lower_bound": lower_bound,
             "improvement_detected": improvement,
             "verdict": verdict,

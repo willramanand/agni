@@ -143,16 +143,25 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
         report.m_Command == "build" || report.m_Command == "run" || report.m_Command == "test" || k_BenchCmd || k_Fuzz;
     const bool k_NeedsExec =
         report.m_Command == "run" || (report.m_Command == "test" && !options.m_Test.m_NoRun) || k_BenchCmd || k_Fuzz;
+    std::optional<TargetDoctorReport> cachedDoctor;
+    auto const k_GetDoctor = [&]() -> const TargetDoctorReport&
+    {
+        if (!cachedDoctor)
+        {
+            cachedDoctor = InspectTarget(*selected, options.m_Build.m_TargetSdk, false, false);
+        }
+        return *cachedDoctor;
+    };
     if (!options.m_Build.m_TargetSdk.empty())
     {
-        const auto k_Doctor = InspectTarget(*selected, options.m_Build.m_TargetSdk, false);
-        const bool k_CapOk =
-            !k_NeedsLink ? (k_Doctor.m_Provider == TargetProvider::ExternalSdk)
-                         : (k_Doctor.m_Link.m_Executable || k_Doctor.m_Link.m_Static || k_Doctor.m_Link.m_Shared);
-        if (k_Doctor.m_Provider != TargetProvider::ExternalSdk || !k_CapOk)
+        const auto& doctor = k_GetDoctor();
+        const bool k_CapOk = !k_NeedsLink
+                                 ? (doctor.m_Provider == TargetProvider::ExternalSdk)
+                                 : (doctor.m_Link.m_Executable || doctor.m_Link.m_Static || doctor.m_Link.m_Shared);
+        if (doctor.m_Provider != TargetProvider::ExternalSdk || !k_CapOk)
         {
-            const std::string k_Reason = k_Doctor.FirstReason("link.executable");
-            const auto* detail = k_Doctor.PrimaryReasonFor("link.executable");
+            const std::string k_Reason = doctor.FirstReason("link.executable");
+            const auto* detail = doctor.PrimaryReasonFor("link.executable");
             return std::unexpected(
                 Cp::Error("PKG0901", "target SDK for '" + options.m_Build.m_Target + "' is invalid (reason: " +
                                          (k_Reason.empty() ? std::string(k_ReasonSdkMissing) : k_Reason) + ")" +
@@ -161,7 +170,7 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
         if (k_NeedsExec)
         {
             const Fs::path k_Sysroot =
-                k_Doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
+                doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : doctor.m_Sdk.m_Path / doctor.m_Sdk.m_Sysroot;
             const auto k_Exec = ResolveExecutionPlan(*selected, options.m_Build.m_Runner, k_Sysroot);
             if (!k_Exec.Runnable())
             {
@@ -173,12 +182,12 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
     }
     if (k_NeedsLink && !Agni::NativeTargetAvailable(*selected))
     {
-        const auto k_Doctor = InspectTarget(*selected, options.m_Build.m_TargetSdk, false);
-        if (k_Doctor.m_Provider != TargetProvider::ExternalSdk ||
-            !(k_Doctor.m_Link.m_Executable || k_Doctor.m_Link.m_Static || k_Doctor.m_Link.m_Shared))
+        const auto& doctor = k_GetDoctor();
+        if (doctor.m_Provider != TargetProvider::ExternalSdk ||
+            !(doctor.m_Link.m_Executable || doctor.m_Link.m_Static || doctor.m_Link.m_Shared))
         {
-            const std::string k_Reason = k_Doctor.FirstReason("link.executable");
-            const auto* detail = k_Doctor.PrimaryReasonFor("link.executable");
+            const std::string k_Reason = doctor.FirstReason("link.executable");
+            const auto* detail = doctor.PrimaryReasonFor("link.executable");
             return std::unexpected(
                 Cp::Error("PKG0901", "target '" + options.m_Build.m_Target + "' is unavailable (reason: " +
                                          (k_Reason.empty() ? std::string(k_ReasonSdkMissing) : k_Reason) + ")" +
@@ -187,7 +196,7 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
         if (k_NeedsExec)
         {
             const Fs::path k_Sysroot =
-                k_Doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
+                doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : doctor.m_Sdk.m_Path / doctor.m_Sdk.m_Sysroot;
             const auto k_Exec = ResolveExecutionPlan(*selected, options.m_Build.m_Runner, k_Sysroot);
             if (!k_Exec.Runnable())
             {

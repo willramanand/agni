@@ -221,7 +221,7 @@ auto ProjectPlan::PrepareSources(const ProjectOptions& options, const ProjectRep
         {
             return {};
         }
-        const auto k_Doctor = InspectTarget(*report.m_Target, options.m_Build.m_TargetSdk, false);
+        const auto k_Doctor = InspectTarget(*report.m_Target, options.m_Build.m_TargetSdk, false, false);
         if (k_Doctor.m_Provider != TargetProvider::ExternalSdk || k_Doctor.m_Sdk.m_Sysroot.empty())
         {
             return {};
@@ -278,10 +278,10 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
     {
         return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
     }
-    const auto k_SdkDoctor =
-        (!options.m_Build.m_TargetSdk.empty() || !Agni::IsHostTarget(*report.m_Target))
-            ? std::optional<TargetDoctorReport>(InspectTarget(*report.m_Target, options.m_Build.m_TargetSdk, false))
-            : std::nullopt;
+    const auto k_SdkDoctor = (!options.m_Build.m_TargetSdk.empty() || !Agni::IsHostTarget(*report.m_Target))
+                                 ? std::optional<TargetDoctorReport>(
+                                       InspectTarget(*report.m_Target, options.m_Build.m_TargetSdk, false, false))
+                                 : std::nullopt;
     const Fs::path k_BindSysroot =
         (k_SdkDoctor && k_SdkDoctor->m_Provider == TargetProvider::ExternalSdk && !k_SdkDoctor->m_Sdk.m_Sysroot.empty())
             ? (k_SdkDoctor->m_Sdk.m_Path / k_SdkDoctor->m_Sdk.m_Sysroot)

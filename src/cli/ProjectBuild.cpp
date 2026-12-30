@@ -635,6 +635,7 @@ auto BuildPlan::CheckCachedCheck(const std::string& option, const std::string& b
     request.m_Noop.m_Pic = true;
     request.m_Noop.m_RuntimeAbi = "1";
     request.m_Noop.m_RuntimeVariant = Agni::ResolveRuntimeVariantKey(option, false, m_SanitizeKey);
+    request.m_Noop.m_SdkRoot = m_Options.m_Build.m_TargetSdk;
     const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
     if (!borrowScale.empty())
     {

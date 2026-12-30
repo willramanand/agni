@@ -332,7 +332,7 @@ auto ProbeToolVersion(const std::string& toolPath) -> std::string
 }
 
 auto ResolveTool(const std::string& logicalName, std::span<const std::string_view> candidateNames, const Json* sdkTools,
-                 const Fs::path& sdkRootCanon) -> TargetToolInfo
+                 const Fs::path& sdkRootCanon, bool probeVersion) -> TargetToolInfo
 {
     TargetToolInfo info;
     info.m_Name = logicalName;
@@ -357,7 +357,10 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
             {
                 info.m_Path = p.string();
                 info.m_Provenance = "sdk";
-                info.m_Version = ProbeToolVersion(info.m_Path);
+                if (probeVersion)
+                {
+                    info.m_Version = ProbeToolVersion(info.m_Path);
+                }
                 return info;
             }
         }
@@ -373,7 +376,10 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
             {
                 info.m_Path = k_Candidate.string();
                 info.m_Provenance = "compiler_dir";
-                info.m_Version = ProbeToolVersion(info.m_Path);
+                if (probeVersion)
+                {
+                    info.m_Version = ProbeToolVersion(info.m_Path);
+                }
                 return info;
             }
         }
@@ -382,7 +388,10 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
     {
         info.m_Path = k_Found;
         info.m_Provenance = "path";
-        info.m_Version = ProbeToolVersion(info.m_Path);
+        if (probeVersion)
+        {
+            info.m_Version = ProbeToolVersion(info.m_Path);
+        }
         return info;
     }
     const std::string_view k_ConfiguredClang = AGNI_CLANG_PATH;
@@ -399,7 +408,10 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
                 {
                     info.m_Path = k_Candidate.string();
                     info.m_Provenance = "configured_llvm";
-                    info.m_Version = ProbeToolVersion(info.m_Path);
+                    if (probeVersion)
+                    {
+                        info.m_Version = ProbeToolVersion(info.m_Path);
+                    }
                     return info;
                 }
             }
@@ -996,7 +1008,8 @@ auto UnknownTargetDoctorReport(std::string_view targetName, std::string_view exp
     return report;
 }
 
-auto InspectTarget(const TargetDescription& target, std::string_view explicitSdkPath, bool verify) -> TargetDoctorReport
+auto InspectTarget(const TargetDescription& target, std::string_view explicitSdkPath, bool verify, bool probeVersions)
+    -> TargetDoctorReport
 {
     TargetDoctorReport report;
     report.m_Host = HostTarget().m_Name;
@@ -1019,9 +1032,9 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
         static constexpr std::array<std::string_view, 1> k_ClangNames = {k_IsWindowsHost ? "clang.exe" : "clang"};
         static constexpr std::array<std::string_view, 1> k_LldNames = {k_IsWindowsHost ? "lld-link.exe" : "ld.lld"};
         static constexpr std::array<std::string_view, 1> k_ArNames = {k_IsWindowsHost ? "llvm-ar.exe" : "llvm-ar"};
-        report.m_Tools.push_back(ResolveTool("clang", k_ClangNames, nullptr, {}));
-        report.m_Tools.push_back(ResolveTool("lld", k_LldNames, nullptr, {}));
-        report.m_Tools.push_back(ResolveTool("llvm-ar", k_ArNames, nullptr, {}));
+        report.m_Tools.push_back(ResolveTool("clang", k_ClangNames, nullptr, {}, probeVersions));
+        report.m_Tools.push_back(ResolveTool("lld", k_LldNames, nullptr, {}, probeVersions));
+        report.m_Tools.push_back(ResolveTool("llvm-ar", k_ArNames, nullptr, {}, probeVersions));
         if (verify)
         {
             report.m_Verify.m_FilesVerified = true;
@@ -1288,12 +1301,12 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     static constexpr std::array<std::string_view, 2> k_ArNames = {k_IsWindowsHost ? "llvm-ar.exe" : "llvm-ar",
                                                                   "llvm-ar-23"};
     static constexpr std::array<std::string_view, 1> k_QemuNames = {"qemu-aarch64"};
-    report.m_Tools.push_back(ResolveTool("clang", k_ClangNames, sdkTools, k_SdkRootCanon));
-    report.m_Tools.push_back(ResolveTool("ld.lld", k_LldNames, sdkTools, k_SdkRootCanon));
-    report.m_Tools.push_back(ResolveTool("llvm-ar", k_ArNames, sdkTools, k_SdkRootCanon));
+    report.m_Tools.push_back(ResolveTool("clang", k_ClangNames, sdkTools, k_SdkRootCanon, probeVersions));
+    report.m_Tools.push_back(ResolveTool("ld.lld", k_LldNames, sdkTools, k_SdkRootCanon, probeVersions));
+    report.m_Tools.push_back(ResolveTool("llvm-ar", k_ArNames, sdkTools, k_SdkRootCanon, probeVersions));
     if (!k_IsWindowsHost && std::string_view(target.m_Os) == "linux" && std::string_view(target.m_Arch) == "aarch64")
     {
-        report.m_Tools.push_back(ResolveTool("qemu-aarch64", k_QemuNames, sdkTools, k_SdkRootCanon));
+        report.m_Tools.push_back(ResolveTool("qemu-aarch64", k_QemuNames, sdkTools, k_SdkRootCanon, probeVersions));
     }
     const auto* clangTool = FindTool(report.m_Tools, "clang");
     const auto* lldTool = FindTool(report.m_Tools, "ld.lld");
@@ -1488,7 +1501,7 @@ auto TargetCapabilityObjectJson(const TargetDoctorReport& report) -> std::string
 
 auto TargetCapabilityObjectJson(const TargetDescription& target, std::string_view explicitSdkPath) -> std::string
 {
-    const auto k_Report = InspectTarget(target, explicitSdkPath, false);
+    const auto k_Report = InspectTarget(target, explicitSdkPath, false, false);
     return TargetCapabilitiesSummaryJson(k_Report);
 }
 
@@ -1500,7 +1513,7 @@ auto CrossCompilationCapability(std::string_view explicitSdkPath) -> std::string
         {
             continue;
         }
-        const auto k_Report = InspectTarget(target, explicitSdkPath, false);
+        const auto k_Report = InspectTarget(target, explicitSdkPath, false, false);
         if (k_Report.m_Provider == TargetProvider::ExternalSdk && k_Report.m_Link.m_Executable)
         {
             return "available";

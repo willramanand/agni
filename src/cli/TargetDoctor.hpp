@@ -157,8 +157,8 @@ auto ResolveSdkSelection(const TargetDescription& target, std::string_view expli
 // Full target inspection aligned with §4.2 doctor output. When `verify` is true,
 // checks `files.json` SHA256 digests and runs a real link probe in a private temp dir.
 [[nodiscard]]
-auto InspectTarget(const TargetDescription& target, std::string_view explicitSdkPath, bool verify)
-    -> TargetDoctorReport;
+auto InspectTarget(const TargetDescription& target, std::string_view explicitSdkPath, bool verify,
+                   bool probeVersions = true) -> TargetDoctorReport;
 
 // Builds a §4.2 JSON report for an unknown target profile.
 [[nodiscard]]

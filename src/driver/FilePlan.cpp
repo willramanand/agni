@@ -172,7 +172,7 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
         !request.m_TargetSdk.empty() || (!k_CheckOrObj && !NativeTargetAvailable(*m_Selected));
     if (k_NeedsExternalSdk)
     {
-        const auto k_Doctor = Cli::InspectTarget(*m_Selected, request.m_TargetSdk, false);
+        const auto k_Doctor = Cli::InspectTarget(*m_Selected, request.m_TargetSdk, false, false);
         const bool k_StaticLib = request.m_LibraryKind == "static";
         const bool k_SharedLib = request.m_LibraryKind == "shared" || request.m_LibraryKind == "reloadable";
         const std::string_view k_Op = k_StaticLib ? "link.static" : k_SharedLib ? "link.shared" : "link.executable";
