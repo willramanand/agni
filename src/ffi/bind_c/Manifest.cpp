@@ -817,20 +817,22 @@ auto ValidateSysrootConsistency(const Fs::path& sysroot, std::string_view target
         }
         const Agni::Protocol::JsonLimits k_Limits;
         auto parsed = Agni::Protocol::TryParseJson(k_Read.m_Text, k_Limits);
-        if (!parsed.m_Value)
+        if (!parsed.m_Value || !parsed.m_Value->IsObject())
         {
-            error = "--sysroot target-sdk.json is invalid JSON: " + parsed.m_Error;
+            error = "--sysroot target-sdk.json must be a valid JSON object: " + parsed.m_Error;
             return std::nullopt;
         }
-        if (const auto* profile = parsed.m_Value->StringAt("profile"); profile && *profile != targetProfile)
+        const auto* profile = parsed.m_Value->StringAt("profile");
+        if (!profile || *profile != targetProfile)
         {
-            error = "--sysroot target-sdk.json profile '" + *profile + "' does not match target '" +
+            error = "--sysroot target-sdk.json profile '" + (profile ? *profile : "") + "' does not match target '" +
                     std::string(targetProfile) + "'";
             return std::nullopt;
         }
-        if (const auto* triple = parsed.m_Value->StringAt("triple"); triple && *triple != targetTriple)
+        const auto* triple = parsed.m_Value->StringAt("triple");
+        if (!triple || *triple != targetTriple)
         {
-            error = "--sysroot target-sdk.json triple '" + *triple + "' does not match target '" +
+            error = "--sysroot target-sdk.json triple '" + (triple ? *triple : "") + "' does not match target '" +
                     std::string(targetTriple) + "'";
             return std::nullopt;
         }
@@ -887,16 +889,22 @@ auto ResolvePkgConfigForTarget(const std::vector<std::string>& specs, bool isRoo
     std::vector<Fs::path> auditedRoots;
     if (k_IsCross)
     {
-        const auto k_PkgSysroot = TryAgniEnv("PKG_CONFIG_SYSROOT_DIR");
-        const auto k_PkgLibdir = TryAgniEnv("PKG_CONFIG_LIBDIR");
-        if (!k_PkgSysroot || !*k_PkgSysroot || (*k_PkgSysroot)->empty() || !k_PkgLibdir || !*k_PkgLibdir ||
-            (*k_PkgLibdir)->empty())
+        const auto k_PkgPath = LookupEnvVar("PKG_CONFIG_PATH");
+        if (k_PkgPath && !k_PkgPath->empty())
+        {
+            error = "PKG0001: PKG_CONFIG_PATH is disallowed when cross-compiling for '" + std::string(targetTriple) +
+                    "' (may leak host .pc files); clear PKG_CONFIG_PATH and use PKG_CONFIG_LIBDIR";
+            return std::nullopt;
+        }
+        const auto k_PkgSysroot = LookupEnvVar("PKG_CONFIG_SYSROOT_DIR");
+        const auto k_PkgLibdir = LookupEnvVar("PKG_CONFIG_LIBDIR");
+        if (!k_PkgSysroot || k_PkgSysroot->empty() || !k_PkgLibdir || k_PkgLibdir->empty())
         {
             error = "PKG0001: host pkg-config is disallowed when cross-compiling for '" + std::string(targetTriple) +
                     "'; set isolated PKG_CONFIG_SYSROOT_DIR and PKG_CONFIG_LIBDIR";
             return std::nullopt;
         }
-        const Fs::path k_SysRaw(**k_PkgSysroot);
+        const Fs::path k_SysRaw(*k_PkgSysroot);
         std::error_code ec;
         if (!k_SysRaw.is_absolute() || !Fs::is_directory(k_SysRaw, ec))
         {
@@ -904,9 +912,9 @@ auto ResolvePkgConfigForTarget(const std::vector<std::string>& specs, bool isRoo
             return std::nullopt;
         }
         const Fs::path k_SysCanon = CanonicalConfinedPath(k_SysRaw);
-        if (k_SysCanon.empty())
+        if (k_SysCanon.empty() || k_SysCanon == k_SysCanon.root_path())
         {
-            error = "PKG0001: failed to canonicalize PKG_CONFIG_SYSROOT_DIR";
+            error = "PKG0001: PKG_CONFIG_SYSROOT_DIR must be an isolated non-root directory for cross pkg-config";
             return std::nullopt;
         }
         if (sysroot)
@@ -920,7 +928,7 @@ auto ResolvePkgConfigForTarget(const std::vector<std::string>& specs, bool isRoo
             }
         }
         auditedRoots.push_back(k_SysCanon);
-        for (const Fs::path& libDir : SplitEnvSearchPaths(**k_PkgLibdir))
+        for (const Fs::path& libDir : SplitEnvSearchPaths(*k_PkgLibdir))
         {
             if (!libDir.is_absolute())
             {
@@ -928,9 +936,10 @@ auto ResolvePkgConfigForTarget(const std::vector<std::string>& specs, bool isRoo
                 return std::nullopt;
             }
             const Fs::path k_CanonLibDir = CanonicalConfinedPath(libDir);
-            if (k_CanonLibDir.empty() || !Fs::is_directory(k_CanonLibDir, ec))
+            if (k_CanonLibDir.empty() || k_CanonLibDir == k_CanonLibDir.root_path() ||
+                !Fs::is_directory(k_CanonLibDir, ec))
             {
-                error = "PKG0001: PKG_CONFIG_LIBDIR entry is not an existing directory: " + libDir.string();
+                error = "PKG0001: PKG_CONFIG_LIBDIR entry must be an existing non-root directory: " + libDir.string();
                 return std::nullopt;
             }
             auditedRoots.push_back(k_CanonLibDir);

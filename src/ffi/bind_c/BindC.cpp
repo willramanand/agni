@@ -225,6 +225,23 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
         bound.push_back(k_Root);
         arguments.push_back("-I" + k_Root.string());
     }
+    if (options.m_ClangBuiltins)
+    {
+        // Emit Clang builtin headers BEFORE sysroot/system includes so headers
+        // like limits.h / stdint.h #include_next into the target sysroot cleanly.
+        const auto k_Builtins =
+            ClangBuiltinInclude(options.m_ClangFallback || options.m_ForceClangFallback, options.m_ClangBin);
+        if (!k_Builtins)
+        {
+            return std::unexpected("--clang-builtins: no lib/clang/<version>/include with stddef.h "
+                                   "beside "
+                                   "the configured libclang");
+        }
+        const Fs::path k_Root = CanonicalOrEmpty(*k_Builtins);
+        roots.push_back(k_Root);
+        arguments.emplace_back("-isystem");
+        arguments.push_back(k_Root.string());
+    }
     if (options.m_Sysroot)
     {
         const Fs::path k_Root = CanonicalOrEmpty(*options.m_Sysroot);
@@ -238,15 +255,16 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
         if (std::string_view(target->m_Os) == "linux")
         {
             const std::string_view k_Arch(target->m_Arch ? target->m_Arch : "");
-            const std::string_view k_Abi(target->m_Abi ? target->m_Abi : "gnu");
+            const std::string_view k_Env(target->m_Environment && *target->m_Environment ? target->m_Environment
+                                                                                         : "gnu");
             std::string multiarch;
             if (k_Arch == "arm64" || k_Arch == "aarch64")
             {
-                multiarch = "aarch64-linux-" + std::string(k_Abi);
+                multiarch = "aarch64-linux-" + std::string(k_Env);
             }
             else if (k_Arch == "x64" || k_Arch == "x86_64")
             {
-                multiarch = "x86_64-linux-" + std::string(k_Abi);
+                multiarch = "x86_64-linux-" + std::string(k_Env);
             }
             if (!multiarch.empty())
             {
@@ -279,21 +297,6 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
         const Fs::path k_Root = CanonicalOrEmpty(include);
         roots.push_back(k_Root);
         systemRoots.push_back(k_Root);
-        arguments.emplace_back("-isystem");
-        arguments.push_back(k_Root.string());
-    }
-    if (options.m_ClangBuiltins)
-    {
-        const auto k_Builtins =
-            ClangBuiltinInclude(options.m_ClangFallback || options.m_ForceClangFallback, options.m_ClangBin);
-        if (!k_Builtins)
-        {
-            return std::unexpected("--clang-builtins: no lib/clang/<version>/include with stddef.h "
-                                   "beside "
-                                   "the configured libclang");
-        }
-        const Fs::path k_Root = CanonicalOrEmpty(*k_Builtins);
-        roots.push_back(k_Root);
         arguments.emplace_back("-isystem");
         arguments.push_back(k_Root.string());
     }
@@ -483,16 +486,16 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
             {
                 fb.m_IncludeDirs.push_back(CanonicalOrEmpty(dir));
             }
-            for (const Fs::path& dir : options.m_SystemIncludes)
-            {
-                fb.m_SystemIncludes.push_back(CanonicalOrEmpty(dir));
-            }
             if (options.m_ClangBuiltins)
             {
                 if (const auto k_Builtins = ClangBuiltinInclude(true, options.m_ClangBin))
                 {
                     fb.m_SystemIncludes.push_back(CanonicalOrEmpty(*k_Builtins));
                 }
+            }
+            for (const Fs::path& dir : options.m_SystemIncludes)
+            {
+                fb.m_SystemIncludes.push_back(CanonicalOrEmpty(dir));
             }
             fb.m_Sysroot = options.m_Sysroot;
             fb.m_Defines = options.m_Defines;

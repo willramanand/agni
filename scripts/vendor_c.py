@@ -936,7 +936,8 @@ def build(name, out, cache_arg=None, target=None, clang=None, ar=None, asm=None,
     target_profile, target_triple = normalize_target(target) if target else (None, None)
     if target_triple and "windows" not in target_triple:
         env = dict(os.environ)
-        for leak in ("CPATH", "CPLUS_INCLUDE_PATH", "LIBRARY_PATH", "INCLUDE", "LIB"):
+        for leak in ("CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH",
+                     "OBJCPLUS_INCLUDE_PATH", "LIBRARY_PATH", "INCLUDE", "LIB"):
             env.pop(leak, None)
     else:
         env = msvc_environment()
@@ -951,10 +952,12 @@ def build(name, out, cache_arg=None, target=None, clang=None, ar=None, asm=None,
         inc_dirs = sysroot_include_dirs(sysroot_path, target)
         builtin_inc = clang_builtin_include(clang, env)
         sysroot_flags = [f"--sysroot={sysroot_path}", "-nostdinc"]
-        for d in inc_dirs:
-            sysroot_flags.extend(["-isystem", str(d)])
+        # Clang builtin headers MUST precede sysroot headers so limits.h/stdint.h
+        # #include_next cleanly into the target sysroot.
         if builtin_inc:
             sysroot_flags.extend(["-isystem", str(builtin_inc)])
+        for d in inc_dirs:
+            sysroot_flags.extend(["-isystem", str(d)])
     elif not windows:
         # Check if cross-compiling without an explicit sysroot.
         host_triple = subprocess.run([clang, "-dumpmachine"], capture_output=True, text=True, env=env).stdout.strip()

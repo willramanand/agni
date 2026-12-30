@@ -941,6 +941,15 @@ public:
         {
             baseArgs.emplace_back("-nostdinc");
         }
+        for (const Fs::path& dir : m_Opts.m_IncludeDirs)
+        {
+            baseArgs.push_back("-I" + dir.string());
+        }
+        for (const Fs::path& dir : m_Opts.m_SystemIncludes)
+        {
+            baseArgs.emplace_back("-isystem");
+            baseArgs.push_back(dir.string());
+        }
         if (m_Opts.m_Sysroot)
         {
             const Fs::path k_SysCanon = CanonicalConfinedPath(*m_Opts.m_Sysroot);
@@ -950,11 +959,11 @@ public:
                 td && std::string_view(td->m_Os) == "linux")
             {
                 const std::string_view k_Arch(td->m_Arch ? td->m_Arch : "");
-                const std::string_view k_Abi(td->m_Abi ? td->m_Abi : "gnu");
+                const std::string_view k_Env(td->m_Environment && *td->m_Environment ? td->m_Environment : "gnu");
                 const std::string k_Multi =
                     (k_Arch == "arm64" || k_Arch == "aarch64")
-                        ? ("aarch64-linux-" + std::string(k_Abi))
-                        : ((k_Arch == "x64" || k_Arch == "x86_64") ? ("x86_64-linux-" + std::string(k_Abi))
+                        ? ("aarch64-linux-" + std::string(k_Env))
+                        : ((k_Arch == "x64" || k_Arch == "x86_64") ? ("x86_64-linux-" + std::string(k_Env))
                                                                    : std::string());
                 if (!k_Multi.empty())
                 {
@@ -976,15 +985,6 @@ public:
                 baseArgs.emplace_back("-isystem");
                 baseArgs.push_back(CanonicalConfinedPath(k_SysCanon / "include").string());
             }
-        }
-        for (const Fs::path& dir : m_Opts.m_IncludeDirs)
-        {
-            baseArgs.push_back("-I" + dir.string());
-        }
-        for (const Fs::path& dir : m_Opts.m_SystemIncludes)
-        {
-            baseArgs.emplace_back("-isystem");
-            baseArgs.push_back(dir.string());
         }
         for (const std::string& def : m_Opts.m_Defines)
         {

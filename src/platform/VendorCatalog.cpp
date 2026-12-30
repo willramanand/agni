@@ -140,19 +140,18 @@ auto VendorLinkInputs(const std::vector<std::string>& needed, const Fs::path& ve
         {
             return {{}, {}, "invalid vendored target profile '" + std::string(targetProfile) + "'"};
         }
+        if (targetProfile != HostProfileName())
+        {
+            // Foreign target: ALWAYS require matching TARGET metadata (even when
+            // `<vendorRoot>/<targetProfile>` exists) so untagged/host archives can
+            // never be reused by basename.
+            requireTargetMetadata = true;
+        }
         std::error_code ec;
         const Fs::path k_TargetSubdir = vendorRoot / targetProfile;
         if (Fs::is_directory(k_TargetSubdir, ec))
         {
             effectiveRoot = k_TargetSubdir;
-        }
-        else if (targetProfile != HostProfileName())
-        {
-            // Foreign target: NEVER fall back to untagged flat host archives by
-            // basename. Accept `vendorRoot` directly only if every resolved lib
-            // carries matching TARGET metadata (e.g. caller pointed directly at
-            // `vendor-stage/<target>`).
-            requireTargetMetadata = true;
         }
     }
     // Depth-first post-order (deps first), reversed: every library before its

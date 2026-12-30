@@ -333,14 +333,14 @@ auto GnuMultiarchSubdir(const TargetDescription& target) -> std::string
         return {};
     }
     const std::string_view k_Arch(target.m_Arch ? target.m_Arch : "");
-    const std::string_view k_Abi(target.m_Abi ? target.m_Abi : "gnu");
+    const std::string_view k_Env(target.m_Environment && *target.m_Environment ? target.m_Environment : "gnu");
     if (k_Arch == "arm64" || k_Arch == "aarch64")
     {
-        return "aarch64-linux-" + std::string(k_Abi);
+        return "aarch64-linux-" + std::string(k_Env);
     }
     if (k_Arch == "x64" || k_Arch == "x86_64")
     {
-        return "x86_64-linux-" + std::string(k_Abi);
+        return "x86_64-linux-" + std::string(k_Env);
     }
     return {};
 }
@@ -379,20 +379,20 @@ auto ValidateSysrootForTarget(const Fs::path& rawSysroot, const TargetDescriptio
         }
         const Agni::Protocol::JsonLimits k_Limits;
         auto parsed = Agni::Protocol::TryParseJson(k_Read.m_Text, k_Limits);
-        if (!parsed.m_Value)
+        if (!parsed.m_Value || !parsed.m_Value->IsObject())
         {
-            return MakeCsError("PKG0002", where + ": target-sdk.json is invalid JSON: " + parsed.m_Error);
+            return MakeCsError("PKG0002", where + ": target-sdk.json must be a valid JSON object: " + parsed.m_Error);
         }
-        if (const auto* profile = parsed.m_Value->StringAt("profile");
-            profile && *profile != std::string_view(target.m_Name))
+        const auto* profile = parsed.m_Value->StringAt("profile");
+        if (!profile || *profile != std::string_view(target.m_Name))
         {
-            return MakeCsError("PKG0001", where + ": --sysroot target-sdk.json profile '" + *profile +
+            return MakeCsError("PKG0001", where + ": --sysroot target-sdk.json profile '" + (profile ? *profile : "") +
                                               "' does not match target '" + target.m_Name + "'");
         }
-        if (const auto* triple = parsed.m_Value->StringAt("triple");
-            triple && *triple != std::string_view(target.m_LlvmTriple))
+        const auto* triple = parsed.m_Value->StringAt("triple");
+        if (!triple || *triple != std::string_view(target.m_LlvmTriple))
         {
-            return MakeCsError("PKG0001", where + ": --sysroot target-sdk.json triple '" + *triple +
+            return MakeCsError("PKG0001", where + ": --sysroot target-sdk.json triple '" + (triple ? *triple : "") +
                                               "' does not match target '" + target.m_LlvmTriple + "'");
         }
         sdkDigest = Fingerprint(k_Read.m_Text);
@@ -1184,6 +1184,13 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                 }
                 if (k_StrictIncludes)
                 {
+                    // Clang builtin headers must precede sysroot headers so
+                    // limits.h / stdint.h #include_next into the sysroot cleanly.
+                    if (k_BuiltinInc)
+                    {
+                        baseArgv.emplace_back("-isystem");
+                        baseArgv.push_back(k_BuiltinInc->string());
+                    }
                     if (validSysroot)
                     {
                         for (const auto& sysInc : validSysroot->m_IncludeDirs)
@@ -1191,11 +1198,6 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                             baseArgv.emplace_back("-isystem");
                             baseArgv.push_back(sysInc.string());
                         }
-                    }
-                    if (k_BuiltinInc)
-                    {
-                        baseArgv.emplace_back("-isystem");
-                        baseArgv.push_back(k_BuiltinInc->string());
                     }
                 }
                 else if (std::string_view(target.m_Os) == "windows")
