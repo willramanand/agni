@@ -26,6 +26,7 @@
 #include "driver/LinkRuntime.hpp"
 #include "driver/LinkStaging.hpp"
 #include "driver/SharedDependencies.hpp"
+#include "link/CrossLinkPlan.hpp"
 #include "link/DevDeps.hpp"
 #include "link/LinkOptions.hpp"
 #include "link/LinkPlan.hpp"
@@ -190,7 +191,7 @@ void NativeCommandPlan::AddSharedDependencies(const SharedDependencies& shared,
     }
 }
 auto NativeCommandPlan::AddExports(Source& source, const SharedDependencies& shared,
-                                   std::vector<std::string>& linkExtra) const -> bool
+                                   std::vector<std::string>& linkExtra, bool isCrossLink) const -> bool
 {
     const auto k_Fail = [&](std::string code, std::string message) -> bool
     {
@@ -202,12 +203,12 @@ auto NativeCommandPlan::AddExports(Source& source, const SharedDependencies& sha
     // (+ a Windows import library, a Linux soname and an export list of exactly
     // the `export C fn`s); a static one archives the same inputs (objects,
     // runtime, helpers).
-    if (m_FileRequest.m_LibraryKind == "shared" && !SharedLinkAvailable())
+    if (!isCrossLink && m_FileRequest.m_LibraryKind == "shared" && !SharedLinkAvailable())
     {
         return k_Fail("E9002", "shared libraries are unavailable: the compiler captured "
                                "no -shared link line; reconfigure the compiler");
     }
-    if (m_FileRequest.m_LibraryKind == "static" && !ArchiveAvailable())
+    if (!isCrossLink && m_FileRequest.m_LibraryKind == "static" && !ArchiveAvailable())
     {
         return k_Fail("E9002", "static libraries are unavailable: no archiver (llvm-ar) "
                                "was found when the compiler was configured");
@@ -302,7 +303,7 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
 #endif
         return {0, k_EffectiveLinkThreads};
     }();
-    const auto k_Tuned = ReleaseLinkArguments(m_FileRequest.m_OptLevel);
+    const auto k_Tuned = ReleaseLinkArguments(m_FilePlan.m_Selected->m_Os, m_FileRequest.m_OptLevel);
     linkExtra.insert(linkExtra.end(), k_Tuned.begin(), k_Tuned.end());
     const auto k_GcArgs =
         DeadStripLinkArguments(m_FilePlan.m_Selected->m_Os, m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None);
@@ -326,10 +327,98 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
 
     return k_CpuBudget;
 }
+auto NativeCommandPlan::PrepareCross(Source& source, const SharedDependencies& shared,
+                                     const std::vector<std::string>& linkInputs, size_t linkThreads,
+                                     const CrossLinkSdk& sdk, const CrossLinkTools& tools) const
+    -> std::expected<NativeCommand, std::string>
+{
+    std::vector<std::string> linkExtra;
+    if (auto common = AddCommonOptions(linkExtra); !common)
+    {
+        return std::unexpected(common.error());
+    }
+    AddSharedDependencies(shared, linkExtra);
+    if (!AddExports(source, shared, linkExtra, true))
+    {
+        return std::unexpected(std::string{});
+    }
+    auto linkerCpuBudget = AddTuning(linkThreads, linkExtra);
+    if (!linkerCpuBudget)
+    {
+        return std::unexpected(linkerCpuBudget.error());
+    }
+    CrossLinkOptions crossOpts;
+    crossOpts.m_Target.m_Profile = m_FilePlan.m_Selected->m_Name;
+    crossOpts.m_Target.m_Triple = m_FilePlan.m_Triple ? m_FilePlan.m_Triple : m_FilePlan.m_Selected->m_LlvmTriple;
+    crossOpts.m_Target.m_Os = m_FilePlan.m_Selected->m_Os;
+    crossOpts.m_Target.m_Arch = m_FilePlan.m_Selected->m_Arch;
+    if (m_FileRequest.m_LibraryKind == "static")
+    {
+        crossOpts.m_Kind = CrossProductKind::StaticArchive;
+        crossOpts.m_ArchiveStagingDir = m_Staging.m_Path / "ar-flat";
+    }
+    else if (m_FileRequest.m_LibraryKind == "shared" || m_FileRequest.m_LibraryKind == "reloadable")
+    {
+        crossOpts.m_Kind = CrossProductKind::SharedLibrary;
+        crossOpts.m_Soname = m_FileRequest.m_Output.filename().string();
+    }
+    else if (m_FileRequest.m_TestBuild)
+    {
+        crossOpts.m_Kind = CrossProductKind::TestExecutable;
+    }
+    else
+    {
+        crossOpts.m_Kind = CrossProductKind::Executable;
+    }
+    crossOpts.m_Tools = tools;
+    crossOpts.m_Sdk = sdk;
+    crossOpts.m_Objects = linkInputs;
+    crossOpts.m_Output = m_StagedOutput.m_Path;
+    crossOpts.m_ResponseFile = m_Staging.m_Path / "link.rsp";
+    crossOpts.m_ExtraLinkerArgs = std::move(linkExtra);
+    crossOpts.m_ValidateInputMachines = true;
+    crossOpts.m_AmbientEnvNames = CollectAmbientCrossEnvNames();
+
+    auto planned = PlanCrossLink(crossOpts);
+    if (!planned)
+    {
+        return std::unexpected(planned.error());
+    }
+    auto linkArgs = std::move(planned->m_Arguments);
+    if (const auto k_LineEnv = TryEnvironmentValue("AGNI_INTERNAL_LINK_LINE"); k_LineEnv && *k_LineEnv)
+    {
+        const auto& lineFile = *k_LineEnv;
+        std::string line;
+        for (const auto& argument : linkArgs)
+        {
+            line += argument + "\n";
+        }
+        if (auto wr = TryWriteWholeFile(*lineFile, line); !wr)
+        {
+            return std::unexpected(wr.error());
+        }
+    }
+    if (m_FileRequest.m_Verbose && !m_FileRequest.m_Json)
+    {
+        const Progress::Hold k_Quiet;
+        std::cerr << '[' << k_ToolName << "] cross-link:";
+        for (const auto& argument : linkArgs)
+        {
+            std::cerr << ' ' << argument;
+        }
+        std::cerr << '\n';
+    }
+    return NativeCommand{std::move(linkArgs), *linkerCpuBudget, std::move(planned->m_Environment.m_UnsetVars)};
+}
+
 auto NativeCommandPlan::Prepare(Source& source, const SharedDependencies& shared,
                                 const std::vector<std::string>& linkInputs, size_t linkThreads) const
     -> std::expected<NativeCommand, std::string>
 {
+    if (m_CrossSdk != nullptr && m_CrossTools != nullptr)
+    {
+        return PrepareCross(source, shared, linkInputs, linkThreads, *m_CrossSdk, *m_CrossTools);
+    }
     std::vector<std::string> linkExtra;
     if (auto common = AddCommonOptions(linkExtra); !common)
     {
@@ -351,11 +440,15 @@ auto NativeCommandPlan::Prepare(Source& source, const SharedDependencies& shared
     // lock). H1.1: a debug build on Windows links its CodeView into
     // `<output>.pdb` (ELF keeps DWARF in the executable). H1.3 makes the PDB a
     // recorded product (D76).
-    auto linkCmd = m_FileRequest.m_LibraryKind == "static"
-                       ? ArchiveCommand(linkInputs, m_StagedOutput.m_Path, m_Staging.m_Path / "link.rsp")
-                   : (m_FileRequest.m_LibraryKind == "shared" || m_FileRequest.m_LibraryKind == "reloadable")
-                       ? SharedLinkCommand(linkInputs, m_StagedOutput.m_Path, m_Staging.m_Path / "link.rsp", linkExtra)
-                       : LinkCommand(linkInputs, m_StagedOutput.m_Path, m_Staging.m_Path / "link.rsp", linkExtra);
+    const std::string_view k_TargetTriple = m_FilePlan.m_Triple ? std::string_view(m_FilePlan.m_Triple)
+                                                                : std::string_view(m_FilePlan.m_Selected->m_LlvmTriple);
+    auto linkCmd =
+        m_FileRequest.m_LibraryKind == "static"
+            ? ArchiveCommand(linkInputs, m_StagedOutput.m_Path, m_Staging.m_Path / "link.rsp", k_TargetTriple)
+        : (m_FileRequest.m_LibraryKind == "shared" || m_FileRequest.m_LibraryKind == "reloadable")
+            ? SharedLinkCommand(linkInputs, m_StagedOutput.m_Path, m_Staging.m_Path / "link.rsp", linkExtra,
+                                k_TargetTriple)
+            : LinkCommand(linkInputs, m_StagedOutput.m_Path, m_Staging.m_Path / "link.rsp", linkExtra, k_TargetTriple);
     if (!linkCmd)
     {
         return std::unexpected(linkCmd.error());
@@ -408,6 +501,27 @@ auto NativeCommand::Execute(Source& source, Timings& timings) const -> bool
             "link",
             [&]
             {
+                if (!m_UnsetEnvironment.empty())
+                {
+                    auto cap = TryCaptureProcess(m_Arguments, SIZE_MAX, false, 0, nullptr, &m_UnsetEnvironment, nullptr,
+                                                 nullptr, true, false);
+                    if (!cap)
+                    {
+                        RecordFailure(source, Diagnostic{"E9000", cap.error(), {0, 0}, source.Locate({0, 0})});
+                        launchFailed = true;
+                        return 1;
+                    }
+                    const auto& res = *cap;
+                    if (!res.m_Out.empty())
+                    {
+                        std::cout << res.m_Out;
+                    }
+                    if (!res.m_Err.empty())
+                    {
+                        std::cerr << res.m_Err;
+                    }
+                    return res.m_ExitCode;
+                }
                 if (DaemonIsServerProcess() || m_CpuBudget != 0)
                 {
                     auto cap = TryCaptureLinker(m_Arguments, m_CpuBudget);

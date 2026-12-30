@@ -14,6 +14,7 @@
 #include "base/Digest.hpp"
 #include "cache/ObjectStore.hpp"
 #include "cache/Products.hpp"
+#include "driver/ArtifactValidation.hpp"
 #include "driver/BuildIdentity.hpp"
 #include "driver/CacheState.hpp"
 #include "driver/CguArtifacts.hpp"
@@ -321,6 +322,21 @@ auto LinkPublication::PublishSharedDependencies(const SharedDependencies& shared
 auto LinkPublication::Publish(Source& /*source*/, Timings& timings, const SharedDependencies& shared,
                               std::optional<FileDigest>& linkedProduct) const -> std::expected<Digest, std::string>
 {
+    if (std::string_view(m_FilePlan.m_Selected->m_Os) == "linux")
+    {
+        const bool k_IsCrossLink = std::string_view(m_FilePlan.m_Selected->m_Name) != HostTarget().m_Name;
+        const std::string k_Soname =
+            (m_FileRequest.m_LibraryKind == "shared" || m_FileRequest.m_LibraryKind == "reloadable")
+                ? m_FileRequest.m_Output.filename().string()
+                : std::string{};
+        if (auto validated =
+                ValidateLinkedArtifact(m_StagedOutput.m_Path, *m_FilePlan.m_Selected, m_FileRequest.m_LibraryKind,
+                                       m_FileRequest.m_TestBuild, k_IsCrossLink, k_Soname);
+            !validated)
+        {
+            return std::unexpected(validated.error());
+        }
+    }
     // The executable record, taken before publication: re-reading the published
     // path
     // afterwards could hash another writer's file.

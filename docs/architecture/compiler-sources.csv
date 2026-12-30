@@ -95,6 +95,8 @@ src/codegen/link.hpp,src/link/CacheFiles.hpp,link,src/link/CacheFiles.hpp,7,all,
 src/codegen/link.hpp,src/link/CoffBytes.hpp,link,src/link/CoffBytes.hpp,7,all,,native linking
 src/codegen/link.cpp,src/link/CoffInspection.cpp,link,src/link/CoffInspection.cpp,7,all,agni_link,native linking
 src/codegen/link.hpp,src/link/CoffInspection.hpp,link,src/link/CoffInspection.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/CrossLinkPlan.cpp,link,src/link/CrossLinkPlan.cpp,7,all,agni_link,cross ELF linking and output naming
+src/codegen/link.hpp,src/link/CrossLinkPlan.hpp,link,src/link/CrossLinkPlan.hpp,7,all,,cross ELF linking and output naming
 src/codegen/link.cpp,src/link/DevDeps.cpp,link,src/link/DevDeps.cpp,7,all,agni_link,native linking
 src/codegen/link.hpp,src/link/DevDeps.hpp,link,src/link/DevDeps.hpp,7,all,,native linking
 src/codegen/link.cpp,src/link/DevIndex.cpp,link,src/link/DevIndex.cpp,7,all,agni_link,native linking
@@ -103,6 +105,8 @@ src/codegen/link.cpp,src/link/DevPartition.cpp,link,src/link/DevPartition.cpp,7,
 src/codegen/link.hpp,src/link/DevPartition.hpp,link,src/link/DevPartition.hpp,7,all,,native linking
 src/codegen/link.cpp,src/link/DevRetention.cpp,link,src/link/DevRetention.cpp,7,all,agni_link,native linking
 src/codegen/link.hpp,src/link/DevRetention.hpp,link,src/link/DevRetention.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/ElfInspection.cpp,link,src/link/ElfInspection.cpp,7,all,agni_link,ELF binary and archive validation
+src/codegen/link.hpp,src/link/ElfInspection.hpp,link,src/link/ElfInspection.hpp,7,all,,ELF binary and archive validation
 src/codegen/link.hpp,src/link/FlagMatch.hpp,link,src/link/FlagMatch.hpp,7,all,,native linking
 src/codegen/link.cpp,src/link/LinkOptions.cpp,link,src/link/LinkOptions.cpp,7,all,agni_link,native linking
 src/codegen/link.hpp,src/link/LinkOptions.hpp,link,src/link/LinkOptions.hpp,7,all,,native linking

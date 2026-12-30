@@ -401,10 +401,12 @@ add_library(agni_link STATIC
   src/link/Archive.cpp
   src/link/CacheFiles.cpp
   src/link/CoffInspection.cpp
+  src/link/CrossLinkPlan.cpp
   src/link/DevDeps.cpp
   src/link/DevIndex.cpp
   src/link/DevPartition.cpp
   src/link/DevRetention.cpp
+  src/link/ElfInspection.cpp
   src/link/LinkOptions.cpp
   src/link/LinkPlan.cpp
   src/link/Metadata.cpp

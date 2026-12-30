@@ -28,10 +28,9 @@ namespace Fs = std::filesystem;
 
 namespace
 {
-// The response file's bytes. Windows arguments are narrow strings in the ANSI
-// code page (that is what RunProcess() gives _spawnv), but lld-link reads a
-// response file without a BOM as UTF-8, so a non-ASCII path would not open.
-// Transcode ACP -> UTF-8 (pure ASCII is identical either way).
+// The response file's bytes. LLVM tools (lld-link, ld.lld, clang, llvm-ar) read
+// a response file without a BOM as UTF-8. Preserve already-valid UTF-8 inputs
+// verbatim; otherwise transcode Windows ACP -> UTF-8 (pure ASCII is identical).
 auto ResponseFileBytes(const std::string& text) -> std::string
 {
 #ifdef _WIN32
@@ -45,6 +44,10 @@ auto ResponseFileBytes(const std::string& text) -> std::string
         return text;
     }
     const int k_Length = static_cast<int>(text.size());
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), k_Length, nullptr, 0) > 0)
+    {
+        return text;
+    }
     const int k_WideSize = MultiByteToWideChar(CP_ACP, 0, text.data(), k_Length, nullptr, 0);
     if (k_WideSize <= 0)
     {
@@ -62,6 +65,19 @@ auto ResponseFileBytes(const std::string& text) -> std::string
     return utf8;
 #else
     return text;
+#endif
+}
+
+auto ResolveFlavor(ResponseFileFlavor flavor) -> ResponseFileFlavor
+{
+    if (flavor != ResponseFileFlavor::Host)
+    {
+        return flavor;
+    }
+#ifdef _WIN32
+    return ResponseFileFlavor::Windows;
+#else
+    return ResponseFileFlavor::Gnu;
 #endif
 }
 } // namespace
@@ -93,58 +109,69 @@ auto LinkResponseThreshold() -> std::size_t
 
 auto ResponseFileArgument(std::string_view argument) -> std::string
 {
+    return ResponseFileArgument(argument, ResponseFileFlavor::Host);
+}
+
+auto ResponseFileArgument(std::string_view argument, ResponseFileFlavor flavor) -> std::string
+{
+    const ResponseFileFlavor k_Resolved = ResolveFlavor(flavor);
     std::string quoted = "\"";
-#ifdef _WIN32
-    // CommandLineToArgvW rules (LLVM's Windows tokenizer, lld-link's default): 2n
-    // backslashes
-    // + quote -> n backslashes and a toggle, 2n+1 + quote -> n and a literal
-    // quote; other backslashes are literal. Same scheme as RunProcess() puts on
-    // the command line.
-    std::size_t slashes = 0;
-    for (const char k_C : argument)
+    if (k_Resolved == ResponseFileFlavor::Windows)
     {
-        if (k_C == '\\')
+        // CommandLineToArgvW rules (LLVM's Windows tokenizer, lld-link's default): 2n
+        // backslashes + quote -> n backslashes and a toggle, 2n+1 + quote -> n and a
+        // literal quote; other backslashes are literal.
+        std::size_t slashes = 0;
+        for (const char k_C : argument)
         {
-            ++slashes;
-            continue;
+            if (k_C == '\\')
+            {
+                ++slashes;
+                continue;
+            }
+            quoted.append(slashes * (k_C == '"' ? 2 : 1), '\\');
+            slashes = 0;
+            if (k_C == '"')
+            {
+                quoted += '\\';
+            }
+            quoted += k_C;
         }
-        quoted.append(slashes * (k_C == '"' ? 2 : 1), '\\');
-        slashes = 0;
-        if (k_C == '"')
-        {
-            quoted += '\\';
-        }
-        quoted += k_C;
+        quoted.append(slashes * 2, '\\');
     }
-    quoted.append(slashes * 2, '\\');
-#else
-    // GNU rules (ld.lld's default on a non-Windows host): inside double quotes a
-    // backslash escapes the next character, whatever it is (a newline included).
-    for (const char k_C : argument)
+    else
     {
-        if (k_C == '\\' || k_C == '"')
+        // GNU rules (Clang driver, ld.lld, and llvm-ar on every host): inside double
+        // quotes a backslash escapes the next character (including newline/quote/backslash).
+        for (const char k_C : argument)
         {
-            quoted += '\\';
+            if (k_C == '\\' || k_C == '"')
+            {
+                quoted += '\\';
+            }
+            quoted += k_C;
         }
-        quoted += k_C;
     }
-#endif
     quoted += '"';
     return quoted;
 }
 
-auto WithResponseFile(std::vector<std::string> arguments, const Fs::path& responseFile)
+auto WithResponseFile(std::vector<std::string> arguments, const Fs::path& responseFile, ResponseFileFlavor flavor)
     -> std::expected<std::vector<std::string>, std::string>
 {
+    if (arguments.empty())
+    {
+        return arguments;
+    }
     // The joined length as the command line holds it: each argument quoted,
     // space-separated (the response file's newline separators count the same).
     std::string listed;
     for (std::size_t i = 1; i < arguments.size(); ++i)
     {
-        listed += ResponseFileArgument(arguments[i]);
+        listed += ResponseFileArgument(arguments[i], flavor);
         listed += '\n';
     }
-    const std::size_t k_Joined = ResponseFileArgument(arguments[0]).size() + listed.size();
+    const std::size_t k_Joined = ResponseFileArgument(arguments[0], flavor).size() + listed.size();
     if (k_Joined <= LinkResponseThreshold())
     {
         return arguments;
