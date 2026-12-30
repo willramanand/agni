@@ -11,14 +11,6 @@
     "guide.json": {
       "bytes": 21416,
       "sha256": "1672ca0aa223216b6e2a4567ad727e8b5444019f8e63df7315472a01991a05aa"
-    },
-    "std-coverage.json": {
-      "bytes": 34105,
-      "sha256": "276d2ce27555dfe6d409af46d9818ceccb5d52d85a8ba62d38b1d461aa574dbc"
-    },
-    "std-index.json": {
-      "bytes": 14420106,
-      "sha256": "d6582cb87f13e4ea394ba7764859622e8d64f5acd76cd1c48a9e9d21054222cc"
     }
   },
   "generator_version": 1,

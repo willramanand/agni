@@ -91,7 +91,7 @@ class IncrementalHarnessTests(unittest.TestCase):
                 self.assertFalse((self.root / "out").exists())
 
     def test_reference_is_explicit_and_warmup_excluded(self):
-        def stub(root, exe, opt, daemon, kind, log):
+        def stub(root, exe, opt, daemon, kind, log, target=None, target_sdk=None, runner=None, target_sysroot=None):
             ms = 1000 if "--1-" in root.name else 12 if root.name.endswith("-A") else 8
             yield "public", ms
 
