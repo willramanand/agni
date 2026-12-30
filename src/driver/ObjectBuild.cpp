@@ -126,7 +126,9 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
         .m_OptBounds = k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
         .m_OptAggregate = k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
         .m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION"),
-        .m_OptRangeProof = k_ParseOptToggle("AGNI_INTERNAL_OPT_RANGE_PROOF")};
+        .m_OptRangeProof = k_ParseOptToggle("AGNI_INTERNAL_OPT_RANGE_PROOF"),
+        .m_OptAttrs = k_ParseOptToggle("AGNI_INTERNAL_OPT_ATTRS"),
+        .m_OptAsync = k_ParseOptToggle("AGNI_INTERNAL_OPT_ASYNC")};
     std::error_code dirEc;
     Fs::create_directories(fileRequest.m_Output, dirEc);
     if (dirEc)

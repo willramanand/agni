@@ -101,7 +101,8 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     // P08: isolate CGU, link, and no-op manifest cache keys when any safe-opt
     // kill switch is explicitly set; unset leaves keys unchanged.
     for (const char* name : {"AGNI_INTERNAL_OPT_BOUNDS", "AGNI_INTERNAL_OPT_AGGREGATE", "AGNI_INTERNAL_OPT_INDUCTION",
-                             "AGNI_INTERNAL_OPT_RANGE_PROOF"})
+                             "AGNI_INTERNAL_OPT_RANGE_PROOF", "AGNI_INTERNAL_OPT_ATTRS", "AGNI_INTERNAL_OPT_ASYNC",
+                             "AGNI_INTERNAL_COST_MODEL"})
     {
         if (const auto k_ValueEnv = TryEnvironmentValue(name); k_ValueEnv && *k_ValueEnv && !(*k_ValueEnv)->empty())
         {

@@ -537,3 +537,25 @@ agni_host_core(agni_veyl_export)
 add_executable(agni_bootstrap src/cli/BootstrapMain.cpp)
 target_link_libraries(agni_bootstrap PRIVATE agni_compiler agni_veyl_export)
 agni_host_core(agni_bootstrap)
+
+if(AGNI_ENABLE_PCH)
+  set(_agni_common_pch
+    <algorithm>
+    <cstddef>
+    <cstdint>
+    <memory>
+    <optional>
+    <string>
+    <string_view>
+    <unordered_map>
+    <unordered_set>
+    <utility>
+    <vector>
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/model/Type.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/model/Ast.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/model/Function.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/model/Program.hpp")
+  foreach(_pch_target IN ITEMS agni_frontend agni_lowering agni_partition agni_fast_x64 agni_llvm agni_compiler)
+    target_precompile_headers(${_pch_target} PRIVATE ${_agni_common_pch})
+  endforeach()
+endif()

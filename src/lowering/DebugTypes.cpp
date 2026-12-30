@@ -248,20 +248,18 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
     }
     else if (type.m_Form == Type::Form::Result)
     {
-        // D296: `{tag: ok | err (u32), ok: T, err: E}`; both payloads have their own storage.
+        // Overlapped tagged union: `{tag: ok | err (u32), ok: T, err: E}` both at payloadOffset.
         made->m_Kind = DebugType::Kind::Struct;
         made->m_Members.push_back({"tag", 0, k_Tag("agni.result.tag", "ResultTag", 32, {{"ok", 0}, {"err", 1}})});
-        uint64_t offset = 4;
         const auto k_Element = ComputeStorageLayout(m_Program, *type.m_Element);
-        offset = AlignUp(offset, k_Element.m_Align);
+        const auto k_Error = ComputeStorageLayout(m_Program, *type.m_Error);
+        const uint64_t k_PayloadAlign = std::max<uint64_t>({1, k_Element.m_Align, k_Error.m_Align});
+        const uint64_t k_PayloadOffset = AlignUp(4, k_PayloadAlign);
         if (type.m_Element->m_Name != "void")
         {
-            made->m_Members.push_back({"ok", offset * 8, DebugType(*type.m_Element)});
+            made->m_Members.push_back({"ok", k_PayloadOffset * 8, DebugType(*type.m_Element)});
         }
-        offset += k_Element.m_Size;
-        const auto k_Error = ComputeStorageLayout(m_Program, *type.m_Error);
-        offset = AlignUp(offset, k_Error.m_Align);
-        made->m_Members.push_back({"err", offset * 8, DebugType(*type.m_Error)});
+        made->m_Members.push_back({"err", k_PayloadOffset * 8, DebugType(*type.m_Error)});
     }
     else if (type.m_Form == Type::Form::Named && type.Floating())
     {
@@ -302,26 +300,31 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
         }
         else
         {
-            // D296: `{tag, <Variant>: {fields}...}` with each payload at its own offset (the
-            // storage does not overlap payloads, so D74's union would misplace them).
+            // Overlapped tagged union: all variant payloads share payloadOffset = AlignUp(4, maxAlign).
             made->m_Kind = DebugType::Kind::Struct;
             m_DebugTypesOpen.emplace(k_Key, made.get());
             made->m_Members.push_back(
                 {"tag", 0, k_Tag(k_Key + "::tag", made->m_Name + "::tag", 32, std::move(enumerators))});
-            uint64_t offset = 4;
+            std::vector<std::pair<std::string, std::shared_ptr<Lowering::DebugType>>> variantBodies;
+            uint64_t maxPayloadAlign = 1;
             for (const auto& variant : enumeration.m_Variants)
             {
+                if (variant.m_Fields.empty())
+                {
+                    continue;
+                }
                 const auto k_Body = std::make_shared<Lowering::DebugType>();
                 k_Body->m_Kind = DebugType::Kind::Struct;
                 k_Body->m_Key = k_Key + "::" + variant.m_Name;
                 k_Body->m_Name = k_Body->m_Key;
                 k_Record(*k_Body, variant.m_Fields, nullptr);
-                offset = AlignUp(offset, k_Body->m_AlignBits / 8);
-                if (!variant.m_Fields.empty())
-                {
-                    made->m_Members.push_back({variant.m_Name, offset * 8, k_Body});
-                }
-                offset += k_Body->m_SizeBits / 8;
+                maxPayloadAlign = std::max<uint64_t>(maxPayloadAlign, std::max<uint32_t>(1, k_Body->m_AlignBits / 8));
+                variantBodies.emplace_back(variant.m_Name, k_Body);
+            }
+            const uint64_t k_PayloadOffset = AlignUp(4, maxPayloadAlign);
+            for (auto& [varName, body] : variantBodies)
+            {
+                made->m_Members.push_back({std::move(varName), k_PayloadOffset * 8, std::move(body)});
             }
             m_DebugTypesOpen.erase(k_Key);
         }

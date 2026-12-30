@@ -15,15 +15,19 @@ namespace Agni::Lowering
 {
 namespace
 {
-void DeclareRuntime(ModuleBuilder& module, const IrTypes& types)
+void DeclareRuntime(ModuleBuilder& module, const IrTypes& types, bool optAttrs)
 {
     // The runtime (runtime/panic.c); emission prints these declarations.
     const auto k_Pointer = types.Ptr();
     const auto k_I32 = types.I32();
     const auto k_Void = types.VoidType();
     module.Declare({"agni_panic", k_Void, {k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}});
-    module.Declare(
-        {"agni_allocate", k_Pointer, {types.I64(), types.I64(), k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}});
+    Callee allocate{"agni_allocate", k_Pointer, {types.I64(), types.I64(), k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}};
+    if (optAttrs)
+    {
+        allocate.m_ResultAttributes = {{Attribute::NoAlias, Attribute::NonNull, Attribute::NoUndef}};
+    }
+    module.Declare(allocate);
     module.Declare({"agni_deallocate", k_Void, {k_Pointer, types.I64(), types.I64(), k_Pointer}, {}, {}});
     module.Declare({"agni_note_drop", k_Void, {k_Pointer}, {}, {}});
 }
@@ -57,7 +61,7 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
     {
         return ResolveCallee(name, false, 0);
     };
-    DeclareRuntime(m_Module, types);
+    DeclareRuntime(m_Module, types, m_SafeOpt.m_Attrs);
     // Publish the borrowed callback last. If construction fails earlier,
     // the caller's type table must not retain a pointer to this object.
     types.m_OnNamed = [this](class IrType named)

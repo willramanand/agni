@@ -2,6 +2,7 @@
 #include "ir/DataLayout.hpp"
 #include "ir/OperandText.hpp"
 #include "lowering/api/Options.hpp"
+#include "lowering/AggregateProof.hpp"
 #include "lowering/Backend.hpp"
 #include "lowering/LoopProof.hpp"
 #include "model/Ast.hpp"
@@ -279,6 +280,11 @@ auto Backend::Signature(const Function& f) -> Callee
     {
         callee.m_ResultAttributes = {{Attribute::ZeroExt}};
     }
+    if (m_SafeOpt.m_Attrs && k_Result == Passing::Scalar && callee.m_Result != m_Types.VoidType() &&
+        callee.m_Result->m_Kind != IrTypeNode::Kind::Struct && callee.m_Result->m_Kind != IrTypeNode::Kind::Array)
+    {
+        callee.m_ResultAttributes.m_Kinds.push_back(Attribute::NoUndef);
+    }
     if (k_Result == Passing::Indirect)
     {
         callee.m_SretAttributes =
@@ -345,6 +351,10 @@ auto Backend::Signature(const Function& f) -> Callee
             {
                 ptrKinds = {Attribute::NoUndef};
             }
+            if (m_SafeOpt.m_Attrs && f.m_Body != nullptr && !p.m_RawAddress && IsNonEscapingRefParam(f, p.m_Symbol))
+            {
+                ptrKinds.push_back(Attribute::CapturesNone);
+            }
             Attributes ptrAttrs{std::move(ptrKinds)};
             if (k_ElemLayout.m_Align > 1)
             {
@@ -370,7 +380,19 @@ auto Backend::Signature(const Function& f) -> Callee
             {
                 kinds = {Attribute::NonNull, Attribute::NoUndef};
             }
+            if (m_SafeOpt.m_Attrs && f.m_Body != nullptr && !p.m_RawAddress && IsNonEscapingRefParam(f, p.m_Symbol))
+            {
+                kinds.push_back(Attribute::CapturesNone);
+            }
             attributes = LayoutAttributes(std::move(kinds), ReferentLayout(m_Program, *p.m_Type.m_Element));
+        }
+        else if (m_SafeOpt.m_Attrs)
+        {
+            const auto k_ParamIr = Ir(p.m_Type);
+            if (k_ParamIr->m_Kind != IrTypeNode::Kind::Struct && k_ParamIr->m_Kind != IrTypeNode::Kind::Array)
+            {
+                attributes.m_Kinds.push_back(Attribute::NoUndef);
+            }
         }
         k_Add(Ir(p.m_Type), IrType(), std::move(attributes));
     }
@@ -474,6 +496,10 @@ void Backend::BeginFunction(const Function& f)
     if (f.m_NeverResult)
     {
         attributes.m_Kinds.push_back(Attribute::NoReturn);
+    }
+    if (m_SafeOpt.m_Attrs && !own.m_CAbi)
+    {
+        attributes.m_Kinds.push_back(Attribute::NoUnwind);
     }
     if (!f.m_TargetFeatures.empty())
     {

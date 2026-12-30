@@ -6,6 +6,8 @@ param(
     [string]$PgoDir,
     [string]$PgoProfile,
     [ValidateSet('Off','Thin')][string]$HostLto = 'Off',
+    [switch]$EnablePch,
+    [switch]$MinimalRuntime,
     [switch]$SkipTests
 )
 $ErrorActionPreference = 'Stop'
@@ -34,7 +36,9 @@ $buildPath = Join-Path $repoPath ('build' + $(if ($Configuration -eq 'Release') 
 if ($BuildDirectory) { $buildPath = $BuildDirectory }
 $pgoOptions = @(
     "-DAGNI_HOST_PGO_MODE=$($PgoMode.ToUpperInvariant())",
-    "-DAGNI_HOST_LTO=$($HostLto.ToUpperInvariant())"
+    "-DAGNI_HOST_LTO=$($HostLto.ToUpperInvariant())",
+    "-DAGNI_ENABLE_PCH=$(if ($EnablePch) {'ON'} else {'OFF'})",
+    "-DAGNI_DEV_MINIMAL_RUNTIME=$(if ($MinimalRuntime) {'ON'} else {'OFF'})"
 )
 if ($PgoDir -or $PgoMode -eq 'Generate') {
     $normalizedPgoDir = if ($PgoDir) { $PgoDir.Replace('\', '/') } else { '' }

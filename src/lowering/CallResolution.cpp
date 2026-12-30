@@ -22,7 +22,7 @@ namespace
 constexpr char k_CopySuffix[] = ".copy";
 
 [[nodiscard]]
-auto RuntimeSignature(const IrTypes& types, const std::string& name) -> std::optional<Callee>
+auto RuntimeSignature(const IrTypes& types, const std::string& name, bool optAttrs) -> std::optional<Callee>
 {
     // R5.1b: the raw `std::memory` trio, declared on first use only (no IR in
     // programs that never call it).
@@ -54,11 +54,21 @@ auto RuntimeSignature(const IrTypes& types, const std::string& name) -> std::opt
     }
     if (name == "agni_rt_allocate")
     {
-        return Callee{name, k_Pointer, {k_I64, k_I64}, {}, {}};
+        Callee c{name, k_Pointer, {k_I64, k_I64}, {}, {}};
+        if (optAttrs)
+        {
+            c.m_ResultAttributes = {{Attribute::NoAlias}};
+        }
+        return c;
     }
     if (name == "agni_try_allocate")
     { // RF1.l `try new`: (bytes, align, type label)
-        return Callee{name, k_Pointer, {k_I64, k_I64, k_Pointer}, {}, {}};
+        Callee c{name, k_Pointer, {k_I64, k_I64, k_Pointer}, {}, {}};
+        if (optAttrs)
+        {
+            c.m_ResultAttributes = {{Attribute::NoAlias}};
+        }
+        return c;
     }
     if (name == "agni_rt_deallocate")
     {
@@ -163,7 +173,7 @@ auto Backend::ResolveCallee(const std::string& name, bool loopHot, size_t depth)
     const auto k_Found = m_Partition.m_Functions.find(name);
     if (k_Found == m_Partition.m_Functions.end())
     {
-        return RuntimeSignature(m_Types, name);
+        return RuntimeSignature(m_Types, name, m_SafeOpt.m_Attrs);
     }
     if (k_Found->second->m_Builtin)
     {

@@ -253,6 +253,7 @@ void Backend::DefineNamed(IrType named)
         return;
     }
     std::vector<IrType> unionMembers;
+    std::vector<IrType> variantPayloads;
     auto body = NamedBody(
         m_Types, m_Program, name,
         [&](const Type& field) -> std::optional<IrType>
@@ -264,7 +265,7 @@ void Backend::DefineNamed(IrType named)
             }
             return Ir(field);
         },
-        &unionMembers);
+        &unionMembers, &variantPayloads);
     if (!body)
     {
         if (HasFailure())
@@ -278,6 +279,10 @@ void Backend::DefineNamed(IrType named)
     if (!unionMembers.empty())
     {
         m_Types.SetUnion(named, std::move(unionMembers));
+    }
+    if (!variantPayloads.empty())
+    {
+        m_Types.SetVariantPayloads(named, std::move(variantPayloads));
     }
     // H3.2a: a packed record's fields keep their own shapes + capped place alignment.
     if (m_Program.m_Structures)

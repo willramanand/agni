@@ -139,7 +139,10 @@ void Transform::Collect(const Stmt& st, bool armScope)
     }
     if ((st.m_Kind == Stmt::Kind::Binding || st.m_Kind == Stmt::Kind::IfLet) && st.m_Symbol >= 0)
     {
-        Slot(st.m_Symbol, st.m_Name, st.m_Type);
+        if (!m_StackOnly)
+        {
+            Slot(st.m_Symbol, st.m_Name, st.m_Type);
+        }
     }
     if (st.m_Kind == Stmt::Kind::IfLet)
     {
@@ -209,6 +212,11 @@ void Transform::Collect(const Stmt& st, bool armScope)
     }
     if (st.m_Kind == Stmt::Kind::If || st.m_Kind == Stmt::Kind::While || st.m_Kind == Stmt::Kind::For)
     {
+        const bool k_SavedStackOnly = m_StackOnly;
+        if (!m_StackOnly && !m_HasDeferAwait && !m_HasAsyncLet && !StatementAwaits(st))
+        {
+            m_StackOnly = true;
+        }
         if (st.m_Init)
         {
             Collect(*st.m_Init);
@@ -242,6 +250,7 @@ void Transform::Collect(const Stmt& st, bool armScope)
         {
             Collect(*st.m_Increment);
         }
+        m_StackOnly = k_SavedStackOnly;
         m_Conflict = k_Outer;
         PopGuards(k_OuterScope);
         m_GuardScopeDepth = k_OuterScope;
@@ -309,11 +318,34 @@ void Transform::Collect(const Stmt& st, bool armScope)
             Collect(**e);
         }
     }
-    for (const auto& inner : st.m_Statements)
+    if (!st.m_Statements.empty())
     {
-        if (inner)
+        int lastAwaitIdx = -1;
+        if (!m_StackOnly && !m_HasDeferAwait && !m_HasAsyncLet)
         {
+            for (size_t idx = 0; idx < st.m_Statements.size(); ++idx)
+            {
+                if (st.m_Statements[idx] && StatementAwaits(*st.m_Statements[idx]))
+                {
+                    lastAwaitIdx = static_cast<int>(idx);
+                }
+            }
+        }
+        const bool k_SavedStackOnly = m_StackOnly;
+        for (size_t idx = 0; idx < st.m_Statements.size(); ++idx)
+        {
+            const auto& inner = st.m_Statements[idx];
+            if (!inner)
+            {
+                continue;
+            }
+            if (!k_SavedStackOnly && !m_HasDeferAwait && !m_HasAsyncLet &&
+                (lastAwaitIdx < 0 || static_cast<int>(idx) > lastAwaitIdx))
+            {
+                m_StackOnly = true;
+            }
             Collect(*inner);
+            m_StackOnly = k_SavedStackOnly;
         }
     }
     for (const S* branch : {&st.m_Init, &st.m_Body, &st.m_Otherwise, &st.m_Increment})

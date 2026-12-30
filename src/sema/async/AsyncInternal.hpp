@@ -43,6 +43,7 @@ class Transform
     Source& m_Source;
     Function& m_F;
     int m_Next = 0;
+    int m_GuardBranchDepth = 0;
     size_t m_Awaits = 0;
     size_t m_TransformDeferDepth = 0;
     bool m_HasDeferAwait = false;
@@ -88,6 +89,7 @@ class Transform
     std::optional<Conflict> m_Conflict;
     bool m_Transfer = false;
     bool m_Share = false;
+    bool m_StackOnly = false;
     struct GuardBinding
     {
         int m_Symbol = -1;
@@ -100,7 +102,6 @@ class Transform
     std::vector<GuardBinding> m_GuardBindings;
     std::map<int, size_t> m_GuardDeclScope;
     size_t m_GuardScopeDepth = 0;
-    int m_GuardBranchDepth = 0;
     size_t m_DeferDepth = 0;
     size_t m_NextDefer = 0;
     void PopGuards(size_t depth);

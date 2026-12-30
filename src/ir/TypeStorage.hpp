@@ -38,9 +38,18 @@ auto LayoutStep(const Type& type, const Part& part, const Nominal& nominal) -> S
 {
     if (type.m_Form == Type::Form::Result)
     {
+        const auto k_Ok = part(*type.m_Element);
+        const auto k_Err = part(*type.m_Error);
+        const uint64_t k_PayloadAlign = std::max<uint64_t>({1, k_Ok.m_Align, k_Err.m_Align});
+        const uint64_t k_RawSize = std::max(k_Ok.m_Size, k_Err.m_Size);
+        const uint64_t k_PayloadSize = k_RawSize <= k_SaturatedSize - (k_PayloadAlign - 1)
+                                           ? (k_RawSize + k_PayloadAlign - 1) / k_PayloadAlign * k_PayloadAlign
+                                           : k_SaturatedSize;
         StorageLayout out{4, 4};
-        AppendField(out, part(*type.m_Element));
-        AppendField(out, part(*type.m_Error));
+        if (k_PayloadSize > 0 || k_PayloadAlign > 1)
+        {
+            AppendField(out, {k_PayloadSize, k_PayloadAlign});
+        }
         return FinishRecord(out);
     }
     if (type.Slice() || type.InterfaceReference() || IsOwnedInterfaceType(type))
