@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "revision": "5ed1d3cb8f0c2cf5f8574a185105bd7d8a3665ad",
+  "started_utc": "2026-12-30T17:48:00.407906+00:00",
+  "finished_utc": "2026-12-30T19:43:11.798959+00:00",
+  "duration_sec": 7200.04,
+  "target_duration_sec": 7200,
+  "seed": 20261230,
+  "daemon_pid": 64493,
+  "rss_kb": {
+    "samples": 241,
+    "start_kb": 112708,
+    "end_kb": 132396,
+    "peak_kb": 132396,
+    "first_quarter_median_kb": 132392.0,
+    "last_quarter_median_kb": 132396.0
+  },
+  "churn_ops": 541991,
+  "churn_x64_ops": 270996,
+  "churn_arm64_ops": 270995,
+  "churn_qemu_checks": 54198,
+  "churn_errors": 0,
+  "reactor_runs": 181416,
+  "reactor_rounds": 4535400,
+  "reactor_errors": 0,
+  "error_samples": [],
+  "pass": true
+}

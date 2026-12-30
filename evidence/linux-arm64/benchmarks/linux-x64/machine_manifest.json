@@ -1,0 +1,17 @@
+{
+  "created_utc": "2026-12-30T17:44:22.399637+00:00",
+  "host_profile": "linux-x64",
+  "platform": "Linux-5.15.167.4-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "cpu_count": 32,
+  "affinity": "0-7 (sched_setaffinity)",
+  "baseline_bin": "/home/will/.cache/agni-w2/build-base-ext4/agni",
+  "candidate_bin": "/home/will/.cache/agni-w2/build-ext4/agni",
+  "sdk_path": "/home/will/.cache/agni-w2/sdk",
+  "fixture_sha256": "ee680ec7ac2f9c6e817e2fa003328eff611273c9fce3153b738025ae119fee50",
+  "fast_pairs": 100,
+  "heavy_pairs": 40,
+  "warmup": 5,
+  "seed": 20261230
+}
