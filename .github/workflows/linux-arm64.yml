@@ -189,12 +189,48 @@ jobs:
 
           tar -C "$(dirname "$sdk_out")" -czf "${RUNNER_TEMP}/target-sdk-linux-arm64.tar.gz" "$(basename "$sdk_out")"
 
+          fixture_dir="${RUNNER_TEMP}/cross-fixture-linux"
           bundle_out="${RUNNER_TEMP}/bundle-linux-x64"
-          mkdir -p "$bundle_out"
-          build/agni target doctor --target linux-arm64 --target-sdk "$sdk_out" --verify --format json \
+          mkdir -p "$fixture_dir/src" "$fixture_dir/tests" "$bundle_out"
+          cat > "$fixture_dir/agni.toml" <<'TOML'
+[package]
+name = "arm64_cross_smoke"
+version = "0.1.0"
+TOML
+          cat > "$fixture_dir/src/main.agni" <<'AGNI'
+module main;
+
+fn add(a: i32, b: i32): i32 {
+    return a + b;
+}
+
+fn main(): i32 {
+    return add(20, 22);
+}
+
+test "cross_arith" {
+    assert(add(20, 22) == 42);
+}
+AGNI
+          cat > "$fixture_dir/tests/smoke_prog.agni" <<'AGNI'
+module smoke_prog;
+
+fn mul_add(a: i32, b: i32, c: i32): i32 {
+    return a * b + c;
+}
+
+fn main(): i32 {
+    if (mul_add(6, 7, 0) != 42) {
+        return 1;
+    }
+    return 0;
+}
+AGNI
+          agni_bin="$(pwd)/build/agni"
+          "$agni_bin" target doctor --target linux-arm64 --target-sdk "$sdk_out" --verify --format json \
             > "$bundle_out/doctor.json"
-          build/agni test --no-run --target linux-arm64 --target-sdk "$sdk_out" --format json \
-            --out-dir "$bundle_out" > "$bundle_out/manifest.json"
+          (cd "$fixture_dir" && "$agni_bin" test --no-run --target linux-arm64 --target-sdk "$sdk_out" \
+            --build-dir "$bundle_out" --format json > "$bundle_out/manifest.json")
           python3 -IB scripts/test_bundle_runner.py "$bundle_out/manifest.json" \
             --runner qemu-user --sysroot "$sdk_out/sysroot" \
             --out "$bundle_out/qemu-smoke-results.json"
@@ -212,6 +248,7 @@ jobs:
         with:
           name: cross-bundle-linux-x64-to-arm64
           path: ${{ runner.temp }}/bundle-linux-x64
+          include-hidden-files: true
           if-no-files-found: error
 
   cross-windows-x64-producer:
@@ -290,13 +327,23 @@ jobs:
           $sdkOut = Join-Path $sdkRoot 'target-sdk-linux-arm64'
 
           $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          $fixtureDir = Join-Path $env:RUNNER_TEMP 'cross-fixture-win'
           $bundleOut = Join-Path $env:RUNNER_TEMP 'bundle-windows-x64'
-          New-Item -ItemType Directory -Force -Path $bundleOut | Out-Null
-          $doctorOut = (& .\build\agni.exe target doctor --target linux-arm64 --target-sdk $sdkOut --verify --format json) -join "`n"
+          New-Item -ItemType Directory -Force -Path (Join-Path $fixtureDir 'src'), (Join-Path $fixtureDir 'tests'), $bundleOut | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $fixtureDir 'agni.toml'), "[package]`nname = `"arm64_cross_smoke`"`nversion = `"0.1.0`"`n", $utf8NoBom)
+          [System.IO.File]::WriteAllText((Join-Path $fixtureDir 'src\main.agni'), "module main;`n`nfn add(a: i32, b: i32): i32 {`n    return a + b;`n}`n`nfn main(): i32 {`n    return add(20, 22);`n}`n`ntest `"cross_arith`" {`n    assert(add(20, 22) == 42);`n}`n", $utf8NoBom)
+          [System.IO.File]::WriteAllText((Join-Path $fixtureDir 'tests\smoke_prog.agni'), "module smoke_prog;`n`nfn mul_add(a: i32, b: i32, c: i32): i32 {`n    return a * b + c;`n}`n`nfn main(): i32 {`n    if (mul_add(6, 7, 0) != 42) {`n        return 1;`n    }`n    return 0;`n}`n", $utf8NoBom)
+          $agniExe = (Resolve-Path '.\build\agni.exe').Path
+          $doctorOut = (& $agniExe target doctor --target linux-arm64 --target-sdk $sdkOut --verify --format json) -join "`n"
           if ($LASTEXITCODE -ne 0) { throw 'target doctor failed' }
           [System.IO.File]::WriteAllText((Join-Path $bundleOut 'doctor.json'), $doctorOut + "`n", $utf8NoBom)
-          $manifestOut = (& .\build\agni.exe test --no-run --target linux-arm64 --target-sdk $sdkOut --format json --out-dir $bundleOut) -join "`n"
-          if ($LASTEXITCODE -ne 0) { throw 'test --no-run failed' }
+          Push-Location $fixtureDir
+          try {
+            $manifestOut = (& $agniExe test --no-run --target linux-arm64 --target-sdk $sdkOut --build-dir $bundleOut --format json) -join "`n"
+            if ($LASTEXITCODE -ne 0) { throw 'test --no-run failed' }
+          } finally {
+            Pop-Location
+          }
           [System.IO.File]::WriteAllText((Join-Path $bundleOut 'manifest.json'), $manifestOut + "`n", $utf8NoBom)
 
           [System.IO.File]::WriteAllText((Join-Path $bundleOut 'candidate-sha.txt'), '${{ github.sha }}' + "`n", $utf8NoBom)
@@ -314,6 +361,7 @@ jobs:
         with:
           name: cross-bundle-windows-x64-to-arm64
           path: ${{ runner.temp }}/bundle-windows-x64
+          include-hidden-files: true
           if-no-files-found: error
 
   native-arm64-consumer:

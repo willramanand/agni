@@ -43,7 +43,11 @@ PY
   fi
 fi
 
-pwsh=$(command -v pwsh) || { echo 'PowerShell 7 is required for the gate tests' >&2; exit 1; }
+if [[ "$host_arch" == "aarch64" && ( "$mode" == "bootstrap" || "$mode" == "extended" ) ]]; then
+  pwsh=$(command -v pwsh || true)
+else
+  pwsh=$(command -v pwsh) || { echo 'PowerShell 7 is required for the gate tests' >&2; exit 1; }
+fi
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/agni-ci-${arch_label}.XXXXXXXX")
 echo "Linux ${arch_label} (${host_arch}) Release, Clang $version, $mode in $work"
 cd "$work"
@@ -168,8 +172,8 @@ else
     py_url="${AGNI_CI_PYTHON_URL:-https://github.com/actions/python-versions/releases/download/3.14.11-48195171397/python-3.14.11-linux-24.04-x64.tar.gz}"
     py_hash="${AGNI_CI_PYTHON_SHA256:-ded22299dc644bb22b77e27ab224515d19b8488b8bae5693b1504c1fe0926636}"
   else
-    py_url="${AGNI_CI_PYTHON_URL:-}"
-    py_hash="${AGNI_CI_PYTHON_SHA256:-}"
+    py_url="${AGNI_CI_PYTHON_URL:-https://github.com/actions/python-versions/releases/download/3.14.11-48195171397/python-3.14.11-linux-24.04-arm64.tar.gz}"
+    py_hash="${AGNI_CI_PYTHON_SHA256:-f6f26630891d5a650add41f63b3a080bfae99a60c178c564cedc2d6440081f5e}"
     if [[ -z "$py_url" || ! "$py_hash" =~ ^[0-9a-f]{64}$ ]]; then
       echo "Missing pinned Python 3.14 archive URL/SHA256 for Linux ARM64 (set AGNI_CI_PYTHON_URL and AGNI_CI_PYTHON_SHA256)" >&2
       exit 2
@@ -222,7 +226,11 @@ print_ccache_stats() {
   fi
 }
 
-cmake -S "$repo" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAGNI_PWSH="$pwsh" \
+cmake_pwsh=()
+if [[ -n "$pwsh" ]]; then
+  cmake_pwsh=(-DAGNI_PWSH="$pwsh")
+fi
+cmake -S "$repo" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "${cmake_pwsh[@]}" \
   "${cmake_launcher[@]}" \
   -DCMAKE_CXX_COMPILER="$AGNI_CXX" -DAGNI_CLANG="$AGNI_CLANG" -DAGNI_LLVM_VERSION="$version" \
   -DAGNI_LLVM_AR="$AGNI_LLVM_AR" -DAGNI_LLVM_NM="$AGNI_LLVM_NM" \
@@ -310,10 +318,10 @@ fi
 
 if [[ "$mode" == bootstrap ]]; then
   cmake --build build --parallel "$AGNI_BUILD_JOBS" --target \
-    agni agni-target-tests agni-runtime-embed-tests agni-c-abi-type-tests agni-c-abi-probe
+    agni agni-target-tests agni-target-plan-tests agni-runtime-embed-tests agni-c-abi-type-tests agni-c-abi-probe
   print_ccache_stats
   check_ctest_inventory "$work/build"
-  ctest --test-dir "$work/build" -R '^(target-model|runtime-embed|c-abi-types|c-abi-ir|std-policy)$' \
+  ctest --test-dir "$work/build" -R '^(target-model|target-plan|runtime-embed|c-abi-types|c-abi-ir|std-policy)$' \
     --no-tests=error --output-on-failure 2>&1 | tee "$work/ctest-bootstrap.log"
   check_unapproved_skips "$work/ctest-bootstrap.log"
   exit 0
