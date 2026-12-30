@@ -629,6 +629,26 @@ auto IrTypes::TaggedResult(IrType okPayload, IrType errPayload, IrType payloadUn
     m_ResultCache.emplace(k_Key, k_Result);
     return k_Result;
 }
+auto IrTypes::TaggedEnum(IrType payloadUnion, std::vector<IrType> variantPayloads) -> IrType
+{
+    auto node = std::make_unique<IrTypeNode>();
+    node->m_Kind = IrTypeNode::Kind::Struct;
+    node->m_Fields.push_back(m_I32);
+    if (payloadUnion)
+    {
+        node->m_Fields.push_back(payloadUnion);
+        node->m_Spelling = "{ i32, " + payloadUnion.Text() + " }";
+    }
+    else
+    {
+        node->m_Spelling = "{ i32 }";
+    }
+    node->m_VariantPayloads = std::move(variantPayloads);
+    node->m_HasTaggedChild = true;
+    const IrType k_Result(node.get());
+    m_ResultNodes.push_back(std::move(node));
+    return k_Result;
+}
 void IrTypes::SetPacked(IrType namedType, std::vector<IrTypeNode::PackedMember> members)
 {
     if (!namedType)

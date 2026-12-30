@@ -317,6 +317,7 @@ public:
     void SetUnion(IrType namedType, std::vector<IrType> members);
     void SetVariantPayloads(IrType namedType, std::vector<IrType> payloads);
     auto TaggedResult(IrType okPayload, IrType errPayload, IrType payloadUnion) -> IrType;
+    auto TaggedEnum(IrType payloadUnion, std::vector<IrType> variantPayloads) -> IrType;
     void SetPacked(IrType namedType, std::vector<IrTypeNode::PackedMember> members);
     void SetBits(IrType namedType, std::vector<IrTypeNode::BitMember> members);
     // The member shapes of a `c union` named struct; nullptr for every other

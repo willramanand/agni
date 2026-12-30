@@ -46895,7 +46895,7 @@ fn main(): i32 { var i: usize = 4; return pick(Holder { n: 1, d: [5, 6, 7, 8] },
                     rf"void @agni_fn_main\$check\(ptr noalias sret\([^)]*\) {ptr_meta} %ret, i64 %arg0\)",
                     rf"void @agni_fn_main\$bytes\(ptr noalias sret\(\[4 x i8\]\) {ptr_meta} %ret, "
                     rf"ptr {ptr_meta} noalias %s\d+\)",
-                    r"\{ i32, i32, i32 \} @agni_fn_main\$half\(i32 %arg0\)",
+                    r"\{ i32, i32 \} @agni_fn_main\$half\(i32 %arg0\)",
                     rf"i8 @agni_fn_main\$pick\(ptr {ptr_meta} noalias readonly captures\(none\) %s\d+, "
                     r"i64 %arg1\)",
                     rf"void @agni_fn_main\$idv\(ptr noalias sret\(%agni_user_main\.Big\) {ptr_meta} %ret, "
@@ -46946,7 +46946,7 @@ fn main(): i32 { var w = 0; later(&mut w); let h = held(5); return w + h.c + h.i
         quad = r"%agni_user_main\.Quad"
         four = r"%agni_user_main\.Four"
         nest = r"%agni_user_main\.Nest"
-        result = r"\{ i32, \{%agni_user_main\.Pair\}, \{i32\} \}"
+        result = r"\{ i32, i32, i32 \}"
         for ir in self.generated_ir(self.AGGREGATE_LEAVES):
             self.assert_memory_values(ir)
             self.assert_call_boundaries(ir)
@@ -46958,10 +46958,8 @@ fn main(): i32 { var w = 0; later(&mut w); let h = held(5); return w + h.c + h.i
                     r"i32 %arg0\.1, i32 %arg0\.2, i32 %arg0\.3\)",
                     rf"void @agni_fn_main\$nest\(ptr noalias sret\({nest}\) {ptr_meta} %ret, i32 %arg0\.0, "
                     r"i32 %arg0\.1, i32 %arg0\.2, i32 %arg0\.3\)",
-                    rf"void @agni_fn_main\$res\(ptr noalias sret\({result}\) {ptr_meta} %ret, i32 %arg0\.0, "
-                    r"i32 %arg0\.1, i8 zeroext %arg1\)",
-                    rf"void @agni_fn_main\$relay\(ptr noalias sret\({result}\) {ptr_meta} %ret, "
-                    r"i32 %arg0\.0, i32 %arg0\.1, i32 %arg0\.2, i32 %arg0\.3\)"):
+                    rf"{result} @agni_fn_main\$res\(i32 %arg0\.0, i32 %arg0\.1, i8 zeroext %arg1\)",
+                    rf"{result} @agni_fn_main\$relay\(i32 %arg0\.0, i32 %arg0\.1, i32 %arg0\.2\)"):
                 self.assertRegex(ir, "define internal " + signature + " ")
         # An argument copy is dead once its call returns: four calls in one expression share
         # one copy slot, so -O0 frames stay bounded by the live values.
