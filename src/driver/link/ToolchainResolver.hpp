@@ -33,7 +33,7 @@ auto MakeHostContext(const TargetDescription& host = HostTarget()) -> HostContex
 [[nodiscard]]
 auto LoadAndVerifyTargetSdk(const std::filesystem::path& sdkRoot, const TargetDescription& target,
                             std::optional<RuntimeVariantKind> requiredVariant = std::nullopt,
-                            std::string_view expectedRuntimeAbi = {}) -> std::expected<VerifiedTargetSdk, TargetError>;
+                            std::string_view expectedRuntimeAbi = "1") -> std::expected<VerifiedTargetSdk, TargetError>;
 
 // Computes a deterministic provenance stamp over a verified manifest + inventory.
 [[nodiscard]]
@@ -51,7 +51,7 @@ auto CheckSdkStamp(const VerifiedTargetSdk& sdk, std::string_view recordedStamp)
 // Exe/Shared/TestExe need runtime + target libs + linker;
 // Run/TestRun additionally require an explicit compatible ExecutionPlan.
 [[nodiscard]]
-auto ResolveToolchain(const TargetRequest& request, const HostContext& host, std::string_view expectedRuntimeAbi = {})
+auto ResolveToolchain(const TargetRequest& request, const HostContext& host, std::string_view expectedRuntimeAbi = "1")
     -> std::expected<ResolvedToolchain, TargetError>;
 
 // Plans artifact outputs and checks primary/secondary conflicts.

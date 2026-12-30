@@ -111,7 +111,7 @@ auto ParseTargetSdkInventory(std::string_view jsonText) -> std::expected<TargetS
 [[nodiscard]]
 auto ValidateManifestForTarget(const TargetSdkManifest& manifest, const TargetDescription& target,
                                std::optional<RuntimeVariantKind> requiredVariant = std::nullopt,
-                               std::string_view expectedRuntimeAbi = {}, const TargetSdkInventory* inventory = nullptr)
+                               std::string_view expectedRuntimeAbi = "1", const TargetSdkInventory* inventory = nullptr)
     -> std::expected<void, TargetError>;
 
 // Looks up an exact runtime variant in `manifest`; returns nullopt if absent.

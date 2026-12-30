@@ -69,8 +69,8 @@ auto MakeDummySha(char hexDigit) -> std::string
 auto MakeValidManifestJson(std::string_view profile = "linux-arm64",
                            std::string_view triple = "aarch64-unknown-linux-gnu", std::string_view abi = "aapcs64",
                            std::string_view libc = "glibc", std::string_view interp = "/lib/ld-linux-aarch64.so.1",
-                           std::string_view runtimeAbi = "agni-rt-v1", bool pic = true,
-                           std::string_view extraTopLevel = {}) -> std::string
+                           std::string_view runtimeAbi = "1", bool pic = true, std::string_view extraTopLevel = {})
+    -> std::string
 {
     std::string json = "{";
     json += "\"schema\":1,";
@@ -83,7 +83,7 @@ auto MakeValidManifestJson(std::string_view profile = "linux-arm64",
     json += "\"interpreter\":\"" + std::string(interp) + "\",";
     json += "\"includeRoots\":[\"sysroot/usr/include\"],";
     json += "\"libraryRoots\":[\"sysroot/usr/lib\"],";
-    json += "\"runtimeAbi\":\"" + std::string(runtimeAbi) + "\",";
+    json += "\"runtimeAbi\":" + std::string(runtimeAbi) + ",";
     json += "\"runtimeVariants\":{";
     json += "\"O0\":{\"path\":\"rt/libagni_rt_o0.o\",\"sha256\":\"" + MakeDummySha('1') +
             "\",\"pic\":" + (pic ? "true" : "false") + "},";
@@ -316,13 +316,13 @@ void TestSdkManifestAndInventoryNegativeFixtures()
 
     // Baseline valid manifest parses and validates (including optional §5.1 `id`).
     {
-        const auto k_Valid = ParseTargetSdkManifest(MakeValidManifestJson(
-            "linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc", "/lib/ld-linux-aarch64.so.1", "agni-rt-v1",
-            true, "\"id\":\"agni-sdk-linux-arm64-24.04\""));
-        Require(k_Valid.has_value() && k_Valid->m_Id == "agni-sdk-linux-arm64-24.04",
-                "valid target-sdk.json with id must parse");
-        Require(ValidateManifestForTarget(*k_Valid, arm64, RuntimeVariantKind::O2, "agni-rt-v1").has_value(),
-                "valid manifest must pass target validation");
+        const auto k_Valid = ParseTargetSdkManifest(
+            MakeValidManifestJson("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc",
+                                  "/lib/ld-linux-aarch64.so.1", "1", true, "\"id\":\"agni-sdk-linux-arm64-24.04\""));
+        Require(k_Valid.has_value() && k_Valid->m_Id == "agni-sdk-linux-arm64-24.04" && k_Valid->m_RuntimeAbi == "1",
+                "valid target-sdk.json with id and integer runtimeAbi must parse");
+        Require(ValidateManifestForTarget(*k_Valid, arm64, RuntimeVariantKind::O2).has_value(),
+                "valid manifest must pass target validation with default expected runtimeAbi 1");
     }
 
     // Wrong schema version.
@@ -333,30 +333,38 @@ void TestSdkManifestAndInventoryNegativeFixtures()
         Require(!ParseTargetSdkManifest(bad).has_value(), "schema != 1 must be rejected");
     }
 
+    // runtimeAbi must be a positive integer (§5.1 lock).
+    for (const auto* badRtAbi : {"\"agni-rt-v1\"", "0", "-1", "true", "null"})
+    {
+        const std::string k_Bad = MakeValidManifestJson("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc",
+                                                        "/lib/ld-linux-aarch64.so.1", badRtAbi, true);
+        Require(!ParseTargetSdkManifest(k_Bad).has_value(), "non-positive/non-integer runtimeAbi must be rejected");
+    }
+
     // Duplicate keys (plain and unicode-escaped).
     {
         const std::string k_Dup =
             MakeValidManifestJson("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc",
-                                  "/lib/ld-linux-aarch64.so.1", "agni-rt-v1", true, "\"profile\":\"linux-arm64\"");
+                                  "/lib/ld-linux-aarch64.so.1", "1", true, "\"profile\":\"linux-arm64\"");
         Require(!ParseTargetSdkManifest(k_Dup).has_value(), "duplicate JSON key must be rejected");
-        const std::string k_EscDup = MakeValidManifestJson("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64",
-                                                           "glibc", "/lib/ld-linux-aarch64.so.1", "agni-rt-v1", true,
-                                                           "\"\\u0070rofile\":\"linux-arm64\"");
+        const std::string k_EscDup =
+            MakeValidManifestJson("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc",
+                                  "/lib/ld-linux-aarch64.so.1", "1", true, "\"\\u0070rofile\":\"linux-arm64\"");
         Require(!ParseTargetSdkManifest(k_EscDup).has_value(), "unicode-escaped duplicate JSON key must be rejected");
     }
 
     // Unsupported mandatory extension vs allowed optional extension.
     {
-        const std::string k_Mand = MakeValidManifestJson("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc",
-                                                         "/lib/ld-linux-aarch64.so.1", "agni-rt-v1", true,
-                                                         "\"mandatoryExtensions\":[\"future-v9\"]");
+        const std::string k_Mand =
+            MakeValidManifestJson("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc",
+                                  "/lib/ld-linux-aarch64.so.1", "1", true, "\"mandatoryExtensions\":[\"future-v9\"]");
         const auto k_Res = ParseTargetSdkManifest(k_Mand);
         Require(!k_Res.has_value() && k_Res.error().m_Reason == TargetErrorReason::UnsupportedMode,
                 "unsupported mandatory extension must fail with unsupported_mode");
 
-        const std::string k_Opt = MakeValidManifestJson("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc",
-                                                        "/lib/ld-linux-aarch64.so.1", "agni-rt-v1", true,
-                                                        "\"optionalExtensions\":[\"future-opt\"]");
+        const std::string k_Opt =
+            MakeValidManifestJson("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc",
+                                  "/lib/ld-linux-aarch64.so.1", "1", true, "\"optionalExtensions\":[\"future-opt\"]");
         Require(ParseTargetSdkManifest(k_Opt).has_value(), "unknown optional extension must be allowed");
     }
 
@@ -412,6 +420,19 @@ void TestSdkManifestAndInventoryNegativeFixtures()
             MakeDummySha('b') + "\"}]}";
         Require(!ParseTargetSdkInventory(k_InvCollide).has_value(),
                 "inventory with Windows case collision must be rejected");
+
+        // Directory-prefix case collision (Usr/a.h vs usr/b.h).
+        const std::vector<std::string> k_DirCollide = {"Usr/a.h", "usr/b.h"};
+        Require(!CheckPathCaseCollisions(k_DirCollide).has_value(),
+                "Windows directory-prefix case collision must be rejected");
+        const std::string k_InvDirCollide = "{\"schema\":1,\"files\":["
+                                            "{\"path\":\"sysroot/Usr/a.h\",\"kind\":\"file\",\"size\":1,\"sha256\":\"" +
+                                            MakeDummySha('a') +
+                                            "\"},"
+                                            "{\"path\":\"sysroot/usr/b.h\",\"kind\":\"file\",\"size\":1,\"sha256\":\"" +
+                                            MakeDummySha('b') + "\"}]}";
+        Require(!ParseTargetSdkInventory(k_InvDirCollide).has_value(),
+                "inventory with directory-prefix case collision must be rejected");
     }
 
     // File vs parent directory conflict in files.json.
@@ -435,7 +456,7 @@ void TestSdkManifestAndInventoryNegativeFixtures()
         Require(!k_WrongTarget.has_value() && k_WrongTarget.error().m_Reason == TargetErrorReason::SdkTargetMismatch,
                 "wrong target profile must fail with sdk_target_mismatch");
 
-        const auto k_WrongAbi = ValidateManifestForTarget(*k_Manifest, arm64, std::nullopt, "agni-rt-v999");
+        const auto k_WrongAbi = ValidateManifestForTarget(*k_Manifest, arm64, std::nullopt, "999");
         Require(!k_WrongAbi.has_value() && k_WrongAbi.error().m_Reason == TargetErrorReason::SdkTargetMismatch,
                 "wrong runtimeAbi must fail with sdk_target_mismatch");
 
@@ -443,8 +464,26 @@ void TestSdkManifestAndInventoryNegativeFixtures()
         Require(!k_MissingVar.has_value() && k_MissingVar.error().m_Reason == TargetErrorReason::RuntimeVariantMissing,
                 "missing requested runtime variant must fail with runtime_variant_missing");
 
-        const auto k_NoInterp = ParseTargetSdkManifest(MakeValidManifestJson(
-            "linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc", "", "agni-rt-v1", true));
+        // Exact-case inventory lookup: mismatched casing must fail (Linux safety).
+        const std::string k_CaseMismatchInv =
+            "{\"schema\":1,\"files\":["
+            "{\"path\":\"RT/libagni_rt_o0.o\",\"kind\":\"file\",\"size\":1,\"sha256\":\"" +
+            MakeDummySha('1') +
+            "\"},"
+            "{\"path\":\"RT/libagni_rt_o2.o\",\"kind\":\"file\",\"size\":1,\"sha256\":\"" +
+            MakeDummySha('2') +
+            "\"},"
+            "{\"path\":\"RT/libagni_builtins.a\",\"kind\":\"file\",\"size\":1,\"sha256\":\"" +
+            MakeDummySha('3') + "\"}]}";
+        const auto k_ParsedInv = ParseTargetSdkInventory(k_CaseMismatchInv);
+        Require(k_ParsedInv.has_value(), "case-mismatched inventory itself parses");
+        const auto k_CaseLookup =
+            ValidateManifestForTarget(*k_Manifest, arm64, RuntimeVariantKind::O0, "1", &(*k_ParsedInv));
+        Require(!k_CaseLookup.has_value() && k_CaseLookup.error().m_Reason == TargetErrorReason::SysrootIncomplete,
+                "inventory lookup must require exact case match");
+
+        const auto k_NoInterp = ParseTargetSdkManifest(
+            MakeValidManifestJson("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc", "", "1", true));
         Require(k_NoInterp.has_value(), "manifest parses before target-specific interp check");
         const auto k_InterpCheck = ValidateManifestForTarget(*k_NoInterp, arm64);
         Require(!k_InterpCheck.has_value() && k_InterpCheck.error().m_Reason == TargetErrorReason::SysrootIncomplete,
@@ -502,7 +541,7 @@ void TestRealDiskSdkVerificationAndExecution(const Fs::path& workDir)
         "\"abi\":\"aapcs64\",\"libc\":\"glibc\",\"cpu\":\"generic\",\"sysroot\":\"sysroot\","
         "\"interpreter\":\"/lib/ld-linux-aarch64.so.1\","
         "\"includeRoots\":[\"sysroot/usr/include\"],\"libraryRoots\":[\"sysroot/usr/lib\"],"
-        "\"runtimeAbi\":\"agni-rt-v1\","
+        "\"runtimeAbi\":1,"
         "\"runtimeVariants\":{"
         "\"O0\":{\"path\":\"rt/libagni_rt_o0.o\",\"sha256\":\"" +
         k_O0Sha +
@@ -518,15 +557,16 @@ void TestRealDiskSdkVerificationAndExecution(const Fs::path& workDir)
     WriteFile(k_SdkRoot / "target-sdk.json", k_ManifestJson);
 
     const auto& arm64 = *FindTarget("linux-arm64");
-    const auto k_Loaded = LoadAndVerifyTargetSdk(k_SdkRoot, arm64, RuntimeVariantKind::O2, "agni-rt-v1");
+    const auto k_Loaded = LoadAndVerifyTargetSdk(k_SdkRoot, arm64, RuntimeVariantKind::O2);
     Require(k_Loaded.has_value(), "real disk SDK verification must succeed");
     Require(CheckSdkStamp(*k_Loaded, k_Loaded->m_ProvenanceStamp).has_value(), "matching stamp must pass");
     const auto k_BadStamp = CheckSdkStamp(*k_Loaded, "deadbeef");
     Require(!k_BadStamp.has_value() && k_BadStamp.error().m_Reason == TargetErrorReason::SdkChanged,
             "mismatched stamp must fail with sdk_changed");
 
-    // Cross resolve from Windows x64 host.
+    // Cross resolve from Windows x64 host and Linux x64 host.
     const auto k_WinHost = MakeHost("windows-x64", "windows", "x86_64", true);
+    const auto k_LinuxHost = MakeHost("linux-x64", "linux", "x86_64", false);
     TargetRequest req;
     req.m_TargetProfile = "linux-arm64";
     req.m_Operation = BuildOperation::Build;
@@ -535,7 +575,7 @@ void TestRealDiskSdkVerificationAndExecution(const Fs::path& workDir)
     req.m_SdkPath = k_SdkRoot.string();
     req.m_OutputPath = (workDir / "app").string();
 
-    const auto k_Resolved = ResolveToolchain(req, k_WinHost, "agni-rt-v1");
+    const auto k_Resolved = ResolveToolchain(req, k_WinHost);
     Require(k_Resolved.has_value(), "cross resolve with verified disk SDK must succeed");
     Require(k_Resolved->m_IsCrossCompile && k_Resolved->m_Runtime.m_FromExternalSdk && k_Resolved->m_Runtime.m_IsPic,
             "cross resolved toolchain flags mismatch");
@@ -543,19 +583,24 @@ void TestRealDiskSdkVerificationAndExecution(const Fs::path& workDir)
 
     // Run without explicit runner -> runner_missing (never silent fallback).
     req.m_Operation = BuildOperation::Run;
-    const auto k_NoRunner = ResolveToolchain(req, k_WinHost, "agni-rt-v1");
+    const auto k_NoRunner = ResolveToolchain(req, k_WinHost);
     Require(!k_NoRunner.has_value() && k_NoRunner.error().m_Reason == TargetErrorReason::RunnerMissing,
             "cross Run without explicit runner must fail with runner_missing");
 
-    // Run with explicit qemu-aarch64 runner -> Emulator plan with -L <sysroot>.
-    req.m_RunnerPath = "qemu-aarch64";
-    const auto k_WithRunner = ResolveToolchain(req, k_WinHost, "agni-rt-v1");
-    Require(k_WithRunner.has_value(), "cross Run with explicit runner must succeed");
-    const auto k_Exec = PlanExecution(*k_WithRunner, k_WinHost, req.m_OutputPath, req.m_RunnerPath);
+    // qemu-user / qemu-aarch64 MUST be refused on Windows host (UnsupportedMode).
+    req.m_RunnerPath = "qemu-user";
+    const auto k_WinQemu = ResolveToolchain(req, k_WinHost);
+    Require(!k_WinQemu.has_value() && k_WinQemu.error().m_Reason == TargetErrorReason::UnsupportedMode,
+            "qemu-user on Windows host must fail with unsupported_mode");
+
+    // On Linux host, qemu-user maps to qemu-aarch64 with -L <sysroot>.
+    const auto k_WithRunner = ResolveToolchain(req, k_LinuxHost);
+    Require(k_WithRunner.has_value(), "cross Run with explicit qemu-user on Linux host must succeed");
+    const auto k_Exec = PlanExecution(*k_WithRunner, k_LinuxHost, req.m_OutputPath, req.m_RunnerPath);
     Require(k_Exec.has_value() && k_Exec->m_Mode == ExecutionSupport::Emulator &&
                 k_Exec->m_RunnerPath == "qemu-aarch64" && k_Exec->m_RunnerPrefixArgs.size() == 2 &&
                 k_Exec->m_RunnerPrefixArgs[0] == "-L",
-            "explicit emulator execution plan must pass -L <sysroot>");
+            "explicit qemu-user execution plan must map to qemu-aarch64 and pass -L <sysroot>");
 
     // Artifact output conflict detection (case-insensitive on Windows host).
     TargetRequest conflictReq;
@@ -580,9 +625,70 @@ void TestRealDiskSdkVerificationAndExecution(const Fs::path& workDir)
 
     // Tamper with a verified SDK file on disk -> sdk_changed.
     WriteFile(k_SdkRoot / "rt/libagni_rt_o2.o", "TAMPERED_ARM64_RT_O2_BYTES");
-    const auto k_Tampered = LoadAndVerifyTargetSdk(k_SdkRoot, arm64, RuntimeVariantKind::O2, "agni-rt-v1");
+    const auto k_Tampered = LoadAndVerifyTargetSdk(k_SdkRoot, arm64, RuntimeVariantKind::O2);
     Require(!k_Tampered.has_value() && k_Tampered.error().m_Reason == TargetErrorReason::SdkChanged,
             "tampered SDK file must fail with sdk_changed");
+
+    // Symlink integrity checks: non-symlink file disguised as symlink entry must fail.
+    {
+        const Fs::path k_FakeLinkRoot = workDir / "linux-arm64-sdk-fakelink";
+        Fs::remove_all(k_FakeLinkRoot, ec);
+        Fs::create_directories(k_FakeLinkRoot / "rt", ec);
+        Fs::create_directories(k_FakeLinkRoot / "sysroot/usr/include", ec);
+        Fs::create_directories(k_FakeLinkRoot / "sysroot/usr/lib", ec);
+        WriteFile(k_FakeLinkRoot / "rt/libagni_rt_o0.o", k_RtO0Bytes);
+        WriteFile(k_FakeLinkRoot / "rt/libagni_rt_o2.o", k_RtO2Bytes);
+        WriteFile(k_FakeLinkRoot / "rt/libagni_builtins.a", k_BuiltinsBytes);
+        WriteFile(k_FakeLinkRoot / "sysroot/usr/include/stdint.h", k_HeaderBytes);
+        WriteFile(k_FakeLinkRoot / "sysroot/usr/lib/alias.so", "REGULAR_FILE_NOT_SYMLINK");
+
+        const std::string k_FakeInv =
+            "{\"schema\":1,\"files\":["
+            "{\"path\":\"rt/libagni_rt_o0.o\",\"kind\":\"file\",\"size\":" +
+            std::to_string(k_RtO0Bytes.size()) + ",\"sha256\":\"" + k_O0Sha +
+            "\"},"
+            "{\"path\":\"rt/libagni_rt_o2.o\",\"kind\":\"file\",\"size\":" +
+            std::to_string(k_RtO2Bytes.size()) + ",\"sha256\":\"" + k_O2Sha +
+            "\"},"
+            "{\"path\":\"rt/libagni_builtins.a\",\"kind\":\"file\",\"size\":" +
+            std::to_string(k_BuiltinsBytes.size()) + ",\"sha256\":\"" + k_BuiltinsSha +
+            "\"},"
+            "{\"path\":\"sysroot/usr/lib/alias.so\",\"kind\":\"symlink\",\"linkTarget\":\"../include/stdint.h\"}]}";
+        WriteFile(k_FakeLinkRoot / "files.json", k_FakeInv);
+        const std::string k_FakeManifest =
+            "{\"schema\":1,\"profile\":\"linux-arm64\",\"triple\":\"aarch64-unknown-linux-gnu\","
+            "\"abi\":\"aapcs64\",\"libc\":\"glibc\",\"cpu\":\"generic\",\"sysroot\":\"sysroot\","
+            "\"interpreter\":\"/lib/ld-linux-aarch64.so.1\","
+            "\"includeRoots\":[\"sysroot/usr/include\"],\"libraryRoots\":[\"sysroot/usr/lib\"],"
+            "\"runtimeAbi\":1,"
+            "\"runtimeVariants\":{"
+            "\"O0\":{\"path\":\"rt/libagni_rt_o0.o\",\"sha256\":\"" +
+            k_O0Sha +
+            "\",\"pic\":true},"
+            "\"O2\":{\"path\":\"rt/libagni_rt_o2.o\",\"sha256\":\"" +
+            k_O2Sha +
+            "\",\"pic\":true}},"
+            "\"builtins\":{\"path\":\"rt/libagni_builtins.a\",\"sha256\":\"" +
+            k_BuiltinsSha +
+            "\",\"pic\":true},"
+            "\"inventory\":\"files.json\",\"inventorySha256\":\"" +
+            Sha256Hex(k_FakeInv) + "\"}";
+        WriteFile(k_FakeLinkRoot / "target-sdk.json", k_FakeManifest);
+        const auto k_FakeRes = LoadAndVerifyTargetSdk(k_FakeLinkRoot, arm64, RuntimeVariantKind::O2);
+        Require(!k_FakeRes.has_value() && k_FakeRes.error().m_Reason == TargetErrorReason::SysrootIncomplete,
+                "regular file disguised as symlink entry must fail with sysroot_incomplete");
+
+        // If the OS allows unprivileged symlinks, also test raw symlink target tampering.
+        Fs::remove(k_FakeLinkRoot / "sysroot/usr/lib/alias.so", ec);
+        Fs::create_symlink("../include/other.h", k_FakeLinkRoot / "sysroot/usr/lib/alias.so", ec);
+        if (!ec)
+        {
+            WriteFile(k_FakeLinkRoot / "sysroot/usr/include/other.h", "other");
+            const auto k_TamperLinkRes = LoadAndVerifyTargetSdk(k_FakeLinkRoot, arm64, RuntimeVariantKind::O2);
+            Require(!k_TamperLinkRes.has_value() && k_TamperLinkRes.error().m_Reason == TargetErrorReason::SdkChanged,
+                    "tampered raw symlink target must fail with sdk_changed");
+        }
+    }
 
     // Unknown target profile -> target_unknown.
     TargetRequest unknownReq;
@@ -607,19 +713,21 @@ void TestSyntheticFuturePlatformQualifier()
     const auto k_Host = MakeHost("linux-x64", "linux", "x86_64", false);
     const auto k_Sem = DeriveTargetSemantics(k_Future, k_Host, true, true);
     Require(k_Sem.m_Profile == "linux-riscv64" && k_Sem.m_ObjectFormat == ObjectFormat::Elf &&
-                k_Sem.m_ExpectedMachine == 243U && k_Sem.m_NeedsPic && !k_Sem.m_IsHost && !k_Sem.m_AllowsHostCpu,
+                k_Sem.m_ExpectedMachine == 243U && k_Sem.m_NeedsPic && !k_Sem.m_IsHost && !k_Sem.m_AllowsHostCpu &&
+                k_Sem.m_CanEmitObject && k_Sem.m_DefaultCpu == "generic" &&
+                k_Sem.m_LinkSupport == LinkSupport::ExternalSdk &&
+                k_Sem.m_ExecutionSupport == ExecutionSupport::Emulator,
             "synthetic future platform semantics mismatch");
     Require(VerifyMachineMatchesTarget(k_Sem, 243U).has_value(), "EM_RISCV must match synthetic linux-riscv64");
     const auto k_Wrong = VerifyMachineMatchesTarget(k_Sem, 183U);
     Require(!k_Wrong.has_value() && k_Wrong.error().m_Reason == TargetErrorReason::WrongMachine,
             "EM_AARCH64 must fail for synthetic linux-riscv64");
 
-    const std::string k_FutureManifestJson =
-        MakeValidManifestJson("linux-riscv64", "riscv64-unknown-linux-gnu", "lp64d", "glibc",
-                              "/lib/ld-linux-riscv64-lp64d.so.1", "agni-rt-v1", true);
+    const std::string k_FutureManifestJson = MakeValidManifestJson(
+        "linux-riscv64", "riscv64-unknown-linux-gnu", "lp64d", "glibc", "/lib/ld-linux-riscv64-lp64d.so.1", "1", true);
     const auto k_FutureManifest = ParseTargetSdkManifest(k_FutureManifestJson);
     Require(k_FutureManifest.has_value(), "synthetic future platform manifest must parse");
-    Require(ValidateManifestForTarget(*k_FutureManifest, k_Future, RuntimeVariantKind::O2, "agni-rt-v1").has_value(),
+    Require(ValidateManifestForTarget(*k_FutureManifest, k_Future, RuntimeVariantKind::O2).has_value(),
             "synthetic future platform manifest must validate against matching descriptor");
 
     const auto k_NoRunner =
@@ -627,10 +735,10 @@ void TestSyntheticFuturePlatformQualifier()
     Require(!k_NoRunner.has_value() && k_NoRunner.error().m_Reason == TargetErrorReason::RunnerMissing,
             "synthetic future target without runner must fail with runner_missing");
     const auto k_Qemu =
-        PlanExecutionPure(k_Sem, k_Host, "out/rv", "qemu-riscv64", "/rv/sysroot", "/lib/ld-linux-riscv64-lp64d.so.1");
+        PlanExecutionPure(k_Sem, k_Host, "out/rv", "qemu-user", "/rv/sysroot", "/lib/ld-linux-riscv64-lp64d.so.1");
     Require(k_Qemu.has_value() && k_Qemu->m_Mode == ExecutionSupport::Emulator &&
                 k_Qemu->m_RunnerPath == "qemu-riscv64",
-            "synthetic future target with explicit runner must plan Emulator");
+            "synthetic future target with qemu-user must map to qemu-riscv64");
 }
 
 } // namespace

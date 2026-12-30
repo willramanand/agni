@@ -298,9 +298,19 @@ auto AllowsHostCpu(const TargetDescription& target) noexcept -> bool
 }
 auto CanEmitObject(const TargetDescription& target) noexcept -> bool
 {
-    return target.m_Name != nullptr && std::string_view(target.m_Name) != "unsupported" &&
-           target.m_LlvmTriple != nullptr && !std::string_view(target.m_LlvmTriple).empty() &&
-           target.m_PointerBits == 64 && FindTarget(target.m_Name) != nullptr;
+    if (target.m_Name == nullptr || target.m_Os == nullptr || target.m_Arch == nullptr || target.m_Abi == nullptr ||
+        target.m_Environment == nullptr || target.m_LlvmTriple == nullptr)
+    {
+        return false;
+    }
+    const std::string_view k_Name = target.m_Name;
+    const std::string_view k_Triple = target.m_LlvmTriple;
+    if (k_Name.empty() || k_Name == "unsupported" || k_Triple.empty() || target.m_PointerBits != 64)
+    {
+        return false;
+    }
+    return TargetPredicateValue("os", target.m_Os) && TargetPredicateValue("arch", target.m_Arch) &&
+           !std::string_view(target.m_Abi).empty() && !std::string_view(target.m_Environment).empty();
 }
 auto ResolveLinkSupport(const TargetDescription& target, const TargetDescription& host, bool hasVerifiedSdk) noexcept
     -> LinkSupport
@@ -572,7 +582,7 @@ auto Implies(const TargetDescription& target, std::string_view feature, std::str
 } // namespace
 auto DefaultTargetCpu(const TargetDescription& target) -> const char*
 {
-    return std::string_view(target.m_Arch) == "aarch64" ? "generic" : "x86-64";
+    return std::string_view(target.m_Arch) == "x86_64" ? "x86-64" : "generic";
 }
 auto KnownTargetFeature(const TargetDescription& target, std::string_view name) -> bool
 {

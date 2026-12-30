@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <expected>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -430,14 +431,29 @@ auto ValidateSymlinkTargetInsideRoot(std::string_view linkPath, std::string_view
 
 auto CheckPathCaseCollisions(std::span<const std::string> paths) -> std::expected<void, TargetError>
 {
-    std::set<std::string, std::less<>> folded;
+    std::set<std::string, std::less<>> foldedFiles;
+    std::map<std::string, std::string, std::less<>> seenDirs;
     for (const auto& path : paths)
     {
         const std::string k_Folded = FoldPathForWindowsCollision(path);
-        if (!folded.insert(k_Folded).second)
+        if (!foldedFiles.insert(k_Folded).second)
         {
             return MakeManifestError(TargetErrorReason::SysrootIncomplete,
                                      "SDK path case-folding collision (unsafe on Windows): '" + path + "'", {}, path);
+        }
+        std::string_view dirPrefix = ParentPrefix(path);
+        while (!dirPrefix.empty())
+        {
+            const std::string k_DirFolded = FoldPathForWindowsCollision(dirPrefix);
+            const auto [k_It, k_Inserted] = seenDirs.emplace(k_DirFolded, std::string(dirPrefix));
+            if (!k_Inserted && k_It->second != dirPrefix)
+            {
+                return MakeManifestError(TargetErrorReason::SysrootIncomplete,
+                                         "SDK directory case-folding collision (unsafe on Windows): '" + k_It->second +
+                                             "' vs '" + std::string(dirPrefix) + "'",
+                                         {}, std::string(dirPrefix));
+            }
+            dirPrefix = ParentPrefix(dirPrefix);
         }
     }
     return {};
@@ -584,12 +600,14 @@ auto ParseTargetSdkManifest(std::string_view jsonText) -> std::expected<TargetSd
     }
     manifest.m_LibraryRoots = *k_LibraryRoots;
 
-    const auto k_RuntimeAbi = RequireNonEmptyString(root, "runtimeAbi", "target-sdk.json");
-    if (!k_RuntimeAbi)
+    const auto k_RuntimeAbi = root.IntegerAt("runtimeAbi");
+    if (!k_RuntimeAbi || *k_RuntimeAbi < 1)
     {
-        return std::unexpected(k_RuntimeAbi.error());
+        return MakeManifestError(TargetErrorReason::SysrootIncomplete,
+                                 "target-sdk.json requires positive integer field 'runtimeAbi'", manifest.m_Profile,
+                                 "runtimeAbi");
     }
-    manifest.m_RuntimeAbi = *k_RuntimeAbi;
+    manifest.m_RuntimeAbi = std::to_string(*k_RuntimeAbi);
 
     const auto* variants = root.Get("runtimeVariants");
     if (variants == nullptr || !variants->IsObject() || variants->Members().empty())
@@ -918,10 +936,9 @@ auto ValidateManifestForTarget(const TargetSdkManifest& manifest, const TargetDe
         const auto k_CheckFile = [&](const std::string& path, const std::string& expectedSha,
                                      std::string_view role) -> std::expected<void, TargetError>
         {
-            const std::string k_Folded = FoldPathForWindowsCollision(path);
             for (const auto& entry : inventory->m_Entries)
             {
-                if (FoldPathForWindowsCollision(entry.m_Path) == k_Folded)
+                if (entry.m_Path == path)
                 {
                     if (entry.m_Kind != "file")
                     {

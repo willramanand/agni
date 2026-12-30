@@ -638,6 +638,32 @@ auto PlanExecutionPure(const TargetSemantics& semantics, const HostContext& host
                          semantics.m_Profile);
     }
 
+    const bool k_IsQemuRunner = runner == "qemu-user" || runner.starts_with("qemu-");
+    if (k_IsQemuRunner)
+    {
+        if (host.m_HostOs != "linux")
+        {
+            return MakeError(TargetErrorReason::UnsupportedMode,
+                             "qemu-user execution runner is supported on Linux hosts only", semantics.m_Profile,
+                             runner);
+        }
+        if (semantics.m_Os != "linux")
+        {
+            return MakeError(TargetErrorReason::UnsupportedMode,
+                             "qemu-user execution runner supports Linux targets only", semantics.m_Profile, runner);
+        }
+        if (runner == "qemu-user")
+        {
+            if (semantics.m_Arch.empty())
+            {
+                return MakeError(TargetErrorReason::UnsupportedMode,
+                                 "cannot map qemu-user runner without target architecture", semantics.m_Profile,
+                                 runner);
+            }
+            runner = "qemu-" + semantics.m_Arch;
+        }
+    }
+
     plan.m_Mode = ExecutionSupport::Emulator;
     plan.m_RunnerPath = std::move(runner);
     if (semantics.m_Os == "linux" && !sysrootPath.empty())

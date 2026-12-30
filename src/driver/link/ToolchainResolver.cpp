@@ -349,6 +349,17 @@ auto LoadAndVerifyTargetSdk(const std::filesystem::path& sdkRoot, const TargetDe
                 return std::unexpected(k_ResolvedRel.error());
             }
             const Fs::path k_LinkPath = k_CanonicalRoot / Fs::path(entry.m_Path);
+            const Fs::path k_RelParent = Fs::path(entry.m_Path).parent_path();
+            if (!k_RelParent.empty())
+            {
+                const auto k_ParentNoLinks = TryRequireNoLinks(k_CanonicalRoot, k_RelParent, "SDK symlink parent");
+                if (!k_ParentNoLinks)
+                {
+                    return MakeResolverError(TargetErrorReason::SysrootIncomplete,
+                                             "SDK symlink parent rejected link traversal: " + k_ParentNoLinks.error(),
+                                             k_TargetName, entry.m_Path);
+                }
+            }
             const auto k_LinkStatus = Fs::symlink_status(k_LinkPath, ec);
             if (ec || k_LinkStatus.type() == Fs::file_type::not_found)
             {
@@ -356,22 +367,31 @@ auto LoadAndVerifyTargetSdk(const std::filesystem::path& sdkRoot, const TargetDe
                                          "SDK symlink entry missing on disk: '" + entry.m_Path + "'", k_TargetName,
                                          entry.m_Path);
             }
-            if (k_LinkStatus.type() == Fs::file_type::symlink)
+            if (k_LinkStatus.type() != Fs::file_type::symlink)
             {
-                const Fs::path k_RawTarget = Fs::read_symlink(k_LinkPath, ec);
-                if (ec || k_RawTarget.is_absolute())
-                {
-                    return MakeResolverError(TargetErrorReason::SysrootIncomplete,
-                                             "SDK symlink target escapes root or is unreadable: '" + entry.m_Path + "'",
-                                             k_TargetName, entry.m_Path);
-                }
-                const Fs::path k_CanonicalTarget = Fs::canonical(k_LinkPath, ec);
-                if (ec || !IsPathUnderRoot(k_CanonicalRoot, k_CanonicalTarget))
-                {
-                    return MakeResolverError(TargetErrorReason::SysrootIncomplete,
-                                             "SDK symlink resolves outside SDK root: '" + entry.m_Path + "'",
-                                             k_TargetName, entry.m_Path);
-                }
+                return MakeResolverError(TargetErrorReason::SysrootIncomplete,
+                                         "SDK symlink entry is not a symlink on disk: '" + entry.m_Path + "'",
+                                         k_TargetName, entry.m_Path);
+            }
+            const Fs::path k_RawTarget = Fs::read_symlink(k_LinkPath, ec);
+            if (ec || k_RawTarget.is_absolute())
+            {
+                return MakeResolverError(TargetErrorReason::SysrootIncomplete,
+                                         "SDK symlink target escapes root or is unreadable: '" + entry.m_Path + "'",
+                                         k_TargetName, entry.m_Path);
+            }
+            if (k_RawTarget.generic_string() != entry.m_LinkTarget)
+            {
+                return MakeResolverError(TargetErrorReason::SdkChanged,
+                                         "SDK symlink target mismatch for '" + entry.m_Path + "'", k_TargetName,
+                                         k_RawTarget.generic_string());
+            }
+            const Fs::path k_CanonicalTarget = Fs::canonical(k_LinkPath, ec);
+            if (ec || !IsPathUnderRoot(k_CanonicalRoot, k_CanonicalTarget))
+            {
+                return MakeResolverError(TargetErrorReason::SysrootIncomplete,
+                                         "SDK symlink resolves outside SDK root: '" + entry.m_Path + "'", k_TargetName,
+                                         entry.m_Path);
             }
         }
     }
