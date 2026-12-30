@@ -26,11 +26,22 @@ struct VendorLink
 // aws-lc), each archive once. Empty `needed` -> empty result and no file
 // access, so a program without vendored code links byte-identically.
 auto VendorLinkInputs(const std::vector<std::string>& needed, const std::filesystem::path& vendorRoot) -> VendorLink;
+// Target-qualified variant: resolves `<vendorRoot>/<targetProfile>/<lib>` when present,
+// refuses untagged flat host archives for foreign targets, and checks `TARGET` metadata
+// when present so x64 archives are never reused by basename for ARM64.
+auto VendorLinkInputs(const std::vector<std::string>& needed, const std::filesystem::path& vendorRoot,
+                      std::string_view targetProfile) -> VendorLink;
 // `bin/../lib/agni/vendor` for a compiler at `compiler`.
 auto VendorRootFor(const std::filesystem::path& compiler) -> std::filesystem::path;
+// `bin/../lib/agni/vendor/<targetProfile>` for a compiler at `compiler`.
+auto VendorRootFor(const std::filesystem::path& compiler, std::string_view targetProfile) -> std::filesystem::path;
 // The toolchain's vendor root (VendorRootFor the running compiler); test-only
 // AGNI_INTERNAL_VENDOR_ROOT=<dir> replaces it (fake installed trees).
 [[nodiscard]]
 auto TryVendorRoot() -> std::expected<std::filesystem::path, std::string>;
+// Target-qualified vendor root lookup: prefers `<root>/<targetProfile>` when present;
+// never falls back to an untagged flat host root for a foreign target.
+[[nodiscard]]
+auto TryVendorRoot(std::string_view targetProfile) -> std::expected<std::filesystem::path, std::string>;
 
 } // namespace Agni

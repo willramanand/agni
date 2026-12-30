@@ -20,6 +20,8 @@
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
+#include "protocol/Json.hpp"
+#include "Target.hpp"
 #include "support/ToolName.hpp"
 #include "TomlInclude.hpp"
 
@@ -786,6 +788,92 @@ auto ParsePkgConfigFlags(std::string_view stdoutText, std::string& error) -> std
 auto ResolvePkgConfig(const std::vector<std::string>& specs, bool isRootPackage, std::string_view pkgConfigBin,
                       unsigned timeoutMs, std::string& error) -> std::optional<ResolvedPkgConfig>
 {
+    return ResolvePkgConfigForTarget(specs, isRootPackage, pkgConfigBin, timeoutMs, HostTarget().m_LlvmTriple,
+                                     std::nullopt, error);
+}
+
+auto ValidateSysrootConsistency(const Fs::path& sysroot, std::string_view targetProfile, std::string_view targetTriple,
+                                std::string& outSdkDigest, std::string& error) -> std::optional<Fs::path>
+{
+    outSdkDigest.clear();
+    std::error_code ec;
+    Fs::path canon = Fs::canonical(sysroot, ec);
+    if (ec || canon.empty() || !Fs::is_directory(canon, ec))
+    {
+        error = "--sysroot is not a directory: " + sysroot.string();
+        return std::nullopt;
+    }
+    for (const Fs::path& manifest : {canon / "target-sdk.json", canon.parent_path() / "target-sdk.json"})
+    {
+        if (!Fs::is_regular_file(manifest, ec))
+        {
+            continue;
+        }
+        const BoundedRead k_Read = ReadBounded(manifest, size_t{1024} * 1024);
+        if (k_Read.m_Status != BoundedRead::Status::Ok)
+        {
+            error = "--sysroot target-sdk.json is unreadable or too large";
+            return std::nullopt;
+        }
+        const Agni::Protocol::JsonLimits k_Limits;
+        auto parsed = Agni::Protocol::TryParseJson(k_Read.m_Text, k_Limits);
+        if (!parsed.m_Value)
+        {
+            error = "--sysroot target-sdk.json is invalid JSON: " + parsed.m_Error;
+            return std::nullopt;
+        }
+        if (const auto* profile = parsed.m_Value->StringAt("profile"); profile && *profile != targetProfile)
+        {
+            error = "--sysroot target-sdk.json profile '" + *profile + "' does not match target '" +
+                    std::string(targetProfile) + "'";
+            return std::nullopt;
+        }
+        if (const auto* triple = parsed.m_Value->StringAt("triple"); triple && *triple != targetTriple)
+        {
+            error = "--sysroot target-sdk.json triple '" + *triple + "' does not match target '" +
+                    std::string(targetTriple) + "'";
+            return std::nullopt;
+        }
+        outSdkDigest = TextDigest(k_Read.m_Text);
+        break;
+    }
+    return canon;
+}
+
+namespace
+{
+auto SplitEnvSearchPaths(std::string_view value) -> std::vector<Fs::path>
+{
+    std::vector<Fs::path> out;
+#ifdef _WIN32
+    constexpr char k_Sep = ';';
+#else
+    constexpr char k_Sep = ':';
+#endif
+    size_t start = 0;
+    while (start <= value.size())
+    {
+        size_t end = value.find(k_Sep, start);
+        if (end == std::string_view::npos)
+        {
+            end = value.size();
+        }
+        const auto k_Part = value.substr(start, end - start);
+        start = end + 1;
+        if (!k_Part.empty())
+        {
+            out.emplace_back(k_Part);
+        }
+    }
+    return out;
+}
+} // namespace
+
+auto ResolvePkgConfigForTarget(const std::vector<std::string>& specs, bool isRootPackage, std::string_view pkgConfigBin,
+                               unsigned timeoutMs, std::string_view targetTriple,
+                               const std::optional<Fs::path>& sysroot, std::string& error)
+    -> std::optional<ResolvedPkgConfig>
+{
     if (specs.empty())
     {
         return ResolvedPkgConfig{};
@@ -794,6 +882,64 @@ auto ResolvePkgConfig(const std::vector<std::string>& specs, bool isRootPackage,
     {
         error = "PKG0001: pkg_config is restricted to the root package";
         return std::nullopt;
+    }
+    const bool k_IsCross = !targetTriple.empty() && targetTriple != std::string_view(HostTarget().m_LlvmTriple);
+    std::vector<Fs::path> auditedRoots;
+    if (k_IsCross)
+    {
+        const auto k_PkgSysroot = TryAgniEnv("PKG_CONFIG_SYSROOT_DIR");
+        const auto k_PkgLibdir = TryAgniEnv("PKG_CONFIG_LIBDIR");
+        if (!k_PkgSysroot || !*k_PkgSysroot || (*k_PkgSysroot)->empty() || !k_PkgLibdir || !*k_PkgLibdir ||
+            (*k_PkgLibdir)->empty())
+        {
+            error = "PKG0001: host pkg-config is disallowed when cross-compiling for '" + std::string(targetTriple) +
+                    "'; set isolated PKG_CONFIG_SYSROOT_DIR and PKG_CONFIG_LIBDIR";
+            return std::nullopt;
+        }
+        const Fs::path k_SysRaw(**k_PkgSysroot);
+        std::error_code ec;
+        if (!k_SysRaw.is_absolute() || !Fs::is_directory(k_SysRaw, ec))
+        {
+            error = "PKG0001: PKG_CONFIG_SYSROOT_DIR must be an existing absolute directory for cross pkg-config";
+            return std::nullopt;
+        }
+        const Fs::path k_SysCanon = CanonicalConfinedPath(k_SysRaw);
+        if (k_SysCanon.empty())
+        {
+            error = "PKG0001: failed to canonicalize PKG_CONFIG_SYSROOT_DIR";
+            return std::nullopt;
+        }
+        if (sysroot)
+        {
+            const Fs::path k_FlagSysCanon = CanonicalConfinedPath(*sysroot);
+            if (!k_FlagSysCanon.empty() && k_SysCanon != k_FlagSysCanon)
+            {
+                error = "PKG0001: PKG_CONFIG_SYSROOT_DIR does not match --sysroot for cross target '" +
+                        std::string(targetTriple) + "'";
+                return std::nullopt;
+            }
+        }
+        auditedRoots.push_back(k_SysCanon);
+        for (const Fs::path& libDir : SplitEnvSearchPaths(**k_PkgLibdir))
+        {
+            if (!libDir.is_absolute())
+            {
+                error = "PKG0001: PKG_CONFIG_LIBDIR entries must be absolute directories for cross pkg-config";
+                return std::nullopt;
+            }
+            const Fs::path k_CanonLibDir = CanonicalConfinedPath(libDir);
+            if (k_CanonLibDir.empty() || !Fs::is_directory(k_CanonLibDir, ec))
+            {
+                error = "PKG0001: PKG_CONFIG_LIBDIR entry is not an existing directory: " + libDir.string();
+                return std::nullopt;
+            }
+            auditedRoots.push_back(k_CanonLibDir);
+        }
+        if (auditedRoots.size() < 2)
+        {
+            error = "PKG0001: PKG_CONFIG_LIBDIR must list at least one isolated directory for cross pkg-config";
+            return std::nullopt;
+        }
     }
     std::vector<std::string> args;
     if (!pkgConfigBin.empty())
@@ -832,7 +978,48 @@ auto ResolvePkgConfig(const std::vector<std::string>& specs, bool isRootPackage,
         error = "pkg-config failed (exit " + std::to_string(proc->m_ExitCode) + "): " + proc->m_Err;
         return std::nullopt;
     }
-    return ParsePkgConfigFlags(proc->m_Out, error);
+    auto parsed = ParsePkgConfigFlags(proc->m_Out, error);
+    if (!parsed)
+    {
+        return std::nullopt;
+    }
+    if (k_IsCross)
+    {
+        const auto k_CheckDir = [&](const std::string& dir, const char* flag) -> bool
+        {
+            const Fs::path k_Canon = CanonicalConfinedPath(Fs::path(dir));
+            if (k_Canon.empty() || !PathWithinAnyRoot(k_Canon, auditedRoots))
+            {
+                error = std::string("PKG0001: cross pkg-config emitted host path outside "
+                                    "PKG_CONFIG_SYSROOT_DIR/PKG_CONFIG_LIBDIR for ") +
+                        flag + ": " + dir;
+                return false;
+            }
+            return true;
+        };
+        for (const std::string& d : parsed->m_IncludeDirs)
+        {
+            if (!k_CheckDir(d, "-I"))
+            {
+                return std::nullopt;
+            }
+        }
+        for (const std::string& d : parsed->m_SystemIncludes)
+        {
+            if (!k_CheckDir(d, "-isystem"))
+            {
+                return std::nullopt;
+            }
+        }
+        for (const std::string& d : parsed->m_LibraryDirs)
+        {
+            if (!k_CheckDir(d, "-L"))
+            {
+                return std::nullopt;
+            }
+        }
+    }
+    return parsed;
 }
 
 auto ComputeCImportRequestKey(const CImportRequestKeyInput& input) -> std::string

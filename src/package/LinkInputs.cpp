@@ -521,6 +521,31 @@ auto TryRecordLinkLibraryLock(const Fs::path& root, const Graph& graph, const st
         return k_Found != libs.end() &&
                std::find(k_Found->second.begin(), k_Found->second.end(), name) != k_Found->second.end();
     };
+    // When preserving rows belonging to OTHER targets during an unlocked build,
+    // also honor `[c-interop.target.<profile>]` and base `[c-interop]` libs so
+    // switching targets never drops target-qualified metadata declared there.
+    const auto k_NamedInOtherTarget = [&](const std::string& package, const std::string& t, const std::string& name)
+    {
+        if (k_Names(package, t, name))
+        {
+            return true;
+        }
+        const auto k_Entry = graph.m_Packages.find(package);
+        if (k_Entry == graph.m_Packages.end())
+        {
+            return false;
+        }
+        const auto& ci = k_Entry->second.m_CInterop;
+        if (const auto k_CiTarget = ci.m_Targets.find(t); k_CiTarget != ci.m_Targets.end())
+        {
+            if (std::find(k_CiTarget->second.m_Libs.begin(), k_CiTarget->second.m_Libs.end(), name) !=
+                k_CiTarget->second.m_Libs.end())
+            {
+                return true;
+            }
+        }
+        return std::find(ci.m_Base.m_Libs.begin(), ci.m_Base.m_Libs.end(), name) != ci.m_Base.m_Libs.end();
+    };
     const auto k_ResolvedToFile = [&](const Internal::LinkLibraryLock& row)
     {
         return std::any_of(current.begin(), current.end(),
@@ -591,7 +616,7 @@ auto TryRecordLinkLibraryLock(const Fs::path& root, const Graph& graph, const st
     for (const auto& row : *k_Old)
     {
         if (!graph.m_Packages.contains(row.m_Package) ||
-            (row.m_Target != target && k_Names(row.m_Package, row.m_Target, row.m_Name)))
+            (row.m_Target != target && k_NamedInOtherTarget(row.m_Package, row.m_Target, row.m_Name)))
         {
             rows.push_back(row);
         }

@@ -249,10 +249,10 @@ def ir_only(probe, work):
                f"crux:  {crux}\nclang: {clang_calls}")
 
 
-def run_twins(cruxc, work):
+def run_twins(cruxc, work, cc=None):
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    clang = vendor_c.find_tool(None, ["clang"])
+    clang = cc or vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "lib.c").write_text(C_LIBRARY + (COUNT_LIBRARY if SYSV_X64 else ""), encoding="utf-8")
     (work / "twin.c").write_text(C_TWIN, encoding="utf-8")
@@ -313,10 +313,16 @@ def run_twins(cruxc, work):
 
 
 def main():
-    if sys.argv[1] == "--ir-only":
-        ir_only(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve())
+    argv = list(sys.argv[1:])
+    cc = None
+    if "--cc" in argv:
+        idx = argv.index("--cc")
+        cc = argv[idx + 1]
+        del argv[idx : idx + 2]
+    if argv[0] == "--ir-only":
+        ir_only(Path(argv[1]).resolve(), Path(argv[2]).resolve())
     else:
-        run_twins(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
+        run_twins(Path(argv[0]).resolve(), Path(argv[1]).resolve(), cc=cc)
     if failures:
         print(f"{len(failures)} failure(s)")
         return 1

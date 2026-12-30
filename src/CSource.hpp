@@ -49,7 +49,7 @@ auto ParseCSourceDepfile(std::string_view content, const std::filesystem::path& 
 [[nodiscard]]
 auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const TargetDescription& target,
                      const std::string& profile, int optLevel, const std::string& debugLevel, GitFetch fetch,
-                     bool compile, const std::filesystem::path* cacheDir = nullptr)
-    -> std::expected<CSourceBuildResult, Error>;
+                     bool compile, const std::filesystem::path* cacheDir = nullptr,
+                     const std::filesystem::path* sysroot = nullptr) -> std::expected<CSourceBuildResult, Error>;
 
 } // namespace Agni::Project

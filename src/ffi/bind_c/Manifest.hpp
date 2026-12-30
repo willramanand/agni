@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "ffi/CInteropConfig.hpp"
+
 namespace Agni::BindC
 {
 constexpr long long k_ManifestSchemaVersion = 1;
@@ -82,4 +84,22 @@ auto TextDigest(std::string_view bytes) -> std::string;
 // Non-empty printable ASCII path of `/`-separated components, none empty, `.`
 // or `..`; no leading `/`, no backslash, no drive colon.
 auto SafeRelativePath(std::string_view path) -> bool;
+
+// Target-aware pkg-config resolution. For foreign targets (triple != host),
+// refuses host pkg-config unless BOTH PKG_CONFIG_SYSROOT_DIR and PKG_CONFIG_LIBDIR
+// are explicitly set to existing absolute directories (and match `sysroot` when
+// supplied), and audits every returned -I/-isystem/-L path to remain confined
+// under those isolated target roots.
+auto ResolvePkgConfigForTarget(const std::vector<std::string>& specs, bool isRootPackage, std::string_view pkgConfigBin,
+                               unsigned timeoutMs, std::string_view targetTriple,
+                               const std::optional<std::filesystem::path>& sysroot, std::string& error)
+    -> std::optional<ResolvedPkgConfig>;
+
+// Validates `sysroot` directory and, when `target-sdk.json` is present inside
+// or beside `sysroot`, verifies its `profile` and `triple` match `targetProfile`
+// / `targetTriple`. Returns canonical sysroot path and optional identity digest
+// (empty string when no target-sdk.json is present).
+auto ValidateSysrootConsistency(const std::filesystem::path& sysroot, std::string_view targetProfile,
+                                std::string_view targetTriple, std::string& outSdkDigest, std::string& error)
+    -> std::optional<std::filesystem::path>;
 } // namespace Agni::BindC

@@ -919,7 +919,8 @@ public:
         }
         const Fs::path k_HeaderCanon = CanonicalConfinedPath(m_Opts.m_Header);
 
-        const bool k_StrictRoots = !m_Opts.m_SystemIncludes.empty() || m_Opts.m_Sysroot.has_value() ||
+        const bool k_IsCross = std::string_view(m_Opts.m_TargetProfile) != std::string_view(HostTarget().m_Name);
+        const bool k_StrictRoots = k_IsCross || !m_Opts.m_SystemIncludes.empty() || m_Opts.m_Sysroot.has_value() ||
                                    m_Opts.m_ExplicitConfine || m_Opts.m_UseClangBuiltins;
         std::vector<Fs::path> trustedSystemRoots = m_Opts.m_AllRoots;
         if (m_Opts.m_Sysroot)
@@ -942,7 +943,39 @@ public:
         }
         if (m_Opts.m_Sysroot)
         {
-            baseArgs.push_back("--sysroot=" + m_Opts.m_Sysroot->string());
+            const Fs::path k_SysCanon = CanonicalConfinedPath(*m_Opts.m_Sysroot);
+            baseArgs.push_back("--sysroot=" + k_SysCanon.string());
+            std::error_code sysEc;
+            if (const TargetDescription* td = FindTarget(m_Opts.m_TargetProfile);
+                td && std::string_view(td->m_Os) == "linux")
+            {
+                const std::string_view k_Arch(td->m_Arch ? td->m_Arch : "");
+                const std::string_view k_Abi(td->m_Abi ? td->m_Abi : "gnu");
+                const std::string k_Multi =
+                    (k_Arch == "arm64" || k_Arch == "aarch64")
+                        ? ("aarch64-linux-" + std::string(k_Abi))
+                        : ((k_Arch == "x64" || k_Arch == "x86_64") ? ("x86_64-linux-" + std::string(k_Abi))
+                                                                   : std::string());
+                if (!k_Multi.empty())
+                {
+                    const Fs::path k_MultiInc = k_SysCanon / "usr" / "include" / k_Multi;
+                    if (Fs::is_directory(k_MultiInc, sysEc))
+                    {
+                        baseArgs.emplace_back("-isystem");
+                        baseArgs.push_back(CanonicalConfinedPath(k_MultiInc).string());
+                    }
+                }
+            }
+            if (Fs::is_directory(k_SysCanon / "usr" / "include", sysEc))
+            {
+                baseArgs.emplace_back("-isystem");
+                baseArgs.push_back(CanonicalConfinedPath(k_SysCanon / "usr" / "include").string());
+            }
+            else if (Fs::is_directory(k_SysCanon / "include", sysEc))
+            {
+                baseArgs.emplace_back("-isystem");
+                baseArgs.push_back(CanonicalConfinedPath(k_SysCanon / "include").string());
+            }
         }
         for (const Fs::path& dir : m_Opts.m_IncludeDirs)
         {

@@ -655,6 +655,14 @@ def refusals(cruxc, work):
                    r.returncode != 0 and "E0609" in text and "a Simd field" in text, text)
         else:
             expect(f"{target} accepts a Simd record by value", r.returncode == 0, text)
+    non_c = work / "non_c.agni"
+    non_c.write_text("module app;\nstruct Native { a: i32; b: i32; }\n"
+                     "extern C fn f(x: Native): i32;\nfn main(): i32 { return 0; }\n", encoding="utf-8")
+    for target in ("linux-arm64", "linux-x64"):
+        r = subprocess.run([str(cruxc), "check", str(non_c), "--target", target],
+                           capture_output=True, text=True, timeout=120)
+        expect(f"{target} refuses non-c struct by value in extern C fn", r.returncode != 0,
+               r.stdout + r.stderr)
 
 
 # R6a.6c AArch64-only shapes (f16 / bf16 records are refused on x86_64, Simd fields have no
@@ -665,7 +673,19 @@ ARM_SHAPES = [
     ("H3", "struct", [("a", "f16"), ("b", "f16"), ("c", "f16")]),
     ("HB", "struct", [("a", "f16"), ("b", "bf16")]),
     ("B4", "struct", [("a", ("arr", "bf16", 4))]),
+    # Float / double HFAs 1..4 members + 5-member and mixed disqualifying controls.
+    ("F1", "struct", [("a", "f32")]),
+    ("F2", "struct", [("a", "f32"), ("b", "f32")]),
+    ("F3", "struct", [("a", "f32"), ("b", "f32"), ("c", "f32")]),
     ("F4", "struct", [("a", ("arr", "f32", 4))]),
+    ("F5", "struct", [("a", ("arr", "f32", 5))]),
+    ("D1", "struct", [("a", "f64")]),
+    ("D2", "struct", [("a", "f64"), ("b", "f64")]),
+    ("D3", "struct", [("a", "f64"), ("b", "f64"), ("c", "f64")]),
+    ("D4", "struct", [("a", ("arr", "f64", 4))]),
+    ("D5", "struct", [("a", ("arr", "f64", 5))]),
+    ("FI", "struct", [("a", "f32"), ("b", "u32")]),
+    ("FD2", "struct", [("a", "f32"), ("b", "f64")]),
     ("V2", "struct", [("a", "v4f"), ("b", "v4f")]),
     ("V3", "struct", [("a", "v2f"), ("b", "v2f"), ("c", "v2f")]),
     ("VI", "struct", [("a", "v4f"), ("b", "v4i")]),
@@ -675,8 +695,16 @@ ARM_SHAPES = [
     ("HF", "struct", [("a", "f16"), ("b", "f32")]),
     ("UH", "union", [("a", ("arr", "f16", 2)), ("b", "f32")]),
     ("UF", "union", [("a", ("arr", "f32", 2)), ("b", "f32")]),
-    ("D5", "struct", [("a", ("arr", "f64", 5))]),
     ("AF", "struct", [("a", "f32"), ("b", "f32", 8)]),
+    # Explicit AAPCS64 aggregate size boundaries: 1, 7, 8, 9, 15, 16, 17, 24.
+    ("S1", "struct", [("a", ("arr", "u8", 1))]),
+    ("S7", "struct", [("a", ("arr", "u8", 7))]),
+    ("S8", "struct", [("a", ("arr", "u8", 8))]),
+    ("S9", "struct", [("a", ("arr", "u8", 9))]),
+    ("S15", "struct", [("a", ("arr", "u8", 15))]),
+    ("S16", "struct", [("a", ("arr", "u8", 16))]),
+    ("S17", "struct", [("a", ("arr", "u8", 17))]),
+    ("S24", "struct", [("a", ("arr", "u8", 24))]),
     ("B12", "struct", [("a", ("arr", "u8", 12))]),
     ("B5", "struct", [("a", ("arr", "u8", 5))]),
     ("WA", "struct", [("a", "u64", 16), ("b", "u32")]),
@@ -802,18 +830,25 @@ def probe_ir(probe, clang, work):
 
 
 def main():
-    cruxc, work = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-    probe = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
+    argv = list(sys.argv[1:])
+    cc = None
+    if "--cc" in argv:
+        idx = argv.index("--cc")
+        cc = argv[idx + 1]
+        del argv[idx : idx + 2]
+    cruxc, work = Path(argv[0]).resolve(), Path(argv[1]).resolve()
+    probe = Path(argv[2]).resolve() if len(argv) > 2 else None
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     refusals(cruxc, work)
-    clang = vendor_c.find_tool(None, ["clang"])
+    clang = cc or vendor_c.find_tool(None, ["clang"])
+    ir_cc = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "twin.c").write_text(c_source(), encoding="utf-8")
     (work / "main.agni").write_text(crux_source(), encoding="utf-8")
     if probe:
-        probe_ir(probe, clang, work)
-        probe_arm(probe, clang, work)
+        probe_ir(probe, ir_cc, work)
+        probe_arm(probe, ir_cc, work)
     lib = work / "vendor" / "ctwin"
     lib.mkdir(parents=True)
     subprocess.run([clang, "-O2", "-c", str(work / "twin.c"), "-o", str(work / "twin.o")],
@@ -822,7 +857,7 @@ def main():
     (lib / "ARCHIVES").write_text("ctwin-1.0.a\n", encoding="utf-8")
     (lib / "DEPS").write_text("", encoding="utf-8")
     (lib / "NOTICE.txt").write_text("test twin\n", encoding="utf-8")
-    clang_ir = subprocess.run([clang, "-S", "-emit-llvm", "-O0", "-o", "-", str(work / "twin.c")],
+    clang_ir = subprocess.run([ir_cc, "-S", "-emit-llvm", "-O0", "-o", "-", str(work / "twin.c")],
                               capture_output=True, text=True, check=True).stdout
     c_defs = headers(clang_ir, "define")
     c_decls = headers(clang_ir, "declare")

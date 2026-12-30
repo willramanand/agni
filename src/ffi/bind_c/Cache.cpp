@@ -15,6 +15,7 @@
 #include "ffi/CInteropConfig.hpp"
 #include "NativeTools.hpp"
 #include "platform/Files.hpp"
+#include "Target.hpp"
 
 namespace Agni::BindC
 {
@@ -279,6 +280,23 @@ auto CacheKey(const Options& options, const std::vector<Fs::path>& roots, const 
     k_Field(options.m_Module);
     k_Field(options.m_Header.filename().generic_string());
     k_Field(options.m_Sysroot ? "sysroot" : "no-sysroot");
+    if (options.m_Sysroot)
+    {
+        const TargetDescription* td = FindTarget(options.m_Target);
+        const std::string_view k_Triple = td ? td->m_LlvmTriple : "";
+        k_Field(k_Triple);
+        k_Field(options.m_Sysroot->filename().generic_string());
+        std::string sdkDig;
+        std::string sdkErr;
+        if (!ValidateSysrootConsistency(*options.m_Sysroot, options.m_Target, k_Triple, sdkDig, sdkErr))
+        {
+            k_Field("sysroot-invalid");
+        }
+        else if (!sdkDig.empty())
+        {
+            k_Field(sdkDig);
+        }
+    }
     k_Field(std::to_string(options.m_SystemIncludes.size()));
     k_Field(std::to_string(roots.size()));
     k_Field(std::to_string(options.m_Defines.size()));
@@ -372,6 +390,12 @@ auto OptionsDigest(const Options& options) -> std::string
         k_Field(k_Spell(include, false));
     }
     k_Field(options.m_Sysroot ? "sysroot" : "no-sysroot");
+    if (options.m_Sysroot)
+    {
+        const TargetDescription* td = FindTarget(options.m_Target);
+        k_Field(td ? td->m_LlvmTriple : "");
+        k_Field(options.m_Sysroot->filename().generic_string());
+    }
     k_Field(options.m_ClangBuiltins ? "clang-builtins" : "no-clang-builtins");
     k_Field(std::to_string(options.m_Defines.size()));
     for (const std::string& define : options.m_Defines)

@@ -115,11 +115,24 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
             options.m_Confine.push_back(*k_Resolved);
         }
     }
+    std::string sysrootSdkDigest;
+    if (options.m_Sysroot)
+    {
+        std::string sysErr;
+        const auto k_ValidSys = ValidateSysrootConsistency(*options.m_Sysroot, target->m_Name, target->m_LlvmTriple,
+                                                           sysrootSdkDigest, sysErr);
+        if (!k_ValidSys)
+        {
+            return std::unexpected(sysErr);
+        }
+        options.m_Sysroot = *k_ValidSys;
+    }
     if (!options.m_PkgConfigs.empty())
     {
         std::string pkgErr;
         const auto k_PkgCfg =
-            ResolvePkgConfig(options.m_PkgConfigs, !options.m_DependencyMode, options.m_PkgConfigBin, 30000, pkgErr);
+            ResolvePkgConfigForTarget(options.m_PkgConfigs, !options.m_DependencyMode, options.m_PkgConfigBin, 30000,
+                                      target->m_LlvmTriple, options.m_Sysroot, pkgErr);
         if (!k_PkgCfg)
         {
             return std::unexpected(pkgErr);
@@ -214,15 +227,48 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
     }
     if (options.m_Sysroot)
     {
-        if (!Fs::is_directory(*options.m_Sysroot, error))
+        const Fs::path k_Root = CanonicalOrEmpty(*options.m_Sysroot);
+        if (k_Root.empty() || !Fs::is_directory(k_Root, error))
         {
             return std::unexpected("--sysroot is not a directory: " + options.m_Sysroot->string());
         }
-        const Fs::path k_Root = CanonicalOrEmpty(*options.m_Sysroot);
         roots.push_back(k_Root);
         arguments.push_back("--sysroot=" + k_Root.string());
-        arguments.emplace_back("-isystem");
-        arguments.push_back((k_Root / "usr" / "include").string());
+        // Include GNU multiarch header root before generic usr/include when present.
+        if (std::string_view(target->m_Os) == "linux")
+        {
+            const std::string_view k_Arch(target->m_Arch ? target->m_Arch : "");
+            const std::string_view k_Abi(target->m_Abi ? target->m_Abi : "gnu");
+            std::string multiarch;
+            if (k_Arch == "arm64" || k_Arch == "aarch64")
+            {
+                multiarch = "aarch64-linux-" + std::string(k_Abi);
+            }
+            else if (k_Arch == "x64" || k_Arch == "x86_64")
+            {
+                multiarch = "x86_64-linux-" + std::string(k_Abi);
+            }
+            if (!multiarch.empty())
+            {
+                const Fs::path k_MultiInc = k_Root / "usr" / "include" / multiarch;
+                if (Fs::is_directory(k_MultiInc, error))
+                {
+                    arguments.emplace_back("-isystem");
+                    arguments.push_back(CanonicalOrEmpty(k_MultiInc).string());
+                }
+            }
+        }
+        const Fs::path k_UsrInc = k_Root / "usr" / "include";
+        if (Fs::is_directory(k_UsrInc, error))
+        {
+            arguments.emplace_back("-isystem");
+            arguments.push_back(CanonicalOrEmpty(k_UsrInc).string());
+        }
+        else if (const Fs::path k_Inc = k_Root / "include"; Fs::is_directory(k_Inc, error))
+        {
+            arguments.emplace_back("-isystem");
+            arguments.push_back(CanonicalOrEmpty(k_Inc).string());
+        }
     }
     for (const Fs::path& include : options.m_SystemIncludes)
     {
@@ -332,6 +378,13 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
             rootsHasher.Update(std::to_string(k_Rs.size()));
             rootsHasher.Update(":");
             rootsHasher.Update(k_Rs);
+        }
+        if (!sysrootSdkDigest.empty())
+        {
+            rootsHasher.Update("sdk:");
+            rootsHasher.Update(std::to_string(sysrootSdkDigest.size()));
+            rootsHasher.Update(":");
+            rootsHasher.Update(sysrootSdkDigest);
         }
         req.m_KeyInput = CImportRequestKeyInput{
             target->m_LlvmTriple,
