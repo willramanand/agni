@@ -289,16 +289,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Failed to extract target SDK' }
           $sdkOut = Join-Path $sdkRoot 'target-sdk-linux-arm64'
 
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
           $bundleOut = Join-Path $env:RUNNER_TEMP 'bundle-windows-x64'
           New-Item -ItemType Directory -Force -Path $bundleOut | Out-Null
-          & .\build\agni.exe target doctor --target linux-arm64 --target-sdk $sdkOut --verify --format json |
-            Set-Content -Encoding utf8 (Join-Path $bundleOut 'doctor.json')
+          $doctorOut = (& .\build\agni.exe target doctor --target linux-arm64 --target-sdk $sdkOut --verify --format json) -join "`n"
           if ($LASTEXITCODE -ne 0) { throw 'target doctor failed' }
-          & .\build\agni.exe test --no-run --target linux-arm64 --target-sdk $sdkOut --format json --out-dir $bundleOut |
-            Set-Content -Encoding utf8 (Join-Path $bundleOut 'manifest.json')
+          [System.IO.File]::WriteAllText((Join-Path $bundleOut 'doctor.json'), $doctorOut + "`n", $utf8NoBom)
+          $manifestOut = (& .\build\agni.exe test --no-run --target linux-arm64 --target-sdk $sdkOut --format json --out-dir $bundleOut) -join "`n"
           if ($LASTEXITCODE -ne 0) { throw 'test --no-run failed' }
+          [System.IO.File]::WriteAllText((Join-Path $bundleOut 'manifest.json'), $manifestOut + "`n", $utf8NoBom)
 
-          '${{ github.sha }}' | Set-Content -Encoding utf8 -NoNewline (Join-Path $bundleOut 'candidate-sha.txt')
+          [System.IO.File]::WriteAllText((Join-Path $bundleOut 'candidate-sha.txt'), '${{ github.sha }}' + "`n", $utf8NoBom)
           $lines = Get-ChildItem -Path $bundleOut -Recurse -File |
             Where-Object { $_.Name -ne 'producer-sha256.txt' } |
             Sort-Object FullName |
@@ -307,7 +308,7 @@ jobs:
               $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
               "$hash  $rel"
             }
-          $lines | Set-Content -Encoding utf8 (Join-Path $bundleOut 'producer-sha256.txt')
+          [System.IO.File]::WriteAllText((Join-Path $bundleOut 'producer-sha256.txt'), ($lines -join "`n") + "`n", $utf8NoBom)
       - name: Upload Windows x64 -> ARM64 cross bundle
         uses: actions/upload-artifact@v4
         with:

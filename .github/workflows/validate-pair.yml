@@ -26,6 +26,16 @@ on:
         required: false
         default: linux-arm64
         type: string
+      host_sdk:
+        description: Host UIX generator Veyl SDK root path (required for split-sdk mode)
+        required: false
+        default: ''
+        type: string
+      runtime_sdk:
+        description: Target libveyl.so runtime Veyl SDK root path (required for split-sdk mode)
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -39,6 +49,8 @@ jobs:
       PACKAGES_SHA: ${{ inputs.packages_sha }}
       PAIR_MODE: ${{ inputs.mode || 'native-x64' }}
       PAIR_TARGET: ${{ inputs.target || 'linux-arm64' }}
+      PAIR_HOST_SDK: ${{ inputs.host_sdk || '' }}
+      PAIR_RUNTIME_SDK: ${{ inputs.runtime_sdk || '' }}
       AGNI_LLVM_ARM64_SHA256: ${{ vars.AGNI_LLVM_ARM64_SHA256 }}
     steps:
       - name: Require immutable revisions
@@ -105,7 +117,11 @@ jobs:
           if [[ "$PAIR_MODE" == "native-arm64" ]]; then
             extra_args+=(--mode native-arm64)
           elif [[ "$PAIR_MODE" == "split-sdk" ]]; then
-            extra_args+=(--mode split-sdk --target "$PAIR_TARGET" --cycles 100)
+            if [[ -z "${PAIR_HOST_SDK:-}" || -z "${PAIR_RUNTIME_SDK:-}" ]]; then
+              echo "split-sdk mode requires both host_sdk and runtime_sdk inputs" >&2
+              exit 2
+            fi
+            extra_args+=(--mode split-sdk --host-sdk "$PAIR_HOST_SDK" --runtime-sdk "$PAIR_RUNTIME_SDK" --target "$PAIR_TARGET" --cycles 100)
           fi
           python3 -I -B agni/scripts/validate_pair.py \
             --agni agni --agni-sha "$AGNI_SHA" \

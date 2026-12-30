@@ -309,10 +309,11 @@ if [[ "$mode" == --quality ]]; then
 fi
 
 if [[ "$mode" == bootstrap ]]; then
-  cmake --build build --parallel "$AGNI_BUILD_JOBS" --target agni
+  cmake --build build --parallel "$AGNI_BUILD_JOBS" --target \
+    agni agni-target-tests agni-runtime-embed-tests agni-c-abi-type-tests agni-c-abi-probe
   print_ccache_stats
   check_ctest_inventory "$work/build"
-  ctest --test-dir "$work/build" -R '^(TargetModelTests|TargetPlanTests|RuntimeEmbedTests|CAbiProbeTests|std-policy)$' \
+  ctest --test-dir "$work/build" -R '^(target-model|runtime-embed|c-abi-types|c-abi-ir|std-policy)$' \
     --no-tests=error --output-on-failure 2>&1 | tee "$work/ctest-bootstrap.log"
   check_unapproved_skips "$work/ctest-bootstrap.log"
   exit 0

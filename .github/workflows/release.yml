@@ -36,6 +36,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
       sha: ${{ steps.plan.outputs.sha }}
+      gate_sha: ${{ steps.plan.outputs.gate_sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -69,6 +70,11 @@ jobs:
             git merge-base --is-ancestor HEAD origin/main
             python -IB scripts/release_plan.py --verify="$REQUESTED"
           fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            echo "gate_sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "gate_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   verify-arm64-gate:
@@ -81,7 +87,7 @@ jobs:
       - name: Require passing Linux ARM64 lanes on exact candidate SHA
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE_SHA: ${{ needs.prepare.outputs.sha }}
+          CANDIDATE_SHA: ${{ needs.prepare.outputs.gate_sha }}
         run: |
           set -euo pipefail
           # Check the workflow run for the exact candidate SHA across native ARM64

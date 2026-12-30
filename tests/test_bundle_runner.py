@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -15,10 +16,19 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "scripts") not in sys.path:
-    sys.path.insert(0, str(ROOT / "scripts"))
 
-import test_bundle_runner as runner  # noqa: E402
+
+def _load_bundle_runner():
+    script_path = ROOT / "scripts/test_bundle_runner.py"
+    spec = importlib.util.spec_from_file_location("agni_test_bundle_runner", script_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"failed to load module spec from {script_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+runner = _load_bundle_runner()
 
 
 def sha256_bytes(data: bytes) -> str:
