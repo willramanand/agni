@@ -165,6 +165,51 @@ void Run()
         Require(EvaluateTarget(testLeaf, testCfg) && !EvaluateTarget(k_NotTest, testCfg),
                 "build::test must evaluate true when test_build is true");
     }
+    // L1: capability split matrix across all 6 profiles x 3 supported hosts.
+    {
+        const auto& winX64 = *FindTarget("windows-x64");
+        const auto& linuxX64 = *FindTarget("linux-x64");
+        const auto& linuxArm64 = *FindTarget("linux-arm64");
+        const TargetDescription* hosts[] = {&winX64, &linuxX64, &linuxArm64};
+        for (const auto* host : hosts)
+        {
+            for (const auto& target : k_All)
+            {
+                const bool k_Same = std::string_view(target.m_Name) == std::string_view(host->m_Name);
+                Require(IsHostTarget(target, *host) == k_Same, "IsHostTarget must match exact host profile");
+                Require(AllowsHostCpu(target, *host) == k_Same,
+                        "AllowsHostCpu must permit host profile only on supported hosts");
+                Require(CanEmitObject(target), "all 6 configured profiles must support object emission");
+                Require(ResolveLinkSupport(target, *host, false) ==
+                            (k_Same ? LinkSupport::HostNative : LinkSupport::Unavailable),
+                        "ResolveLinkSupport without SDK must allow native host only");
+                Require(ResolveLinkSupport(target, *host, true) ==
+                            (k_Same ? LinkSupport::HostNative : LinkSupport::ExternalSdk),
+                        "ResolveLinkSupport with verified SDK must expose ExternalSdk for foreign targets");
+                Require(ResolveExecution(target, *host, false) ==
+                            (k_Same ? ExecutionSupport::Direct : ExecutionSupport::Unavailable),
+                        "ResolveExecution without explicit runner must never fall back on foreign targets");
+                Require(ResolveExecution(target, *host, true) ==
+                            (k_Same ? ExecutionSupport::Direct : ExecutionSupport::Emulator),
+                        "ResolveExecution with explicit runner must select Emulator for foreign targets");
+            }
+        }
+        const TargetDescription k_Unknown{"unknown-none", "none", "unknown", "none", "none", "", 0, ""};
+        Require(!CanEmitObject(k_Unknown), "unknown target must not allow object emission");
+        Require(ResolveLinkSupport(k_Unknown, winX64, true) == LinkSupport::Unavailable,
+                "unknown target must not allow linking even with SDK flag");
+        Require(ResolveExecution(k_Unknown, winX64, true) == ExecutionSupport::Unavailable,
+                "unknown target must not allow execution even with runner flag");
+        for (const auto& target : k_All)
+        {
+            if (!AllowsHostCpu(target))
+            {
+                const auto k_Err = TargetConfigError(target, "native", {});
+                Require(k_Err.find("cpu_native_cross") != std::string::npos,
+                        "cross --cpu=native error must include cpu_native_cross reason code");
+            }
+        }
+    }
 }
 } // namespace
 auto main() -> int

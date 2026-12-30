@@ -263,10 +263,82 @@ auto HostTarget() noexcept -> const TargetDescription&
     return k_Unavailable;
 #endif
 }
+namespace
+{
+[[nodiscard]]
+auto IsSupportedNativeHostProfile(const TargetDescription& target) noexcept -> bool
+{
+    if (target.m_Os == nullptr || target.m_Arch == nullptr || target.m_PointerBits != 64)
+    {
+        return false;
+    }
+    const std::string_view k_Os = target.m_Os;
+    const std::string_view k_Arch = target.m_Arch;
+    return (k_Os == "windows" && k_Arch == "x86_64") ||
+           (k_Os == "linux" && (k_Arch == "x86_64" || k_Arch == "aarch64"));
+}
+} // namespace
+auto IsHostTarget(const TargetDescription& target, const TargetDescription& host) noexcept -> bool
+{
+    return target.m_Name != nullptr && host.m_Name != nullptr &&
+           std::string_view(target.m_Name) == std::string_view(host.m_Name) &&
+           std::string_view(target.m_Name) != "unsupported";
+}
+auto IsHostTarget(const TargetDescription& target) noexcept -> bool
+{
+    return IsHostTarget(target, HostTarget());
+}
+auto AllowsHostCpu(const TargetDescription& target, const TargetDescription& host) noexcept -> bool
+{
+    return IsHostTarget(target, host) && IsSupportedNativeHostProfile(target);
+}
+auto AllowsHostCpu(const TargetDescription& target) noexcept -> bool
+{
+    return AllowsHostCpu(target, HostTarget());
+}
+auto CanEmitObject(const TargetDescription& target) noexcept -> bool
+{
+    return target.m_Name != nullptr && std::string_view(target.m_Name) != "unsupported" &&
+           target.m_LlvmTriple != nullptr && !std::string_view(target.m_LlvmTriple).empty() &&
+           target.m_PointerBits == 64 && FindTarget(target.m_Name) != nullptr;
+}
+auto ResolveLinkSupport(const TargetDescription& target, const TargetDescription& host, bool hasVerifiedSdk) noexcept
+    -> LinkSupport
+{
+    if (!CanEmitObject(target))
+    {
+        return LinkSupport::Unavailable;
+    }
+    if (AllowsHostCpu(target, host))
+    {
+        return LinkSupport::HostNative;
+    }
+    return hasVerifiedSdk ? LinkSupport::ExternalSdk : LinkSupport::Unavailable;
+}
+auto ResolveLinkSupport(const TargetDescription& target, bool hasVerifiedSdk) noexcept -> LinkSupport
+{
+    return ResolveLinkSupport(target, HostTarget(), hasVerifiedSdk);
+}
+auto ResolveExecution(const TargetDescription& target, const TargetDescription& host, bool hasExplicitRunner) noexcept
+    -> ExecutionSupport
+{
+    if (!CanEmitObject(target))
+    {
+        return ExecutionSupport::Unavailable;
+    }
+    if (AllowsHostCpu(target, host))
+    {
+        return ExecutionSupport::Direct;
+    }
+    return hasExplicitRunner ? ExecutionSupport::Emulator : ExecutionSupport::Unavailable;
+}
+auto ResolveExecution(const TargetDescription& target, bool hasExplicitRunner) noexcept -> ExecutionSupport
+{
+    return ResolveExecution(target, HostTarget(), hasExplicitRunner);
+}
 auto NativeTargetAvailable(const TargetDescription& target) -> bool
 {
-    return std::string_view(target.m_Name) == HostTarget().m_Name && std::string_view(target.m_Arch) == "x86_64" &&
-           (std::string_view(target.m_Os) == "windows" || std::string_view(target.m_Os) == "linux");
+    return ResolveLinkSupport(target, HostTarget(), false) == LinkSupport::HostNative;
 }
 auto TargetDescriptionJson(const TargetDescription& target) -> std::string
 {
@@ -561,9 +633,10 @@ auto TargetConfigError(const TargetDescription& target, std::string_view cpu, co
 {
     if (cpu == "native")
     {
-        if (!NativeTargetAvailable(target))
+        if (!AllowsHostCpu(target))
         {
-            return "`native` CPU is only supported for the host target (" + std::string(HostTarget().m_Name) + ")";
+            return "`native` CPU is only supported for the host target (" + std::string(HostTarget().m_Name) +
+                   ") [cpu_native_cross]";
         }
     }
     else if (!cpu.empty() && !FindCpu(target, cpu))

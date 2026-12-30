@@ -28,6 +28,38 @@ struct TargetDescription
 auto TargetDescriptions() -> std::span<const TargetDescription>;
 auto FindTarget(std::string_view name) -> const TargetDescription*;
 auto HostTarget() noexcept -> const TargetDescription&;
+enum class LinkSupport : uint8_t
+{
+    HostNative,
+    ExternalSdk,
+    Unavailable
+};
+enum class ExecutionSupport : uint8_t
+{
+    Direct,
+    Emulator,
+    Unavailable
+};
+[[nodiscard]]
+auto IsHostTarget(const TargetDescription& target) noexcept -> bool;
+[[nodiscard]]
+auto IsHostTarget(const TargetDescription& target, const TargetDescription& host) noexcept -> bool;
+[[nodiscard]]
+auto AllowsHostCpu(const TargetDescription& target) noexcept -> bool;
+[[nodiscard]]
+auto AllowsHostCpu(const TargetDescription& target, const TargetDescription& host) noexcept -> bool;
+[[nodiscard]]
+auto CanEmitObject(const TargetDescription& target) noexcept -> bool;
+[[nodiscard]]
+auto ResolveLinkSupport(const TargetDescription& target, bool hasVerifiedSdk = false) noexcept -> LinkSupport;
+[[nodiscard]]
+auto ResolveLinkSupport(const TargetDescription& target, const TargetDescription& host,
+                        bool hasVerifiedSdk = false) noexcept -> LinkSupport;
+[[nodiscard]]
+auto ResolveExecution(const TargetDescription& target, bool hasExplicitRunner = false) noexcept -> ExecutionSupport;
+[[nodiscard]]
+auto ResolveExecution(const TargetDescription& target, const TargetDescription& host,
+                      bool hasExplicitRunner = false) noexcept -> ExecutionSupport;
 auto NativeTargetAvailable(const TargetDescription& target) -> bool;
 auto TargetDescriptionJson(const TargetDescription& target) -> std::string;
 auto TargetPredicateValue(std::string_view predicate, std::string_view value) -> bool;
