@@ -84,7 +84,7 @@ fn align_up(addr: usize, align: usize): usize {
 
 /// Type-erased owning `Operation` holding a concrete child operation in caller-provided buffer
 /// storage (`in_buffer`) or explicit allocator storage (`using` / `boxed`).
-pub ref struct ErasedOp<T>: task::Operation {
+pub ref struct ErasedOp<T>: task::Operation, not Transfer, not Share {
     vtable: OpVtable<T>;
     storage: usize;
     alloc_base: usize;

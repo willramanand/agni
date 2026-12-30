@@ -8,6 +8,7 @@ import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::crypto::sha2;
 import std::crypto::x509::cert::Certificate;
+import std::crypto::x509::system_roots;
 import std::crypto;
 import std::fmt;
 import std::io::error as io_error;
@@ -20,6 +21,7 @@ import std::ops::Eq;
 import std::random::os as os_rand;
 import std::string::String;
 import std::string::StringView;
+import std::sync::arc::AtomicShared;
 import std::sys::vendor::awslc as awslc;
 import std::time::duration::Duration;
 
@@ -67,28 +69,6 @@ const MAX_OCSP_STAPLE_BYTES: usize = 65536;
 const MAX_EXPORTER_BYTES: usize = 4096;
 const RFC9266_EXPORTER_LABEL: StringView = "EXPORTER-Channel-Binding";
 const IO_CHUNK_BYTES: usize = 16384;
-
-@target::os("windows")
-c struct WinCertContext {
-    pub encoding_type: u32;
-    pub cert_encoded: (const u8*)?;
-    pub cert_len: u32;
-    pub cert_info: void*?;
-    pub cert_store: usize;
-}
-
-@target::os("windows")
-@link::library("crypt32")
-extern C fn CertOpenSystemStoreW(h_prov: usize, subsystem: const u16*): usize;
-@target::os("windows")
-@link::library("crypt32")
-extern C fn CertEnumCertificatesInStore(
-    store: usize,
-    prev: WinCertContext*?
-): WinCertContext*?;
-@target::os("windows")
-@link::library("crypt32")
-extern C fn CertCloseStore(store: usize, flags: u32): c_int;
 
 /// TLS protocol version selection bounds.
 pub enum ProtocolVersion: Eq, Copy {
@@ -558,6 +538,23 @@ pub fn Identity.cert_hash(): u8[32] {
 /// Returns the DER-encoded leaf X.509 certificate bytes.
 pub fn Identity.cert_der(): Slice<u8> {
     return self.cert_der_bytes.as_slice();
+}
+
+/// Package-internal clone for protocol fallback (e.g. WebSocket H2->H1 preserving mTLS identity).
+/// @fails Returns `TlsError` if cloning the underlying DER identity fails.
+pub(pkg) fn Identity.clone_for_fallback(): Identity fails TlsError {
+    var cloned = try Identity::from_der(
+        self.cert_der_bytes.as_slice(),
+        self.key_der_bytes.as_slice()
+    );
+    var i: usize = 0;
+    while (i < self.extra_chain_der.len()) {
+        var extra = ArrayList<u8>::new();
+        extra.extend_from_slice(self.extra_chain_der[i].as_slice());
+        cloned.extra_chain_der.push(move extra);
+        i += 1;
+    }
+    return ok(cloned);
 }
 
 /// Exports the leaf X.509 certificate as PEM bytes.
@@ -1266,6 +1263,19 @@ pub(pkg) fn ClientConfig.cert_verify_skipped(): bool {
     return self.skip_verify;
 }
 
+/// Returns the optional client mTLS identity configured on this client config.
+pub(pkg) fn ClientConfig.identity_ref(): &Identity? {
+    if let id = &self.identity {
+        return id;
+    }
+    return null;
+}
+
+/// Returns whether stapled OCSP requests are enabled on this client config.
+pub(pkg) fn ClientConfig.ocsp_stapling_enabled(): bool {
+    return self.ocsp_stapling;
+}
+
 struct AlpnWire {
     pub bytes: ArrayList<u8>;
 }
@@ -1281,7 +1291,7 @@ struct TlsConnState {
     pub has_pins: bool;
 }
 
-fn encode_alpn_wire(alpn: &ArrayList<String>): own AlpnWire fails TlsError {
+fn encode_alpn_wire(alpn: &ArrayList<String>): AlpnWire fails TlsError {
     var wire = ArrayList<u8>::new();
     var i: usize = 0;
     while (i < alpn.len()) {
@@ -1298,7 +1308,7 @@ fn encode_alpn_wire(alpn: &ArrayList<String>): own AlpnWire fails TlsError {
         append_bytes(&mut wire, s);
         i += 1;
     }
-    return ok(new AlpnWire { bytes: move wire });
+    return ok(AlpnWire { bytes: move wire });
 }
 
 fn mark_alpn_failed(ssl: awslc::SSL*?) {
@@ -1426,10 +1436,10 @@ extern C fn client_pin_verify_cb(
 }
 
 /// Reusable server-side TLS configuration context (`SSL_CTX`).
-/// SAFETY(immutable): `ServerContext` exclusively owns `ctx` (`SSL_CTX*`, freed in `drop fn`) and `alpn_wire`; after construction only `&self` methods exist and `SSL_new` is thread-safe in aws-lc.
+/// SAFETY(immutable): `ServerContext` exclusively owns `ctx` (`SSL_CTX*`, freed in `drop fn`) and holds an address-stable immutable `AtomicShared<AlpnWire>?` (`null` when ALPN is unconfigured); after construction only `&self` methods exist and `SSL_new` is thread-safe in aws-lc.
 pub struct ServerContext: unsafe Transfer, unsafe Share {
     ctx: awslc::SSL_CTX*?;
-    alpn_wire: own AlpnWire;
+    alpn_wire: AtomicShared<AlpnWire>?;
     has_alpn: bool;
     verify_peer: bool;
     key_exchange: KeyExchangePolicy;
@@ -1678,8 +1688,12 @@ pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
     }
     let has_alpn = config.alpn.len() > 0;
     let verify_peer = config.client_auth.mode != .disabled;
-    var wire = try encode_alpn_wire(&config.alpn);
-    /// SAFETY(ffi): allocates server `SSL_CTX*`, configures protocol versions, policy, `identity`, client auth, OCSP staple, and `ServerContext.alpn_wire` callbacks, freeing `ctx` on failure.
+    let alpn_wire: AtomicShared<AlpnWire>? = if (has_alpn) {
+        AtomicShared<AlpnWire>::new(try encode_alpn_wire(&config.alpn))
+    } else {
+        null
+    };
+    /// SAFETY(ffi): allocates server `SSL_CTX*`, configures protocol versions, policy, `identity`, client auth, OCSP staple, and address-stable `AtomicShared<AlpnWire>` callback, freeing `ctx` on failure.
     unsafe {
         if let ctx = awslc::SSL_CTX_new(awslc::TLS_server_method()) {
             if (
@@ -1749,18 +1763,18 @@ pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
                     );
                 }
             }
-            if (has_alpn) {
-                let wire_ptr: &mut AlpnWire = &mut *wire;
+            if let wire = &alpn_wire {
+                let wire_ptr: const AlpnWire* = &raw *wire.get();
                 awslc::SSL_CTX_set_alpn_select_cb(
                     ctx,
                     server_alpn_select_cb,
-                    (&raw mut *wire_ptr).cast<void>()
+                    wire_ptr.cast_mut().cast<void>()
                 );
             }
             return ok(
                 ServerContext {
                     ctx: ctx,
-                    alpn_wire: move wire,
+                    alpn_wire: move alpn_wire,
                     has_alpn: has_alpn,
                     verify_peer: verify_peer,
                     key_exchange: config.key_exchange,
@@ -1845,12 +1859,18 @@ pub fn ServerContext.new_session(): TlsSession fails TlsError {
                         }
                     }
                     awslc::SSL_set_bio(ssl, rbio, wbio);
+                    let session_alpn: AtomicShared<AlpnWire>? = if let wire = &self.alpn_wire {
+                        wire.clone()
+                    } else {
+                        null
+                    };
                     return ok(
                         TlsSession {
                             ssl: ssl,
                             rbio: rbio,
                             wbio: wbio,
                             state: move st,
+                            alpn_wire: move session_alpn,
                             client_side: false,
                             expect_alpn: self.has_alpn,
                             verify_peer: self.verify_peer,
@@ -1871,85 +1891,21 @@ pub fn ServerContext.new_session(): TlsSession fails TlsError {
     }
 }
 
+/// Loads the operating system's trusted root certificates into `ctx`'s `X509_STORE`.
+///
+/// Shares the exact Windows (`ROOT` minus `DISALLOWED`, EKU server-auth/unrestricted, `count > 0`)
+/// and POSIX augmentation logic (`X509_STORE_set_default_paths`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
+/// `/etc/ssl/certs/ca-certificates.crt`, `/etc/pki/tls/certs/ca-bundle.crt`, `/etc/ssl/cert.pem`,
+/// `/etc/ssl/certs`) from `std::crypto::x509::system_roots`. Callers requiring explicit PEM-only
+/// trust should use `Trust::from_ca_pem`.
 fn load_system_roots(ctx: awslc::SSL_CTX*): bool {
-    @target::os("windows") {
-        var root_name: u16[5] = [82, 79, 79, 84, 0]; // "ROOT\0"
-        var h_store: usize = 0;
-        /// SAFETY(ffi): opens Windows `"ROOT"` cert store via `CertOpenSystemStoreW`, enumerates `CERT_CONTEXT` DER blobs into `SSL_CTX` `X509_STORE`, and closes store.
-        unsafe {
-            let store = awslc::SSL_CTX_get_cert_store(ctx.cast_const());
-            if (store == null) {
-                return false;
-            }
-            h_store = CertOpenSystemStoreW(0, &raw root_name[0]);
-            if (h_store == 0) {
-                return false;
-            }
-            var cur = CertEnumCertificatesInStore(h_store, null);
-            while (cur != null) {
-                if let ctx_p = cur {
-                    if (((*ctx_p).encoding_type & 1) != 0 && (*ctx_p).cert_len > 0) {
-                        if let der_p = (*ctx_p).cert_encoded {
-                            var cursor = der_p;
-                            if let x = awslc::d2i_X509(
-                                null,
-                                (&raw mut cursor).cast<(const u8*)>(),
-                                (*ctx_p).cert_len as c_long // ffi: range checked for C ABI / wire boundary
-                            ) {
-                                awslc::X509_STORE_add_cert(store, x);
-                                awslc::X509_free(x);
-                            }
-                        }
-                    }
-                }
-                cur = CertEnumCertificatesInStore(h_store, cur);
-            }
-            awslc::ERR_clear_error();
-            CertCloseStore(h_store, 0);
+    /// SAFETY(ffi): `ctx` is a live `SSL_CTX*`; `SSL_CTX_get_cert_store` returns its borrowed `X509_STORE*`.
+    unsafe {
+        if let store = awslc::SSL_CTX_get_cert_store(ctx.cast_const()) {
+            return system_roots::load_into_store(store);
         }
-        return true;
     }
-    @target::family("posix") {
-        var loaded = false;
-        /// SAFETY(ffi): `ctx` is live `SSL_CTX*`; calls `SSL_CTX_set_default_verify_paths` and `SSL_CTX_load_verify_locations` with static NUL-terminated CA paths.
-        unsafe {
-            if (awslc::SSL_CTX_set_default_verify_paths(ctx) == 1) {
-                loaded = true;
-            }
-            awslc::ERR_clear_error();
-            if let p1 = make_cstr("/etc/ssl/certs/ca-certificates.crt") {
-                if (awslc::SSL_CTX_load_verify_locations(
-                    ctx,
-                    (&raw p1[0]).cast<c_char>(),
-                    null
-                ) == 1) {
-                    loaded = true;
-                }
-                awslc::ERR_clear_error();
-            }
-            if let p2 = make_cstr("/etc/pki/tls/certs/ca-bundle.crt") {
-                if (awslc::SSL_CTX_load_verify_locations(
-                    ctx,
-                    (&raw p2[0]).cast<c_char>(),
-                    null
-                ) == 1) {
-                    loaded = true;
-                }
-                awslc::ERR_clear_error();
-            }
-            if let p3 = make_cstr("/etc/ssl/cert.pem") {
-                if (awslc::SSL_CTX_load_verify_locations(
-                    ctx,
-                    (&raw p3[0]).cast<c_char>(),
-                    null
-                ) == 1) {
-                    loaded = true;
-                }
-                awslc::ERR_clear_error();
-            }
-        }
-        return loaded;
-    }
+    return false;
 }
 
 fn load_ca_pem_into_store(ctx: awslc::SSL_CTX*, pem: Slice<u8>): usize fails TlsError {
@@ -2051,7 +2007,8 @@ fn build_client_context(
         awslc::ERR_clear_error();
     }
     let has_alpn = config.alpn.len() > 0;
-    var wire = try encode_alpn_wire(&config.alpn);
+    let wire_val = try encode_alpn_wire(&config.alpn);
+    var wire = new AlpnWire { bytes: move wire_val.bytes };
     var use_pins = false;
     var pin_hashes = ArrayList<u8[32]>::new();
     if (!config.skip_verify) {
@@ -2345,6 +2302,17 @@ pub fn ClientContext.new_session_sql(
                                     )
                                 );
                             }
+                        } else {
+                            awslc::ERR_clear_error();
+                            awslc::BIO_free(rbio);
+                            awslc::BIO_free(wbio);
+                            awslc::SSL_free(ssl);
+                            return err(
+                                TlsError::with_detail(
+                                    .internal,
+                                    "failed to obtain SSL verify parameters for peer host verification"
+                                )
+                            );
                         }
                     }
                     awslc::SSL_set_bio(ssl, rbio, wbio);
@@ -2354,6 +2322,7 @@ pub fn ClientContext.new_session_sql(
                             rbio: rbio,
                             wbio: wbio,
                             state: move st,
+                            alpn_wire: null,
                             client_side: true,
                             expect_alpn: self.has_alpn,
                             verify_peer: !self.skip_verify,
@@ -2412,12 +2381,13 @@ pub const MAX_SESSION_OUTPUT_BYTES: usize = 1048576;
 /// `handshake` until it returns `true` (take output after every call; when it returns `false`, feed
 /// more input), then exchange plaintext with `read` / `write`. Plaintext is refused until the
 /// handshake completes. `TlsStream` is this session plus a blocking transport loop.
-/// SAFETY(owner): `TlsSession` exclusively owns `ssl` (`SSL*`), its attached `rbio`/`wbio` BIOs, and heap-pinned `state` (`own TlsConnState`), freeing `ssl` before `state` drops.
+/// SAFETY(owner): `TlsSession` exclusively owns `ssl` (`SSL*`), its attached `rbio`/`wbio` BIOs, heap-pinned `state` (`own TlsConnState`), and retains an `AtomicShared<AlpnWire>` for server ALPN callback lifetime, freeing `ssl` before releasing `alpn_wire` and `state`.
 pub struct TlsSession: unsafe Transfer {
     ssl: awslc::SSL*?;
     rbio: awslc::BIO*?;
     wbio: awslc::BIO*?;
     state: own TlsConnState;
+    alpn_wire: AtomicShared<AlpnWire>?;
     client_side: bool;
     expect_alpn: bool;
     verify_peer: bool;
@@ -2430,7 +2400,7 @@ pub struct TlsSession: unsafe Transfer {
 }
 
 drop fn TlsSession(self: &mut TlsSession) {
-    /// SAFETY(ffi): `self.ssl` is a uniquely owned `SSL*` (which owns `rbio`/`wbio`) freed once in `drop fn` before `self.state` drops.
+    /// SAFETY(ffi): `self.ssl` is a uniquely owned `SSL*` (which owns `rbio`/`wbio`) freed once in `drop fn` before `self.alpn_wire` and `self.state` drop.
     unsafe {
         if (self.ssl != null) {
             awslc::SSL_free(self.ssl);
@@ -2439,6 +2409,7 @@ drop fn TlsSession(self: &mut TlsSession) {
             self.wbio = null;
         }
     }
+    self.alpn_wire = null;
 }
 
 fn session_would_block(): io_error::IoError {
@@ -3249,12 +3220,12 @@ pub fn tls_server_end_point(cert_der: Slice<u8>): ArrayList<u8> fails TlsError {
 
 /// Encrypted TLS stream wrapping an underlying byte stream `S: io::Read + io::Write`: a
 /// `TlsSession` plus the blocking loop that moves its ciphertext over `S`.
-/// SAFETY(owner): `TlsStream<S>` exclusively owns `inner: S` and `sess: TlsSession` (`Transfer`).
+///
+/// Structurally `Transfer` whenever `S: Transfer` (since `sess: TlsSession` is `Transfer`).
 pub struct TlsStream<S: io_stream::Read + io_stream::Write>:
     io_stream::Read,
     io_stream::Write,
-    io_stream::Flush,
-    unsafe Transfer
+    io_stream::Flush
 {
     inner: S;
     sess: TlsSession;

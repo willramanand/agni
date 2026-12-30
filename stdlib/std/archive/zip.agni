@@ -459,12 +459,15 @@ pub fn ZipReader::with_limits(inner: R, limits: ArchiveLimits): Self fails Archi
         cur_cd_off += var_len;
 
         let host_os = (ver_made >> 8) as u8;
+        let is_unix = host_os == 3 || host_os == 19;
         let unix_mode = (ext_attrs >> 16) & 0xFFFF;
         let unix_type = unix_mode & 0xF000;
         let is_dir_name = name_buf[name_len - 1] == b'/';
-        let kind = if (host_os == 3 && unix_type == 0xA000) {
+        let kind = if (is_unix && unix_type == 0xA000) {
             EntryKind::symlink
-        } else if (is_dir_name || (host_os == 3 && unix_type == 0x4000) || (ext_attrs & 0x10) != 0) {
+        } else if (is_unix && unix_type != 0 && unix_type != 0x4000 && unix_type != 0x8000) {
+            EntryKind::other
+        } else if (is_dir_name || (is_unix && unix_type == 0x4000) || (ext_attrs & 0x10) != 0) {
             EntryKind::directory
         } else {
             EntryKind::file
@@ -476,7 +479,7 @@ pub fn ZipReader::with_limits(inner: R, limits: ArchiveLimits): Self fails Archi
             CompressionMethod::deflate
         };
 
-        let mode = if (host_os == 3 && unix_mode != 0) {
+        let mode = if (is_unix && unix_mode != 0) {
             unix_mode & 0xFFF
         } else if (kind == .directory) {
             0x1ED

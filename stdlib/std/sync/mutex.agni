@@ -7,6 +7,7 @@ import std::sys::windows as sys;
 @target::family("posix")
 import std::sys::posix as sys;
 import std::atomic::Atomic;
+import std::hint;
 import std::memory::core::InteriorMut;
 import std::memory::core::Uninit;
 import std::ops::Deref;
@@ -151,6 +152,7 @@ fn Mutex.spin(): u32 {
             return state;
         }
         left -= 1;
+        hint::spin_loop();
     }
     return LOCKED;
 }

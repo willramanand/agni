@@ -158,11 +158,13 @@ struct StatusTrampolineState {
 struct LocalVoidState: not Transfer {
     func: (own FnMut())?;
     busy: bool;
+    drop_pending: bool;
 }
 
 struct LocalStatusState: not Transfer {
     func: (own FnMut(c_int): c_int)?;
     busy: bool;
+    drop_pending: bool;
 }
 
 fn box_value<T>(value: T): u8* {
@@ -296,13 +298,30 @@ export C fn agni_std_ffi_cb_local_void(ctx: void*) {
             panic::exit_panicked();
         }
         (*st).busy = true;
+        let st_raw = st.cast<u8>();
         let func_ptr = &raw mut (*st).func;
         var opt = func_ptr.read();
         func_ptr.write(null);
+        var should_drop = false;
         if let fn_val = move opt {
             var callable = move fn_val;
             callable();
-            func_ptr.write(move callable);
+            should_drop = (*st).drop_pending;
+            if (!should_drop) {
+                func_ptr.write(move callable);
+            } else {
+                discard move callable;
+            }
+        } else {
+            should_drop = (*st).drop_pending;
+        }
+        if (should_drop) {
+            memory_core::free(
+                st_raw,
+                memory_core::size_of<LocalVoidState>(),
+                memory_core::align_of<LocalVoidState>()
+            );
+            return;
         }
         (*st).busy = false;
     }
@@ -321,14 +340,31 @@ export C fn agni_std_ffi_cb_local_status(ctx: void*, arg: c_int): c_int {
             panic::exit_panicked();
         }
         (*st).busy = true;
+        let st_raw = st.cast<u8>();
         let func_ptr = &raw mut (*st).func;
         var opt = func_ptr.read();
         func_ptr.write(null);
         var res: c_int = 0;
+        var should_drop = false;
         if let fn_val = move opt {
             var callable = move fn_val;
             res = callable(arg);
-            func_ptr.write(move callable);
+            should_drop = (*st).drop_pending;
+            if (!should_drop) {
+                func_ptr.write(move callable);
+            } else {
+                discard move callable;
+            }
+        } else {
+            should_drop = (*st).drop_pending;
+        }
+        if (should_drop) {
+            memory_core::free(
+                st_raw,
+                memory_core::size_of<LocalStatusState>(),
+                memory_core::align_of<LocalStatusState>()
+            );
+            return res;
         }
         (*st).busy = false;
         return res;
@@ -337,8 +373,12 @@ export C fn agni_std_ffi_cb_local_status(ctx: void*, arg: c_int): c_int {
 
 fn free_local_void_state(state: LocalVoidState*) {
     let st_raw = state.cast<u8>();
-    /// SAFETY(alloc): Sole owner reads `LocalVoidState` once to drop `func` and frees `(size, align)`.
+    /// SAFETY(alloc): Sole owner defers teardown via `drop_pending` if `busy`, else reads `LocalVoidState` once to drop `func` and frees `(size, align)`.
     unsafe {
+        if ((*state).busy) {
+            (*state).drop_pending = true;
+            return;
+        }
         let st = state.read();
         memory_core::free(
             st_raw,
@@ -351,8 +391,12 @@ fn free_local_void_state(state: LocalVoidState*) {
 
 fn free_local_status_state(state: LocalStatusState*) {
     let st_raw = state.cast<u8>();
-    /// SAFETY(alloc): Sole owner reads `LocalStatusState` once to drop `func` and frees `(size, align)`.
+    /// SAFETY(alloc): Sole owner defers teardown via `drop_pending` if `busy`, else reads `LocalStatusState` once to drop `func` and frees `(size, align)`.
     unsafe {
+        if ((*state).busy) {
+            (*state).drop_pending = true;
+            return;
+        }
         let st = state.read();
         memory_core::free(
             st_raw,
@@ -416,7 +460,9 @@ pub struct LocalVoidCallback: not Transfer {
 
 /// Boxes owned mutable callable `f` behind a stable heap `void*` for same-thread C callbacks.
 pub fn LocalVoidCallback::new(f: own FnMut()): Self {
-    let state_raw = box_value<LocalVoidState>(LocalVoidState { func: move f, busy: false, });
+    let state_raw = box_value<LocalVoidState>(
+        LocalVoidState { func: move f, busy: false, drop_pending: false, }
+    );
     /// SAFETY(pun): `state_raw` was just allocated as `LocalVoidState` in `box_value`.
     unsafe {
         return LocalVoidCallback {
@@ -496,7 +542,7 @@ pub struct LocalStatusCallback: not Transfer {
 /// Boxes owned mutable callable `f` behind a stable heap `void*` for same-thread C callbacks.
 pub fn LocalStatusCallback::new(f: own FnMut(c_int): c_int): Self {
     let state_raw = box_value<LocalStatusState>(
-        LocalStatusState { func: move f, busy: false, }
+        LocalStatusState { func: move f, busy: false, drop_pending: false, }
     );
     /// SAFETY(pun): `state_raw` was just allocated as `LocalStatusState` in `box_value`.
     unsafe {

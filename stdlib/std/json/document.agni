@@ -766,25 +766,31 @@ fn build_document(
 
     var doc = Document { input: move input, tape: move tape };
 
-    // Phase 3: compare decoded keys. The default reject path never compacts.
-    var scratch = ArrayList<u32>::using(move alloc);
-    var changed = false;
-    var ti: usize = 1;
-    while (ti < doc.tape.len()) {
-        if ((doc.tape[ti].tag & 0xF) == NK_OBJECT) {
-            if (try resolve_object_duplicates(
-                &mut doc,
-                options.duplicates,
-                ti,
-                &mut scratch
-            )) {
-                changed = true;
+    // Phase 3: compare decoded keys for non-reject policies.
+    // Under `options.duplicates == .reject`, Phase 1 (`Reader::new`) already enforced
+    // identical decoded-key & surrogate-replacement duplicate rejection per object depth
+    // via SipHash-1-3 `DupTracker` (reporting error offset at opening `"`), so skipping
+    // Phase 3 avoids a redundant full-tape scan.
+    if (options.duplicates != .reject) {
+        var scratch = ArrayList<u32>::using(move alloc);
+        var changed = false;
+        var ti: usize = 1;
+        while (ti < doc.tape.len()) {
+            if ((doc.tape[ti].tag & 0xF) == NK_OBJECT) {
+                if (try resolve_object_duplicates(
+                    &mut doc,
+                    options.duplicates,
+                    ti,
+                    &mut scratch
+                )) {
+                    changed = true;
+                }
             }
+            ti += 1;
         }
-        ti += 1;
-    }
-    if (changed) {
-        compact_members(&mut doc.tape, &mut frames);
+        if (changed) {
+            compact_members(&mut doc.tape, &mut frames);
+        }
     }
 
     return ok(doc);

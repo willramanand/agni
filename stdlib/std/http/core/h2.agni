@@ -32,6 +32,7 @@ pub const H2_DEFAULT_STREAM_WINDOW: u32 = 1048576;
 pub const H2_DEFAULT_CONN_WINDOW: i32 = 4194304;
 /// Default per-flush outbound frame gather cap (256 KiB).
 pub const H2_DEFAULT_FLUSH_CAP: usize = 262144;
+const MAX_INFO_RESPONSES: usize = 8;
 
 /// Endpoint role of an `H2SessionCore`.
 pub enum H2Role: u8 impl Eq, Copy {
@@ -113,6 +114,7 @@ struct InflightStream {
     status: u16;
     saw_status: bool;
     is_informational: bool;
+    info_count: usize;
     saw_method: bool;
     saw_path: bool;
     saw_scheme: bool;
@@ -136,6 +138,7 @@ fn InflightStream::new(stream_id: i32): Self {
         status: 0,
         saw_status: false,
         is_informational: false,
+        info_count: 0,
         saw_method: false,
         saw_path: false,
         saw_scheme: false,
@@ -351,7 +354,22 @@ extern C fn core_on_header(
                         if let code = parse_status_u16(vv) {
                             s.status = code;
                             s.saw_status = true;
-                            s.is_informational = code >= 100 && code < 200 && code != 101;
+                            if (code >= 100 && code < 200 && code != 101) {
+                                if (st.role == .client) {
+                                    s.info_count += 1;
+                                    if (s.info_count > MAX_INFO_RESPONSES) {
+                                        s.is_informational = false;
+                                        s.err_status = 400;
+                                        s.err_detail = String::from(
+                                            "too many HTTP/2 informational responses"
+                                        );
+                                        return 0;
+                                    }
+                                }
+                                s.is_informational = true;
+                            } else {
+                                s.is_informational = false;
+                            }
                         } else {
                             s.err_status = 400;
                             s.err_detail = String::from("invalid HTTP/2 :status");
@@ -766,23 +784,28 @@ fn init_session(role: H2Role, cfg: H2Config): H2SessionCore fails HttpError {
             );
         }
     } else {
-        var settings: nghttp2::nghttp2_settings_entry[2] = [
+        let clamped_hdr = cfg.limits.max_header_bytes.saturating_to_u32();
+        var settings: nghttp2::nghttp2_settings_entry[3] = [
             nghttp2::nghttp2_settings_entry {
                 settings_id: nghttp2::nghttp2_settings_id::NGHTTP2_SETTINGS_ENABLE_PUSH.raw() as i32,
                 value: 0,
+            },
+            nghttp2::nghttp2_settings_entry {
+                settings_id: nghttp2::nghttp2_settings_id::NGHTTP2_SETTINGS_MAX_HEADER_LIST_SIZE.raw() as i32,
+                value: clamped_hdr,
             },
             nghttp2::nghttp2_settings_entry {
                 settings_id: nghttp2::nghttp2_settings_id::NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE.raw() as i32,
                 value: cfg.initial_window_size,
             },
         ];
-        /// SAFETY(ffi): `session` is live and `settings` holds 2 valid entries.
+        /// SAFETY(ffi): `session` is live and `settings` holds 3 valid entries.
         unsafe {
             nghttp2::nghttp2_submit_settings(
                 session,
                 nghttp2::nghttp2_flag::NGHTTP2_FLAG_NONE.raw() as u8,
                 &raw settings[0],
-                2 as c_size
+                3 as c_size
             );
             nghttp2::nghttp2_session_set_local_window_size(
                 session,

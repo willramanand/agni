@@ -19,14 +19,32 @@ pub struct WakerVtable: Copy {
     pub release: fn(usize);
 }
 
-/// Schedules one task for another poll. A waker holds its data word and three callbacks inline,
-/// with no heap allocation. Cloning and dropping the handle invoke the corresponding callbacks.
+const KIND_RAW: u8 = 0;
+const KIND_NOOP: u8 = 1;
+const KIND_LOCAL: u8 = 2;
+
+/// Type-erased callbacks behind an allocation-free slot-indexed local waker (`std::task::local`).
+pub(pkg) struct LocalWakerVtable: Copy {
+    /// Schedules `(owner, slot, gen)` for another poll.
+    pub wake: fn(usize, usize, u64);
+    /// Retains a second `owner` reference for a cloned local waker.
+    pub clone: fn(usize): usize;
+    /// Releases one `owner` reference when a local waker drops.
+    pub release: fn(usize);
+}
+
+/// Schedules one task for another poll. A waker holds its wake handle inline, with no heap
+/// allocation. Cloning and dropping the handle invoke the corresponding callbacks.
 ///
 /// Any thread can wake a task. `from_raw` requires thread-safe callbacks so the handle can
 /// implement both `Share` and `Transfer`.
 pub struct Waker {
     data: usize;
     vtable: WakerVtable;
+    kind: u8;
+    slot: usize;
+    gen: u64;
+    local_vtable: LocalWakerVtable;
 }
 
 /// A waker over `data` driven by `vtable`.
@@ -34,19 +52,60 @@ pub struct Waker {
 /// SAFETY: the data word stays valid for every waker cloned from this one, the entry
 /// points are thread-safe, and `release` balances each `clone` plus this waker.
 pub unsafe fn Waker::from_raw(data: usize, vtable: WakerVtable): Waker {
-    return Waker { data: data, vtable: vtable };
+    return Waker {
+        data: data,
+        vtable: vtable,
+        kind: KIND_RAW,
+        slot: 0,
+        gen: 0,
+        local_vtable: noop_local_vtable(),
+    };
+}
+
+/// A slot-indexed local waker retaining `owner` with full-width `slot` and `gen`.
+///
+/// SAFETY: `vtable` callbacks are thread-safe, `release` balances `clone` plus this waker,
+/// and `wake` tolerates stale `gen` or a closed owner.
+pub(pkg) unsafe fn Waker::from_local(
+    owner: usize,
+    slot: usize,
+    gen: u64,
+    vtable: LocalWakerVtable
+): Waker {
+    return Waker {
+        data: owner,
+        vtable: noop_vtable(),
+        kind: KIND_LOCAL,
+        slot: slot,
+        gen: gen,
+        local_vtable: vtable,
+    };
 }
 
 /// A waker whose wake does nothing (busy-polling executors, tests).
 pub fn Waker::noop(): Waker {
     return Waker {
         data: 0,
-        vtable: WakerVtable { wake: noop_wake, clone: noop_clone, release: noop_release },
+        vtable: noop_vtable(),
+        kind: KIND_NOOP,
+        slot: 0,
+        gen: 0,
+        local_vtable: noop_local_vtable(),
     };
 }
 
 /// Schedules the task for another poll.
 pub fn Waker.wake() {
+    if (self.kind == KIND_LOCAL) {
+        /// SAFETY(handle): Invokes valid non-null `local_vtable.wake` paired with retained `self.data`, `slot`, and `gen`.
+        unsafe {
+            (self.local_vtable.wake)(self.data, self.slot, self.gen);
+        }
+        return;
+    }
+    if (self.kind == KIND_NOOP) {
+        return;
+    }
     /// SAFETY(handle): Invokes valid non-null `vtable.wake` paired with `self.data` by `Waker.from_raw`.
     unsafe {
         (self.vtable.wake)(self.data);
@@ -55,15 +114,53 @@ pub fn Waker.wake() {
 
 /// A second waker for the same task.
 pub fn Waker.clone(): Waker {
+    if (self.kind == KIND_LOCAL) {
+        /// SAFETY(handle): Invokes valid `local_vtable.clone` to retain a matching owner handle.
+        unsafe {
+            return Waker {
+                data: (self.local_vtable.clone)(self.data),
+                vtable: self.vtable,
+                kind: KIND_LOCAL,
+                slot: self.slot,
+                gen: self.gen,
+                local_vtable: self.local_vtable,
+            };
+        }
+    }
+    if (self.kind == KIND_NOOP) {
+        return Waker::noop();
+    }
     /// SAFETY(handle): Invokes valid `vtable.clone` to retain a matching waker `data` handle.
     unsafe {
-        return Waker { data: (self.vtable.clone)(self.data), vtable: self.vtable };
+        return Waker {
+            data: (self.vtable.clone)(self.data),
+            vtable: self.vtable,
+            kind: KIND_RAW,
+            slot: 0,
+            gen: 0,
+            local_vtable: self.local_vtable,
+        };
     }
 }
 
 /// True when both wakers wake the same task the same way (a leaf keeps its registered waker
 /// when the next poll brings an equal one).
 pub fn Waker.will_wake(other: &Waker): bool {
+    if (self.kind != other.kind) {
+        return false;
+    }
+    if (self.kind == KIND_NOOP) {
+        return true;
+    }
+    if (self.kind == KIND_LOCAL) {
+        /// SAFETY(pun): Compares `local_vtable.wake` function pointers as address words without dereferencing.
+        unsafe {
+            return self.data == other.data && self.slot == other.slot && self.gen == other.gen &&
+                memory_core::transmute<usize>(
+                    self.local_vtable.wake
+                ) == memory_core::transmute<usize>(other.local_vtable.wake);
+        }
+    }
     /// SAFETY(pun): Compares `vtable.wake` function pointers as address words without dereferencing.
     unsafe {
         return self.data == other.data &&
@@ -74,13 +171,37 @@ pub fn Waker.will_wake(other: &Waker): bool {
 }
 
 drop fn Waker(self: &mut Waker) {
+    if (self.kind == KIND_LOCAL) {
+        /// SAFETY(handle): Invokes `local_vtable.release` once on drop to release `self.data` ref.
+        unsafe {
+            (self.local_vtable.release)(self.data);
+        }
+        return;
+    }
+    if (self.kind == KIND_NOOP) {
+        return;
+    }
     /// SAFETY(handle): Invokes `vtable.release` once on drop to free `self.data` ref.
     unsafe {
         (self.vtable.release)(self.data);
     }
 }
 
+fn noop_vtable(): WakerVtable {
+    return WakerVtable { wake: noop_wake, clone: noop_clone, release: noop_release };
+}
+
+fn noop_local_vtable(): LocalWakerVtable {
+    return LocalWakerVtable {
+        wake: noop_local_wake,
+        clone: noop_clone,
+        release: noop_release,
+    };
+}
+
 fn noop_wake(_data: usize) {}
+
+fn noop_local_wake(_owner: usize, _slot: usize, _gen: u64) {}
 
 fn noop_clone(data: usize): usize {
     return data;

@@ -293,6 +293,7 @@ pub(pkg) fn validate_symlink_target(
     }
     var depth = parent_depth;
     var target_comps: usize = 0;
+    var saw_non_parent = false;
     var start: usize = 0;
     i = 0;
     while (i <= target_bytes.len()) {
@@ -300,7 +301,9 @@ pub(pkg) fn validate_symlink_target(
             if (i > start) {
                 let seg = target_bytes[start..i];
                 if (seg.len() == 2 && seg[0] == b'.' && seg[1] == b'.') {
-                    if (depth == 0) {
+                    // Reject `..` after a non-`..` segment so an earlier symlink component `s`
+                    // cannot redirect `s/..` outside the destination root.
+                    if (saw_non_parent || depth == 0) {
                         return err(
                             err_mod::make_error_at(.path_traversal, entry_index, offset)
                         );
@@ -313,6 +316,7 @@ pub(pkg) fn validate_symlink_target(
                         );
                     }
                 } else if (!(seg.len() == 1 && seg[0] == b'.')) {
+                    saw_non_parent = true;
                     depth += 1;
                     target_comps += 1;
                     if (depth > max_depth || target_comps > max_depth) {
@@ -643,17 +647,85 @@ pub(pkg) fn create_confined_symlink(
     };
 }
 
+/// Budget and error-location context for materializing a confined hard link copy.
+pub(pkg) struct HardlinkBudget: Copy {
+    /// Remaining cumulative byte budget for archive extraction.
+    pub total_bytes: u64;
+    /// Cumulative work units charged to the extraction limiter.
+    pub work_units: u64;
+    /// Archive entry index reported on error.
+    pub entry_index: usize;
+    /// Byte offset in the archive stream reported on error.
+    pub offset: u64;
+}
+
+fn copy_confined_bounded(
+    src_file: &mut fs::File,
+    dst_file: &mut fs::File,
+    max_copy: u64,
+    budget: &mut HardlinkBudget
+) fails ArchiveError {
+    var chunk: u8[8192] = [0; 8192];
+    var copied: u64 = 0;
+    while (true) {
+        match src_file.read(&mut chunk) {
+            ok(n) => {
+                if (n == 0) {
+                    return ok();
+                }
+                if (n > 8192) {
+                    return err(
+                        err_mod::make_error_at(.corrupt, budget.entry_index, budget.offset)
+                    );
+                }
+                let nu = n as u64;
+                if (nu > max_copy - copied) {
+                    return err(
+                        err_mod::make_error_at(
+                            .limit_exceeded,
+                            budget.entry_index,
+                            budget.offset
+                        )
+                    );
+                }
+                match io_stream::write_all(dst_file, chunk[0..n]) {
+                    ok() => {},
+                    err(e) => {
+                        return err(
+                            err_mod::from_io_error(e, budget.entry_index, budget.offset)
+                        );
+                    },
+                }
+                copied += nu;
+                budget.total_bytes += nu;
+                budget.work_units += nu;
+            },
+            err(e) => {
+                match e.kind {
+                    .interrupted => {},
+                    _ => {
+                        return err(
+                            err_mod::from_io_error(e, budget.entry_index, budget.offset)
+                        );
+                    },
+                }
+            },
+        }
+    }
+}
+
 /// Safely materializes a confined hard link entry by copying from an existing non-symlink regular
-/// file inside `canonical_root`.
+/// file inside `canonical_root`, bounded by `opts.limits` and debiting `budget`.
 /// @fails Reports invalid archive paths, policy violations or filesystem errors during extraction.
 pub(pkg) fn materialize_confined_hardlink(
     canonical_root: PathView,
     link_dest: PathView,
     target_rel: StringView,
     opts: &ExtractOptions,
-    entry_index: usize,
-    offset: u64
+    budget: &mut HardlinkBudget
 ) fails ArchiveError {
+    let entry_index = budget.entry_index;
+    let offset = budget.offset;
     let src_path = try resolve_confined_target(
         canonical_root,
         target_rel,
@@ -669,6 +741,24 @@ pub(pkg) fn materialize_confined_hardlink(
     };
     if (src_meta.is_symlink() || !src_meta.is_file()) {
         return err(err_mod::make_error_at(.unsafe_link, entry_index, offset));
+    }
+    if (
+        budget.total_bytes > opts.limits.max_total_bytes ||
+            budget.work_units > opts.limits.max_work_units
+    ) {
+        return err(err_mod::make_error_at(.limit_exceeded, entry_index, offset));
+    }
+    let rem_total = opts.limits.max_total_bytes - budget.total_bytes;
+    let rem_work = opts.limits.max_work_units - budget.work_units;
+    var max_copy = opts.limits.max_entry_bytes;
+    if (rem_total < max_copy) {
+        max_copy = rem_total;
+    }
+    if (rem_work < max_copy) {
+        max_copy = rem_work;
+    }
+    if (src_meta.size > max_copy) {
+        return err(err_mod::make_error_at(.limit_exceeded, entry_index, offset));
     }
     let src_canon = match fs::canonical(src_path.view()) {
         ok(p) => move p,
@@ -686,12 +776,5 @@ pub(pkg) fn materialize_confined_hardlink(
         },
     };
     var dst_file = try create_confined_file(link_dest, opts, entry_index, offset);
-    match io_stream::copy(&mut src_file, &mut dst_file) {
-        ok(_) => {
-            return ok();
-        },
-        err(e) => {
-            return err(err_mod::from_io_error(e, entry_index, offset));
-        },
-    }
+    return copy_confined_bounded(&mut src_file, &mut dst_file, max_copy, budget);
 }

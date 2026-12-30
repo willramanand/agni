@@ -9430,7 +9430,7 @@ async fn run_twice<H: Stepper>(h: &mut H, d: i32): i32 {
     return await h.double_step(d);
 }
 
-async fn run_erased<H: Reader>(h: &H, v: &i32): i32 {
+@task::local async fn run_erased<H: Reader>(h: &H, v: &i32): i32 {
     return await erased::boxed(h.read_add(v));
 }
 
@@ -9593,16 +9593,17 @@ fn main(): void {
             self.build_and_run(
                 "async_boxed_recursion",
                 """module main;
+import std::task;
 import std::task::erased;
 
-async fn sum_down(n: i32): i32 {
+@task::local async fn sum_down(n: i32): i32 {
     if (n <= 0) {
         return 0;
     }
     return n + await erased::boxed(sum_down(n - 1));
 }
 
-async fn main(): i32 {
+@task::local async fn main(): i32 {
     let got = await sum_down(6);
     if (got != 21) { return 1; }
     return 0;

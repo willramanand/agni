@@ -40,6 +40,7 @@ struct ParseState {
     body_min_rate: usize;
     read_timeout: Duration;
     header_bytes: usize;
+    raw_head_bytes: usize;
     header_count: usize;
     in_header_value: bool;
     headers_complete: bool;
@@ -69,6 +70,7 @@ fn ParseState::new(limits: ServerLimits): Self {
         body_min_rate: limits.body_min_rate,
         read_timeout: limits.read_timeout,
         header_bytes: 0,
+        raw_head_bytes: 0,
         header_count: 0,
         in_header_value: false,
         headers_complete: false,
@@ -98,6 +100,7 @@ mut fn ParseState.reset_for_next(limits: ServerLimits) {
     self.body_min_rate = limits.body_min_rate;
     self.read_timeout = limits.read_timeout;
     self.header_bytes = 0;
+    self.raw_head_bytes = 0;
     self.header_count = 0;
     self.in_header_value = false;
     self.headers_complete = false;
@@ -647,7 +650,21 @@ mut fn HttpReader.pump_head_buffered(): bool fails HttpError {
         let avail = self.buf.len() - start;
         let step = self.exec_slice(start, avail);
         let rc_u = step.0.raw();
-        self.buf_pos += step.1;
+        let consumed = step.1;
+        if (
+            consumed > self.state.max_header_bytes ||
+                self.state.raw_head_bytes > self.state.max_header_bytes - consumed
+        ) {
+            self.head_active = false;
+            return err(
+                HttpError::with_detail(
+                    .header_too_large,
+                    "HTTP request head exceeds max_header_bytes"
+                )
+            );
+        }
+        self.state.raw_head_bytes += consumed;
+        self.buf_pos += consumed;
         if (
             rc_u == llhttp::llhttp_errno::HPE_PAUSED.raw() && self.state.headers_complete
         ) {

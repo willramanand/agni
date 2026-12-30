@@ -552,19 +552,29 @@ pub fn BigInt.bit(index: usize): bool {
     if (self.sign_val != .negative) {
         return self.mag.bit(index);
     }
-    let one_limbs: u64[1] = [1];
-    let m1 = match sub_limbs(self.mag.limbs(), &one_limbs) {
-        ok(v) => move v,
-        err(_e) => {
-            return false;
-        },
-    };
+    let limbs = self.mag.limbs();
     let limb_idx = index / 64;
-    if (limb_idx >= m1.len()) {
-        return true;
+    let bit_idx = (index % 64) as u64;
+    var has_low_one = false;
+    var i: usize = 0;
+    while (i < limb_idx && i < limbs.len()) {
+        if (limbs[i] != 0) {
+            has_low_one = true;
+            break;
+        }
+        i += 1;
     }
-    let bit_idx = (index % 64) as u32;
-    return ((m1[limb_idx] >> bit_idx) & 1) == 0;
+    if (!has_low_one && limb_idx < limbs.len() && bit_idx > 0) {
+        let low_mask = ((1 as u64) << bit_idx) - 1;
+        if ((limbs[limb_idx] & low_mask) != 0) {
+            has_low_one = true;
+        }
+    }
+    let mag_bit = self.mag.bit(index);
+    if (has_low_one) {
+        return !mag_bit;
+    }
+    return mag_bit;
 }
 
 /// Two's-complement bitwise NOT `~self == -(self + 1)`.

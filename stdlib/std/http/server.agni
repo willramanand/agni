@@ -27,6 +27,7 @@ import std::http::events::ServerEvent;
 import std::http::events::ServerEventFn;
 import std::http::events::ServerEventKind;
 import std::http::message::ChunkPoll;
+import std::http::message::OwnedUpgradeEndpoint;
 import std::http::message::Request;
 import std::http::message::Response;
 import std::http::message::ResponseBody;
@@ -34,8 +35,16 @@ import std::http::message::ResponseWriteOptions;
 import std::http::message::Scheme;
 import std::http::message::TransferChunkProducer;
 import std::http::message::TransferUpgradeCallback;
+import std::http::message::UPGRADE_RX_HIGH_WATER;
+import std::http::message::UPGRADE_RX_LOW_WATER;
+import std::http::message::UpgradeBridge;
+import std::http::message::UpgradeBridgeConfig;
 import std::http::message::UpgradeStream;
+import std::http::message::UpgradeWake;
 import std::http::message::append_http_date_now;
+import std::http::message::is_strict_content_length;
+import std::http::message::register_active_upgrade;
+import std::http::message::unregister_active_upgrade;
 import std::http::parser::ParsedHead;
 import std::http::types::Headers;
 import std::http::types::HttpError;
@@ -331,7 +340,9 @@ mut fn H1Wire.read_sync(
     while (true) {
         try deadline_ctx.check();
         let b = buf[0..buf.len()];
-        match self.poll_read(&mut probe, b) {
+        let poll_res = self.poll_read(&mut probe, b);
+        self.clear_read_watch();
+        match poll_res {
             .ready { value } => {
                 match value {
                     ok(n) => {
@@ -346,7 +357,16 @@ mut fn H1Wire.read_sync(
             },
             .pending => {},
         }
-        let outcome = try net_wait::wait(sock, .readable, &deadline_ctx);
+        var read_interest = net_wait::Interest::readable;
+        match self {
+            .tcp { s: _ } => {},
+            .tls { s } => {
+                if ((*s).session().pending_output() > 0) {
+                    read_interest = net_wait::Interest::writable;
+                }
+            },
+        }
+        let outcome = try net_wait::wait(sock, read_interest, &deadline_ctx);
         match outcome {
             .ready => {},
             .timed_out => {
@@ -377,7 +397,9 @@ mut fn H1Wire.write_all_sync(
     var pos: usize = 0;
     while (pos < bytes.len()) {
         try deadline_ctx.check();
-        match self.poll_write(&mut probe, bytes[pos..bytes.len()]) {
+        let poll_res = self.poll_write(&mut probe, bytes[pos..bytes.len()]);
+        self.clear_write_watch();
+        match poll_res {
             .ready { value } => {
                 match value {
                     ok(n) => {
@@ -410,7 +432,9 @@ mut fn H1Wire.write_all_sync(
     }
     while (true) {
         try deadline_ctx.check();
-        match self.poll_flush(&mut probe) {
+        let flush_res = self.poll_flush(&mut probe);
+        self.clear_write_watch();
+        match flush_res {
             .ready { value } => {
                 if let e = value {
                     if (!io_err_kind_is_wait(e.kind)) {
@@ -519,219 +543,37 @@ drop fn LocalCell(self: &mut LocalCell<T>) {
 
 // ---------------------------------------------------------------- Legacy sync UpgradeStream bridge
 
-struct BridgeState {
-    rx: ArrayList<u8>;
-    rx_pos: usize;
-    rx_eof: bool;
-    rx_err: IoError?;
-    tx: ArrayList<u8>;
-    max_tx_bytes: usize;
-    tx_eof: bool;
-    tx_closed: bool;
-    tx_err: IoError?;
-    cancelled: bool;
-    tx_notify: Notify;
-    reactor_waker: AtomicShared<Mutex<task::Waker?>>;
-}
-
-struct ShardUpgradeBridge {
-    mu: Mutex<BridgeState>;
-    rx_cv: Condvar;
-}
-
-struct BridgeUpgradeStream: UpgradeStream {
-    bridge: AtomicShared<ShardUpgradeBridge>;
-    ctx: Context;
-    done_hook: DoneHook?;
-}
-
-mut fn BridgeUpgradeStream.read_upgraded(buf: SliceMut<u8>): usize fails IoError {
-    if (buf.len() == 0) {
-        return ok(0);
-    }
-    let b = self.bridge.get();
-    var g = b.mu.lock();
-    while (true) {
-        try self.ctx.check();
-        var need_wait = false;
-        {
-            let st = g.get_mut();
-            if (st.cancelled) {
-                return err(IoError { kind: .cancelled, code: 0 });
-            }
-            let avail = st.rx.len() - st.rx_pos;
-            if (avail > 0) {
-                var take = avail;
-                if (take > buf.len()) {
-                    take = buf.len();
-                }
-                buf[0..take].copy_from(
-                    st.rx.as_slice()[st.rx_pos..(st.rx_pos + take)]
-                );
-                st.rx_pos += take;
-                if (st.rx_pos >= st.rx.len()) {
-                    st.rx.clear();
-                    st.rx_pos = 0;
-                } else if (st.rx_pos >= 32768 && st.rx_pos * 2 >= st.rx.len()) {
-                    let len_cur = st.rx.len();
-                    let pos_cur = st.rx_pos;
-                    let rem = len_cur - pos_cur;
-                    slice::copy_within(st.rx.as_mut_slice(), pos_cur, len_cur, 0);
-                    st.rx.truncate(rem);
-                    st.rx_pos = 0;
-                }
-                return ok(take);
-            }
-            if (st.rx_eof) {
-                if let e = st.rx_err {
-                    return err(e);
-                }
-                return ok(0);
-            }
-            need_wait = true;
-        }
-        if (need_wait) {
-            if let rem = self.ctx.remaining() {
-                b.rx_cv.wait_timeout(&mut g, rem);
-            } else {
-                b.rx_cv.wait(&mut g);
-            }
-        }
-    }
-}
-
-mut fn BridgeUpgradeStream.write_upgraded(bytes: Slice<u8>): usize fails IoError {
-    if (bytes.is_empty()) {
-        return ok(0);
-    }
-    let b = self.bridge.get();
-    var notify_clone: Notify? = null;
-    var rw_clone: AtomicShared<Mutex<task::Waker?>>? = null;
-    {
-        var g = b.mu.lock();
-        let st = g.get_mut();
-        if let e = st.tx_err {
-            return err(e);
-        }
-        if (st.tx_eof || st.tx_closed) {
-            return err(IoError { kind: .broken_pipe, code: 0 });
-        }
-        if (
-            st.max_tx_bytes > 0 &&
-                (bytes.len() > st.max_tx_bytes || st.tx.len() > st.max_tx_bytes - bytes.len())
-        ) {
-            return err(IoError { kind: .would_block, code: 0 });
-        }
-        st.tx.extend_from_slice(bytes);
-        notify_clone = st.tx_notify.clone();
-        rw_clone = st.reactor_waker.clone();
-    }
-    if let n = move notify_clone {
-        n.notify_one();
-    }
-    if let rw = move rw_clone {
-        wake_shared_reactor(&rw);
-    }
-    return ok(bytes.len());
-}
-
-mut fn BridgeUpgradeStream.flush_upgraded() fails IoError {
-    let b = self.bridge.get();
-    var notify_clone: Notify? = null;
-    var rw_clone: AtomicShared<Mutex<task::Waker?>>? = null;
-    {
-        var g = b.mu.lock();
-        let st = g.get();
-        if let e = st.tx_err {
-            return err(e);
-        }
-        notify_clone = st.tx_notify.clone();
-        rw_clone = st.reactor_waker.clone();
-    }
-    if let n = move notify_clone {
-        n.notify_one();
-    }
-    if let rw = move rw_clone {
-        wake_shared_reactor(&rw);
-    }
-    return ok();
-}
-
-mut fn BridgeUpgradeStream.set_upgrade_context(ctx: &Context) fails IoError {
-    try (*ctx).check();
-    self.ctx = (*ctx).clone();
-    let b = self.bridge.clone();
-    self.done_hook = (*ctx).on_done(
-        fn [move b](_r: Reason) {
-            let st_ref = b.get();
-            // Synchronize with the receiver until notification completes.
-            let _guard = st_ref.mu.lock();
-            st_ref.rx_cv.notify_all();
-        }
-    );
-    return ok();
-}
-
-mut fn BridgeUpgradeStream.clear_upgrade_context() {
-    self.done_hook = null;
-    self.ctx = Context::none();
-}
-
-fn BridgeUpgradeStream.has_buffered_input(): bool {
-    let b = self.bridge.get();
-    var g = b.mu.lock();
-    let st = g.get();
-    return st.rx_pos < st.rx.len() || st.rx_eof;
-}
-
-mut fn BridgeUpgradeStream.close_write() fails IoError {
-    let b = self.bridge.get();
-    var notify_clone: Notify? = null;
-    var rw_clone: AtomicShared<Mutex<task::Waker?>>? = null;
-    {
-        var g = b.mu.lock();
-        let st = g.get_mut();
-        st.tx_eof = true;
-        notify_clone = st.tx_notify.clone();
-        rw_clone = st.reactor_waker.clone();
-    }
-    if let n = move notify_clone {
-        n.notify_one();
-    }
-    if let rw = move rw_clone {
-        wake_shared_reactor(&rw);
-    }
-    return ok();
-}
-
 fn new_upgrade_bridge(
     initial_rx: Slice<u8>,
     tx_n: Notify,
+    rx_resume_n: Notify,
     rw: AtomicShared<Mutex<task::Waker?>>
-): AtomicShared<ShardUpgradeBridge> {
-    var rx_buf = ArrayList<u8>::new();
-    if (!initial_rx.is_empty()) {
-        rx_buf.extend_from_slice(initial_rx);
-    }
-    return AtomicShared::new(
-        ShardUpgradeBridge {
-            mu: Mutex<BridgeState>::new(
-                BridgeState {
-                    rx: move rx_buf,
-                    rx_pos: 0,
-                    rx_eof: false,
-                    rx_err: null,
-                    tx: ArrayList<u8>::new(),
-                    max_tx_bytes: DEFAULT_WS_MAX_SEND_BUFFER_BYTES,
-                    tx_eof: false,
-                    tx_closed: false,
-                    tx_err: null,
-                    cancelled: false,
-                    tx_notify: move tx_n,
-                    reactor_waker: move rw,
-                }
-            ),
-            rx_cv: Condvar::new(),
+): AtomicShared<UpgradeBridge> {
+    let rw_tx = rw.clone();
+    let tx_wake = UpgradeWake::new(
+        fn [move tx_n, move rw_tx]() {
+            tx_n.notify_one();
+            wake_shared_reactor(&rw_tx);
+        }
+    );
+    let rw_rx = move rw;
+    let rx_resume_wake = UpgradeWake::new(
+        fn [move rx_resume_n, move rw_rx]() {
+            rx_resume_n.notify_one();
+            wake_shared_reactor(&rw_rx);
+        }
+    );
+    return UpgradeBridge::new(
+        initial_rx,
+        UpgradeBridgeConfig {
+            max_tx_bytes: DEFAULT_WS_MAX_SEND_BUFFER_BYTES,
+            block_on_tx_full: false,
+            rx_max_bytes: 0,
+            rx_high_water: UPGRADE_RX_HIGH_WATER,
+            rx_low_water: UPGRADE_RX_LOW_WATER,
+            rx_consume_wake_threshold: 0,
+            tx_wake: move tx_wake,
+            rx_resume_wake: move rx_resume_wake,
         }
     );
 }
@@ -922,6 +764,15 @@ fn h2_conn_release_stream(h2: &H2ConnHandle, stream_id: i32) {
             }
             (*conn_p).conn_notify.notify_one();
         }
+    }
+}
+
+fn h2_conn_reset_stream(h2: &H2ConnHandle, stream_id: i32, error_code: u32) {
+    /// SAFETY(confined): `h2` is shard-local (`!Share, !Transfer`).
+    unsafe {
+        let conn_p = (*h2).as_ptr();
+        discard (*conn_p).core.submit_rst_stream(stream_id, error_code);
+        (*conn_p).conn_notify.notify_one();
     }
 }
 
@@ -2233,6 +2084,7 @@ pub async mut fn AsyncBodyReader.read_chunk(buf: SliceMut<u8>): usize fails Http
                                 return err(HttpError::of(.body_too_large));
                             }
                             self.total_read += step.0;
+                            try bl.check_body_rate(step.0);
                             if (step.1) {
                                 self.eof = true;
                             }
@@ -2243,7 +2095,38 @@ pub async mut fn AsyncBodyReader.read_chunk(buf: SliceMut<u8>): usize fails Http
                             return ok(0);
                         }
                         if let rn = &rn_opt {
-                            if (!await wait_notified_scoped(rn)) {
+                            if (bl.limits.read_timeout.as_micros() > 0) {
+                                let op = ScopedNotifiedOp {
+                                    inner: (*rn).notified(),
+                                    hook: null,
+                                };
+                                match await task::select(
+                                    move op,
+                                    timer::sleep(bl.limits.read_timeout)
+                                ) {
+                                    .left { value } => {
+                                        if (!value) {
+                                            match await task::checkpoint() {
+                                                ok() => {},
+                                                err(ce) => {
+                                                    return err(HttpError::from_io(ce));
+                                                },
+                                            }
+                                        }
+                                    },
+                                    .right { value } => {
+                                        if let se = value {
+                                            return err(HttpError::from_io(se));
+                                        }
+                                        return err(
+                                            HttpError::with_detail(
+                                                .timeout,
+                                                "HTTP/2 request body read timed out"
+                                            )
+                                        );
+                                    },
+                                }
+                            } else if (!await wait_notified_scoped(rn)) {
                                 match await task::checkpoint() {
                                     ok() => {},
                                     err(ce) => {
@@ -3715,7 +3598,7 @@ fn append_h1_response_head(
     while (i < hdrs.len()) {
         let nm = hdrs[i].name.view();
         let vl = hdrs[i].value.view();
-        if (nm.eq_ignore_ascii_case("content-length") && is_valid_header_value(vl)) {
+        if (nm.eq_ignore_ascii_case("content-length") && is_strict_content_length(vl)) {
             explicit_clen = vl;
         } else if (
             !nm.eq_ignore_ascii_case("content-length") &&
@@ -3897,6 +3780,17 @@ async fn pool_run_waking<
     }
 }
 
+fn remaining_deadline(started: Instant, total: Duration): (Duration, bool) {
+    if (total.as_micros() == 0) {
+        return (total, false);
+    }
+    let elapsed = started.elapsed();
+    if (elapsed >= total) {
+        return (Duration::from_nanos(0), true);
+    }
+    return (total - elapsed, false);
+}
+
 async fn write_h1_response(
     wire: &mut H1Wire,
     resp_in: Response,
@@ -3905,6 +3799,7 @@ async fn write_h1_response(
     rw: &AtomicShared<Mutex<task::Waker?>>,
     write_timeout: Duration
 ): IoError? {
+    let write_started = Instant::now();
     var resp = move resp_in;
     let status = resp.status;
     let is_upgrade = match &resp.body {
@@ -3936,7 +3831,11 @@ async fn write_h1_response(
         if let e = await write_wire_with_timeout(wire, out.as_slice(), write_timeout) {
             return e;
         }
-        if let fe = await flush_wire_with_timeout(wire, write_timeout) {
+        let rem_f = remaining_deadline(write_started, write_timeout);
+        if (rem_f.1) {
+            return IoError { kind: .timed_out, code: 0 };
+        }
+        if let fe = await flush_wire_with_timeout(wire, rem_f.0) {
             return fe;
         }
         return null;
@@ -3947,14 +3846,14 @@ async fn write_h1_response(
             if let e = await write_wire_with_timeout(wire, out.as_slice(), write_timeout) {
                 return e;
             }
-            match await async_tcp::flush(wire) {
-                ok() => {
-                    return null;
-                },
-                err(e) => {
-                    return e;
-                },
+            let rem_f = remaining_deadline(write_started, write_timeout);
+            if (rem_f.1) {
+                return IoError { kind: .timed_out, code: 0 };
             }
+            if let fe = await flush_wire_with_timeout(wire, rem_f.0) {
+                return fe;
+            }
+            return null;
         },
         .bytes { data } => {
             // Coalesce head + body bytes into one writev/single TLS record.
@@ -3964,14 +3863,14 @@ async fn write_h1_response(
             if let e = await write_wire_with_timeout(wire, out.as_slice(), write_timeout) {
                 return e;
             }
-            match await async_tcp::flush(wire) {
-                ok() => {
-                    return null;
-                },
-                err(e) => {
-                    return e;
-                },
+            let rem_f = remaining_deadline(write_started, write_timeout);
+            if (rem_f.1) {
+                return IoError { kind: .timed_out, code: 0 };
             }
+            if let fe = await flush_wire_with_timeout(wire, rem_f.0) {
+                return fe;
+            }
+            return null;
         },
         _ => {},
     }
@@ -4028,14 +3927,10 @@ async fn write_h1_response(
             }
             rem -= got_len;
         }
-        match await async_tcp::flush(wire) {
-            ok() => {
-                return null;
-            },
-            err(e) => {
-                return e;
-            },
+        if let fe = await flush_wire_with_timeout(wire, write_timeout) {
+            return fe;
         }
+        return null;
     }
     if let prod_init = move stream_opt {
         var prod = move prod_init;
@@ -4054,11 +3949,8 @@ async fn write_h1_response(
                 ) {
                     return e;
                 }
-                match await async_tcp::flush(wire) {
-                    ok() => {},
-                    err(e) => {
-                        return e;
-                    },
+                if let fe = await flush_wire_with_timeout(wire, write_timeout) {
+                    return fe;
                 }
             }
             if (st == .done) {
@@ -4077,14 +3969,10 @@ async fn write_h1_response(
         if let e = await write_wire_with_timeout(wire, frame.as_slice(), write_timeout) {
             return e;
         }
-        match await async_tcp::flush(wire) {
-            ok() => {
-                return null;
-            },
-            err(e) => {
-                return e;
-            },
+        if let fe = await flush_wire_with_timeout(wire, write_timeout) {
+            return fe;
         }
+        return null;
     }
     return null;
 }
@@ -4099,7 +3987,12 @@ async fn pump_h1_upgrade_bridge(
     rw: AtomicShared<Mutex<task::Waker?>>
 ) {
     let tx_notify = Notify::new();
-    let bridge = new_upgrade_bridge(initial_rx, tx_notify.clone(), rw.clone());
+    let bridge = new_upgrade_bridge(
+        initial_rx,
+        tx_notify.clone(),
+        tx_notify.clone(),
+        rw.clone()
+    );
     let bridge_tx = bridge.clone();
     let cb_init: TransferUpgradeCallback? = move cb;
     let cb_slot = AtomicShared::new(Mutex::new(move cb_init));
@@ -4111,11 +4004,8 @@ async fn pump_h1_upgrade_bridge(
 
     let worker_op = pool.get().run(
         fn [move cb_slot, move bridge, move cb_ctx, move worker_done_w, move worker_tx_notify, move worker_rw](): bool {
-            var us = BridgeUpgradeStream {
-                bridge: move bridge,
-                ctx: cb_ctx.clone(),
-                done_hook: null,
-            };
+            let bridge_cb = bridge.clone();
+            var us = OwnedUpgradeEndpoint::new(move bridge, cb_ctx.clone());
             var cb_opt: TransferUpgradeCallback? = null;
             {
                 var cg = cb_slot.get().lock();
@@ -4124,9 +4014,17 @@ async fn pump_h1_upgrade_bridge(
             if let mut_cb = move cb_opt {
                 var cbm = move mut_cb;
                 discard us.set_upgrade_context(&cb_ctx);
+                var us_ptr: usize = 0;
+                /// SAFETY(pun): records the stack address of `us` solely as an opaque key in the thread-local upgrade registry while `cbm.call` runs.
+                unsafe {
+                    us_ptr = memory::transmute<usize>(&raw mut us);
+                }
+                register_active_upgrade(us_ptr, bridge_cb.clone());
                 cbm.call(&mut us, &cb_ctx);
+                unregister_active_upgrade(us_ptr);
                 us.clear_upgrade_context();
             }
+            bridge_cb.get().mark_handler_closed();
             worker_done_w.get().store_explicit(true, .release);
             worker_tx_notify.notify_one();
             wake_shared_reactor(&worker_rw);
@@ -4183,6 +4081,22 @@ async fn pump_h1_upgrade_bridge(
             break;
         }
         if (rx_eof) {
+            discard await tx_notify.notified();
+            continue;
+        }
+        var rx_paused_now = false;
+        {
+            let b = bridge_tx.get();
+            var g = b.mu.lock();
+            let st = g.get_mut();
+            let queued = st.rx.len() - st.rx_pos;
+            if (st.rx_high_water > 0 && queued >= st.rx_high_water) {
+                st.rx_paused = true;
+                rx_paused_now = true;
+            }
+        }
+        if (rx_paused_now) {
+            // Pause socket reads until reader drains below low-water mark while keeping TX/close live.
             discard await tx_notify.notified();
             continue;
         }
@@ -4257,20 +4171,43 @@ async fn pump_h1_upgrade_bridge(
 
 // ---------------------------------------------------------------- Async H2 Connection Driver
 
+struct H2UpgradeRxArgs {
+    h2_rx: H2ConnHandle;
+    stream_id: i32;
+    bridge_rx: AtomicShared<UpgradeBridge>;
+    rx_n_opt: Notify?;
+    rx_resume_n: Notify;
+    rx_stop: AtomicShared<Atomic<bool>>;
+}
+
 @task::local
-async fn h2_upgrade_rx_task(
-    h2_rx: H2ConnHandle,
-    stream_id: i32,
-    bridge_rx: AtomicShared<ShardUpgradeBridge>,
-    rx_n_opt: Notify?,
-    rx_stop: AtomicShared<Atomic<bool>>
-): u8 {
+async fn h2_upgrade_rx_task(args: H2UpgradeRxArgs): u8 {
     var buf = ArrayList<u8>::new();
     buf.resize(READ_CHUNK_BYTES, 0);
-    while (!rx_stop.get().load_explicit(.acquire)) {
-        let step = h2_conn_pop_rx(&h2_rx, stream_id, buf.as_mut_slice(), 0);
+    while (!args.rx_stop.get().load_explicit(.acquire)) {
+        var rx_paused_now = false;
+        {
+            let b = args.bridge_rx.get();
+            var g = b.mu.lock();
+            let st = g.get_mut();
+            let queued = st.rx.len() - st.rx_pos;
+            if (st.rx_high_water > 0 && queued >= st.rx_high_water) {
+                st.rx_paused = true;
+                rx_paused_now = true;
+            }
+        }
+        if (rx_paused_now) {
+            if (args.rx_stop.get().load_explicit(.acquire)) {
+                return 0;
+            }
+            if (!await wait_notified_scoped(&args.rx_resume_n)) {
+                return 0;
+            }
+            continue;
+        }
+        let step = h2_conn_pop_rx(&args.h2_rx, args.stream_id, buf.as_mut_slice(), 0);
         if (step.2) {
-            let b = bridge_rx.get();
+            let b = args.bridge_rx.get();
             {
                 var g = b.mu.lock();
                 let st = g.get_mut();
@@ -4281,7 +4218,7 @@ async fn h2_upgrade_rx_task(
             return 0;
         }
         if (step.0 > 0) {
-            let b = bridge_rx.get();
+            let b = args.bridge_rx.get();
             {
                 var g = b.mu.lock();
                 let st = g.get_mut();
@@ -4291,7 +4228,7 @@ async fn h2_upgrade_rx_task(
             continue;
         }
         if (step.1) {
-            let b = bridge_rx.get();
+            let b = args.bridge_rx.get();
             {
                 var g = b.mu.lock();
                 let st = g.get_mut();
@@ -4300,10 +4237,10 @@ async fn h2_upgrade_rx_task(
             b.rx_cv.notify_all();
             return 0;
         }
-        if (rx_stop.get().load_explicit(.acquire)) {
+        if (args.rx_stop.get().load_explicit(.acquire)) {
             return 0;
         }
-        if let rn = &rx_n_opt {
+        if let rn = &args.rx_n_opt {
             if (!await wait_notified_scoped(rn)) {
                 return 0;
             }
@@ -4467,9 +4404,11 @@ async fn h2_stream_task<H: AsyncHandler>(
         if let cb = move cb_opt {
             // Legacy sync UpgradeCallback over H2 Extended CONNECT: run via bridge + pool.
             let tx_notify = Notify::new();
+            let rx_resume_notify = Notify::new();
             let bridge = new_upgrade_bridge(
                 "".bytes(),
                 tx_notify.clone(),
+                rx_resume_notify.clone(),
                 rw.clone()
             );
             let bridge_w = bridge.clone();
@@ -4482,11 +4421,8 @@ async fn h2_stream_task<H: AsyncHandler>(
             let worker_rw = rw.clone();
             let worker_op = pool.get().run(
                 fn [move cb_slot, move bridge_w, move cb_ctx, move worker_done_w, move worker_tx_notify, move worker_rw](): bool {
-                    var us = BridgeUpgradeStream {
-                        bridge: move bridge_w,
-                        ctx: cb_ctx.clone(),
-                        done_hook: null,
-                    };
+                    let bridge_cb = bridge_w.clone();
+                    var us = OwnedUpgradeEndpoint::new(move bridge_w, cb_ctx.clone());
                     var cbo: TransferUpgradeCallback? = null;
                     {
                         var cg = cb_slot.get().lock();
@@ -4495,9 +4431,17 @@ async fn h2_stream_task<H: AsyncHandler>(
                     if let mut_cb = move cbo {
                         var cbm = move mut_cb;
                         discard us.set_upgrade_context(&cb_ctx);
+                        var us_ptr: usize = 0;
+                        /// SAFETY(pun): records the stack address of `us` solely as an opaque key in the thread-local upgrade registry while `cbm.call` runs.
+                        unsafe {
+                            us_ptr = memory::transmute<usize>(&raw mut us);
+                        }
+                        register_active_upgrade(us_ptr, bridge_cb.clone());
                         cbm.call(&mut us, &cb_ctx);
+                        unregister_active_upgrade(us_ptr);
                         us.clear_upgrade_context();
                     }
+                    bridge_cb.get().mark_handler_closed();
                     worker_done_w.get().store_explicit(true, .release);
                     worker_tx_notify.notify_one();
                     wake_shared_reactor(&worker_rw);
@@ -4507,18 +4451,22 @@ async fn h2_stream_task<H: AsyncHandler>(
 
             let rx_n_opt = h2_conn_stream_notify(&h2_local, stream_id);
             let rx_n_wake: Notify? = if let rn = &rx_n_opt { (*rn).clone() } else { null };
+            let rx_resume_stop = rx_resume_notify.clone();
             let rx_stop = AtomicShared::new(Atomic<bool>::new(false));
             let rx_stop_w = rx_stop.clone();
-            // Pump RX and TX between H2StreamSlot and BridgeUpgradeStream cooperatively.
+            // Pump RX and TX between H2StreamSlot and OwnedUpgradeEndpoint cooperatively.
             let bridge_rx = bridge.clone();
             let h2_rx = h2_local.clone();
             let rx_pump = await task::spawn_local(
                 h2_upgrade_rx_task(
-                    move h2_rx,
-                    stream_id,
-                    move bridge_rx,
-                    move rx_n_opt,
-                    move rx_stop
+                    H2UpgradeRxArgs {
+                        h2_rx: move h2_rx,
+                        stream_id: stream_id,
+                        bridge_rx: move bridge_rx,
+                        rx_n_opt: move rx_n_opt,
+                        rx_resume_n: move rx_resume_notify,
+                        rx_stop: move rx_stop,
+                    }
                 )
             );
 
@@ -4575,6 +4523,7 @@ async fn h2_stream_task<H: AsyncHandler>(
             }
             discard move worker_op;
             rx_stop_w.get().store_explicit(true, .release);
+            rx_resume_stop.notify_all();
             if let rn = &rx_n_wake {
                 (*rn).notify_all();
             }
@@ -4693,7 +4642,8 @@ async fn h2_stream_task<H: AsyncHandler>(
                 }
             );
             if (res.err_val != null || res.data.is_empty()) {
-                discard h2_conn_write_data(&h2_local, stream_id, "".bytes(), true);
+                // Reset stream with NGHTTP2_INTERNAL_ERROR (2) rather than sending clean END_STREAM.
+                h2_conn_reset_stream(&h2_local, stream_id, 2);
                 break;
             }
             let got_len = res.data.len() as u64;
@@ -4742,7 +4692,7 @@ fn h2_method_from_str(s: StringView): Method {
     return Method::parse(s);
 }
 
-fn parse_h2_scheme(s: StringView, is_secure: bool): Scheme {
+fn parse_h2_scheme(s: StringView): Scheme? {
     let sb = s.bytes();
     if (ascii::bytes_eq_ignore_ascii_case(sb, "https".bytes())) {
         return .https;
@@ -4756,21 +4706,22 @@ fn parse_h2_scheme(s: StringView, is_secure: bool): Scheme {
     if (ascii::bytes_eq_ignore_ascii_case(sb, "ws".bytes())) {
         return .ws;
     }
-    return if (is_secure) { .https } else { .http };
+    return null;
 }
 
 fn h2_head_event_into_request(
     ev: h2_core::H2HeadEvent,
     parsed_uri: Uri,
     peer: StringView,
-    is_secure: bool
+    is_secure: bool,
+    sch: Scheme
 ): Request {
     let m = h2_method_from_str(ev.method.view());
     let h2_core::H2HeadEvent {
         stream_id: _,
         status: _,
         method: ev_method,
-        scheme: ev_scheme,
+        scheme: _,
         authority: ev_authority,
         path: _,
         protocol: ev_protocol,
@@ -4783,7 +4734,6 @@ fn h2_head_event_into_request(
     if (!ev_authority.is_empty() && !ev_headers.contains("Host")) {
         discard ev_headers.set("Host", ev_authority.view());
     }
-    let sch = parse_h2_scheme(ev_scheme.view(), is_secure);
     return (Request {
         method: m,
         raw_method: move ev_method,
@@ -4813,6 +4763,71 @@ fn h2_server_init<H: AsyncHandler>(
             return null;
         },
     }
+}
+
+fn validate_h2_head_event<H: AsyncHandler>(
+    ev: &h2_core::H2HeadEvent,
+    h: &H,
+    peer: StringView,
+    h2: &H2ConnHandle
+): Scheme? {
+    let sch_opt = parse_h2_scheme((*ev).scheme.view());
+    let sch = if let s_ok = sch_opt {
+        s_ok
+    } else {
+        let bad_sch = Response::problem(
+            400,
+            "Bad Request",
+            "Unsupported HTTP/2 :scheme pseudo-header"
+        );
+        discard h2_conn_submit_response(
+            h2,
+            (*ev).stream_id,
+            bad_sch.status.code,
+            &bad_sch.headers,
+            bad_sch.body_bytes(),
+            true
+        );
+        emit_async_event(
+            h,
+            .protocol_error,
+            peer,
+            "Unsupported HTTP/2 :scheme pseudo-header",
+            400
+        );
+        return null;
+    };
+    if (!(*ev).authority.is_empty()) {
+        let host_vals = (*ev).headers.get_all("host");
+        var hvi: usize = 0;
+        while (hvi < host_vals.len()) {
+            if (!host_vals[hvi].view().eq_ignore_ascii_case((*ev).authority.view())) {
+                let bad_host = Response::problem(
+                    400,
+                    "Bad Request",
+                    "HTTP/2 :authority and Host headers disagree"
+                );
+                discard h2_conn_submit_response(
+                    h2,
+                    (*ev).stream_id,
+                    bad_host.status.code,
+                    &bad_host.headers,
+                    bad_host.body_bytes(),
+                    true
+                );
+                emit_async_event(
+                    h,
+                    .protocol_error,
+                    peer,
+                    "HTTP/2 :authority and Host headers disagree",
+                    400
+                );
+                return null;
+            }
+            hvi += 1;
+        }
+    }
+    return sch;
 }
 
 fn h2_try_parse_uri(target: StringView, h2: &H2ConnHandle, stream_id: i32): Uri? {
@@ -4996,6 +5011,16 @@ async fn serve_h2_wire<H: AsyncHandler>(
                 );
                 continue;
             }
+            let sch = if let s_ok = validate_h2_head_event(
+                &ev,
+                h,
+                peer_str.view(),
+                &h2
+            ) {
+                s_ok
+            } else {
+                continue;
+            };
             let target = if (ev.path.is_empty()) { "/" } else { ev.path.view() };
             let parsed_uri = if let u = h2_try_parse_uri(
                 target,
@@ -5012,7 +5037,8 @@ async fn serve_h2_wire<H: AsyncHandler>(
                 move ev,
                 move parsed_uri,
                 peer_str.view(),
-                is_secure
+                is_secure,
+                sch
             );
             /// SAFETY(confined): registers stream slot onto shard-local `h2.streams`.
             unsafe {

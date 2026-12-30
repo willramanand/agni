@@ -538,14 +538,17 @@ fn find_named_param(params: Slice<NamedParam>, name: Slice<u8>): usize? {
     return null;
 }
 
-/// Rewrites named `@param` placeholders outside SQL quotes and comments into positional `?`
-/// placeholders and binds matching values from `params` in placeholder order. Repeated `@name`
-/// occurrences clone the matching parameter; `@@sysvar` and bare `@` are left verbatim.
+/// Dialect-aware variant of `bind_named`.
+/// - `[...]` bracketed identifiers are skipped only for `.mssql` (so PostgreSQL array syntax
+///   such as `ARRAY[@a, @b]` still binds `@a` and `@b`).
+/// - Backslash escaping (`\'`) inside single-quoted literals is enabled unconditionally for
+///   `.mysql` and only for `E'...'` / `e'...'` literals for `.postgres`.
 /// @fails SqlError `invalid_argument` on embedded NUL, unterminated quote/comment, missing parameter,
 /// or parameter count exceeding 65535.
-pub fn bind_named<ref T: Text>(
+pub(pkg) fn bind_named_for_dialect<ref T: Text>(
     sql: T,
-    params: Slice<NamedParam>
+    params: Slice<NamedParam>,
+    dialect: Dialect
 ): SqlStatement fails SqlError {
     let view = sql.view();
     let src = view.bytes();
@@ -555,6 +558,10 @@ pub fn bind_named<ref T: Text>(
             SqlError::with_detail(.invalid_argument, 0, "SQL text contains a NUL byte")
         );
     }
+    let is_mssql = match dialect {
+        .mssql => true,
+        _ => false,
+    };
     var out = ArrayList<u8>::with_capacity(n);
     var out_params = ArrayList<SqlParam>::new();
     var flushed: usize = 0;
@@ -562,9 +569,13 @@ pub fn bind_named<ref T: Text>(
     while (i < n) {
         let b = src[i];
         if (b == 39) {
-            let is_e = i > 0 && (src[i - 1] == b'E' || src[i - 1] == b'e') &&
-                (i == 1 || !is_sql_ident_byte(src[i - 2]));
-            if let end = skip_sql_quoted(src, i + 1, 39, is_e) {
+            let allow_backslash = match dialect {
+                .mysql => true,
+                .postgres => i > 0 && (src[i - 1] == b'E' || src[i - 1] == b'e') && (i == 1 ||
+                    !is_sql_ident_byte(src[i - 2])),
+                _ => false,
+            };
+            if let end = skip_sql_quoted(src, i + 1, 39, allow_backslash) {
                 i = end;
             } else {
                 return err(
@@ -599,7 +610,7 @@ pub fn bind_named<ref T: Text>(
                     )
                 );
             }
-        } else if (b == 91) {
+        } else if (b == 91 && is_mssql) {
             if let end = skip_sql_quoted(src, i + 1, 93, false) {
                 i = end;
             } else {
@@ -697,6 +708,20 @@ pub fn bind_named<ref T: Text>(
         },
     };
     return ok(SqlStatement { sql: move out_sql, params: move out_params });
+}
+
+/// Rewrites named `@param` placeholders outside SQL quotes and comments into positional `?`
+/// placeholders and binds matching values from `params` in placeholder order. Repeated `@name`
+/// occurrences clone the matching parameter; `@@sysvar` and bare `@` are left verbatim.
+/// Uses PostgreSQL quoting rules (`ARRAY[@a, @b]` binds; `E'...'` allows backslash escapes);
+/// dialect-specific callers should use `bind_named_for_dialect`.
+/// @fails SqlError `invalid_argument` on embedded NUL, unterminated quote/comment, missing parameter,
+/// or parameter count exceeding 65535.
+pub fn bind_named<ref T: Text>(
+    sql: T,
+    params: Slice<NamedParam>
+): SqlStatement fails SqlError {
+    return bind_named_for_dialect(move sql, params, .postgres);
 }
 
 /// Inspectable parameterized SQL statement emitted by helpers or handed to `exec_stmt`.
@@ -1828,8 +1853,8 @@ pub fn SqlParam.bind_to(sink: &mut ParamSink) fails SqlError {
         .null_val => {
             sink.null_value();
         },
-        .bool_val { v } => {
-            sink.int64(if (*v) { 1 } else { 0 });
+        .bool_val { v: _ } => {
+            sink.param_copied(self);
         },
         .i64_val { v } => {
             sink.int64(*v);

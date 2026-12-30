@@ -684,6 +684,108 @@ fn wide_path_nul(path: Slice<u8>, out: &mut ArrayList<u16>): bool {
     };
 }
 
+extern C fn agni_rt_os_random(out: u8*, len: usize): i32;
+extern C fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+    string_sd: const u16*,
+    revision: u32,
+    sd_out: ((const u16*)?)*,
+    sd_size: c_size
+): c_int;
+
+/// Allocates a protected owner-only DACL security descriptor (`D:P(A;;GA;;;OW)`).
+/// Returns `null` if the OS refuses; free non-null results with `free_owner_sd`.
+pub(pkg) fn alloc_owner_sd(): (const u16*)? {
+    let sddl: u16[16] = [
+        68,
+        58,
+        80,
+        40,
+        65,
+        59,
+        59,
+        71,
+        65,
+        59,
+        59,
+        59,
+        79,
+        87,
+        41,
+        0,
+    ]; // "D:P(A;;GA;;;OW)\0"
+    var sd: (const u16*)? = null;
+    var ok_sd: c_int = 0;
+    /// SAFETY(ffi): `sddl` is a NUL-terminated UTF-16 string and `sd` receives a LocalAlloc'd descriptor.
+    unsafe {
+        ok_sd = ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            &raw sddl[0],
+            1,
+            &raw mut sd,
+            0
+        );
+    }
+    if (ok_sd == 0) {
+        return null;
+    }
+    return sd;
+}
+
+/// Frees a security descriptor returned by `alloc_owner_sd`.
+pub(pkg) fn free_owner_sd(sd: (const u16*)?) {
+    if (sd != null) {
+        /// SAFETY(ffi): `sd` came from `ConvertStringSecurityDescriptorToSecurityDescriptorW`.
+        unsafe {
+            LocalFree(sd);
+        }
+    }
+}
+
+/// Opens `path` (NUL-free) with default creation flags (mirrors POSIX `open_file_mode`).
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
+pub(pkg) fn open_file_mode(
+    path: Slice<u8>,
+    options: &OpenOptions,
+    _mode: u32
+): usize fails i32 {
+    return open_file(path, options);
+}
+
+/// Opens `path` (file, dir, or symlink/junction) without following reparse points, with DELETE
+/// and directory-enumeration rights for handle-relative `remove_dir_all`.
+/// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
+pub(pkg) fn open_path_for_remove(path: Slice<u8>): usize fails i32 {
+    var wide = ArrayList<u16>::new();
+    if (!wide_path_nul(path, &mut wide)) {
+        return err(NO_MEMORY);
+    }
+    var handle: c_size = 0;
+    var code: u32 = 0;
+    let name: Slice<u16> = wide.as_slice();
+    // FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | DELETE | SYNCHRONIZE (0x001100A1)
+    // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT (0x02200000)
+    /// SAFETY(ffi): `name` is NUL-terminated UTF-16 and outlives `CreateFileW`.
+    unsafe {
+        handle = CreateFileW(
+            name.as_ptr(),
+            0x001100A1,
+            7,
+            0,
+            3, // OPEN_EXISTING
+            0x02200000,
+            0
+        );
+        if (handle as usize == INVALID_HANDLE) {
+            code = GetLastError();
+        }
+    }
+    if (handle as usize == INVALID_HANDLE) {
+        return err(win32_code(code));
+    }
+    return ok(handle as usize);
+}
+
 /// Opens `path` (WTF-8, NUL-free) and returns the handle. `create_new` wins over `create` /
 /// `truncate`. The handle is not inherited by child processes; other processes may read, write and
 /// delete the file meanwhile (FILE_SHARE_*). `regular_only` changes nothing here (opening a file
@@ -842,9 +944,22 @@ pub(pkg) fn sync_dir(path: Slice<u8>) fails i32 {
     return ok();
 }
 
-/// 64 bits for a temporary file name: the performance counter and the process / thread ids, with
-/// `salt`. Not a secret: `write_atomic` relies on CREATE_NEW, never on the name being unguessable.
+/// 64 bits for a temporary file name from the OS CSPRNG (`agni_rt_os_random` / `BCryptGenRandom`),
+/// mixed with `salt`. Falls back to QPC/PID/TID only if the OS CSPRNG is unavailable.
 pub(pkg) fn name_entropy(salt: u64): u64 {
+    var rnd: u8[8] = [0; 8];
+    var status: i32 = -1;
+    /// SAFETY(ffi): `rnd` holds 8 writable bytes for `agni_rt_os_random`.
+    unsafe {
+        status = agni_rt_os_random(&raw mut rnd[0], 8);
+    }
+    if (status == 0) {
+        var value: u64 = salt;
+        for (var i: usize = 0; i < 8; i += 1) {
+            value = (value << 8) ^ (rnd[i] as u64) ^ (value >> 56);
+        }
+        return value;
+    }
     var count: i64 = 0;
     var pid: u32 = 0;
     var tid: u32 = 0;
@@ -954,9 +1069,23 @@ struct Info592 {
 struct Info40 {
     bytes: u8[40];
 }
+/// 8-byte aligned 24-byte buffer (e.g. `FILE_STANDARD_INFO`, `PROCESS_INFORMATION`).
 @layout::align(8)
-struct Info24 {
-    bytes: u8[24];
+pub(pkg) struct Info24 {
+    /// Raw storage bytes guaranteed to be 8-byte aligned.
+    pub bytes: u8[24];
+}
+/// 8-byte aligned 32-byte buffer for Win64 `OVERLAPPED`.
+@layout::align(8)
+pub(pkg) struct OverlappedBuf {
+    /// Raw storage bytes guaranteed to be 8-byte aligned.
+    pub bytes: u8[32];
+}
+/// 8-byte aligned 112-byte buffer for Win64 `STARTUPINFOEXW`.
+@layout::align(8)
+pub(pkg) struct StartupInfoExBuf {
+    /// Raw storage bytes guaranteed to be 8-byte aligned.
+    pub bytes: u8[112];
 }
 
 /// Kind, size, last-write time and attributes of `path`; `follow` = false describes a symlink /
@@ -3129,15 +3258,45 @@ fn build_env_block(
     out.clear();
     for (i in 0..n) {
         let p_idx = order[i];
-        discard out.try_extend_from_slice(pairs[p_idx].key.as_slice());
-        out.push(61); // '='
-        discard out.try_extend_from_slice(pairs[p_idx].val.as_slice());
-        out.push(0);
+        match out.try_extend_from_slice(pairs[p_idx].key.as_slice()) {
+            ok() => {},
+            err(_) => { // fallback: map allocation failure to NO_MEMORY
+                return err(NO_MEMORY);
+            },
+        }
+        match out.try_push(61) {
+            ok() => {},
+            err(_) => { // fallback: map allocation failure to NO_MEMORY
+                return err(NO_MEMORY);
+            },
+        }
+        match out.try_extend_from_slice(pairs[p_idx].val.as_slice()) {
+            ok() => {},
+            err(_) => { // fallback: map allocation failure to NO_MEMORY
+                return err(NO_MEMORY);
+            },
+        }
+        match out.try_push(0) {
+            ok() => {},
+            err(_) => { // fallback: map allocation failure to NO_MEMORY
+                return err(NO_MEMORY);
+            },
+        }
     }
     if (out.len() == 0) {
-        out.push(0);
+        match out.try_push(0) {
+            ok() => {},
+            err(_) => { // fallback: map allocation failure to NO_MEMORY
+                return err(NO_MEMORY);
+            },
+        }
     }
-    out.push(0);
+    match out.try_push(0) {
+        ok() => {},
+        err(_) => { // fallback: map allocation failure to NO_MEMORY
+            return err(NO_MEMORY);
+        },
+    }
     return ok();
 }
 
@@ -3252,7 +3411,7 @@ pub(pkg) fn spawn_process(
     var has_attr = false;
     var flags: u32 = CREATE_UNICODE_ENVIRONMENT;
     var inherit_flag: c_int = 0;
-    var si_bytes: u8[112] = [0; 112];
+    var si_buf = StartupInfoExBuf { bytes: [0; 112] };
     if (uniq_count > 0) {
         var list_size: c_size = 0;
         /// SAFETY(ffi): Size query `InitializeProcThreadAttributeList(null, ...)` writes only `list_size`.
@@ -3299,8 +3458,8 @@ pub(pkg) fn spawn_process(
                 has_attr = true;
                 inherit_flag = 1;
                 flags = flags | EXTENDED_STARTUPINFO_PRESENT;
-                write_le32(&mut si_bytes, 0, 112); // sizeof(STARTUPINFOEXW)
-                write_le64(&mut si_bytes, 104, attr_addr as u64);
+                write_le32(&mut si_buf.bytes, 0, 112); // sizeof(STARTUPINFOEXW)
+                write_le64(&mut si_buf.bytes, 104, attr_addr as u64);
             } else {
                 if (ok_init != 0) {
                     /// SAFETY(ffi): `attr_buf` was initialized by `InitializeProcThreadAttributeList` and is destroyed on error cleanup.
@@ -3318,14 +3477,14 @@ pub(pkg) fn spawn_process(
         }
     }
     if (!has_attr) {
-        write_le32(&mut si_bytes, 0, 104); // sizeof(STARTUPINFOW)
+        write_le32(&mut si_buf.bytes, 0, 104); // sizeof(STARTUPINFOW)
     }
-    write_le32(&mut si_bytes, 60, STARTF_USESTDHANDLES);
-    write_le64(&mut si_bytes, 80, h_in as u64);
-    write_le64(&mut si_bytes, 88, h_out as u64);
-    write_le64(&mut si_bytes, 96, h_err as u64);
+    write_le32(&mut si_buf.bytes, 60, STARTF_USESTDHANDLES);
+    write_le64(&mut si_buf.bytes, 80, h_in as u64);
+    write_le64(&mut si_buf.bytes, 88, h_out as u64);
+    write_le64(&mut si_buf.bytes, 96, h_err as u64);
 
-    var pi_bytes: u8[24] = [0; 24];
+    var pi_buf = Info24 { bytes: [0; 24] };
     var created: c_int = 0;
     var err_code: u32 = 0;
     {
@@ -3336,8 +3495,8 @@ pub(pkg) fn spawn_process(
         if (cwd_u16.len() > 0) {
             cwd_ptr = cwd_u16.as_slice().as_ptr();
         }
-        let si_s: SliceMut<u8> = &mut si_bytes;
-        let pi_s: SliceMut<u8> = &mut pi_bytes;
+        let si_s: SliceMut<u8> = &mut si_buf.bytes;
+        let pi_s: SliceMut<u8> = &mut pi_buf.bytes;
         /// SAFETY(ffi): `app_s`, `cmd_s`, `env_s`, `cwd_ptr`, `si_s`, and `pi_s` remain live for the entire `CreateProcessW` call.
         unsafe {
             created = CreateProcessW(
@@ -3374,7 +3533,7 @@ pub(pkg) fn spawn_process(
         return err(win32_code(err_code));
     }
 
-    let piv: Slice<u8> = &pi_bytes;
+    let piv: Slice<u8> = &pi_buf.bytes;
     let proc_handle = ((le32(piv, 4) as u64) << 32 | (le32(piv, 0) as u64)) as usize;
     let thread_handle = ((le32(piv, 12) as u64) << 32 | (le32(piv, 8) as u64)) as usize;
     let pid = le32(piv, 16);
@@ -3539,12 +3698,24 @@ pub(pkg) fn create_pipe_pair(
         cli_access = 1073741824; // GENERIC_WRITE
     }
 
-    var sa_none: u64[3] = [24, 0, 0];
-    var sa_inherit: u64[3] = [24, 0, 1];
+    let sd = alloc_owner_sd();
+    var sd_addr: u64 = 0;
+    if let p = sd {
+        sd_addr = p.expose_provenance() as u64;
+    } else {
+        var sd_err: u32 = 0;
+        /// SAFETY(ffi): `GetLastError` reads the calling thread's error slot set by `alloc_owner_sd`.
+        unsafe {
+            sd_err = GetLastError();
+        }
+        return err(win32_code(sd_err));
+    }
+    var sa_none: u64[3] = [24, sd_addr, 0];
+    var sa_inherit: u64[3] = [24, sd_addr, 1];
     var srv: c_size = 0;
     var code: u32 = 0;
     let ns = name.as_slice();
-    /// SAFETY(ffi): `ns` is NUL-terminated UTF-16 and `sa_none` is a live `SECURITY_ATTRIBUTES` buffer for `CreateNamedPipeW`.
+    /// SAFETY(ffi): `ns` is NUL-terminated UTF-16 and `sa_none` holds a live owner-only `SECURITY_DESCRIPTOR` for `CreateNamedPipeW`.
     unsafe {
         srv = CreateNamedPipeW(
             ns.as_ptr(),
@@ -3561,11 +3732,12 @@ pub(pkg) fn create_pipe_pair(
         }
     }
     if (srv as usize == INVALID_HANDLE) {
+        free_owner_sd(sd);
         return err(win32_code(code));
     }
 
     var cli: c_size = 0;
-    /// SAFETY(ffi): `ns` is NUL-terminated UTF-16 and `sa_inherit` is a live `SECURITY_ATTRIBUTES` buffer for `CreateFileW`.
+    /// SAFETY(ffi): `ns` is NUL-terminated UTF-16 and `sa_inherit` holds a live owner-only `SECURITY_DESCRIPTOR` for `CreateFileW`.
     unsafe {
         cli = CreateFileW(
             ns.as_ptr(),
@@ -3580,6 +3752,7 @@ pub(pkg) fn create_pipe_pair(
             code = GetLastError();
         }
     }
+    free_owner_sd(sd);
     if (cli as usize == INVALID_HANDLE) {
         close_handle(srv);
         return err(win32_code(code));
@@ -3609,11 +3782,11 @@ pub(pkg) fn pipe_read_overlapped(handle: usize, buf: SliceMut<u8>): usize fails 
     if (ev == 0) {
         return err(win32_code(code));
     }
-    var ol: u8[32] = [0; 32];
-    write_le64(&mut ol, 24, ev as u64);
+    var ol = OverlappedBuf { bytes: [0; 32] };
+    write_le64(&mut ol.bytes, 24, ev as u64);
     var done: u32 = 0;
     var status: c_int = 0;
-    let ol_s: SliceMut<u8> = &mut ol;
+    let ol_s: SliceMut<u8> = &mut ol.bytes;
     /// SAFETY(ffi): `buf` is live/writable for `count` bytes and `ol_s`/`done` outlive synchronous/overlapped `ReadFile`.
     unsafe {
         status = ReadFile(
@@ -3678,11 +3851,11 @@ pub(pkg) fn pipe_write_overlapped(handle: usize, bytes: Slice<u8>): usize fails 
     if (ev == 0) {
         return err(win32_code(code));
     }
-    var ol: u8[32] = [0; 32];
-    write_le64(&mut ol, 24, ev as u64);
+    var ol = OverlappedBuf { bytes: [0; 32] };
+    write_le64(&mut ol.bytes, 24, ev as u64);
     var done: u32 = 0;
     var status: c_int = 0;
-    let ol_s: SliceMut<u8> = &mut ol;
+    let ol_s: SliceMut<u8> = &mut ol.bytes;
     /// SAFETY(ffi): `bytes` is live/readable for `count` bytes and `ol_s`/`done` outlive synchronous/overlapped `WriteFile`.
     unsafe {
         status = WriteFile(
@@ -3861,8 +4034,8 @@ pub(pkg) fn drain_two_pipes(
         return err(win32_code(code));
     }
 
-    var ol_out: u8[32] = [0; 32];
-    var ol_err: u8[32] = [0; 32];
+    var ol_out = OverlappedBuf { bytes: [0; 32] };
+    var ol_err = OverlappedBuf { bytes: [0; 32] };
     var chunk_out: u8[16384] = [0; 16384];
     var chunk_err: u8[16384] = [0; 16384];
     var out_pending = false;
@@ -3875,7 +4048,7 @@ pub(pkg) fn drain_two_pipes(
         match issue_pipe_read(
             out_h,
             ev_out,
-            &mut ol_out,
+            &mut ol_out.bytes,
             &mut chunk_out,
             out_buf,
             &mut out_pending,
@@ -3890,7 +4063,7 @@ pub(pkg) fn drain_two_pipes(
         match issue_pipe_read(
             err_h,
             ev_err,
-            &mut ol_err,
+            &mut ol_err.bytes,
             &mut chunk_err,
             err_buf,
             &mut err_pending,
@@ -3925,7 +4098,7 @@ pub(pkg) fn drain_two_pipes(
             }
             match check_pipe_overlapped(
                 out_h,
-                &mut ol_out,
+                &mut ol_out.bytes,
                 (&chunk_out)[0..16384],
                 out_buf,
                 &mut out_pending,
@@ -3939,7 +4112,7 @@ pub(pkg) fn drain_two_pipes(
             }
             match check_pipe_overlapped(
                 err_h,
-                &mut ol_err,
+                &mut ol_err.bytes,
                 (&chunk_err)[0..16384],
                 err_buf,
                 &mut err_pending,
@@ -3956,10 +4129,10 @@ pub(pkg) fn drain_two_pipes(
     // An error on one pipe can leave an outstanding read on the other.
     // Keep events, OVERLAPPED structures and both buffers alive through completion.
     if (out_pending) {
-        cancel_pipe_read(out_h, &mut ol_out);
+        cancel_pipe_read(out_h, &mut ol_out.bytes);
     }
     if (err_pending) {
-        cancel_pipe_read(err_h, &mut ol_err);
+        cancel_pipe_read(err_h, &mut ol_err.bytes);
     }
     close_handle(ev_out);
     close_handle(ev_err);

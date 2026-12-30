@@ -6,12 +6,20 @@ module std::sync::arc;
 import std::atomic::Atomic;
 import std::memory::core as memory;
 
-/// The heap block: `weak` counts the `AtomicWeak` values plus one for all strong ones together
-/// (as `std::shared`), so the block outlives the value while any weak reference exists.
-struct AtomicBlock<linear T: Owned> {
+/// Persistent reference-count header that outlives the payload while any `AtomicWeak` exists.
+/// `strong` stays at byte offset 0 so erased helpers (`retain_erased_block`) can load it.
+struct AtomicHeader {
     strong: Atomic<usize>;
     weak: Atomic<usize>;
-    value: T;
+}
+
+/// The heap block: `weak` counts the `AtomicWeak` values plus one for all strong ones together
+/// (as `std::shared`), so the block outlives the value while any weak reference exists.
+/// `value` is stored in `memory::Uninit<T>` so references to the block never assert `T` is live
+/// after `strong` reaches 0.
+struct AtomicBlock<linear T: Owned> {
+    header: AtomicHeader;
+    value: memory::Uninit<T>;
 }
 
 /// Pointer spellings for `transmute` type arguments.
@@ -68,12 +76,12 @@ fn add_ref(count: &Atomic<usize>) {
 fn release_weak<linear T: Owned>(block: AtomicBlock<T>*) {
     /// SAFETY(alloc): Atomic `weak` release/acquire guarantees sole ownership of dead `AtomicBlock<T>` before freeing.
     unsafe {
-        if ((*block).weak.fetch_sub_wrapping_explicit(1, .release) != 1) {
+        if ((*block).header.weak.fetch_sub_wrapping_explicit(1, .release) != 1) {
             return;
         }
         // An acquire load, not a fence: same edge (it reads this release sequence), and
         // ThreadSanitizer models it (it misses standalone fences).
-        (*block).weak.load_explicit(.acquire);
+        (*block).header.weak.load_explicit(.acquire);
         memory::free(
             memory::transmute<BytePtr>(block),
             memory::size_of<AtomicBlock<T>>(),
@@ -94,52 +102,63 @@ pub fn AtomicShared::new(value: T): Self {
         let block = memory::transmute<AtomicBlockPtr<T>>(
             found ?? memory::without_provenance<u8>(0)
         );
+        var uninit_value = memory::Uninit<T>::new();
+        uninit_value.write(move value);
         block.write(
             AtomicBlock<T> {
-                strong: Atomic<usize>::new(1),
-                weak: Atomic<usize>::new(1),
-                value: move value
+                header: AtomicHeader {
+                    strong: Atomic<usize>::new(1),
+                    weak: Atomic<usize>::new(1)
+                },
+                value: move uninit_value
             }
         );
         return AtomicShared<T> { block: block };
     }
 }
 
-/// The block as a one-element view anchored on `self` (as `Shared.inner`); a strong reference
-/// keeps the block and the value.
-fn AtomicShared.inner(): &AtomicBlock<T> {
-    /// SAFETY(raw-rw): Strong count >= 1 keeps `self.block` and its `T` live for the returned `&AtomicBlock<T>` loan.
+/// The persistent refcount header anchored on `self` (never forms `&AtomicBlock<T>` over `T`).
+fn AtomicShared.header(): &AtomicHeader {
+    /// SAFETY(raw-rw): Strong count >= 1 keeps `self.block`'s persistent refcount header live.
     unsafe {
-        let view = Slice::from_raw_parts(self, self.block.cast_const(), 1);
+        let view = Slice::from_raw_parts(self, &raw (*self.block).header, 1);
         return &view[0];
     }
 }
 
 /// A shared borrow of the value (no count change).
 pub fn AtomicShared.get(): &T {
-    return &self.inner().value;
+    /// SAFETY(raw-rw): Strong count >= 1 keeps `self.block` and its initialized `T` payload live for the returned `&T` loan.
+    unsafe {
+        let view = Slice::from_raw_parts(
+            self,
+            (&raw (*self.block).value).as_ptr(),
+            1
+        );
+        return &view[0];
+    }
 }
 
 /// Another strong reference to the same value (strong + 1).
 pub fn AtomicShared.clone(): Self {
-    add_ref(&self.inner().strong);
+    add_ref(&self.header().strong);
     return AtomicShared<T> { block: self.block };
 }
 
 /// A weak reference to the same block (weak + 1).
 pub fn AtomicShared.downgrade(): AtomicWeak<T> {
-    add_ref(&self.inner().weak);
+    add_ref(&self.header().weak);
     return AtomicWeak<T> { block: self.block };
 }
 
 /// The number of strong references (this one included); other threads may change it at once.
 pub fn AtomicShared.strong_count(): usize {
-    return self.inner().strong.load_explicit(.acquire);
+    return self.header().strong.load_explicit(.acquire);
 }
 
 /// The number of `AtomicWeak` references; other threads may change it at once.
 pub fn AtomicShared.weak_count(): usize {
-    return self.inner().weak.load_explicit(.acquire) - 1;
+    return self.header().weak.load_explicit(.acquire) - 1;
 }
 
 /// True when both refer to the same block.
@@ -157,11 +176,11 @@ pub move fn AtomicShared.into_inner(): T? {
     /// SAFETY(sync): Moves `self` into `Uninit` without running drop and takes `value` once if release/acquire decrement hits 1.
     unsafe {
         spent.write(move self);
-        if ((*block).strong.fetch_sub_wrapping_explicit(1, .release) != 1) {
+        if ((*block).header.strong.fetch_sub_wrapping_explicit(1, .release) != 1) {
             return null;
         }
-        (*block).strong.load_explicit(.acquire);
-        let value = (&raw mut (*block).value).read();
+        (*block).header.strong.load_explicit(.acquire);
+        let value = (*block).value.assume_init();
         release_weak(block);
         return value;
     }
@@ -171,22 +190,22 @@ pub move fn AtomicShared.into_inner(): T? {
 /// other holder's use happens before), then gives up the strong side's weak share.
 drop fn AtomicShared(self: &mut Self) {
     let block = self.block;
-    if (self.inner().strong.fetch_sub_wrapping_explicit(1, .release) != 1) {
-        return;
-    }
-    self.inner().strong.load_explicit(.acquire);
-    /// SAFETY(sync): Preceding acquire load pairs with every holder's release decrement, giving exclusive drop access to `(*block).value`.
+    /// SAFETY(sync): Strong count >= 1 keeps `block` allocated; release decrement + acquire load pairs with every holder's release before dropping `value` without forming `&AtomicBlock<T>`.
     unsafe {
-        (&raw mut (*block).value).drop_in_place();
+        if ((*block).header.strong.fetch_sub_wrapping_explicit(1, .release) != 1) {
+            return;
+        }
+        (*block).header.strong.load_explicit(.acquire);
+        (*block).value.as_mut_ptr().drop_in_place();
     }
     release_weak(block);
 }
 
-/// The block (anchored view); only the counts are read through it, the value may be gone.
-fn AtomicWeak.inner(): &AtomicBlock<T> {
-    /// SAFETY(raw-rw): Weak count >= 1 keeps the `AtomicBlock<T>` count header allocated.
+/// The persistent refcount header (anchored view); never forms `&AtomicBlock<T>` over possibly dropped `T`.
+fn AtomicWeak.header(): &AtomicHeader {
+    /// SAFETY(raw-rw): Weak count >= 1 keeps the persistent `AtomicHeader` allocated.
     unsafe {
-        let view = Slice::from_raw_parts(self, self.block.cast_const(), 1);
+        let view = Slice::from_raw_parts(self, &raw (*self.block).header, 1);
         return &view[0];
     }
 }
@@ -194,7 +213,7 @@ fn AtomicWeak.inner(): &AtomicBlock<T> {
 /// A new strong reference while the value lives, else `null`: a compare-exchange loop never
 /// raises a strong count that already reached 0.
 pub fn AtomicWeak.upgrade(): AtomicShared<T>? {
-    let strong = &self.inner().strong;
+    let strong = &self.header().strong;
     var n = strong.load_explicit(.relaxed);
     while (n != 0) {
         assert(n < MAX_REFS, "reference count overflow");
@@ -212,13 +231,13 @@ pub fn AtomicWeak.upgrade(): AtomicShared<T>? {
 
 /// Another weak reference to the same block (weak + 1).
 pub fn AtomicWeak.clone(): Self {
-    add_ref(&self.inner().weak);
+    add_ref(&self.header().weak);
     return AtomicWeak<T> { block: self.block };
 }
 
 /// The number of strong references left (0 once the value is gone).
 pub fn AtomicWeak.strong_count(): usize {
-    return self.inner().strong.load_explicit(.acquire);
+    return self.header().strong.load_explicit(.acquire);
 }
 
 /// Ends this weak reference (weak - 1, as its drop): an `AtomicWeak` over a linear `T` is linear,

@@ -379,7 +379,7 @@ fn test_limited_reader(): i32 {
     // 4. Borrowed ReadRef
     var raw_inner = SliceReader::new("hello!".bytes());
     var rref = ReadRef::new(&mut raw_inner);
-    var lrr = LimitedReader::new(rref, 4);
+    var lrr = LimitedReader::new(move rref, 4);
     var out = ArrayList<u8>::new();
     let got = match io::read_to_end(&mut lrr, &mut out) {
         ok(n) => n,

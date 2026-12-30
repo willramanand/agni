@@ -740,16 +740,18 @@ pub move fn SliceMut.rotate_left(mid: usize) {
     if (mid == 0 || mid == n) {
         return;
     }
-    let parts = (move self).split_at_mut(mid);
-    parts.left.reverse();
-    parts.right.reverse();
-    // Re-reverse the whole range via raw pointer since `split_at_mut` consumed `self`.
-    let p = parts.left.as_mut_ptr();
-    var l: usize = 0;
-    var r = n;
+    let p = self.as_mut_ptr();
+    reverse_range<T>(p, 0, mid);
+    reverse_range<T>(p, mid, n);
+    reverse_range<T>(p, 0, n);
+}
+
+fn reverse_range<T>(p: T*, start: usize, end: usize) {
+    var l = start;
+    var r = end;
     while (l + 1 < r) {
         r -= 1;
-        /// SAFETY(raw-rw): `l < r < view.len()` points to two distinct live slots swapped inside `view`.
+        /// SAFETY(raw-rw): Caller guarantees `start <= end <= slice.len()`, so `l < r` swap distinct live slots within one base pointer provenance.
         unsafe {
             let pl = p.add(l);
             let pr = p.add(r);

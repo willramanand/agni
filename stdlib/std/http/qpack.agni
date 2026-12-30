@@ -5295,10 +5295,10 @@ fn decode_str_literal(
     }
     let is_huff = (src[*pos] & h_bit) != 0;
     let byte_len = try decode_prefix_int(src, pos, prefix_bits);
-    if (byte_len > max_len || *pos + byte_len > src.len()) {
-        if (*pos + byte_len > src.len()) {
-            return err(.truncated);
-        }
+    if (byte_len > src.len() - *pos) {
+        return err(.truncated);
+    }
+    if (byte_len > max_len) {
         return err(.limit_exceeded);
     }
     let raw_slice = &src[*pos..(*pos + byte_len)];
@@ -5382,8 +5382,20 @@ pub fn decode_field_section(
     if (ric != 0) {
         return err(.dynamic_table_unsupported);
     }
+    if (pos >= data.len()) {
+        return err(.truncated);
+    }
+    // RFC 9204 §4.5.1.2: Base = RIC + DeltaBase (S=0) or RIC - DeltaBase - 1 (S=1).
+    // With Required Insert Count == 0, S=1 produces a negative Base (invalid).
+    let base_sign = (data[pos] & 0x80) != 0;
     let delta_base = try decode_prefix_int(data, &mut pos, 7);
-    delta_base;
+    if (base_sign) {
+        return err(.decompression_failed);
+    }
+    if (delta_base > 0) {
+        // In static-table mode (capacity = 0), Base cannot exceed 0.
+        return err(.dynamic_table_unsupported);
+    }
 
     var out = ArrayList<QpackHeader>::new();
     var total_bytes: usize = 0;
@@ -5391,6 +5403,10 @@ pub fn decode_field_section(
         if (out.len() >= max_headers) {
             return err(.limit_exceeded);
         }
+        if (max_header_bytes - total_bytes < 32) {
+            return err(.limit_exceeded);
+        }
+        let line_budget = max_header_bytes - total_bytes - 32;
         let first = data[pos];
         var nm = String::new();
         var vl = String::new();
@@ -5413,25 +5429,44 @@ pub fn decode_field_section(
             }
             let idx = try decode_prefix_int(data, &mut pos, 4);
             if let entry = static_entry(idx) {
+                if (entry.0.byte_len() > line_budget) {
+                    return err(.limit_exceeded);
+                }
                 nm = String::from(entry.0);
             } else {
                 return err(.decompression_failed);
             }
-            vl = try decode_str_literal(data, &mut pos, 0x80, 7, max_header_bytes);
+            vl = try decode_str_literal(
+                data,
+                &mut pos,
+                0x80,
+                7,
+                line_budget - nm.view().byte_len()
+            );
         } else if ((first & 0xe0) == 0x20) {
             // Literal Field Line With Literal Name: 0 0 1 N H Name(3+)
-            nm = try decode_str_literal(data, &mut pos, 0x08, 3, max_header_bytes);
-            vl = try decode_str_literal(data, &mut pos, 0x80, 7, max_header_bytes);
+            nm = try decode_str_literal(data, &mut pos, 0x08, 3, line_budget);
+            if (nm.view().byte_len() > line_budget) {
+                return err(.limit_exceeded);
+            }
+            vl = try decode_str_literal(
+                data,
+                &mut pos,
+                0x80,
+                7,
+                line_budget - nm.view().byte_len()
+            );
         } else {
             // 000xxxxx: Indexed Field Line With Post-Base Index / Literal With Post-Base Name Reference
             return err(.dynamic_table_unsupported);
         }
         // RFC 9114 §4.2.2: field line size = name + value + 32 bytes overhead.
-        let line_size = nm.view().byte_len() + vl.view().byte_len() + 32;
-        if (total_bytes + line_size > max_header_bytes) {
+        let name_len = nm.view().byte_len();
+        let val_len = vl.view().byte_len();
+        if (name_len > line_budget || val_len > line_budget - name_len) {
             return err(.limit_exceeded);
         }
-        total_bytes += line_size;
+        total_bytes += name_len + val_len + 32;
         out.push(QpackHeader { name: move nm, value: move vl });
     }
     return ok(out);

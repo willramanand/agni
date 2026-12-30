@@ -473,13 +473,17 @@ pub fn SpanContext.write_traceparent<ref W: io_stream::Write>(
 
     w: &mut W
 ) fails io_error::IoError {
-    try io_stream::write_all(w, "00-".bytes());
-    try self.trace_id.write_hex(w);
-    try io_stream::write_all(w, "-".bytes());
-    try self.span_id.write_hex(w);
-    try io_stream::write_all(w, "-".bytes());
+    var buf: u8[55] = [0; 55];
+    buf[0] = b'0';
+    buf[1] = b'0';
+    buf[2] = b'-';
+    write_hex_to_buf(&mut buf[3..35], self.trace_id.bytes[..]);
+    buf[35] = b'-';
+    write_hex_to_buf(&mut buf[36..52], self.span_id.bytes[..]);
+    buf[52] = b'-';
     let flag_slice: u8[1] = [self.trace_flags];
-    return write_hex_bytes(flag_slice[..], w);
+    write_hex_to_buf(&mut buf[53..55], flag_slice[..]);
+    return io_stream::write_all(w, buf[0..55]);
 }
 
 /// Relationship of a span to its caller and callee.

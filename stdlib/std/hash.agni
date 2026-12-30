@@ -43,7 +43,7 @@ pub interface Hasher {
 
 /// Keyed SipHash-1-3, 64-bit output. `with_keys` picks the 128-bit key as two little-endian halves;
 /// the same key and bytes always give the same hash, also across differently split `write` calls.
-pub struct SipHash13: Hasher, Copy, Plain {
+pub struct SipHash13: Hasher, Copy {
     v0: u64;
     v1: u64;
     v2: u64;
@@ -98,7 +98,7 @@ mut fn SipHash13.compress(m: u64) {
 
 /// Feeds the low `size` bytes (1..=8) of `x`, little-endian; the upper bytes of `x` are zero.
 mut fn SipHash13.short_write(x: u64, size: usize) {
-    self.length += size;
+    self.length = self.length +% size;
     let filled = self.ntail;
     self.tail = self.tail | (x << ((8 * filled) as u64));
     if (filled + size < 8) {
@@ -134,7 +134,7 @@ pub mut fn SipHash13.write(bytes: Slice<u8>) {
         self.short_write(bytes[i], 1);
         i += 1;
     }
-    self.length += n - i;
+    self.length = self.length +% (n - i);
     while (i + 8 <= n) {
         self.compress(word_le(bytes, i));
         i += 8;

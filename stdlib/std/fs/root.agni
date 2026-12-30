@@ -581,10 +581,20 @@ pub(pkg) fn open_with_view(
     path: PathView,
     options: &OpenOptions
 ): File fails io_error::IoError {
+    return open_with_view_mode(path, options, 438);
+}
+
+/// Opens a file view with explicit POSIX creation `mode` (e.g. `0600` for atomic temp files).
+/// @fails Reports invalid options or path, access denial, `already_exists`, `busy`, or an OS failure opening the file.
+pub(pkg) fn open_with_view_mode(
+    path: PathView,
+    options: &OpenOptions,
+    mode: u32
+): File fails io_error::IoError {
     try validate_open_options(options);
     try check_path(path);
     let bytes = path.as_bytes();
-    match sys::open_file(bytes, options) {
+    match sys::open_file_mode(bytes, options, mode) {
         ok(handle) => {
             let file = File { handle: handle };
             if (options.regular_only) {
@@ -2132,12 +2142,40 @@ fn w_wide_root_path(path: PathView): ArrayList<u16> fails io_error::IoError {
 }
 
 @target::os("windows")
+struct NtOpenSpec {
+    access: u32;
+    disposition: u32;
+    options: u32;
+    share: u32;
+    security_descriptor: usize;
+}
+
+@target::os("windows")
 fn w_nt_open_relative(
     parent_handle: usize,
     leaf_bytes: Slice<u8>,
     access: u32,
     disposition: u32,
     options: u32
+): usize fails io_error::IoError {
+    return w_nt_open_relative_ex(
+        parent_handle,
+        leaf_bytes,
+        NtOpenSpec {
+            access: access,
+            disposition: disposition,
+            options: options,
+            share: 7,
+            security_descriptor: 0,
+        }
+    );
+}
+
+@target::os("windows")
+fn w_nt_open_relative_ex(
+    parent_handle: usize,
+    leaf_bytes: Slice<u8>,
+    spec: NtOpenSpec
 ): usize fails io_error::IoError {
     if (!is_safe_leaf(leaf_bytes)) {
         return err(denied());
@@ -2163,7 +2201,7 @@ fn w_nt_open_relative(
         object_name: &raw uname,
         attributes: 0x40, // OBJ_CASE_INSENSITIVE
         pad2: 0,
-        security_descriptor: 0,
+        security_descriptor: spec.security_descriptor,
         security_qos: 0,
     };
     var iosb = sys::IoStatusBlock { status: 0, information: 0 };
@@ -2173,14 +2211,14 @@ fn w_nt_open_relative(
     unsafe {
         nt_status = sys::NtCreateFile(
             &raw mut handle,
-            access,
+            spec.access,
             &raw oa,
             &raw mut iosb,
             0,
             0x80, // FILE_ATTRIBUTE_NORMAL
-            7, // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
-            disposition,
-            options,
+            spec.share,
+            spec.disposition,
+            spec.options,
             0,
             0
         );
@@ -3257,6 +3295,36 @@ fn os_open_child_dir_no_follow(
     }
 }
 
+@target::os("windows")
+fn w_create_private_relative(
+    parent_handle: usize,
+    leaf: Slice<u8>,
+    access: u32,
+    options: u32,
+    share: u32
+): usize fails io_error::IoError {
+    let sd = sys::alloc_owner_sd();
+    var sd_addr: usize = 0;
+    if let p = sd {
+        sd_addr = p.expose_provenance();
+    } else {
+        return err(denied());
+    }
+    let opened = w_nt_open_relative_ex(
+        parent_handle,
+        leaf,
+        NtOpenSpec {
+            access: access,
+            disposition: 2, // FILE_CREATE
+            options: options,
+            share: share,
+            security_descriptor: sd_addr,
+        }
+    );
+    sys::free_owner_sd(sd);
+    return opened;
+}
+
 fn os_create_exclusive_temp_file(
     parent_handle: usize,
     policy: LinkPolicy
@@ -3288,10 +3356,14 @@ fn os_create_exclusive_temp_file(
         }
         @target::os("windows") {
             policy;
-            // GENERIC_READ | GENERIC_WRITE | DELETE | SYNCHRONIZE | READ_CONTROL
-            let access: u32 = 0xC0130000;
-            let opts: u32 = 0x00200020; // FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT
-            match w_nt_open_relative(parent_handle, name.as_slice(), access, 2, opts) { // FILE_CREATE
+            // Owner-only DACL with share mode 7 so persisted handles can be opened/read.
+            match w_create_private_relative(
+                parent_handle,
+                name.as_slice(),
+                0xC0130000,
+                0x00200020,
+                7
+            ) {
                 ok(h) => {
                     return ok((File { handle: h }, move name));
                 },
@@ -3352,12 +3424,12 @@ fn os_create_exclusive_temp_dir(
         }
         @target::os("windows") {
             policy;
-            match w_nt_open_relative(
+            match w_create_private_relative(
                 parent_handle,
                 name.as_slice(),
-                0x001000A1, // FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE
-                2, // FILE_CREATE
-                0x00204021 // FILE_DIRECTORY_FILE | FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT
+                0x001000A1,
+                0x00204021,
+                7
             ) {
                 ok(h) => {
                     return ok((h, move name));
@@ -3374,6 +3446,83 @@ fn os_create_exclusive_temp_dir(
                 },
             }
         }
+    }
+}
+
+@target::family("posix")
+fn p_remove_dir_all_view(path: PathView) fails io_error::IoError {
+    let c_path = try make_c_path(path.as_bytes());
+    var at_fdcwd: c_int = -100;
+    @target::os("macos") {
+        at_fdcwd = -2;
+    }
+    let flags = p_o_directory() | sys::o_nofollow() | p_o_cloexec();
+    match p_openat_retry(at_fdcwd, c_path.as_slice(), flags, 0) {
+        ok(fd) => {
+            let res = remove_dir_contents_at(fd as usize, 0); // ffi: non-negative fd
+            sys::close_handle(fd as usize); // ffi: non-negative fd
+            try res;
+            return match sys::remove_dir(path.as_bytes()) {
+                ok() => ok(),
+                err(code) => err(fail_of(code)),
+            };
+        },
+        err(code) => {
+            var eloop: i32 = 40;
+            @target::os("macos") {
+                eloop = 62;
+            }
+            if (code == eloop || code == 20) {
+                return match sys::remove_file(path.as_bytes()) {
+                    ok() => ok(),
+                    err(rc) => err(fail_of(rc)),
+                };
+            }
+            return err(fail_of(code));
+        },
+    }
+}
+
+@target::os("windows")
+fn w_remove_dir_all_view(path: PathView) fails io_error::IoError {
+    let h = match sys::open_path_for_remove(path.as_bytes()) {
+        ok(handle) => handle,
+        err(code) => {
+            return err(fail_of(code));
+        },
+    };
+    let attrs = match w_handle_attrs(h) {
+        ok(a) => a,
+        err(e) => {
+            sys::close_handle(h);
+            return err(e);
+        },
+    };
+    if ((attrs & 1024) != 0 || (attrs & 16) == 0) {
+        let res = w_set_delete_disposition(h);
+        sys::close_handle(h);
+        return res;
+    }
+    let res = remove_dir_contents_at(h, 0);
+    if let err(e) = res {
+        sys::close_handle(h);
+        return err(e);
+    }
+    let disp = w_set_delete_disposition(h);
+    sys::close_handle(h);
+    return disp;
+}
+
+/// Recursively removes `path` without following symlinks or junctions (TOCTOU-safe handle-relative
+/// traversal using `O_DIRECTORY | O_NOFOLLOW` on POSIX and `FILE_FLAG_OPEN_REPARSE_POINT` on Windows).
+/// @fails Reports path validation or OS removal errors.
+pub(pkg) fn remove_dir_all_view(path: PathView) fails io_error::IoError {
+    try check_path(path);
+    @target::family("posix") {
+        return p_remove_dir_all_view(path);
+    }
+    @target::os("windows") {
+        return w_remove_dir_all_view(path);
     }
 }
 

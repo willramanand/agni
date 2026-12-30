@@ -123,12 +123,15 @@ fn seed_pair(base_k0: u64, base_k1: u64, attempt: usize): (u64, u64) {
     return (mix, mix2);
 }
 
-fn next_pow2(n: usize): usize {
+fn next_pow2(n: usize): usize fails AllocError {
     var cap: usize = 16;
     while (cap < n) {
+        if (cap > UNBOUNDED / 2) {
+            return err(AllocError::invalid_layout);
+        }
         cap = cap * 2;
     }
-    return cap;
+    return ok(cap);
 }
 
 /// An immutable hash map built via `Map.freeze` using zero-alloc empty state, linear scan
@@ -197,6 +200,10 @@ fn try_build_mph<K: hash::Hash + ops::Eq>(
     out_k0: &mut u64,
     out_k1: &mut u64
 ): bool fails AllocError {
+    if (count == UNBOUNDED) {
+        return err(AllocError::invalid_layout);
+    }
+    let size_head_len = count + 1;
     let pilots = try alloc_typed_mut<u8>(alloc, num_buckets);
     let slots = match alloc_typed_mut<usize>(alloc, table_cap) {
         ok(p) => p,
@@ -243,7 +250,7 @@ fn try_build_mph<K: hash::Hash + ops::Eq>(
             return err(e);
         },
     };
-    let size_head = match alloc_typed_mut<usize>(alloc, count + 1) {
+    let size_head = match alloc_typed_mut<usize>(alloc, size_head_len) {
         ok(p) => p,
         err(e) => {
             free_typed<usize>(alloc, b_next, count);
@@ -258,7 +265,7 @@ fn try_build_mph<K: hash::Hash + ops::Eq>(
     let size_next = match alloc_typed_mut<usize>(alloc, num_buckets) {
         ok(p) => p,
         err(e) => {
-            free_typed<usize>(alloc, size_head, count + 1);
+            free_typed<usize>(alloc, size_head, size_head_len);
             free_typed<usize>(alloc, b_next, count);
             free_typed<usize>(alloc, b_cnt, num_buckets);
             free_typed<usize>(alloc, b_head, num_buckets);
@@ -379,7 +386,7 @@ fn try_build_mph<K: hash::Hash + ops::Eq>(
     }
 
     free_typed<usize>(alloc, size_next, num_buckets);
-    free_typed<usize>(alloc, size_head, count + 1);
+    free_typed<usize>(alloc, size_head, size_head_len);
     free_typed<usize>(alloc, b_next, count);
     free_typed<usize>(alloc, b_cnt, num_buckets);
     free_typed<usize>(alloc, b_head, num_buckets);
@@ -463,7 +470,13 @@ pub unsafe fn FrozenMap::try_from_owned_buffers(
         );
     }
     let num_buckets = (count / 2) + 1;
-    let table_cap = count + (count / 3) + 4;
+    let third = count / 3;
+    if (third > UNBOUNDED - count || 4 > UNBOUNDED - (count + third)) {
+        free_typed<K>(&allocator, keys, count);
+        free_typed<V>(&allocator, vals, count);
+        return err(AllocError::invalid_layout);
+    }
+    let table_cap = count + third + 4;
     var pilots = null_bytes();
     var slots = dangling<usize>();
     var used_k0 = k0;
@@ -508,7 +521,19 @@ pub unsafe fn FrozenMap::try_from_owned_buffers(
             }
         );
     }
-    let fb_cap = next_pow2(count * 2);
+    if (count > UNBOUNDED / 2) {
+        free_typed<K>(&allocator, keys, count);
+        free_typed<V>(&allocator, vals, count);
+        return err(AllocError::invalid_layout);
+    }
+    let fb_cap = match next_pow2(count * 2) {
+        ok(c) => c,
+        err(e) => {
+            free_typed<K>(&allocator, keys, count);
+            free_typed<V>(&allocator, vals, count);
+            return err(e);
+        },
+    };
     let fb = match build_fallback_table<K>(
         keys.cast_const(),
         count,

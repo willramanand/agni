@@ -15,6 +15,7 @@ module std::task::group;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::collection::deque::Deque;
+import std::hint;
 import std::memory::alloc_ref::AllocRef;
 import std::memory::core::InteriorMut;
 import std::memory::core::Layout;
@@ -46,6 +47,7 @@ type GroupSlotPtr<ref O: task::Operation> = GroupSlot<O>*;
 
 struct GroupCoreInner {
     cancel: task::CancelScope;
+    outer_hook: task::CancelHook?;
     linked_outer: bool;
     closed: bool;
     running: usize;
@@ -90,8 +92,10 @@ fn GroupCore.acquire_lock(): GroupLockGuard {
             ok(_) => {
                 return GroupLockGuard { core: self };
             },
-            // Ignore a failed weak exchange and retry before accessing the group.
-            err(_) => {},
+            // Yield CPU pipeline briefly while spinning on contention.
+            err(_) => {
+                hint::spin_loop();
+            },
         }
     }
 }
@@ -235,6 +239,7 @@ pub fn Group::using(cap: usize, allocator: AllocRef): Group<O> {
             inner: InteriorMut::new(
                 GroupCoreInner {
                     cancel: move cs,
+                    outer_hook: null,
                     linked_outer: false,
                     closed: false,
                     running: 0,
@@ -332,19 +337,19 @@ pub fn Group.is_cancelled(): bool {
 }
 
 fn core_cancel(c: &GroupCore) {
-    var child_scope = task::Scope::none();
+    var canceller: task::Canceller? = null;
     {
         let _guard = c.acquire_lock();
-        /// SAFETY(sync): `c.lock` is held while firing group `CancelScope`.
+        /// SAFETY(sync): `c.lock` is held only while extracting the `Canceller` handle.
         unsafe {
             var anchor: u8 = 0;
             let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
-            let gi = &mut view[0];
-            gi.cancel.cancel();
-            child_scope = gi.cancel.scope();
+            canceller = view[0].cancel.canceller();
         }
     }
-    discard move child_scope;
+    if let trig = move canceller {
+        trig.cancel();
+    }
 }
 
 /// Cancels this group's `CancelScope` and propagates cancellation to all spawned children without cancelling the parent scope.
@@ -352,28 +357,131 @@ pub fn Group.cancel() {
     core_cancel(self.core.get());
 }
 
-fn ensure_linked_slots<ref O: task::Operation>(c: &GroupCore, outer_scope: &task::Scope) {
-    let _guard = c.acquire_lock();
-    /// SAFETY(sync): `c.lock` is held while linking `Group`'s `CancelScope` under `outer_scope` at most once.
+struct CancelForward {
+    target: task::WeakCanceller;
+}
+
+type CancelForwardPtr = const AtomicShared<CancelForward>*;
+
+fn forward_into_raw(f: AtomicShared<CancelForward>): usize {
+    var slot = memory_core::Uninit<AtomicShared<CancelForward>>::new();
+    /// SAFETY(pun): Packs single strong `AtomicShared<CancelForward>` reference into raw `usize` word.
     unsafe {
-        var anchor: u8 = 0;
-        let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
-        let gi = &mut view[0];
-        if (!gi.closed && !gi.linked_outer && outer_scope.has_state()) {
+        slot.write(move f);
+        return (&raw slot).cast<usize>().read();
+    }
+}
+
+fn forward_wake(data: usize) {
+    /// SAFETY(handle): `data` holds a live retained `AtomicShared<CancelForward>` until `forward_release`.
+    unsafe {
+        let ptr = memory_core::transmute<CancelForwardPtr>(&raw data);
+        (*ptr).get().target.cancel();
+    }
+}
+
+fn forward_clone(data: usize): usize {
+    /// SAFETY(handle): `data` holds a live retained `AtomicShared<CancelForward>` cloned via `AtomicShared.clone`.
+    unsafe {
+        let ptr = memory_core::transmute<CancelForwardPtr>(&raw data);
+        return forward_into_raw((*ptr).clone());
+    }
+}
+
+fn forward_release(data: usize) {
+    /// SAFETY(handle): Consumes and drops the single `AtomicShared<CancelForward>` ref from `forward_into_raw`.
+    unsafe {
+        let _owned = (&raw data).cast<AtomicShared<CancelForward>>().read();
+    }
+}
+
+fn ensure_linked_slots<ref O: task::Operation>(c: &GroupCore, outer_scope: &task::Scope) {
+    if (!outer_scope.has_state()) {
+        return;
+    }
+    var need_forward: task::WeakCanceller? = null;
+    var old_cancel: task::CancelScope? = null;
+    var cancel_new: task::Canceller? = null;
+    {
+        let _guard = c.acquire_lock();
+        /// SAFETY(sync): `c.lock` is held while linking `Group`'s `CancelScope` under `outer_scope` at most once without mutating already-spawned slot scopes.
+        unsafe {
+            var anchor: u8 = 0;
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+            let gi = &mut view[0];
+            if (gi.closed || gi.linked_outer) {
+                return;
+            }
             gi.linked_outer = true;
-            let was_cancelled = gi.cancel.is_cancelled();
-            var child_cs = task::CancelScope::child_of(outer_scope);
-            if (was_cancelled) {
-                child_cs.cancel();
+            var any_live = false;
+            var idx: usize = 0;
+            while (idx < gi.cap) {
+                let sp = slot_ptr_at<O>(gi.buf, idx);
+                let st = (*sp).state;
+                if (st == SLOT_SPAWNED || st == SLOT_INLINE) {
+                    any_live = true;
+                    break;
+                }
+                idx += 1;
             }
-            gi.cancel = move child_cs;
-            let updated_scope = gi.cancel.scope();
-            var i: usize = 0;
-            while (i < gi.cap) {
-                let sp = slot_ptr_at<O>(gi.buf, i);
-                (*sp).scope = updated_scope.clone();
-                i += 1;
+            if (!any_live) {
+                let was_cancelled = gi.cancel.is_cancelled();
+                var child_cs = task::CancelScope::child_of(outer_scope);
+                if (was_cancelled) {
+                    cancel_new = child_cs.canceller();
+                }
+                old_cancel = memory_core::replace(&mut gi.cancel, move child_cs);
+                let updated_scope = gi.cancel.scope();
+                var i: usize = 0;
+                while (i < gi.cap) {
+                    let sp = slot_ptr_at<O>(gi.buf, i);
+                    if ((*sp).state == SLOT_FREE || (*sp).state == SLOT_PENDING_LINK) {
+                        (*sp).scope = updated_scope.clone();
+                    }
+                    i += 1;
+                }
+            } else {
+                need_forward = gi.cancel.canceller().downgrade();
             }
+        }
+    }
+    // Cancel and drop `CancelScope` handles strictly outside `c.lock`.
+    if let trig = move cancel_new {
+        trig.cancel();
+    }
+    discard move old_cancel;
+    if let weak_target = move need_forward {
+        let fw = AtomicShared::new(CancelForward { target: move weak_target });
+        /// SAFETY(handle): `forward_into_raw` moves one `AtomicShared<CancelForward>` ref balanced by `forward_clone`/`forward_release`.
+        unsafe {
+            let waker = task::Waker::from_raw(
+                forward_into_raw(move fw),
+                task::WakerVtable {
+                    wake: forward_wake,
+                    clone: forward_clone,
+                    release: forward_release,
+                }
+            );
+            let hook = outer_scope.hook_waker(move waker, null);
+            var dropped_hook: task::CancelHook? = null;
+            {
+                let _hguard = c.acquire_lock();
+                var hanchor: u8 = 0;
+                let hview = SliceMut::from_raw_parts_mut(
+                    &mut hanchor,
+                    c.inner.get_ptr(),
+                    1
+                );
+                if (!hview[0].closed) {
+                    dropped_hook = memory_core::replace(
+                        &mut hview[0].outer_hook,
+                        move hook
+                    );
+                } else {
+                    dropped_hook = move hook;
+                }
+            }
+            discard move dropped_hook;
         }
     }
 }
@@ -397,13 +505,12 @@ fn dispatch_slots<ref O: task::Operation>(c: &GroupCore, cx: &mut task::Cx) {
     var i: usize = 0;
     while (i < cap) {
         let sp = slot_ptr_at<O>(buf, i);
-        /// SAFETY(confined): `Group` exclusively owns slot metadata on the polling task's thread.
+        /// SAFETY(confined): `Group` exclusively owns slot metadata on the polling task's thread; `(*sp).scope` is frozen before publishing `SLOT_SPAWNED`.
         unsafe {
             if ((*sp).state == SLOT_PENDING_LINK) {
                 let task_addr = sp.expose_provenance();
                 let scope_addr = (&raw mut (*sp).scope).expose_provenance();
                 if let tok = cx.spawn_link(task_addr, poll_group_slot<O>, scope_addr) {
-                    (*sp).state = SLOT_SPAWNED;
                     var dropped_tok: task::SpawnToken? = null;
                     {
                         let _tguard = c.acquire_lock();
@@ -414,6 +521,9 @@ fn dispatch_slots<ref O: task::Operation>(c: &GroupCore, cx: &mut task::Cx) {
                             1
                         );
                         if (!tview[0].closed) {
+                            if ((*sp).state == SLOT_PENDING_LINK) {
+                                (*sp).state = SLOT_SPAWNED;
+                            }
                             dropped_tok = memory_core::replace(
                                 &mut tview[0].tokens[i],
                                 move tok
@@ -498,15 +608,123 @@ fn claim_free_slot(c: &GroupCore): (usize?, task::Scope, usize) {
     return (free_idx, move child_scope, buf);
 }
 
-fn register_group_waiter(c: &GroupCore, w: task::Waker) {
-    let _guard = c.acquire_lock();
-    /// SAFETY(sync): `c.lock` is held while saving `waiter` for child completion wakeup.
-    unsafe {
-        var anchor: u8 = 0;
-        let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
-        if (!view[0].closed) {
-            view[0].waiter = move w;
+const WAIT_EMPTY: u8 = 0;
+const WAIT_HAS_COMPLETED: u8 = 1;
+const WAIT_INSTALLED: u8 = 2;
+
+fn install_waiter_if_running(c: &GroupCore, w: task::Waker): bool {
+    var dropped_waiter: task::Waker? = null;
+    var installed = false;
+    {
+        let _guard = c.acquire_lock();
+        /// SAFETY(sync): `c.lock` is held across readiness check and waiter installation.
+        unsafe {
+            var anchor: u8 = 0;
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+            let gi = &mut view[0];
+            if (!gi.closed && gi.running > 0) {
+                dropped_waiter = memory_core::replace(&mut gi.waiter, move w);
+                installed = true;
+            } else {
+                dropped_waiter = move w;
+            }
         }
+    }
+    discard move dropped_waiter;
+    return installed;
+}
+
+fn wait_or_install_waiter(c: &GroupCore, w: task::Waker): u8 {
+    var dropped_waiter: task::Waker? = null;
+    var outcome: u8 = WAIT_EMPTY;
+    {
+        let _guard = c.acquire_lock();
+        /// SAFETY(sync): `c.lock` is held across completion/running check and waiter installation.
+        unsafe {
+            var anchor: u8 = 0;
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+            let gi = &mut view[0];
+            if (gi.closed) {
+                dropped_waiter = move w;
+                outcome = WAIT_EMPTY;
+            } else if (!gi.completed.is_empty()) {
+                dropped_waiter = move w;
+                outcome = WAIT_HAS_COMPLETED;
+            } else if (gi.running > 0) {
+                dropped_waiter = memory_core::replace(&mut gi.waiter, move w);
+                outcome = WAIT_INSTALLED;
+            } else {
+                dropped_waiter = move w;
+                outcome = WAIT_EMPTY;
+            }
+        }
+    }
+    discard move dropped_waiter;
+    return outcome;
+}
+
+fn next_or_install_waiter(
+    c: &GroupCore,
+    w: task::Waker
+): (u8, usize, usize, task::SpawnToken?) {
+    var outcome: u8 = WAIT_EMPTY;
+    var idx_out: usize = 0;
+    var buf_out: usize = 0;
+    var tok: task::SpawnToken? = null;
+    var dropped_waiter: task::Waker? = null;
+    {
+        let _guard = c.acquire_lock();
+        /// SAFETY(sync): `c.lock` is held across popping a completed slot, checking `running`, and installing `waiter`.
+        unsafe {
+            var anchor: u8 = 0;
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+            let gi = &mut view[0];
+            if (gi.closed) {
+                dropped_waiter = move w;
+                outcome = WAIT_EMPTY;
+            } else if let idx = gi.completed.pop_front() {
+                idx_out = idx;
+                buf_out = gi.buf;
+                tok = memory_core::replace(&mut gi.tokens[idx], null);
+                dropped_waiter = move w;
+                outcome = WAIT_HAS_COMPLETED;
+            } else if (gi.running > 0) {
+                dropped_waiter = memory_core::replace(&mut gi.waiter, move w);
+                outcome = WAIT_INSTALLED;
+            } else {
+                dropped_waiter = move w;
+                outcome = WAIT_EMPTY;
+            }
+        }
+    }
+    discard move dropped_waiter;
+    return (outcome, idx_out, buf_out, move tok);
+}
+
+fn extract_completed_slot<ref O: task::Operation>(
+    c: &GroupCore,
+    buf: usize,
+    idx: usize
+): O::Output? {
+    let sp = slot_ptr_at<O>(buf, idx);
+    /// SAFETY(confined): Completed slot `idx` is owned exclusively by this group after token detach.
+    unsafe {
+        (*sp).state = SLOT_FREE;
+        let had = (*sp).has_out;
+        (*sp).has_out = false;
+        if (had) {
+            let val = (*sp).out.assume_init();
+            let _guard2 = c.acquire_lock();
+            var anchor2: u8 = 0;
+            let view2 = SliceMut::from_raw_parts_mut(&mut anchor2, c.inner.get_ptr(), 1);
+            view2[0].free.push(idx);
+            return val;
+        }
+        let _guard3 = c.acquire_lock();
+        var anchor3: u8 = 0;
+        let view3 = SliceMut::from_raw_parts_mut(&mut anchor3, c.inner.get_ptr(), 1);
+        view3[0].free.push(idx);
+        return null;
     }
 }
 
@@ -550,48 +768,9 @@ fn pop_completed_slot<ref O: task::Operation>(c: &GroupCore): O::Output? {
     // Drop SpawnToken strictly outside `c.lock` to preserve lock ordering with executor queue locks.
     discard move tok;
     if let idx = idx_opt {
-        let sp = slot_ptr_at<O>(buf, idx);
-        /// SAFETY(confined): Completed slot `idx` is owned exclusively by this group after token detach.
-        unsafe {
-            (*sp).state = SLOT_FREE;
-            let had = (*sp).has_out;
-            (*sp).has_out = false;
-            if (had) {
-                let val = (*sp).out.assume_init();
-                let _guard2 = c.acquire_lock();
-                // `c.lock` is held while returning `idx` to `free`.
-                var anchor2: u8 = 0;
-                let view2 = SliceMut::from_raw_parts_mut(
-                    &mut anchor2,
-                    c.inner.get_ptr(),
-                    1
-                );
-                view2[0].free.push(idx);
-                return val;
-            }
-            let _guard3 = c.acquire_lock();
-            // `c.lock` is held while returning `idx` to `free`.
-            var anchor3: u8 = 0;
-            let view3 = SliceMut::from_raw_parts_mut(&mut anchor3, c.inner.get_ptr(), 1);
-            view3[0].free.push(idx);
-            return null;
-        }
+        return extract_completed_slot<O>(c, buf, idx);
     }
     return null;
-}
-
-fn core_has_active_or_pending(c: &GroupCore): bool {
-    let _guard = c.acquire_lock();
-    /// SAFETY(sync): `c.lock` is held while inspecting `running` and `completed`.
-    unsafe {
-        var anchor: u8 = 0;
-        let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
-        let gi = &view[0];
-        if (gi.closed) {
-            return false;
-        }
-        return gi.running > 0 || !gi.completed.is_empty();
-    }
 }
 
 fn core_has_running(c: &GroupCore): bool {
@@ -682,7 +861,8 @@ pub fn GroupSpawn.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool>
             return task::Poll<bool>::ready { value: true };
         }
     }
-    if (!core_has_running(c)) {
+    let w = cx.waker().clone();
+    if (!install_waiter_if_running(c, move w)) {
         // Every slot holds an unretrieved output; no running task remains to free a slot.
         self.done = true;
         /// SAFETY(confined): `self.pending` has never been polled and is discarded without execution.
@@ -691,7 +871,6 @@ pub fn GroupSpawn.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool>
         }
         return task::Poll<bool>::ready { value: false };
     }
-    register_group_waiter(c, cx.waker().clone());
     return task::Poll<bool>::pending;
 }
 
@@ -718,18 +897,29 @@ pub fn GroupNext.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O::Out
         self.done = true;
         return task::Poll<O::Output?>::ready { value: move val };
     }
-    if (!core_has_active_or_pending(c)) {
-        self.done = true;
-        return task::Poll<O::Output?>::ready { value: null };
-    }
     if (poll_inline_slots<O>(c, cx)) {
         if let val = pop_completed_slot<O>(c) {
             self.done = true;
             return task::Poll<O::Output?>::ready { value: move val };
         }
     }
-    register_group_waiter(c, cx.waker().clone());
-    return task::Poll<O::Output?>::pending;
+    while (true) {
+        let (outcome, idx, buf, tok) = next_or_install_waiter(c, cx.waker().clone());
+        // Drop SpawnToken strictly outside `c.lock`.
+        discard move tok;
+        if (outcome == WAIT_HAS_COMPLETED) {
+            if let val = extract_completed_slot<O>(c, buf, idx) {
+                self.done = true;
+                return task::Poll<O::Output?>::ready { value: move val };
+            }
+            continue;
+        }
+        if (outcome == WAIT_INSTALLED) {
+            return task::Poll<O::Output?>::pending;
+        }
+        self.done = true;
+        return task::Poll<O::Output?>::ready { value: null };
+    }
 }
 
 /// Awaits the next completed child output in completion order (`null` once all children finished).
@@ -756,13 +946,19 @@ pub fn GroupWait.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<usize>
     while (poll_inline_slots<O>(c, cx)) {
         self.drained += free_completed_slots<O>(c);
     }
-    self.drained += free_completed_slots<O>(c);
-    if (!core_has_active_or_pending(c)) {
-        self.done = true;
-        return task::Poll<usize>::ready { value: self.drained };
+    while (true) {
+        self.drained += free_completed_slots<O>(c);
+        let outcome = wait_or_install_waiter(c, cx.waker().clone());
+        if (outcome == WAIT_HAS_COMPLETED) {
+            continue;
+        }
+        if (outcome == WAIT_INSTALLED) {
+            return task::Poll<usize>::pending;
+        }
+        break;
     }
-    register_group_waiter(c, cx.waker().clone());
-    return task::Poll<usize>::pending;
+    self.done = true;
+    return task::Poll<usize>::ready { value: self.drained };
 }
 
 /// Awaits and drains all active children cleanly without cancelling them first.
@@ -784,6 +980,9 @@ type GroupClose::Output = Unobserved<O::Output>;
 
 fn cleanup_group_table<ref O: task::Operation>(c: &GroupCore) {
     var toks = ArrayList<task::SpawnToken?>::new();
+    var canceller: task::Canceller? = null;
+    var dropped_waiter: task::Waker? = null;
+    var dropped_outer_hook: task::CancelHook? = null;
     var buf: usize = 0;
     var cap: usize = 0;
     var layout_size: usize = 0;
@@ -802,8 +1001,9 @@ fn cleanup_group_table<ref O: task::Operation>(c: &GroupCore) {
             gi.closed = true;
             gi.running = 0;
             gi.completed.clear();
-            gi.cancel.cancel();
-            gi.waiter = null;
+            canceller = gi.cancel.canceller();
+            dropped_waiter = memory_core::replace(&mut gi.waiter, null);
+            dropped_outer_hook = memory_core::replace(&mut gi.outer_hook, null);
             toks = memory_core::replace(
                 &mut gi.tokens,
                 ArrayList<task::SpawnToken?>::new()
@@ -816,7 +1016,12 @@ fn cleanup_group_table<ref O: task::Operation>(c: &GroupCore) {
             gi.buf = 0;
         }
     }
-    // Critical safety order outside `c.lock`: detach EVERY executor token first before dropping any `GroupSlot<O>` in place!
+    // Critical safety order outside `c.lock`: cancel, release waiter, outer hook, and EVERY executor token before dropping any `GroupSlot<O>` in place!
+    if let trig = move canceller {
+        trig.cancel();
+    }
+    discard move dropped_waiter;
+    discard move dropped_outer_hook;
     discard move toks;
     if (buf != 0 && layout_size > 0) {
         var k: usize = 0;
@@ -866,10 +1071,16 @@ pub fn GroupClose.poll(
     while (poll_inline_slots<O>(c, cx)) {
         self.unobserved += free_completed_slots<O>(c);
     }
-    self.unobserved += free_completed_slots<O>(c);
-    if (core_has_running(c)) {
-        register_group_waiter(c, cx.waker().clone());
-        return task::Poll<Unobserved<O::Output>>::pending;
+    while (true) {
+        self.unobserved += free_completed_slots<O>(c);
+        let outcome = wait_or_install_waiter(c, cx.waker().clone());
+        if (outcome == WAIT_HAS_COMPLETED) {
+            continue;
+        }
+        if (outcome == WAIT_INSTALLED) {
+            return task::Poll<Unobserved<O::Output>>::pending;
+        }
+        break;
     }
     self.done = true;
     cleanup_group_table<O>(c);

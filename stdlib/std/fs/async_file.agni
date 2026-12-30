@@ -20,6 +20,8 @@ import std::string::String;
 import std::string::StringView;
 import std::sync::arc::AtomicShared;
 import std::sync::mutex::Mutex;
+@target::os("windows")
+import std::sys::windows as sys;
 import std::task::blocking;
 import std::task;
 
@@ -48,6 +50,26 @@ fn posix_errno(): i32 {
 extern C fn pread(fd: c_int, buf: u8*, count: c_size, offset: i64): c_ptrdiff;
 @target::family("posix")
 extern C fn pwrite(fd: c_int, buf: const u8*, count: c_size, offset: i64): c_ptrdiff;
+@target::os("windows")
+extern C fn ReadFile(
+    handle: c_size,
+    buf: u8*,
+    count: u32,
+    read: u32*,
+    overlapped: c_size
+): c_int;
+@target::os("windows")
+extern C fn WriteFile(
+    handle: c_size,
+    buf: const u8*,
+    count: u32,
+    written: u32*,
+    overlapped: c_size
+): c_int;
+@target::os("windows")
+extern C fn GetLastError(): u32;
+@target::os("windows")
+const ERROR_HANDLE_EOF: u32 = 38;
 
 @target::family("posix")
 const EINTR: i32 = 4;
@@ -309,6 +331,21 @@ fn pwrite_pos(file: &File, bytes: Slice<u8>, offset: u64): usize fails io_error:
 }
 
 @target::os("windows")
+fn set_ol_offset(ol: SliceMut<u8>, offset: u64) {
+    // Win64 OVERLAPPED: Internal @ 0, InternalHigh @ 8, Offset @ 16, OffsetHigh @ 20, hEvent @ 24.
+    let lo = (offset & 4294967295) as u32;
+    let hi = (offset >> 32) as u32;
+    ol[16] = (lo & 255) as u8;
+    ol[17] = ((lo >> 8) & 255) as u8;
+    ol[18] = ((lo >> 16) & 255) as u8;
+    ol[19] = ((lo >> 24) & 255) as u8;
+    ol[20] = (hi & 255) as u8;
+    ol[21] = ((hi >> 8) & 255) as u8;
+    ol[22] = ((hi >> 16) & 255) as u8;
+    ol[23] = ((hi >> 24) & 255) as u8;
+}
+
+@target::os("windows")
 fn read_at_locked(
     file: &mut File,
     buf: SliceMut<u8>,
@@ -318,10 +355,37 @@ fn read_at_locked(
         return err(invalid_offset_err());
     }
     let saved = try file.stream_position();
-    try file.seek(io_stream::SeekFrom::start { offset: offset });
-    let res = file.read(buf);
-    discard file.seek(io_stream::SeekFrom::start { offset: saved });
-    return res;
+    let handle = fs_root::file_handle(file);
+    let count = if (buf.len() > MAX_IO_CHUNK) { MAX_IO_CHUNK } else { buf.len() };
+    var ol = sys::OverlappedBuf { bytes: [0; 32] };
+    set_ol_offset(&mut ol.bytes, offset);
+    var got: u32 = 0;
+    var ok_r: c_int = 0;
+    var code: u32 = 0;
+    /// SAFETY(ffi): `buf`, `got`, and 8-byte aligned `ol` stay live across synchronous `ReadFile`.
+    unsafe {
+        ok_r = ReadFile(
+            handle,
+            buf.as_mut_ptr(),
+            count as u32, // ffi: clamped to MAX_IO_CHUNK (65536)
+            &raw mut got,
+            (&raw mut ol.bytes[0]).expose_provenance()
+        );
+        if (ok_r == 0) {
+            code = GetLastError();
+        }
+    }
+    let restore = file.seek(io_stream::SeekFrom::start { offset: saved });
+    if (ok_r == 0) {
+        if (code == ERROR_HANDLE_EOF) {
+            try restore;
+            return ok(0);
+        }
+        discard restore;
+        return err(io_error::IoError::from_os(code as i32)); // ffi: Win32 error code
+    }
+    try restore;
+    return ok(got as usize); // ffi: non-negative byte count
 }
 
 @target::os("windows")
@@ -334,10 +398,33 @@ fn write_at_locked(
         return err(invalid_offset_err());
     }
     let saved = try file.stream_position();
-    try file.seek(io_stream::SeekFrom::start { offset: offset });
-    let res = file.write(bytes);
-    discard file.seek(io_stream::SeekFrom::start { offset: saved });
-    return res;
+    let handle = fs_root::file_handle(file);
+    let count = if (bytes.len() > MAX_IO_CHUNK) { MAX_IO_CHUNK } else { bytes.len() };
+    var ol = sys::OverlappedBuf { bytes: [0; 32] };
+    set_ol_offset(&mut ol.bytes, offset);
+    var put: u32 = 0;
+    var ok_w: c_int = 0;
+    var code: u32 = 0;
+    /// SAFETY(ffi): `bytes`, `put`, and 8-byte aligned `ol` stay live across synchronous `WriteFile`.
+    unsafe {
+        ok_w = WriteFile(
+            handle,
+            bytes.as_ptr(),
+            count as u32, // ffi: clamped to MAX_IO_CHUNK (65536)
+            &raw mut put,
+            (&raw mut ol.bytes[0]).expose_provenance()
+        );
+        if (ok_w == 0) {
+            code = GetLastError();
+        }
+    }
+    let restore = file.seek(io_stream::SeekFrom::start { offset: saved });
+    if (ok_w == 0) {
+        discard restore;
+        return err(io_error::IoError::from_os(code as i32)); // ffi: Win32 error code
+    }
+    try restore;
+    return ok(put as usize); // ffi: non-negative byte count
 }
 
 @target::family("posix")

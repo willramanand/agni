@@ -59,7 +59,7 @@ pub struct PoolConfig: Copy {
     pub max_threads: usize;
     /// Maximum number of queued pending jobs admitted by `try_run`.
     pub max_pending: usize;
-    /// Idle worker timeout duration stored with the pool configuration.
+    /// Idle worker timeout duration; retires idle workers when non-zero.
     pub idle_timeout: Duration;
 }
 
@@ -99,6 +99,13 @@ pub fn BlockingError.description(): StringView {
     };
 }
 
+/// Tracked worker thread entry allowing lock-free reaping of retired idle workers.
+struct WorkerEntry {
+    id: u64;
+    retired: bool;
+    handle: thread::JoinHandle<u8>;
+}
+
 /// Synchronized pool queue and thread accounting.
 struct QueueInner {
     pending: Deque<QueuedJob>;
@@ -109,8 +116,10 @@ struct QueueInner {
     max_pending: usize;
     pending_reserved: usize;
     idle_timeout: Duration;
+    next_worker_id: u64;
+    pending_retired: ArrayList<u64>;
     stop: bool;
-    threads: ArrayList<thread::JoinHandle<u8>>;
+    threads: ArrayList<WorkerEntry>;
 }
 
 /// Heap-allocated pool state kept at a stable address for worker threads.
@@ -203,24 +212,59 @@ fn run_erased_job<T: Transfer, F: FnOnce(): T + Transfer>(raw: usize) {
     }
 }
 
-fn worker_loop(state: usize) {
+fn worker_loop(state: usize, worker_id: u64) {
     /// SAFETY(sync): `PoolState` at `state` remains live behind `mu: Mutex` until `Pool` drop joins all workers.
     unsafe {
         let pool = memory_core::transmute<ConstStatePtr>(state);
         while (true) {
             var next_job: QueuedJob? = null;
+            var should_exit = false;
             {
                 var guard = (*pool).mu.lock();
                 while (guard.get().pending.len() == 0 && !guard.get().stop) {
+                    let timeout = guard.get().idle_timeout;
                     guard.get_mut().idle_threads += 1;
-                    (*pool).cv.wait(&mut guard);
+                    var woke = true;
+                    if (timeout.is_zero()) {
+                        (*pool).cv.wait(&mut guard);
+                    } else {
+                        woke = (*pool).cv.wait_timeout(&mut guard, timeout);
+                    }
                     guard.get_mut().idle_threads -= 1;
+                    if (
+                        !woke && guard.get().pending.len() == 0 && !guard.get().stop
+                    ) {
+                        let inner = guard.get_mut();
+                        if (inner.active_threads > 0) {
+                            inner.active_threads -= 1;
+                        }
+                        var marked = false;
+                        var i: usize = 0;
+                        while (i < inner.threads.len()) {
+                            if (inner.threads[i].id == worker_id) {
+                                inner.threads[i].retired = true;
+                                marked = true;
+                                break;
+                            }
+                            i += 1;
+                        }
+                        if (!marked) {
+                            inner.pending_retired.push(worker_id);
+                        }
+                        should_exit = true;
+                        break;
+                    }
                 }
-                if let job = guard.get_mut().pending.pop_front() {
-                    next_job = job;
-                } else if (guard.get().stop) {
-                    return;
+                if (!should_exit) {
+                    if let job = guard.get_mut().pending.pop_front() {
+                        next_job = job;
+                    } else if (guard.get().stop) {
+                        should_exit = true;
+                    }
                 }
+            }
+            if (should_exit) {
+                return;
             }
             if let j = next_job {
                 (j.run)(j.data);
@@ -256,8 +300,10 @@ fn new_pool(
                         max_pending: max_pending,
                         pending_reserved: 0,
                         idle_timeout: idle_timeout,
+                        next_worker_id: 1,
+                        pending_retired: ArrayList<u64>::new(),
                         stop: false,
-                        threads: ArrayList<thread::JoinHandle<u8>>::new(),
+                        threads: ArrayList<WorkerEntry>::new(),
                     }
                 ),
                 cv: Condvar::new(),
@@ -370,7 +416,9 @@ fn enqueue_job<
         };
         let pool = memory_core::transmute<ConstStatePtr>(state);
         var spawn_worker = false;
+        var spawned_id: u64 = 0;
         var stopped = false;
+        var reaped = ArrayList<thread::JoinHandle<u8>>::new();
         {
             var guard = (*pool).mu.lock();
             let inner = guard.get_mut();
@@ -389,7 +437,20 @@ fn enqueue_job<
                         inner.active_threads < inner.max_threads
                 ) {
                     inner.active_threads += 1;
+                    spawned_id = inner.next_worker_id;
+                    inner.next_worker_id += 1;
                     spawn_worker = true;
+                }
+                if (inner.threads.len() > inner.active_threads) {
+                    var k: usize = 0;
+                    while (k < inner.threads.len()) {
+                        if (inner.threads[k].retired) {
+                            let entry = inner.threads.swap_remove(k);
+                            reaped.push(move entry.handle);
+                        } else {
+                            k += 1;
+                        }
+                    }
                 }
             }
         }
@@ -407,14 +468,52 @@ fn enqueue_job<
         }
         if (spawn_worker) {
             let state_addr = state;
+            let wid = spawned_id;
             let h = thread::start(
-                fn [move state_addr](): u8 {
-                    worker_loop(state_addr);
+                fn [move state_addr, move wid](): u8 {
+                    worker_loop(state_addr, wid);
                     return 0;
                 }
             );
-            var guard = (*pool).mu.lock();
-            guard.get_mut().threads.push(move h);
+            {
+                var guard = (*pool).mu.lock();
+                let inner = guard.get_mut();
+                var already_retired = false;
+                var p: usize = 0;
+                while (p < inner.pending_retired.len()) {
+                    if (inner.pending_retired[p] == wid) {
+                        inner.pending_retired.swap_remove(p);
+                        already_retired = true;
+                        break;
+                    }
+                    p += 1;
+                }
+                if (already_retired) {
+                    reaped.push(move h);
+                } else {
+                    inner.threads.push(
+                        WorkerEntry { id: wid, retired: false, handle: move h }
+                    );
+                }
+                if (inner.threads.len() > inner.active_threads) {
+                    var k2: usize = 0;
+                    while (k2 < inner.threads.len()) {
+                        if (inner.threads[k2].retired) {
+                            let entry = inner.threads.swap_remove(k2);
+                            reaped.push(move entry.handle);
+                        } else {
+                            k2 += 1;
+                        }
+                    }
+                }
+            }
+        }
+        while (true) {
+            if let worker = reaped.pop() {
+                (move worker).join();
+            } else {
+                break;
+            }
         }
     }
     return ok(BlockingOp<T> { packet: pkt, consumed: false });
@@ -512,20 +611,21 @@ drop fn Pool(self: &mut Pool) {
     /// SAFETY(sync): Signals `stop` under `pool.mu`, joins every worker handle, then frees `PoolState`.
     unsafe {
         let pool = memory_core::transmute<ConstStatePtr>(self.state);
-        var handles = ArrayList<thread::JoinHandle<u8>>::new();
+        var handles = ArrayList<WorkerEntry>::new();
         {
             var guard = (*pool).mu.lock();
             let inner = guard.get_mut();
             inner.stop = true;
             handles = memory_core::replace(
                 &mut inner.threads,
-                ArrayList<thread::JoinHandle<u8>>::new()
+                ArrayList<WorkerEntry>::new()
             );
+            inner.pending_retired.clear();
             (*pool).cv.notify_all();
         }
         while (true) {
             if let worker = handles.pop() {
-                (move worker).join();
+                (move worker.handle).join();
             } else {
                 break;
             }

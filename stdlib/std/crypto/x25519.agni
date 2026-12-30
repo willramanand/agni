@@ -7,6 +7,7 @@ import std::collection::array_list::ArrayList;
 import std::crypto::error::CryptoError;
 import std::crypto::pqc_internal as pqc;
 import std::fmt;
+import std::io::error as io_error;
 import std::memory::secret::SecretBytes;
 import std::ops::Eq;
 import std::random::os;
@@ -167,7 +168,18 @@ pub fn Secret::from_bytes(bytes: &u8[32]): Self {
 /// error type.
 pub fn Secret::generate(): Secret fails CryptoError {
     var raw: u8[32] = [0; 32];
-    os::fill(&mut raw[..]);
+    match os::try_fill(&mut raw[..]) {
+        ok() => {},
+        err(_) => {
+            /// SAFETY(ffi): `raw` is a 32-byte local array cleansed via `OPENSSL_cleanse` on error return.
+            unsafe {
+                sys::OPENSSL_cleanse((&raw mut raw[0]).cast<void>(), 32);
+            }
+            return err(
+                CryptoError::entropy { error: io_error::IoError { kind: .other, code: 0 } }
+            );
+        },
+    }
     let s = Secret::from_bytes(&raw);
     /// SAFETY(ffi): `raw` is a 32-byte local array cleansed via `OPENSSL_cleanse` after copying into `Secret`.
     unsafe {

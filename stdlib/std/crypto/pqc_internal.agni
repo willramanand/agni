@@ -2006,10 +2006,10 @@ pub(pkg) fn decrypt_pkcs8_der(
             &raw enc_der[env.ct_start],
             ct_len as c_int // ffi: bounded <= MAX_DER_BYTES.
         );
-        if (dec_ok == 1) {
+        if (dec_ok == 1 && out_len1 >= 0 && (out_len1 as usize) <= ct_len) {
             dec_ok = sys::EVP_DecryptFinal_ex(
                 ctx.ptr,
-                (&raw mut plain.as_mut_slice()[0]).add(out_len1 as usize), // ffi: checked >= 0 below.
+                (&raw mut plain.as_mut_slice()[0]).add(out_len1 as usize), // ffi: checked >= 0 and <= ct_len above.
                 &raw mut out_len2
             );
         }

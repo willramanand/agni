@@ -107,8 +107,9 @@ fn block_layout<T: Owned>(count: usize): Layout fails AllocError {
 
 /// A checked, copyable identifier for one item in a `Store<T>`.
 ///
-/// Validates store identity, slot index, and slot generation on every `Store` lookup. Safe code
-/// cannot forge a `Handle<T>` or dereference it directly without borrowing from its owning store.
+/// Every `Store` lookup performs memory-safe runtime validation of `(store_id, index, generation)`
+/// against live slots. A `Handle<T>` cannot be dereferenced directly without borrowing from its
+/// owning store.
 pub struct Handle<T: Owned>: ops::Eq, hash::Hash, Copy, Plain {
     raw_store_id: u64;
     raw_index: u32;

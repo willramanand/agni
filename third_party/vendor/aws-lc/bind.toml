@@ -385,6 +385,7 @@ functions = [
   "BIO_set_mem_eof_return",
   "X509_STORE_add_cert",
   "X509_STORE_set_flags",
+  "X509_STORE_get0_param",
   "X509_up_ref",
   "X509_VERIFY_PARAM_set1_host",
   "X509_VERIFY_PARAM_set1_ip_asc",

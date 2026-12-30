@@ -613,38 +613,56 @@ struct InsertOutcome<V> {
     old: V?;
 }
 
-/// Inserts or replaces `(key, value)`; sets `old` on replacement and leaves the tree
-/// untouched when `AllocError` is returned.
+struct InsertPlan {
+    cur: u8*;
+    idx: usize;
+    found: bool;
+    found_h: u16;
+    empty_root: bool;
+    splits: usize;
+    root_split: bool;
+    pool: u8*[32];
+}
+
+/// Preflights descent and all required node allocations before moving `key` or `value`.
+/// Leaves the tree untouched on `AllocError`.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-mut fn OrderedMap.try_insert_inner(key: K, value: V): InsertOutcome<V> fails AllocError {
+fn OrderedMap.try_prepare_insert(key: &K): InsertPlan fails AllocError {
+    var pool: u8*[32] = [null_ptr(); 32];
     if (self.root == null_ptr()) {
-        let leaf = try alloc_leaf<K, V>(&self.alloc);
-        let lp = leaf_of<K, V>(leaf, 0);
-        write_kv(lp, 0, move key, move value);
-        /// SAFETY(init): `lp` is a newly allocated leaf whose slot `0` was just initialized above.
-        unsafe {
-            (*lp).len = 1;
-        }
-        self.root = leaf;
-        self.height = 0;
-        self.count = 1;
-        return ok(InsertOutcome<V> { node: leaf, height: 0, idx: 0, old: null });
+        pool[0] = try alloc_leaf<K, V>(&self.alloc);
+        return ok(
+            InsertPlan {
+                cur: pool[0],
+                idx: 0,
+                found: false,
+                found_h: 0,
+                empty_root: true,
+                splits: 0,
+                root_split: false,
+                pool: pool,
+            }
+        );
     }
     var cur = self.root;
     var h = self.height;
     var idx: usize = 0;
     while (true) {
         let lp = leaf_of<K, V>(cur, h);
-        let res = search_node<K, V>(lp, &key);
+        let res = search_node<K, V>(lp, key);
         if (res.0) {
-            var replaced: V? = null;
-            /// SAFETY(raw-rw): `res.0` is true so `res.1 < (*lp).len` holds an initialized `V` replaced in place.
-            unsafe {
-                replaced = memory_core::replace(&mut *val_ptr(lp, res.1), move value);
-            }
             return ok(
-                InsertOutcome<V> { node: cur, height: h, idx: res.1, old: move replaced }
+                InsertPlan {
+                    cur: cur,
+                    idx: res.1,
+                    found: true,
+                    found_h: h,
+                    empty_root: false,
+                    splits: 0,
+                    root_split: false,
+                    pool: pool,
+                }
             );
         }
         idx = res.1;
@@ -674,13 +692,21 @@ mut fn OrderedMap.try_insert_inner(key: K, value: V): InsertOutcome<V> fails All
         walk_h += 1;
     }
     if (splits == 0) {
-        insert_nonfull(cur, 0, idx, move key, move value, null_ptr());
-        self.count += 1;
-        return ok(InsertOutcome<V> { node: cur, height: 0, idx: idx, old: null });
+        return ok(
+            InsertPlan {
+                cur: cur,
+                idx: idx,
+                found: false,
+                found_h: 0,
+                empty_root: false,
+                splits: 0,
+                root_split: false,
+                pool: pool,
+            }
+        );
     }
     let root_split = walk == null_ptr();
     let total_allocs = splits + if (root_split) { 1 } else { 0 };
-    var pool: u8*[32] = [null_ptr(); 32];
     var allocated: usize = 0;
     while (allocated < total_allocs) {
         let alloc_res = if (allocated == 0) {
@@ -704,9 +730,63 @@ mut fn OrderedMap.try_insert_inner(key: K, value: V): InsertOutcome<V> fails All
             },
         }
     }
-    var cur_node = cur;
+    return ok(
+        InsertPlan {
+            cur: cur,
+            idx: idx,
+            found: false,
+            found_h: 0,
+            empty_root: false,
+            splits: splits,
+            root_split: root_split,
+            pool: pool,
+        }
+    );
+}
+
+/// Executes a preflighted insertion plan infallibly.
+mut fn OrderedMap.apply_prepared_insert(
+    plan: InsertPlan,
+    key: K,
+    value: V
+): InsertOutcome<V> {
+    if (plan.empty_root) {
+        let leaf = plan.pool[0];
+        let lp = leaf_of<K, V>(leaf, 0);
+        write_kv(lp, 0, move key, move value);
+        /// SAFETY(init): `lp` is a newly allocated leaf whose slot `0` was just initialized above.
+        unsafe {
+            (*lp).len = 1;
+        }
+        self.root = leaf;
+        self.height = 0;
+        self.count = 1;
+        return InsertOutcome<V> { node: leaf, height: 0, idx: 0, old: null };
+    }
+    if (plan.found) {
+        let lp = leaf_of<K, V>(plan.cur, plan.found_h);
+        var replaced: V? = null;
+        /// SAFETY(raw-rw): `plan.found` is true so `plan.idx < (*lp).len` holds an initialized `V` replaced in place.
+        unsafe {
+            replaced = memory_core::replace(&mut *val_ptr(lp, plan.idx), move value);
+        }
+        return InsertOutcome<V> {
+            node: plan.cur,
+            height: plan.found_h,
+            idx: plan.idx,
+            old: move replaced,
+        };
+    }
+    if (plan.splits == 0) {
+        insert_nonfull(plan.cur, 0, plan.idx, move key, move value, null_ptr());
+        self.count += 1;
+        return InsertOutcome<V> { node: plan.cur, height: 0, idx: plan.idx, old: null };
+    }
+    let splits = plan.splits;
+    let root_split = plan.root_split;
+    var cur_node = plan.cur;
     var cur_h: u16 = 0;
-    var ins_idx = idx;
+    var ins_idx = plan.idx;
     var carry_k = move key;
     var carry_v = move value;
     var carry_child = null_ptr();
@@ -731,7 +811,7 @@ mut fn OrderedMap.try_insert_inner(key: K, value: V): InsertOutcome<V> fails All
             move carry_k,
             move carry_v,
             carry_child,
-            pool[step]
+            plan.pool[step]
         );
         if (!placed) {
             if (ins_idx < MIN_KEYS) {
@@ -740,7 +820,7 @@ mut fn OrderedMap.try_insert_inner(key: K, value: V): InsertOutcome<V> fails All
                 placed_idx = ins_idx;
                 placed = true;
             } else if (ins_idx > MIN_KEYS) {
-                placed_node = pool[step];
+                placed_node = plan.pool[step];
                 placed_h = cur_h;
                 placed_idx = ins_idx - (MIN_KEYS + 1);
                 placed = true;
@@ -755,7 +835,7 @@ mut fn OrderedMap.try_insert_inner(key: K, value: V): InsertOutcome<V> fails All
         step += 1;
     }
     if (root_split) {
-        let new_root = pool[splits];
+        let new_root = plan.pool[splits];
         let old_root = self.root;
         let old_h = self.height;
         let rlp = leaf_of<K, V>(new_root, old_h + 1);
@@ -785,9 +865,21 @@ mut fn OrderedMap.try_insert_inner(key: K, value: V): InsertOutcome<V> fails All
         }
     }
     self.count += 1;
-    return ok(
-        InsertOutcome<V> { node: placed_node, height: placed_h, idx: placed_idx, old: null }
-    );
+    return InsertOutcome<V> {
+        node: placed_node,
+        height: placed_h,
+        idx: placed_idx,
+        old: null,
+    };
+}
+
+/// Inserts or replaces `(key, value)`; sets `old` on replacement and leaves the tree
+/// untouched when `AllocError` is returned.
+/// @fails out_of_memory The allocator refused the capacity needed for growth.
+/// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
+mut fn OrderedMap.try_insert_inner(key: K, value: V): InsertOutcome<V> fails AllocError {
+    let plan = try self.try_prepare_insert(&key);
+    return ok(self.apply_prepared_insert(move plan, move key, move value));
 }
 
 /// Inserts `(key, value)` into the map; returns the previous value if `key` was present (the
@@ -1304,18 +1396,18 @@ mut fn OrderedMapEntry.try_fill(value: V) fails AllocError {
     if (self.occupied) {
         return ok();
     }
-    if let key = memory_core::replace(&mut self.wanted, null) {
-        let loc = match self.map.try_insert_inner(move key, move value) {
-            ok(p) => move p,
-            err(e) => {
-                // Re-insert failed before mutation; `key` / `value` are dropped cleanly.
-                return err(e);
-            },
-        };
-        self.node = loc.node;
-        self.height = loc.height;
-        self.idx = loc.idx;
-        self.occupied = true;
+    var plan_opt: InsertPlan? = null;
+    if let key = &self.wanted {
+        plan_opt = try self.map.try_prepare_insert(key);
+    }
+    if let plan = move plan_opt {
+        if let key = memory_core::replace(&mut self.wanted, null) {
+            let loc = self.map.apply_prepared_insert(move plan, move key, move value);
+            self.node = loc.node;
+            self.height = loc.height;
+            self.idx = loc.idx;
+            self.occupied = true;
+        }
     }
     return ok();
 }
@@ -1331,8 +1423,8 @@ pub mut fn OrderedMapEntry.or_insert(default: V): &mut V {
 }
 
 /// Inserts `default` if vacant, returning `AllocError` if allocation fails.
-/// On failure the map is unchanged, the entry stays vacant without retaining its key, and both
-/// supplied inputs are dropped.
+/// On failure the map is unchanged, the entry stays vacant while retaining its key, and `default`
+/// is dropped.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub mut fn OrderedMapEntry.try_or_insert(default: V): &mut V fails AllocError {

@@ -665,12 +665,37 @@ fn push_shorthand_ranges(dst: &mut ArrayList<CharRange>, kind: ClassTokenKind) {
     }
 }
 
-fn sort_and_merge_ranges(local: &mut ArrayList<CharRange>) {
-    let n = local.len();
-    if (n <= 1) {
-        return;
+fn char_range_lt(a: CharRange, b: CharRange): bool {
+    return a.lo < b.lo || (a.lo == b.lo && a.hi < b.hi);
+}
+
+fn sift_down_ranges(local: &mut ArrayList<CharRange>, root: usize, end: usize) {
+    var i = root;
+    while (true) {
+        let left = i * 2 + 1;
+        if (left >= end) {
+            break;
+        }
+        var largest = i;
+        if (char_range_lt(local[largest], local[left])) {
+            largest = left;
+        }
+        let right = left + 1;
+        if (right < end && char_range_lt(local[largest], local[right])) {
+            largest = right;
+        }
+        if (largest == i) {
+            break;
+        }
+        let tmp = local[i];
+        local[i] = local[largest];
+        local[largest] = tmp;
+        i = largest;
     }
-    // Insertion sort: character classes typically hold a small number of ranges.
+}
+
+fn insertion_sort_ranges(local: &mut ArrayList<CharRange>) {
+    let n = local.len();
     var i: usize = 1;
     while (i < n) {
         let key = local[i];
@@ -685,6 +710,35 @@ fn sort_and_merge_ranges(local: &mut ArrayList<CharRange>) {
         }
         local[j] = key;
         i += 1;
+    }
+}
+
+fn heapsort_ranges(local: &mut ArrayList<CharRange>) {
+    let n = local.len();
+    var start = n / 2;
+    while (start > 0) {
+        start -= 1;
+        sift_down_ranges(local, start, n);
+    }
+    var end = n;
+    while (end > 1) {
+        end -= 1;
+        let tmp = local[0];
+        local[0] = local[end];
+        local[end] = tmp;
+        sift_down_ranges(local, 0, end);
+    }
+}
+
+fn sort_and_merge_ranges(local: &mut ArrayList<CharRange>) {
+    let n = local.len();
+    if (n <= 1) {
+        return;
+    }
+    if (n <= 32) {
+        insertion_sort_ranges(local);
+    } else {
+        heapsort_ranges(local);
     }
     var write: usize = 0;
     var read: usize = 1;
@@ -1672,20 +1726,96 @@ fn add_nfa_thread(
     }
 }
 
-fn Regex.find_nfa(text: StringView, start_at: usize, stop_on_first: bool): Match? {
+struct NfaScratch {
+    visited_buf: ArrayList<usize>;
+    curr: ArrayList<NfaThread>;
+    next: ArrayList<NfaThread>;
+    work: ArrayList<usize>;
+    gen: usize;
+    steps: usize;
+    max_steps: usize;
+}
+
+fn NfaScratch::new(n_insts: usize): Self {
+    var visited_buf = ArrayList<usize>::new();
+    visited_buf.resize_zeroed(n_insts);
+    return NfaScratch {
+        visited_buf: move visited_buf,
+        curr: ArrayList<NfaThread>::new(),
+        next: ArrayList<NfaThread>::new(),
+        work: ArrayList<usize>::new(),
+        gen: 0,
+        steps: 0,
+        max_steps: 0,
+    };
+}
+
+fn NfaScratch::new_bounded(n_insts: usize, max_steps: usize): Self {
+    var s = NfaScratch::new(n_insts);
+    s.max_steps = max_steps;
+    return s;
+}
+
+mut fn NfaScratch.next_gen(): usize {
+    let max_u = ~(0 as usize);
+    if (self.gen >= max_u - 1) {
+        let v = self.visited_buf.as_mut_slice();
+        var i: usize = 0;
+        while (i < v.len()) {
+            v[i] = 0;
+            i += 1;
+        }
+        self.gen = 1;
+        return 1;
+    }
+    self.gen += 1;
+    return self.gen;
+}
+
+mut fn NfaScratch.next_gen_bounded(
+    steps: &mut usize,
+    max_steps: usize
+): usize fails RegexError {
+    let max_u = ~(0 as usize);
+    if (self.gen >= max_u - 1) {
+        let v = self.visited_buf.as_mut_slice();
+        let vlen = v.len();
+        if (*steps > max_steps || vlen > max_steps - *steps) {
+            return err(RegexError::limit_exceeded);
+        }
+        *steps += vlen;
+        var i: usize = 0;
+        while (i < vlen) {
+            v[i] = 0;
+            i += 1;
+        }
+        self.gen = 1;
+        return ok(1);
+    }
+    self.gen += 1;
+    return ok(self.gen);
+}
+
+mut fn NfaScratch.reset_for_match() {
+    self.curr.clear();
+    self.next.clear();
+    self.work.clear();
+}
+
+fn Regex.find_nfa_with_scratch(
+    text: StringView,
+    start_at: usize,
+    stop_on_first: bool,
+    scratch: &mut NfaScratch
+): Match? {
     if (!text.is_char_boundary(start_at)) {
         return null;
     }
     let bytes = text.bytes();
     let insts = self.insts.as_slice();
     let ranges = self.ranges.as_slice();
-    var visited_buf = ArrayList<usize>::new();
-    visited_buf.resize_zeroed(insts.len());
-    let visited = visited_buf.as_mut_slice();
-    var curr = ArrayList<NfaThread>::new();
-    var next = ArrayList<NfaThread>::new();
-    var work = ArrayList<usize>::new();
-    var gen: usize = 1;
+    scratch.reset_for_match();
+    var gen = scratch.next_gen();
     var pos = start_at;
     var found = false;
     var best_start: usize = 0;
@@ -1695,21 +1825,21 @@ fn Regex.find_nfa(text: StringView, start_at: usize, stop_on_first: bool): Match
         if (!found) {
             add_nfa_thread(
                 insts,
-                &mut curr,
-                visited,
+                &mut scratch.curr,
+                scratch.visited_buf.as_mut_slice(),
                 gen,
-                &mut work,
+                &mut scratch.work,
                 0,
                 pos,
                 bytes,
                 pos
             );
         }
-        if (curr.is_empty()) {
+        if (scratch.curr.is_empty()) {
             if (found || pos >= bytes.len()) {
                 break;
             }
-            gen += 1;
+            gen = scratch.next_gen();
             pos = next_char_boundary(bytes, pos);
             continue;
         }
@@ -1722,10 +1852,10 @@ fn Regex.find_nfa(text: StringView, start_at: usize, stop_on_first: bool): Match
             step = s;
         }
         let next_pos = pos + step;
-        let next_gen = gen + 1;
+        let next_gen = scratch.next_gen();
         var i: usize = 0;
-        while (i < curr.len()) {
-            let t = curr[i];
+        while (i < scratch.curr.len()) {
+            let t = scratch.curr[i];
             let inst = insts[t.pc];
             match inst.kind {
                 .match_end => {
@@ -1738,10 +1868,10 @@ fn Regex.find_nfa(text: StringView, start_at: usize, stop_on_first: bool): Match
                     if (has_char && inst_matches_char(ranges, inst, ch)) {
                         add_nfa_thread(
                             insts,
-                            &mut next,
-                            visited,
+                            &mut scratch.next,
+                            scratch.visited_buf.as_mut_slice(),
                             next_gen,
-                            &mut work,
+                            &mut scratch.work,
                             inst.out1,
                             t.start,
                             bytes,
@@ -1758,8 +1888,8 @@ fn Regex.find_nfa(text: StringView, start_at: usize, stop_on_first: bool): Match
         if (!has_char) {
             break;
         }
-        curr.clear();
-        memory_core::swap(&mut curr, &mut next);
+        scratch.curr.clear();
+        memory_core::swap(&mut scratch.curr, &mut scratch.next);
         gen = next_gen;
         pos = next_pos;
     }
@@ -1767,6 +1897,11 @@ fn Regex.find_nfa(text: StringView, start_at: usize, stop_on_first: bool): Match
         return Match { start: best_start, end: best_end };
     }
     return null;
+}
+
+fn Regex.find_nfa(text: StringView, start_at: usize, stop_on_first: bool): Match? {
+    var scratch = NfaScratch::new(self.insts.len());
+    return self.find_nfa_with_scratch(text, start_at, stop_on_first, &mut scratch);
 }
 
 fn add_nfa_thread_bounded(
@@ -1833,56 +1968,55 @@ fn add_nfa_thread_bounded(
     return ok();
 }
 
-fn Regex.find_nfa_bounded(
+fn Regex.find_nfa_with_scratch_bounded(
     text: StringView,
     start_at: usize,
     stop_on_first: bool,
-    steps: &mut usize,
-    max_steps: usize
+    scratch: &mut NfaScratch
 ): Match? fails RegexError {
+    let max_steps = scratch.max_steps;
+    if (scratch.steps >= max_steps) {
+        return err(RegexError::limit_exceeded);
+    }
+    scratch.steps += 1;
     if (!text.is_char_boundary(start_at)) {
         return ok(null);
     }
     let bytes = text.bytes();
     let insts = self.insts.as_slice();
     let ranges = self.ranges.as_slice();
-    var visited_buf = ArrayList<usize>::new();
-    visited_buf.resize_zeroed(insts.len());
-    let visited = visited_buf.as_mut_slice();
-    var curr = ArrayList<NfaThread>::new();
-    var next = ArrayList<NfaThread>::new();
-    var work = ArrayList<usize>::new();
-    var gen: usize = 1;
+    scratch.reset_for_match();
+    var gen = try scratch.next_gen_bounded(&mut scratch.steps, max_steps);
     var pos = start_at;
     var found = false;
     var best_start: usize = 0;
     var best_end: usize = 0;
 
     while (true) {
-        if (*steps >= max_steps) {
+        if (scratch.steps >= max_steps) {
             return err(RegexError::limit_exceeded);
         }
-        *steps += 1;
+        scratch.steps += 1;
         if (!found) {
             try add_nfa_thread_bounded(
                 insts,
-                &mut curr,
-                visited,
+                &mut scratch.curr,
+                scratch.visited_buf.as_mut_slice(),
                 gen,
-                &mut work,
+                &mut scratch.work,
                 0,
                 pos,
                 bytes,
                 pos,
-                steps,
+                &mut scratch.steps,
                 max_steps
             );
         }
-        if (curr.is_empty()) {
+        if (scratch.curr.is_empty()) {
             if (found || pos >= bytes.len()) {
                 break;
             }
-            gen += 1;
+            gen = try scratch.next_gen_bounded(&mut scratch.steps, max_steps);
             pos = next_char_boundary(bytes, pos);
             continue;
         }
@@ -1895,14 +2029,14 @@ fn Regex.find_nfa_bounded(
             step = s;
         }
         let next_pos = pos + step;
-        let next_gen = gen + 1;
+        let next_gen = try scratch.next_gen_bounded(&mut scratch.steps, max_steps);
         var i: usize = 0;
-        while (i < curr.len()) {
-            if (*steps >= max_steps) {
+        while (i < scratch.curr.len()) {
+            if (scratch.steps >= max_steps) {
                 return err(RegexError::limit_exceeded);
             }
-            *steps += 1;
-            let t = curr[i];
+            scratch.steps += 1;
+            let t = scratch.curr[i];
             let inst = insts[t.pc];
             match inst.kind {
                 .match_end => {
@@ -1915,15 +2049,15 @@ fn Regex.find_nfa_bounded(
                     if (has_char && inst_matches_char(ranges, inst, ch)) {
                         try add_nfa_thread_bounded(
                             insts,
-                            &mut next,
-                            visited,
+                            &mut scratch.next,
+                            scratch.visited_buf.as_mut_slice(),
                             next_gen,
-                            &mut work,
+                            &mut scratch.work,
                             inst.out1,
                             t.start,
                             bytes,
                             next_pos,
-                            steps,
+                            &mut scratch.steps,
                             max_steps
                         );
                     }
@@ -1937,8 +2071,8 @@ fn Regex.find_nfa_bounded(
         if (!has_char) {
             break;
         }
-        curr.clear();
-        memory_core::swap(&mut curr, &mut next);
+        scratch.curr.clear();
+        memory_core::swap(&mut scratch.curr, &mut scratch.next);
         gen = next_gen;
         pos = next_pos;
     }
@@ -1946,6 +2080,20 @@ fn Regex.find_nfa_bounded(
         return ok(Match { start: best_start, end: best_end });
     }
     return ok(null);
+}
+
+fn Regex.find_nfa_bounded(
+    text: StringView,
+    start_at: usize,
+    stop_on_first: bool,
+    steps: &mut usize,
+    max_steps: usize
+): Match? fails RegexError {
+    var scratch = NfaScratch::new_bounded(self.insts.len(), max_steps);
+    scratch.steps = *steps;
+    let res = self.find_nfa_with_scratch_bounded(text, start_at, stop_on_first, &mut scratch);
+    *steps = scratch.steps;
+    return res;
 }
 
 // ---- PikeVM Runner for Capture Groups ----
@@ -2180,10 +2328,11 @@ pub fn Regex.find_all<ref T: Text>(text: T): ArrayList<Match> {
 
 fn Regex.find_all_view(text: StringView): ArrayList<Match> {
     var out = ArrayList<Match>::new();
+    var scratch = NfaScratch::new(self.insts.len());
     let bytes = text.bytes();
     var pos: usize = 0;
     while (true) {
-        if let m = self.find_nfa(text, pos, false) {
+        if let m = self.find_nfa_with_scratch(text, pos, false, &mut scratch) {
             let m_end = m.end;
             let is_empty = m.start == m.end;
             out.push(m);
@@ -2234,10 +2383,11 @@ fn Regex.replace_all_view(text: StringView, rep: StringView): String {
     let bytes = text.bytes();
     let len = bytes.len();
     var out = String::with_capacity(len);
+    var scratch = NfaScratch::new(self.insts.len());
     var last: usize = 0;
     var pos: usize = 0;
     while (true) {
-        if let m = self.find_nfa(text, pos, false) {
+        if let m = self.find_nfa_with_scratch(text, pos, false, &mut scratch) {
             if (m.start > last) {
                 out.push_str(text.slice(last, m.start));
             }
@@ -2314,17 +2464,11 @@ pub fn Regex.try_find_all<ref T: Text>(text: T): ArrayList<Match> fails RegexErr
 
 fn Regex.try_find_all_view(text: StringView): ArrayList<Match> fails RegexError {
     var out = ArrayList<Match>::new();
+    var scratch = NfaScratch::new_bounded(self.insts.len(), self.max_match_steps);
     let bytes = text.bytes();
-    var steps: usize = 0;
     var pos: usize = 0;
     while (true) {
-        if let m = try self.find_nfa_bounded(
-            text,
-            pos,
-            false,
-            &mut steps,
-            self.max_match_steps
-        ) {
+        if let m = try self.find_nfa_with_scratch_bounded(text, pos, false, &mut scratch) {
             let m_end = m.end;
             let is_empty = m.start == m.end;
             out.push(m);
@@ -2372,17 +2516,11 @@ fn Regex.try_replace_all_view(text: StringView, rep: StringView): String fails R
         init_cap = self.max_replace_bytes;
     }
     var out = String::with_capacity(init_cap);
-    var steps: usize = 0;
+    var scratch = NfaScratch::new_bounded(self.insts.len(), self.max_match_steps);
     var last: usize = 0;
     var pos: usize = 0;
     while (true) {
-        if let m = try self.find_nfa_bounded(
-            text,
-            pos,
-            false,
-            &mut steps,
-            self.max_match_steps
-        ) {
+        if let m = try self.find_nfa_with_scratch_bounded(text, pos, false, &mut scratch) {
             if (m.start > last) {
                 try append_bounded(
                     &mut out,
@@ -2419,10 +2557,11 @@ fn Regex.split_view(text: StringView): ArrayList<String> {
     let bytes = text.bytes();
     let len = bytes.len();
     var out = ArrayList<String>::new();
+    var scratch = NfaScratch::new(self.insts.len());
     var last: usize = 0;
     var pos: usize = 0;
     while (true) {
-        if let m = self.find_nfa(text, pos, false) {
+        if let m = self.find_nfa_with_scratch(text, pos, false, &mut scratch) {
             out.push(String::from(text.slice(last, m.start)));
             last = m.end;
             if (m.start == m.end) {

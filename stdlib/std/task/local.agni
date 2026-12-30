@@ -15,10 +15,12 @@ module std::task::local;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::collection::deque::Deque;
+import std::hint;
 import std::memory::alloc_ref::AllocRef;
 import std::memory::core::InteriorMut;
 import std::memory::core as memory_core;
 import std::sync::arc::AtomicShared;
+import std::task::waker;
 import std::task;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
@@ -35,65 +37,58 @@ pub struct Task<O: task::Operation> {
     task_scope: task::Scope;
 }
 
-// Where a spawned task sits: its executor core's address (0 when not spawned) and entry index.
+// Where a spawned task sits: its executor core's address (0 when not spawned), slot index,
+// and immutable 64-bit generation for that spawn.
 struct Link {
     owner: usize;
     index: usize;
+    gen: u64;
 }
 
-// Entry states packed with 16-bit generation in `state: Atomic<u32>`: (gen << 8) | tag.
+// Entry states stored separately from the immutable-per-spawn 64-bit generation.
 const STATE_EMPTY: u32 = 0;
 const STATE_IDLE: u32 = 1;
 const STATE_QUEUED: u32 = 2;
 const STATE_RUNNING: u32 = 3;
 const STATE_RUNNING_WOKEN: u32 = 4;
-const STATE_TAG_MASK: u32 = 255;
+const STATE_RETIRED: u32 = 5;
 
-const ADDRESS_BITS: usize = 48;
-const ADDRESS_MASK: usize = 281474976710655;
-const GENERATION_MASK: u32 = 65535;
+const GEN_INITIAL: u64 = 1;
+const GEN_MAX: u64 = 18446744073709551615;
 const UNLOCKED: u32 = 0;
 const LOCKED: u32 = 1;
 
-// One executor slot: the task address (0 when free), its poll thunk and link/scope addresses,
-// pointer back to `ExecCore` and its own index for O(1) waker push, and atomic generation/state.
-struct Entry {
-    task: usize;
-    link: usize;
-    scope: usize;
-    poll: fn(usize, &mut task::Cx): bool;
-    cancel_hook: task::CancelHook?;
-    exec: usize;
-    idx: usize;
-    enqueued: bool;
+// Remote wake metadata shared with foreign threads holding `Waker`s.
+// Holds zero task pointers, cancel hooks, or executor-thread-only state.
+struct WakeSlot {
+    gen: Atomic<u64>;
     state: Atomic<u32>;
 }
 
-struct ExecQueue {
-    entries: ArrayList<Entry>;
+struct WakeQueue {
+    slots: ArrayList<WakeSlot>;
     ready: Deque<usize>;
-    free: ArrayList<usize>;
-    live: usize;
+    enqueued: ArrayList<bool>;
 }
 
-struct ExecCore {
+struct WakeCore {
     alive: Atomic<bool>;
     q_lock: Atomic<u32>;
-    inner: InteriorMut<ExecQueue>;
+    inner: InteriorMut<WakeQueue>;
 }
 
-/// SAFETY(sync): `alive` and `q_lock` are atomics; `q_lock` serializes access to `inner` and each task `poll` executes on the single executor thread.
-ExecCore impl unsafe Share;
+/// SAFETY(sync): `alive` and `q_lock` are atomics; `q_lock` serializes `WakeQueue` (pure atomics, flags, and indices — no task pointers or hooks).
+WakeCore impl unsafe Share;
 
-ref struct ExecLockGuard: not Transfer {
-    core: &ExecCore;
+ref struct WakeLockGuard: not Transfer {
+    core: &WakeCore;
 }
 
-drop fn ExecLockGuard(self: &mut ExecLockGuard) {
+drop fn WakeLockGuard(self: &mut WakeLockGuard) {
     self.core.q_lock.store_explicit(UNLOCKED, .release);
 }
 
-fn ExecCore.acquire_lock(): ExecLockGuard {
+fn WakeCore.acquire_lock(): WakeLockGuard {
     while (true) {
         match self.q_lock.compare_exchange_weak_explicit(
             UNLOCKED,
@@ -102,10 +97,66 @@ fn ExecCore.acquire_lock(): ExecLockGuard {
             .relaxed
         ) {
             ok(_) => {
+                return WakeLockGuard { core: self };
+            },
+            // Yield CPU pipeline briefly while spinning on contention.
+            err(_) => {
+                hint::spin_loop();
+            },
+        }
+    }
+}
+
+// Executor-only slot state: task address (0 when free), poll thunk, link/scope addresses,
+// and active cancel hook. Never touched by remote `Waker`s.
+struct TaskEntry {
+    task: usize;
+    link: usize;
+    scope: usize;
+    poll: fn(usize, &mut task::Cx): bool;
+    cancel_hook: task::CancelHook?;
+    retired: bool;
+}
+
+struct ExecTable {
+    entries: ArrayList<TaskEntry>;
+    free: ArrayList<usize>;
+    live: usize;
+}
+
+struct ExecCore {
+    alive: Atomic<bool>;
+    wake: AtomicShared<WakeCore>;
+    t_lock: Atomic<u32>;
+    table: InteriorMut<ExecTable>;
+}
+
+/// SAFETY(sync): `alive` and `t_lock` are atomics; lock order is always `t_lock` then `wake.q_lock`, and each task `poll` executes on the single executor thread.
+ExecCore impl unsafe Share;
+
+ref struct ExecLockGuard: not Transfer {
+    core: &ExecCore;
+}
+
+drop fn ExecLockGuard(self: &mut ExecLockGuard) {
+    self.core.t_lock.store_explicit(UNLOCKED, .release);
+}
+
+fn ExecCore.acquire_lock(): ExecLockGuard {
+    while (true) {
+        match self.t_lock.compare_exchange_weak_explicit(
+            UNLOCKED,
+            LOCKED,
+            .acquire,
+            .relaxed
+        ) {
+            ok(_) => {
                 return ExecLockGuard { core: self };
             },
-            // Ignore a failed weak exchange and retry before accessing the executor.
-            err(_) => {},
+            // Yield CPU pipeline briefly while spinning on contention.
+            err(_) => {
+                hint::spin_loop();
+            },
         }
     }
 }
@@ -130,7 +181,31 @@ fn core_from_raw(data: usize): AtomicShared<ExecCore> {
     }
 }
 
-fn unlink_spawn_token(owner: usize, index: usize, expected_gen: u32) {
+fn wake_core_into_raw(c: AtomicShared<WakeCore>): usize {
+    var slot = memory_core::Uninit<AtomicShared<WakeCore>>::new();
+    /// SAFETY(pun): Packs single strong `AtomicShared<WakeCore>` reference into raw `usize` word.
+    unsafe {
+        slot.write(move c);
+        return (&raw slot).cast<usize>().read();
+    }
+}
+
+fn clone_wake_core(owner: usize): usize {
+    /// SAFETY(handle): `owner` holds a live retained `AtomicShared<WakeCore>` word cloned via `AtomicShared.clone`.
+    unsafe {
+        let ptr = (&raw owner).cast<AtomicShared<WakeCore>>();
+        return wake_core_into_raw((*ptr).clone());
+    }
+}
+
+fn release_wake_core(owner: usize) {
+    /// SAFETY(handle): Consumes and drops the single `AtomicShared<WakeCore>` strong ref created by `wake_core_into_raw`.
+    unsafe {
+        let _owned = (&raw owner).cast<AtomicShared<WakeCore>>().read();
+    }
+}
+
+fn unlink_spawn_token(owner: usize, index: usize, expected_gen: u64) {
     let core_ref = core_from_raw(owner);
     let core = core_ref.get();
     if (!core.alive.load_explicit(.acquire)) {
@@ -149,33 +224,59 @@ mut fn LocalSpawner.link(
     if (!core.alive.load_explicit(.acquire)) {
         return null;
     }
+    let wake = core.wake.get();
+    if (!wake.alive.load_explicit(.acquire)) {
+        return null;
+    }
     var claimed_idx: usize = 0;
-    var claimed_gen: u32 = 0;
+    var claimed_gen: u64 = 0;
     var ok_claim = false;
     {
-        let _guard = core.acquire_lock();
-        /// SAFETY(sync): `core.q_lock` is held by `_guard` for exclusive access to `core.inner`.
+        let _tguard = core.acquire_lock();
+        let _wguard = wake.acquire_lock();
+        /// SAFETY(sync): Both `core.t_lock` and `wake.q_lock` are held for exclusive slot claiming.
         unsafe {
-            var anchor: u8 = 0;
-            let view = SliceMut::from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
-            let q = &mut view[0];
-            if let free_idx = q.free.pop() {
-                let entry = &mut q.entries[free_idx];
-                let gen = (entry.state.load_explicit(.relaxed) >> 8) & GENERATION_MASK;
+            var tanchor: u8 = 0;
+            let tview = SliceMut::from_raw_parts_mut(
+                &mut tanchor,
+                core.table.get_ptr(),
+                1
+            );
+            let tbl = &mut tview[0];
+            var wanchor: u8 = 0;
+            let wview = SliceMut::from_raw_parts_mut(
+                &mut wanchor,
+                wake.inner.get_ptr(),
+                1
+            );
+            let wq = &mut wview[0];
+            while let free_idx = tbl.free.pop() {
+                let entry = &mut tbl.entries[free_idx];
+                let ws = &wq.slots[free_idx];
+                let gen = ws.gen.load_explicit(.relaxed);
+                if (
+                    entry.retired || gen == GEN_MAX ||
+                        ws.state.load_explicit(.relaxed) == STATE_RETIRED
+                ) {
+                    entry.retired = true;
+                    ws.state.store_explicit(STATE_RETIRED, .release);
+                    continue;
+                }
                 entry.task = task_addr;
                 entry.link = 0;
                 entry.scope = scope_addr;
                 entry.poll = poll;
                 entry.cancel_hook = null;
-                entry.state.store_explicit((gen << 8) | STATE_QUEUED, .release);
-                if (!entry.enqueued) {
-                    entry.enqueued = true;
-                    q.ready.push_back(free_idx);
+                ws.state.store_explicit(STATE_QUEUED, .release);
+                if (!wq.enqueued[free_idx]) {
+                    wq.enqueued[free_idx] = true;
+                    wq.ready.push_back(free_idx);
                 }
-                q.live += 1;
+                tbl.live += 1;
                 claimed_idx = free_idx;
                 claimed_gen = gen;
                 ok_claim = true;
+                break;
             }
         }
     }
@@ -183,7 +284,7 @@ mut fn LocalSpawner.link(
         return null;
     }
     let owner_word = core_into_raw(self.core.clone());
-    /// SAFETY(handle): `unlink_spawn_token` balances `core_into_raw` once and checks `claimed_gen` under `q_lock`.
+    /// SAFETY(handle): `unlink_spawn_token` balances `core_into_raw` once and checks full 64-bit `claimed_gen` under `t_lock`/`q_lock`.
     unsafe {
         return task::SpawnToken::from_raw(
             owner_word,
@@ -207,7 +308,7 @@ pub fn Task::new(op: O): Self {
     return Task {
         op: move op,
         output: null,
-        link: Link { owner: 0, index: 0 },
+        link: Link { owner: 0, index: 0, gen: 0 },
         task_scope: task::Scope::none()
     };
 }
@@ -217,7 +318,7 @@ pub fn Task::with_scope(op: O, scope: task::Scope): Self {
     return Task {
         op: move op,
         output: null,
-        link: Link { owner: 0, index: 0 },
+        link: Link { owner: 0, index: 0, gen: 0 },
         task_scope: move scope
     };
 }
@@ -255,7 +356,7 @@ drop fn Task(self: &mut Self) {
         unsafe {
             let core = memory_core::with_exposed_provenance<ExecCore>(self.link.owner);
             if ((*core).alive.load_explicit(.acquire)) {
-                release_entry_any(&*core, self.link.index);
+                release_entry_with_gen(&*core, self.link.index, self.link.gen, true);
             }
         }
     }
@@ -269,25 +370,33 @@ pub fn LocalExecutor::new(capacity: usize): Self {
 /// An executor with room for `capacity` tasks, its tables from `allocator` (allocated here,
 /// once; nothing else allocates).
 pub fn LocalExecutor::using(capacity: usize, allocator: AllocRef): Self {
-    var entries = ArrayList<Entry>::using(allocator.clone());
+    var entries = ArrayList<TaskEntry>::using(allocator.clone());
     entries.reserve(capacity);
+    var slots = ArrayList<WakeSlot>::using(allocator.clone());
+    slots.reserve(capacity);
+    var enqueued = ArrayList<bool>::using(allocator.clone());
+    enqueued.reserve(capacity);
     var free = ArrayList<usize>::using(allocator.clone());
     free.reserve(capacity);
     var i: usize = 0;
     while (i < capacity) {
         entries.push_within_capacity(
-            Entry {
+            TaskEntry {
                 task: 0,
                 link: 0,
                 scope: 0,
                 poll: poll_none,
                 cancel_hook: null,
-                exec: 0,
-                idx: i,
-                enqueued: false,
+                retired: false,
+            }
+        );
+        slots.push_within_capacity(
+            WakeSlot {
+                gen: Atomic::new(GEN_INITIAL),
                 state: Atomic::new(STATE_EMPTY),
             }
         );
+        enqueued.push_within_capacity(false);
         i += 1;
     }
     var j = capacity;
@@ -296,36 +405,25 @@ pub fn LocalExecutor::using(capacity: usize, allocator: AllocRef): Self {
         free.push_within_capacity(j);
     }
     let ready = Deque<usize>::with_capacity_in(capacity, move allocator);
-    let core = AtomicShared::new(
-        ExecCore {
+    let wake = AtomicShared::new(
+        WakeCore {
             alive: Atomic::new(true),
             q_lock: Atomic::new(UNLOCKED),
             inner: InteriorMut::new(
-                ExecQueue {
-                    entries: move entries,
-                    ready: move ready,
-                    free: move free,
-                    live: 0,
-                }
+                WakeQueue { slots: move slots, ready: move ready, enqueued: move enqueued, }
             ),
         }
     );
-    let core_addr = (&raw *core.get()).expose_provenance();
-    /// SAFETY(sync): Exclusive initialization of `exec` back-pointer on pinned `ExecCore` before returning `LocalExecutor`.
-    unsafe {
-        var anchor: u8 = 0;
-        let view = SliceMut::from_raw_parts_mut(
-            &mut anchor,
-            core.get().inner.get_ptr(),
-            1
-        );
-        let q = &mut view[0];
-        var k: usize = 0;
-        while (k < capacity) {
-            q.entries[k].exec = core_addr;
-            k += 1;
+    let core = AtomicShared::new(
+        ExecCore {
+            alive: Atomic::new(true),
+            wake: move wake,
+            t_lock: Atomic::new(UNLOCKED),
+            table: InteriorMut::new(
+                ExecTable { entries: move entries, free: move free, live: 0, }
+            ),
         }
-    }
+    );
     return LocalExecutor { core: move core, cap: capacity };
 }
 
@@ -338,10 +436,10 @@ pub fn LocalExecutor.capacity(): usize {
 pub fn LocalExecutor.len(): usize {
     let core = self.core.get();
     let _guard = core.acquire_lock();
-    /// SAFETY(sync): `core.q_lock` is held by `_guard` while reading `q.live`.
+    /// SAFETY(sync): `core.t_lock` is held by `_guard` while reading `tbl.live`.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut::from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, core.table.get_ptr(), 1);
         return view[0].live;
     }
 }
@@ -352,32 +450,46 @@ mut fn LocalExecutor.link_slot_raw<O: task::Operation>(
     link_ptr: Link*,
     scope_addr: usize
 ): bool {
-    /// SAFETY(confined): `slot_addr`/`link_ptr`/`scope_addr` point to a live pinned `Task<O>` slot for the lifetime of this link; `core.q_lock` serializes slot claiming.
+    /// SAFETY(confined): `slot_addr`/`link_ptr`/`scope_addr` point to a live pinned `Task<O>` slot for the lifetime of this link; `t_lock` then `wake.q_lock` serialize slot claiming.
     unsafe {
         if ((*link_ptr).owner != 0) {
             return false;
         }
         let core = self.core.get();
+        let wake = core.wake.get();
         let core_addr = (&raw *core).expose_provenance();
-        let _guard = core.acquire_lock();
-        var anchor: u8 = 0;
-        let view = SliceMut::from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
-        let q = &mut view[0];
-        if let free_idx = q.free.pop() {
-            let entry = &mut q.entries[free_idx];
-            let gen = (entry.state.load_explicit(.relaxed) >> 8) & GENERATION_MASK;
+        let _tguard = core.acquire_lock();
+        let _wguard = wake.acquire_lock();
+        var tanchor: u8 = 0;
+        let tview = SliceMut::from_raw_parts_mut(&mut tanchor, core.table.get_ptr(), 1);
+        let tbl = &mut tview[0];
+        var wanchor: u8 = 0;
+        let wview = SliceMut::from_raw_parts_mut(&mut wanchor, wake.inner.get_ptr(), 1);
+        let wq = &mut wview[0];
+        while let free_idx = tbl.free.pop() {
+            let entry = &mut tbl.entries[free_idx];
+            let ws = &wq.slots[free_idx];
+            let gen = ws.gen.load_explicit(.relaxed);
+            if (
+                entry.retired || gen == GEN_MAX ||
+                    ws.state.load_explicit(.relaxed) == STATE_RETIRED
+            ) {
+                entry.retired = true;
+                ws.state.store_explicit(STATE_RETIRED, .release);
+                continue;
+            }
             entry.task = slot_addr;
             entry.link = (&raw mut (*link_ptr)).expose_provenance();
             entry.scope = scope_addr;
             entry.poll = poll_task<O>;
             entry.cancel_hook = null;
-            entry.state.store_explicit((gen << 8) | STATE_QUEUED, .release);
-            if (!entry.enqueued) {
-                entry.enqueued = true;
-                q.ready.push_back(free_idx);
+            ws.state.store_explicit(STATE_QUEUED, .release);
+            if (!wq.enqueued[free_idx]) {
+                wq.enqueued[free_idx] = true;
+                wq.ready.push_back(free_idx);
             }
-            *link_ptr = Link { owner: core_addr, index: free_idx };
-            q.live += 1;
+            *link_ptr = Link { owner: core_addr, index: free_idx, gen: gen };
+            tbl.live += 1;
             return true;
         }
         return false;
@@ -480,6 +592,7 @@ mut fn LocalExecutor.poll_run(
         return 0;
     }
     let core = self.core.get();
+    let wake = core.wake.get();
     var spawner = LocalSpawner { core: self.core.clone() };
     var total_polls: usize = 0;
     while (true) {
@@ -495,16 +608,16 @@ mut fn LocalExecutor.poll_run(
         }
         var wave: usize = 0;
         {
-            let _guard = core.acquire_lock();
-            /// SAFETY(sync): `core.q_lock` is held by `_guard` to snapshot ready-queue length.
+            let _wguard = wake.acquire_lock();
+            /// SAFETY(sync): `wake.q_lock` is held by `_wguard` to snapshot ready-queue length.
             unsafe {
-                var anchor: u8 = 0;
-                let view = SliceMut::from_raw_parts_mut(
-                    &mut anchor,
-                    core.inner.get_ptr(),
+                var wanchor: u8 = 0;
+                let wview = SliceMut::from_raw_parts_mut(
+                    &mut wanchor,
+                    wake.inner.get_ptr(),
                     1
                 );
-                wave = view[0].ready.len();
+                wave = wview[0].ready.len();
             }
         }
         if (wave == 0) {
@@ -531,35 +644,41 @@ mut fn LocalExecutor.poll_run(
             var task_address: usize = 0;
             var scope_address: usize = 0;
             var poll = poll_none;
-            var data: usize = 0;
             var need_hook = false;
-            var claimed_gen: u32 = 0;
+            var claimed_gen: u64 = 0;
             {
-                let _guard = core.acquire_lock();
-                /// SAFETY(sync): `core.q_lock` is held by `_guard` to pop one ready slot and check it out as `STATE_RUNNING`.
+                let _tguard = core.acquire_lock();
+                let _wguard = wake.acquire_lock();
+                /// SAFETY(sync): Both `core.t_lock` and `wake.q_lock` are held to pop one ready slot and check it out as `STATE_RUNNING`.
                 unsafe {
-                    var anchor: u8 = 0;
-                    let view = SliceMut::from_raw_parts_mut(
-                        &mut anchor,
-                        core.inner.get_ptr(),
+                    var tanchor: u8 = 0;
+                    let tview = SliceMut::from_raw_parts_mut(
+                        &mut tanchor,
+                        core.table.get_ptr(),
                         1
                     );
-                    let q = &mut view[0];
-                    if let popped = q.ready.pop_front() {
+                    let tbl = &mut tview[0];
+                    var wanchor: u8 = 0;
+                    let wview = SliceMut::from_raw_parts_mut(
+                        &mut wanchor,
+                        wake.inner.get_ptr(),
+                        1
+                    );
+                    let wq = &mut wview[0];
+                    if let popped = wq.ready.pop_front() {
                         idx = popped;
-                        let entry = &mut q.entries[idx];
-                        entry.enqueued = false;
-                        let st_word = entry.state.load_explicit(.acquire);
-                        if ((st_word & STATE_TAG_MASK) == STATE_QUEUED && entry.task != 0) {
-                            let generation = (st_word >> 8) & GENERATION_MASK;
-                            let running_word = (generation << 8) | STATE_RUNNING;
-                            entry.state.store_explicit(running_word, .release);
-                            data = (&raw *entry).expose_provenance() | ((generation as usize) << ADDRESS_BITS);
+                        wq.enqueued[idx] = false;
+                        let ws = &wq.slots[idx];
+                        let entry = &mut tbl.entries[idx];
+                        if (
+                            ws.state.load_explicit(.acquire) == STATE_QUEUED && entry.task != 0
+                        ) {
+                            ws.state.store_explicit(STATE_RUNNING, .release);
+                            claimed_gen = ws.gen.load_explicit(.acquire);
                             task_address = entry.task;
                             scope_address = entry.scope;
                             poll = entry.poll;
                             need_hook = entry.cancel_hook == null;
-                            claimed_gen = generation;
                         }
                     } else {
                         exhausted = true;
@@ -572,11 +691,17 @@ mut fn LocalExecutor.poll_run(
             if (task_address != 0) {
                 var done = false;
                 var hook_to_store: task::CancelHook? = null;
-                /// SAFETY(confined): Executor owns live unmoved slot (`spawn_slot` / `Spawner.link`) and polls it via thread-safe `Waker`.
+                /// SAFETY(confined): Executor owns live unmoved slot (`spawn_slot` / `Spawner.link`) and polls it via retained `WakeCore` `Waker`.
                 unsafe {
-                    let waker = task::Waker::from_raw(
-                        data,
-                        task::WakerVtable { wake: wake, clone: same, release: nothing }
+                    let waker = waker::Waker::from_local(
+                        wake_core_into_raw(core.wake.clone()),
+                        idx,
+                        claimed_gen,
+                        waker::LocalWakerVtable {
+                            wake: wake_local,
+                            clone: clone_wake_core,
+                            release: release_wake_core,
+                        }
                     );
                     var task_scope = task::Scope::none();
                     if (scope_address != 0) {
@@ -634,75 +759,64 @@ mut fn LocalExecutor.poll_run(
                     release_entry_with_gen(core, idx, claimed_gen, true);
                 } else {
                     if let h = move hook_to_store {
-                        let _hguard = core.acquire_lock();
-                        /// SAFETY(sync): `core.q_lock` is held by `_hguard` while attaching `CancelHook` on live slot.
-                        unsafe {
-                            var anchor_h: u8 = 0;
-                            let view_h = SliceMut::from_raw_parts_mut(
-                                &mut anchor_h,
-                                core.inner.get_ptr(),
-                                1
-                            );
-                            let entry_h = &mut view_h[0].entries[idx];
-                            if (((entry_h.state.load_explicit(.acquire) >> 8) & GENERATION_MASK) == claimed_gen) {
-                                entry_h.cancel_hook = move h;
+                        var dropped_hook: task::CancelHook? = null;
+                        {
+                            let _tguard = core.acquire_lock();
+                            let _wguard = wake.acquire_lock();
+                            /// SAFETY(sync): Both locks are held while checking `gen` and attaching `CancelHook` on live slot.
+                            unsafe {
+                                var wanchor_h: u8 = 0;
+                                let wview_h = SliceMut::from_raw_parts_mut(
+                                    &mut wanchor_h,
+                                    wake.inner.get_ptr(),
+                                    1
+                                );
+                                var tanchor_h: u8 = 0;
+                                let tview_h = SliceMut::from_raw_parts_mut(
+                                    &mut tanchor_h,
+                                    core.table.get_ptr(),
+                                    1
+                                );
+                                let ws_h = &wview_h[0].slots[idx];
+                                let entry_h = &mut tview_h[0].entries[idx];
+                                if (
+                                    ws_h.gen.load_explicit(.acquire) == claimed_gen &&
+                                        entry_h.task != 0
+                                ) {
+                                    dropped_hook = memory_core::replace(
+                                        &mut entry_h.cancel_hook,
+                                        move h
+                                    );
+                                } else {
+                                    dropped_hook = move h;
+                                }
                             }
                         }
+                        discard move dropped_hook;
                     }
-                    let running_word = (claimed_gen << 8) | STATE_RUNNING;
-                    let idle_word = (claimed_gen << 8) | STATE_IDLE;
-                    // Transition RUNNING -> IDLE atomically; if woken concurrently during poll, re-enqueue cleanly.
-                    var need_requeue = false;
-                    /// SAFETY(sync): Atomic CAS updates live `Entry.state` checked out at `claimed_gen`.
-                    unsafe {
-                        var anchor_st: u8 = 0;
-                        let view_st = SliceMut::from_raw_parts_mut(
-                            &mut anchor_st,
-                            core.inner.get_ptr(),
-                            1
-                        );
-                        let st_ref = &view_st[0].entries[idx].state;
-                        match st_ref.compare_exchange_explicit(
-                            running_word,
-                            idle_word,
-                            .acq_rel,
-                            .acquire
-                        ) {
-                            ok(_) => {},
-                            err(actual) => {
-                                if (
-                                    ((actual >> 8) & GENERATION_MASK) == claimed_gen &&
-                                        (actual & STATE_TAG_MASK) == STATE_RUNNING_WOKEN
-                                ) {
-                                    need_requeue = true;
-                                }
-                            },
-                        }
-                    }
-                    if (need_requeue) {
-                        let _qguard = core.acquire_lock();
-                        /// SAFETY(sync): `core.q_lock` is held by `_qguard` to push re-woken `idx` into `ready`.
+                    // Transition RUNNING -> IDLE under `wake.q_lock`; if woken concurrently during poll, re-enqueue cleanly.
+                    {
+                        let _wguard = wake.acquire_lock();
+                        /// SAFETY(sync): `wake.q_lock` serializes state transition and re-enqueue for `idx`.
                         unsafe {
-                            var anchor_rq: u8 = 0;
-                            let view_rq = SliceMut::from_raw_parts_mut(
-                                &mut anchor_rq,
-                                core.inner.get_ptr(),
+                            var wanchor_rq: u8 = 0;
+                            let wview_rq = SliceMut::from_raw_parts_mut(
+                                &mut wanchor_rq,
+                                wake.inner.get_ptr(),
                                 1
                             );
-                            let q_rq = &mut view_rq[0];
-                            let entry_rq = &mut q_rq.entries[idx];
-                            let cur = entry_rq.state.load_explicit(.acquire);
-                            if (
-                                ((cur >> 8) & GENERATION_MASK) == claimed_gen &&
-                                    (cur & STATE_TAG_MASK) == STATE_RUNNING_WOKEN
-                            ) {
-                                entry_rq.state.store_explicit(
-                                    (claimed_gen << 8) | STATE_QUEUED,
-                                    .release
-                                );
-                                if (!entry_rq.enqueued) {
-                                    entry_rq.enqueued = true;
-                                    q_rq.ready.push_back(idx);
+                            let wq_rq = &mut wview_rq[0];
+                            let ws_rq = &wq_rq.slots[idx];
+                            if (ws_rq.gen.load_explicit(.acquire) == claimed_gen) {
+                                let cur = ws_rq.state.load_explicit(.acquire);
+                                if (cur == STATE_RUNNING) {
+                                    ws_rq.state.store_explicit(STATE_IDLE, .release);
+                                } else if (cur == STATE_RUNNING_WOKEN) {
+                                    ws_rq.state.store_explicit(STATE_QUEUED, .release);
+                                    if (!wq_rq.enqueued[idx]) {
+                                        wq_rq.enqueued[idx] = true;
+                                        wq_rq.ready.push_back(idx);
+                                    }
                                 }
                             }
                         }
@@ -730,76 +844,128 @@ pub mut fn LocalExecutor.run() {
 
 drop fn LocalExecutor(self: &mut LocalExecutor) {
     let core = self.core.get();
+    let wake = core.wake.get();
+    wake.alive.store_explicit(false, .release);
     core.alive.store_explicit(false, .release);
-    let _guard = core.acquire_lock();
-    /// SAFETY(raw-rw): Live unmoved `Task` slot `entry.link` gets `owner = 0` detached during executor drop.
-    unsafe {
-        var anchor: u8 = 0;
-        let view = SliceMut::from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
-        let q = &mut view[0];
-        var i: usize = 0;
-        while (i < q.entries.len()) {
-            let entry = &mut q.entries[i];
-            if (entry.task != 0) {
-                if (entry.link != 0) {
-                    let link = memory_core::with_exposed_provenance<Link>(entry.link);
-                    (*link).owner = 0;
+    var dropped_hooks = ArrayList<task::CancelHook>::new();
+    {
+        let _tguard = core.acquire_lock();
+        let _wguard = wake.acquire_lock();
+        /// SAFETY(raw-rw): Live unmoved `Task` slot `entry.link` gets detached during executor drop; hooks move out and drop outside locks.
+        unsafe {
+            var tanchor: u8 = 0;
+            let tview = SliceMut::from_raw_parts_mut(
+                &mut tanchor,
+                core.table.get_ptr(),
+                1
+            );
+            let tbl = &mut tview[0];
+            var wanchor: u8 = 0;
+            let wview = SliceMut::from_raw_parts_mut(
+                &mut wanchor,
+                wake.inner.get_ptr(),
+                1
+            );
+            let wq = &mut wview[0];
+            var i: usize = 0;
+            while (i < tbl.entries.len()) {
+                let entry = &mut tbl.entries[i];
+                let ws = &wq.slots[i];
+                if let h = memory_core::replace(&mut entry.cancel_hook, null) {
+                    dropped_hooks.push(move h);
                 }
-                entry.task = 0;
-                entry.link = 0;
-                entry.scope = 0;
-                entry.poll = poll_none;
-                entry.cancel_hook = null;
-                let next_gen = ((entry.state.load_explicit(.relaxed) >> 8) +% 1) & GENERATION_MASK;
-                entry.state.store_explicit((next_gen << 8) | STATE_EMPTY, .release);
+                if (entry.task != 0) {
+                    if (entry.link != 0) {
+                        let link = memory_core::with_exposed_provenance<Link>(entry.link);
+                        (*link).owner = 0;
+                        (*link).index = 0;
+                        (*link).gen = 0;
+                    }
+                    entry.task = 0;
+                    entry.link = 0;
+                    entry.scope = 0;
+                    entry.poll = poll_none;
+                    let cur_gen = ws.gen.load_explicit(.relaxed);
+                    if (cur_gen == GEN_MAX) {
+                        entry.retired = true;
+                        ws.state.store_explicit(STATE_RETIRED, .release);
+                    } else {
+                        ws.gen.store_explicit(cur_gen + 1, .release);
+                        ws.state.store_explicit(STATE_EMPTY, .release);
+                    }
+                }
+                wq.enqueued[i] = false;
+                i += 1;
             }
-            i += 1;
-        }
-        q.live = 0;
-        q.ready.clear();
-        q.free.clear();
-    }
-}
-
-fn release_entry_with_gen(core: &ExecCore, i: usize, expected_gen: u32, check_gen: bool) {
-    let _guard = core.acquire_lock();
-    /// SAFETY(raw-rw): `core.q_lock` serializes slot release, generation increment, and `Task.link` detach.
-    unsafe {
-        var anchor: u8 = 0;
-        let view = SliceMut::from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
-        let q = &mut view[0];
-        if (i >= q.entries.len()) {
-            return;
-        }
-        let entry = &mut q.entries[i];
-        let st_word = entry.state.load_explicit(.acquire);
-        let cur_gen = (st_word >> 8) & GENERATION_MASK;
-        if ((st_word & STATE_TAG_MASK) == STATE_EMPTY || entry.task == 0) {
-            return;
-        }
-        if (check_gen && cur_gen != (expected_gen & GENERATION_MASK)) {
-            return;
-        }
-        if (entry.link != 0) {
-            let link = memory_core::with_exposed_provenance<Link>(entry.link);
-            (*link).owner = 0;
-        }
-        entry.task = 0;
-        entry.link = 0;
-        entry.scope = 0;
-        entry.poll = poll_none;
-        entry.cancel_hook = null;
-        let next_gen = (cur_gen +% 1) & GENERATION_MASK;
-        entry.state.store_explicit((next_gen << 8) | STATE_EMPTY, .release);
-        q.free.push(i);
-        if (q.live > 0) {
-            q.live -= 1;
+            tbl.live = 0;
+            tbl.free.clear();
+            wq.ready.clear();
         }
     }
+    // Drop cancel hooks strictly outside both `t_lock` and `wake.q_lock` to avoid lock inversions / cycles.
+    discard move dropped_hooks;
 }
 
-fn release_entry_any(core: &ExecCore, i: usize) {
-    release_entry_with_gen(core, i, 0, false);
+fn release_entry_with_gen(core: &ExecCore, i: usize, expected_gen: u64, check_gen: bool) {
+    let wake = core.wake.get();
+    var dropped_hook: task::CancelHook? = null;
+    {
+        let _tguard = core.acquire_lock();
+        let _wguard = wake.acquire_lock();
+        /// SAFETY(raw-rw): Both `t_lock` and `wake.q_lock` serialize slot release, generation increment/retirement, and `Task.link` detach.
+        unsafe {
+            var tanchor: u8 = 0;
+            let tview = SliceMut::from_raw_parts_mut(
+                &mut tanchor,
+                core.table.get_ptr(),
+                1
+            );
+            let tbl = &mut tview[0];
+            if (i >= tbl.entries.len()) {
+                return;
+            }
+            var wanchor: u8 = 0;
+            let wview = SliceMut::from_raw_parts_mut(
+                &mut wanchor,
+                wake.inner.get_ptr(),
+                1
+            );
+            let wq = &mut wview[0];
+            let entry = &mut tbl.entries[i];
+            let ws = &wq.slots[i];
+            let st = ws.state.load_explicit(.acquire);
+            let cur_gen = ws.gen.load_explicit(.acquire);
+            if (st == STATE_EMPTY || st == STATE_RETIRED || entry.task == 0) {
+                return;
+            }
+            if (check_gen && cur_gen != expected_gen) {
+                return;
+            }
+            if (entry.link != 0) {
+                let link = memory_core::with_exposed_provenance<Link>(entry.link);
+                (*link).owner = 0;
+                (*link).index = 0;
+                (*link).gen = 0;
+            }
+            dropped_hook = memory_core::replace(&mut entry.cancel_hook, null);
+            entry.task = 0;
+            entry.link = 0;
+            entry.scope = 0;
+            entry.poll = poll_none;
+            if (cur_gen == GEN_MAX) {
+                entry.retired = true;
+                ws.state.store_explicit(STATE_RETIRED, .release);
+            } else {
+                ws.gen.store_explicit(cur_gen + 1, .release);
+                ws.state.store_explicit(STATE_EMPTY, .release);
+                tbl.free.push(i);
+            }
+            if (tbl.live > 0) {
+                tbl.live -= 1;
+            }
+        }
+    }
+    discard move dropped_hook;
 }
 
 // The poll thunk for `Task<O>`: true once the operation finished (its output stored).
@@ -823,81 +989,49 @@ fn poll_none(_address: usize, _cx: &mut task::Cx): bool {
     return true;
 }
 
-// Schedules the entry `data` names onto the O(ready) queue, or records re-wake if currently polling.
-fn wake(data: usize) {
-    /// SAFETY(sync): Executor entry remains allocated across valid `Waker` lifetime and coordinates via atomic CAS + `q_lock`.
+// Schedules `(owner, slot, expected_gen)` onto the O(ready) queue or records re-wake if currently polling.
+// Touches only `WakeCore` (never task pointers, hooks, or `ExecCore`).
+fn wake_local(owner: usize, slot: usize, expected_gen: u64) {
+    /// SAFETY(handle): `owner` holds a live retained `AtomicShared<WakeCore>` reference valid for the duration of this `Waker`.
     unsafe {
-        let entry = memory_core::with_exposed_provenance<Entry>(data & ADDRESS_MASK);
-        let expected_gen = ((data >> ADDRESS_BITS) as u32) & GENERATION_MASK;
-        while (true) {
-            let cur = (*entry).state.load_explicit(.acquire);
-            let cur_gen = (cur >> 8) & GENERATION_MASK;
-            let tag = cur & STATE_TAG_MASK;
-            if (cur_gen != expected_gen || tag == STATE_EMPTY) {
-                return;
-            }
-            if (tag == STATE_QUEUED || tag == STATE_RUNNING_WOKEN) {
-                return;
-            }
-            if (tag == STATE_RUNNING) {
-                let want = (cur_gen << 8) | STATE_RUNNING_WOKEN;
-                match (*entry).state.compare_exchange_weak_explicit(
-                    cur,
-                    want,
-                    .acq_rel,
-                    .acquire
-                ) {
-                    ok(_) => {
-                        return;
-                    },
-                    // Ignore a stale state and recheck the generation before marking the task woken.
-                    err(_) => {},
-                }
-            } else {
-                // `tag == STATE_IDLE`: claim transition to QUEUED then push index under `exec.q_lock`.
-                let want = (cur_gen << 8) | STATE_QUEUED;
-                match (*entry).state.compare_exchange_weak_explicit(
-                    cur,
-                    want,
-                    .acq_rel,
-                    .acquire
-                ) {
-                    ok(_) => {
-                        let exec_ptr = (*entry).exec;
-                        if (exec_ptr != 0) {
-                            let exec = memory_core::with_exposed_provenance<ExecCore>(exec_ptr);
-                            if ((*exec).alive.load_explicit(.acquire)) {
-                                let _qguard = (*exec).acquire_lock();
-                                let cur_locked = (*entry).state.load_explicit(.acquire);
-                                if (
-                                    ((cur_locked >> 8) & GENERATION_MASK) == expected_gen &&
-                                        (cur_locked & STATE_TAG_MASK) == STATE_QUEUED
-                                ) {
-                                    if (!(*entry).enqueued) {
-                                        var anchor: u8 = 0;
-                                        let view = SliceMut::from_raw_parts_mut(
-                                            &mut anchor,
-                                            (*exec).inner.get_ptr(),
-                                            1
-                                        );
-                                        (*entry).enqueued = true;
-                                        view[0].ready.push_back((*entry).idx);
-                                    }
-                                }
-                            }
-                        }
-                        return;
-                    },
-                    // Ignore a failed claim. Only the task that transitions to queued can enqueue.
-                    err(_) => {},
-                }
-            }
+        let core_ptr = (&raw owner).cast<AtomicShared<WakeCore>>();
+        let wake_core = (*core_ptr).get();
+        if (!wake_core.alive.load_explicit(.acquire)) {
+            return;
+        }
+        let _guard = wake_core.acquire_lock();
+        if (!wake_core.alive.load_explicit(.acquire)) {
+            return;
+        }
+        var anchor: u8 = 0;
+        let view = SliceMut::from_raw_parts_mut(
+            &mut anchor,
+            wake_core.inner.get_ptr(),
+            1
+        );
+        let wq = &mut view[0];
+        if (slot >= wq.slots.len()) {
+            return;
+        }
+        let ws = &wq.slots[slot];
+        if (ws.gen.load_explicit(.acquire) != expected_gen) {
+            return;
+        }
+        let tag = ws.state.load_explicit(.acquire);
+        if (
+            tag == STATE_EMPTY || tag == STATE_RETIRED || tag == STATE_QUEUED ||
+                tag == STATE_RUNNING_WOKEN
+        ) {
+            return;
+        }
+        if (tag == STATE_RUNNING) {
+            ws.state.store_explicit(STATE_RUNNING_WOKEN, .release);
+            return;
+        }
+        ws.state.store_explicit(STATE_QUEUED, .release);
+        if (!wq.enqueued[slot]) {
+            wq.enqueued[slot] = true;
+            wq.ready.push_back(slot);
         }
     }
 }
-
-fn same(data: usize): usize {
-    return data;
-}
-
-fn nothing(_data: usize) {}

@@ -26,7 +26,7 @@ import std::memory::core as memory;
 struct Block<T> {
     strong: Cell<usize>;
     weak: Cell<usize>;
-    value: T;
+    value: memory::Uninit<T>;
 }
 
 /// Pointer spellings for `transmute` type arguments (see `release`).
@@ -79,8 +79,13 @@ pub fn Shared::new(value: T): Self {
             found ?? memory::without_provenance<u8>(0)
         );
         block.write(
-            Block<T> { strong: Cell::new(1), weak: Cell::new(1), value: move value }
+            Block<T> {
+                strong: Cell::new(1),
+                weak: Cell::new(1),
+                value: memory::Uninit<T>::new(),
+            }
         );
+        (*block).value.write(move value);
         return Shared<T> { block: block };
     }
 }
@@ -97,7 +102,11 @@ fn Shared.inner(): &Block<T> {
 
 /// A shared borrow of the value (no count change).
 pub fn Shared.get(): &T {
-    return &self.inner().value;
+    /// SAFETY(raw-rw): `strong >= 1` guarantees `self.block.value` is initialized for the returned `&T` loan tied to `self`.
+    unsafe {
+        let view = Slice::from_raw_parts(self, self.inner().value.as_ptr(), 1);
+        return &view[0];
+    }
 }
 
 /// Another strong reference to the same value (strong + 1).
@@ -131,27 +140,38 @@ pub fn Shared.ptr_eq(other: &Shared<T>): bool {
 /// weak share (freeing the block when no `Weak` is left).
 drop fn Shared(self: &mut Self) {
     let block = self.block;
-    let n = self.inner().strong.get();
-    self.inner().strong.set(n - 1);
-    if (n == 1) {
-        /// SAFETY(alloc): Strong count reached 0; drops `(*block).value` in place while retaining `Block<T>` header until `weak == 0`.
+    var last_strong = false;
+    /// SAFETY(raw-rw): `self` owns one strong ref (`strong >= 1`), keeping `Block<T>` header live.
+    unsafe {
+        let strong_ptr = &raw (*block).strong;
+        let n = (&*strong_ptr).get();
+        (&*strong_ptr).set(n - 1);
+        last_strong = n == 1;
+    }
+    if (last_strong) {
+        /// SAFETY(alloc): Strong count reached 0; drops `value` once while retaining `Block<T>` header with `Uninit<T>` until `weak == 0`.
         unsafe {
-            // Read the value out so it drops at the end of this block; the block itself stays
-            // until weak reaches 0 (a `Weak.upgrade` now sees strong 0).
-            let value = (&raw mut (*block).value).read();
+            let value = (*block).value.assume_init();
+            discard move value;
         }
-        let w = self.inner().weak.get();
-        self.inner().weak.set(w - 1);
-        if (w == 1) {
+        var last_weak = false;
+        /// SAFETY(raw-rw): Strong side's weak share keeps `Block<T>` header live until decremented.
+        unsafe {
+            let weak_ptr = &raw (*block).weak;
+            let w = (&*weak_ptr).get();
+            (&*weak_ptr).set(w - 1);
+            last_weak = w == 1;
+        }
+        if (last_weak) {
             release(block);
         }
     }
 }
 
 /// The block (anchored view, as `Shared.inner`). Sound while `self` lives: a weak reference
-/// keeps the block; its `value` may be gone, so only the counts are read through it.
+/// keeps the block; its `Uninit<T>` payload may be dropped, so only the counts are read through it.
 fn Weak.inner(): &Block<T> {
-    /// SAFETY(raw-rw): `weak >= 1` keeps `Block<T>` header live while only counts are inspected.
+    /// SAFETY(raw-rw): `weak >= 1` keeps `Block<T>` header live; `value` is `Uninit<T>` so only counts are inspected.
     unsafe {
         let view = Slice::from_raw_parts(self, self.block.cast_const(), 1);
         return &view[0];

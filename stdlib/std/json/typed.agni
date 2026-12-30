@@ -179,6 +179,7 @@ pub interface Decode {
         };
         var slot = memory::Uninit<Self>::new();
         var failed: Error? = null;
+        var key_buf = ArrayList<u8>::new();
 
         while (true) {
             var tok = Token::end;
@@ -200,7 +201,7 @@ pub interface Decode {
             }
             var target_idx: i64 = -1;
             {
-                var key_buf = ArrayList<u8>::new();
+                key_buf.clear();
                 match decode_str_view(r.str(), &mut key_buf, &*r) {
                     ok(key_sv) => {
                         const for <F: Decode>(f in meta::fields<Self>()) {

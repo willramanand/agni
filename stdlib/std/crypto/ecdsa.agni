@@ -6,6 +6,7 @@ module std::crypto::ecdsa;
 
 import std::collection::array_list::ArrayList;
 import std::crypto::error::CryptoError;
+import std::crypto::pqc_internal as pqc;
 import std::crypto::sha2;
 import std::encoding::pem;
 import std::fmt;
@@ -586,7 +587,18 @@ fn ec_from_pkcs8_pem(
     curve_nid: c_int,
     pem_bytes: Slice<u8>
 ): sys::EVP_PKEY* fails CryptoError {
-    let der = try decode_single_pem(pem_bytes, PEM_LABEL_PRIVATE);
+    if (pem_bytes.len() == 0 || pem_bytes.len() > MAX_PEM_BYTES) {
+        return err(CryptoError::params_out_of_range);
+    }
+    let der = match pqc::decode_single_pem_bytes(pem_bytes, PEM_LABEL_PRIVATE) {
+        ok(d) => move d,
+        err(e) => {
+            return match e {
+                .invalid_length => err(CryptoError::params_out_of_range),
+                _ => err(e),
+            };
+        },
+    };
     return ec_from_pkcs8_der(curve_nid, der.expose());
 }
 

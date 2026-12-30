@@ -5055,6 +5055,193 @@ own root.
     return [("Embed", Embed)]
 
 
+def _section_stdlib_audit_remediation():
+    import subprocess
+
+    class StdlibAuditRemediation(unittest.TestCase):
+        def check_reject(self, name: str, code: str, expected_code: str) -> None:
+            agni = get_compiler()
+            with tempfile.TemporaryDirectory() as tmp:
+                src = Path(tmp) / f"{name}.agni"
+                src.write_text(code, encoding="utf-8")
+                res = subprocess.run(
+                    [str(agni), "check", "--no-daemon", str(src)],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(expected_code, res.stdout + res.stderr)
+
+        def build_and_run(self, name: str, code: str) -> int:
+            agni = get_compiler()
+            with tempfile.TemporaryDirectory() as tmp:
+                src = Path(tmp) / f"{name}.agni"
+                out = Path(tmp) / (f"{name}.exe" if os.name == "nt" else name)
+                src.write_text(code, encoding="utf-8")
+                b = subprocess.run(
+                    [str(agni), "build", "--no-daemon", str(src), "-o", str(out)],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+                self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+                r = subprocess.run([str(out)], capture_output=True, text=True, timeout=30)
+                return r.returncode
+
+        def test_01_capability_and_ownership_rejections(self) -> None:
+            # C9: ReadRef is !Copy (duplicating a shared ReadRef must fail move/use-after-move).
+            self.check_reject(
+                "read_ref_not_copy",
+                """module main;
+import std::io::stream;
+import std::io::stream::SliceReader;
+import std::io::stream::ReadRef;
+
+fn main(): i32 {
+    var data: u8[2] = [1, 2];
+    var r = SliceReader::new(data[0..2]);
+    let rr = ReadRef<SliceReader>::new(&mut r);
+    let a = rr;
+    let b = rr;
+    discard a;
+    discard b;
+    return 0;
+}
+""",
+                "E0",
+            )
+            # H3: ErasedOp is !Transfer (awaiting erased::boxed in a non-@task::local async fn must fail).
+            self.check_reject(
+                "erased_op_not_transfer",
+                """module main;
+import std::task;
+import std::task::erased;
+
+async fn leaf(): i32 { return 7; }
+async fn non_local(): i32 {
+    return await erased::boxed(leaf());
+}
+fn main(): i32 {
+    return task::block_on(non_local());
+}
+""",
+                "E0",
+            )
+
+            # C8: Arena.create requires T: NoDrop (cannot allocate owning String into bump arena).
+            self.check_reject(
+                "arena_create_nodrop",
+                """module main;
+import std::memory::alloc_ref::AllocRef;
+import std::memory::arena::Arena;
+import std::string::String;
+
+fn main(): i32 {
+    let arena = Arena::new(AllocRef::heap());
+    let s = arena.create<String>(String::from("leak"));
+    discard s;
+    return 0;
+}
+""",
+                "E0",
+            )
+
+        def test_02_runtime_remediation_invariants(self) -> None:
+            code = r'''module main;
+
+import std::archive::path as apath;
+import std::collection::fixed_bit_set::FixedBitSet;
+import std::collection::hash_map::Map;
+import std::memory::alloc_ref::AllocRef;
+import std::memory::arena::Arena;
+import std::result;
+import std::sql::value as sqlv;
+import std::string::String;
+import std::sync::mpsc;
+
+fn main(): i32 {
+    // C8: Arena create/reset for NoDrop allocations.
+    var arena = Arena::new(AllocRef::heap());
+    {
+        let p = arena.create<u64>(42);
+        if (*p != 42) { return 12; }
+    }
+    arena.reset();
+
+    // H7/W27: FixedBitSet tail-bit masking on fill/count_ones/last_zero.
+    var bs = FixedBitSet<10>::new();
+    bs.fill();
+    discard bs.remove(0);
+    discard bs.remove(9);
+    if (bs.count_ones() != 8) { return 20; }
+    if (bs.contains(0) || bs.contains(9) || !bs.contains(1)) { return 21; }
+
+    // H10/W47: Map insert/get/remove/rehash with randomized SipHash.
+    var map = Map<i32, i32>::new();
+    var i: i32 = 0;
+    while (i < 64) {
+        discard map.insert(i, i * 3);
+        i += 1;
+    }
+    if (map.len() != 64) { return 30; }
+    let probe: i32 = 12;
+    if let v = map.get(&probe) {
+        if (*v != 36) { return 31; }
+    } else {
+        return 32;
+    }
+    var smap = Map<String, i32>::new();
+    discard smap.insert(String::from("alpha"), 11);
+    discard smap.insert(String::from("beta"), 22);
+    let sk = String::from("beta");
+    if let sv = smap.get(&sk) {
+        if (*sv != 22) { return 33; }
+    } else {
+        return 34;
+    }
+
+    // C5: bounded mpsc channel respects capacity.
+    let ch = mpsc::channel<i32>(2);
+    let tx = move ch.sender;
+    var rx = move ch.receiver;
+    if (tx.try_send(10).is_err()) { return 40; }
+    if (tx.try_send(20).is_err()) { return 41; }
+    if (tx.try_send(30).is_ok()) { return 42; }
+    match rx.try_recv() {
+        ok(v) => { if (v != 10) { return 43; } },
+        err(_) => { return 44; },
+    }
+
+    // C7: archive path validation rejects traversal, absolute, drive, and NUL.
+    if (apath::validate_archive_path("a/b/c.txt", 256).is_err()) { return 50; }
+    if (apath::validate_archive_path("../evil.txt", 256).is_ok()) { return 51; }
+    if (apath::validate_archive_path("/etc/passwd", 256).is_ok()) { return 52; }
+    if (apath::validate_archive_path("C:/Windows/win.ini", 256).is_ok()) { return 53; }
+    if (apath::validate_archive_path("a/C:evil.txt", 256).is_ok()) { return 54; }
+
+    // W93/W94: SQL bind_named skips string literals/comments and rejects unterminated quotes.
+    let id_val: i64 = 7;
+    let np = match sqlv::NamedParam::of("id", &id_val) { ok(p) => move p, err(_) => { return 59; } };
+    var params: sqlv::NamedParam[1] = [move np];
+    let st = match sqlv::bind_named("SELECT '@id' /* @id */ FROM t WHERE id = @id", params[0..1]) {
+        ok(s) => move s,
+        err(_) => { return 60; },
+    };
+    if (st.params.len() != 1) { return 61; }
+    if (st.sql.view() != "SELECT '@id' /* @id */ FROM t WHERE id = ?") { return 62; }
+    if (sqlv::bind_named("SELECT 'unterminated @id", params[0..1]).is_ok()) { return 63; }
+
+    return 0;
+}
+'''
+            self.assertEqual(self.build_and_run("audit_remed", code), 0)
+
+    return [("StdlibAuditRemediation", StdlibAuditRemediation)]
+
+
 for _factory in (
     _section_import_hygiene,
     _section_export_index,
@@ -5066,6 +5253,7 @@ for _factory in (
     _section_std_core_apis,
     _section_data_formats,
     _section_build_embed,
+    _section_stdlib_audit_remediation,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

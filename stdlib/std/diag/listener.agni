@@ -68,6 +68,7 @@ struct RegistryInner<L> {
     slots: ArrayList<Slot<L>>;
     free: ArrayList<u32>;
     active_count: u32;
+    unregister_waiters: u32;
 }
 
 struct Registry<L: Share + Transfer> {
@@ -87,6 +88,7 @@ fn new_registry<L: Share + Transfer>(): Registry<L> {
                 slots: ArrayList<Slot<L>>::new(),
                 free: ArrayList<u32>::new(),
                 active_count: 0,
+                unregister_waiters: 0,
             }
         ),
         cv: Condvar::new(),
@@ -185,8 +187,12 @@ fn registry_unregister<L: Share + Transfer>(
         inner.active_count -= 1;
         on_count(inner.active_count);
         let me = thread::current_id().as_u64();
-        while (has_other_active(&guard.get().slots[idx].active_tids, me, gen)) {
-            reg.cv.wait(&mut guard);
+        if (has_other_active(&guard.get().slots[idx].active_tids, me, gen)) {
+            guard.get_mut().unregister_waiters += 1;
+            while (has_other_active(&guard.get().slots[idx].active_tids, me, gen)) {
+                reg.cv.wait(&mut guard);
+            }
+            guard.get_mut().unregister_waiters -= 1;
         }
         maybe_recycle_slot(guard.get_mut(), idx);
     }
@@ -270,7 +276,9 @@ fn registry_dispatch<
                 k += 1;
             }
         }
-        reg.cv.notify_all();
+        if (inner.unregister_waiters > 0) {
+            reg.cv.notify_all();
+        }
     }
     // Release snapshotted AtomicShared handles outside `mu`.
     first = null;

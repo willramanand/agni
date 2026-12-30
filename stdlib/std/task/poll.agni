@@ -318,8 +318,9 @@ pub struct Poller {
     afd: usize;
     // Windows: registrations by slot (null = free).
     regs: ArrayList<(own SockReg)?>;
-    // Linux: per slot the fd (0 = free), interest and token.
+    // Linux: per slot the fd, occupancy flag, interest and token.
     fds: ArrayList<usize>;
+    occupied: ArrayList<bool>;
     interests: ArrayList<u32>;
     tokens: ArrayList<u64>;
     free: ArrayList<usize>;
@@ -398,6 +399,7 @@ pub fn Poller::new(): Poller fails io_error::IoError {
                 afd: afd,
                 regs: ArrayList<(own SockReg)?>::new(),
                 fds: ArrayList<usize>::new(),
+                occupied: ArrayList<bool>::new(),
                 interests: ArrayList<u32>::new(),
                 tokens: ArrayList<u64>::new(),
                 free: ArrayList<usize>::new(),
@@ -434,6 +436,7 @@ pub fn Poller::new(): Poller fails io_error::IoError {
                 afd: ep,
                 regs: ArrayList<(own SockReg)?>::new(),
                 fds: ArrayList<usize>::new(),
+                occupied: ArrayList<bool>::new(),
                 interests: ArrayList<u32>::new(),
                 tokens: ArrayList<u64>::new(),
                 free: ArrayList<usize>::new(),
@@ -533,11 +536,13 @@ pub mut fn Poller.register(
         if let s = self.free.pop() {
             slot = s;
             self.fds[slot] = sock;
+            self.occupied[slot] = true;
             self.interests[slot] = interest;
             self.tokens[slot] = token;
         } else {
             slot = self.fds.len();
             self.fds.push(sock);
+            self.occupied.push(true);
             self.interests.push(interest);
             self.tokens.push(token);
         }
@@ -546,7 +551,9 @@ pub mut fn Poller.register(
             match sys::epoll_ctl_events(self.afd, 1, sock, interest, slot as u64) {
                 ok() => {},
                 err(code) => {
+                    self.occupied[slot] = false;
                     self.fds[slot] = 0;
+                    self.interests[slot] = 0;
                     self.free.push(slot);
                     return err(io_error::IoError::from_os(code));
                 },
@@ -585,8 +592,8 @@ pub mut fn Poller.modify(id: usize, interest: u32) {
         return;
     }
     @target::family("posix") {
-        // Deregistered (fd slot cleared): a nonzero interest must not add fd 0 to the set.
-        if (self.fds[id] == 0) {
+        // Deregistered or out of range: a nonzero interest must not re-add a free slot.
+        if (id >= self.occupied.len() || !self.occupied[id]) {
             return;
         }
         let old = self.interests[id];
@@ -635,10 +642,11 @@ pub mut fn Poller.deregister(id: usize) {
         return;
     }
     @target::family("posix") {
-        if (self.fds[id] == 0) {
+        if (id >= self.occupied.len() || !self.occupied[id]) {
             return;
         }
         sys::epoll_remove(self.afd, self.fds[id]);
+        self.occupied[id] = false;
         self.fds[id] = 0;
         self.interests[id] = 0;
         self.free.push(id);
@@ -721,7 +729,7 @@ pub mut fn Poller.wait(
                 continue;
             }
             let s = slot as usize;
-            if (s >= self.fds.len() || self.fds[s] == 0) {
+            if (s >= self.occupied.len() || !self.occupied[s]) {
                 continue;
             }
             let f = flags[i];

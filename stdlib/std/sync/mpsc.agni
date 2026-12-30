@@ -99,11 +99,10 @@ mut fn Ring.pop(): T {
     }
 }
 
-/// After a pop: wake a sender asleep on a full ring only once the ring is down to half. Waking on
-/// every pop turns a full ring into one futex wake + wait per value (the sender refills the one
-/// slot and sleeps again); waiting for half lets it refill in a batch.
+/// After a pop: wake one sender asleep on a full ring whenever a slot opens, so a single-slot
+/// dequeue cannot leave producers parked while capacity is available.
 fn Ring.wake_sender(): bool {
-    return self.full_waits != 0 && self.count <= self.room / 2;
+    return self.full_waits != 0 && self.count < self.room;
 }
 
 /// Drops the values still queued and frees the slots.

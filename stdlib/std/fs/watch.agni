@@ -4,6 +4,7 @@
 module std::fs::watch;
 
 import std::collection::array_list::ArrayList;
+import std::collection::deque::Deque;
 import std::ffi::OsString;
 
 import std::io::error as io_error;
@@ -61,7 +62,7 @@ struct WatchDirEntry {
 pub struct Watcher {
     root: Path;
     opts: WatchOptions;
-    queue: ArrayList<WatchEvent>;
+    queue: Deque<WatchEvent>;
     has_overflowed: bool;
     is_polling: bool;
     poll_interval: Duration;
@@ -85,13 +86,13 @@ mut fn Watcher.push_event(ev: WatchEvent) {
     ) {
         if (!self.has_overflowed) {
             self.has_overflowed = true;
-            self.queue.push(
+            self.queue.push_back(
                 WatchEvent { kind: .overflow, path: Path::from_os(OsString::new()) }
             );
         }
         return;
     }
-    self.queue.push(move ev);
+    self.queue.push_back(move ev);
 }
 
 fn collect_snapshot(
@@ -267,7 +268,7 @@ fn watcher_new_view(root: PathView, options: WatchOptions): Watcher fails io_err
     var w = Watcher {
         root: move root_path,
         opts: options,
-        queue: ArrayList<WatchEvent>::new(),
+        queue: Deque<WatchEvent>::new(),
         has_overflowed: false,
         is_polling: false,
         poll_interval: Duration::from_millis(0),
@@ -427,7 +428,7 @@ fn watcher_polling_view(root: PathView, interval: Duration): Watcher fails io_er
         Watcher {
             root: move root_path,
             opts: WatchOptions::new(),
-            queue: ArrayList<WatchEvent>::new(),
+            queue: Deque<WatchEvent>::new(),
             has_overflowed: false,
             is_polling: true,
             poll_interval: interval,
@@ -619,6 +620,18 @@ fn watcher_drain_posix(w: &mut Watcher) fails io_error::IoError {
             );
             continue;
         }
+        // IN_IGNORED = 0x8000 (32768): evict removed watch descriptor from wd_map.
+        if ((mask & 32768) != 0) {
+            var wi: usize = 0;
+            while (wi < w.wd_map.len()) {
+                if (w.wd_map[wi].wd == wds[i]) {
+                    w.wd_map.swap_remove(wi);
+                    break;
+                }
+                wi += 1;
+            }
+            continue;
+        }
         var base = Path::from_os(os_copy(w.root.as_bytes()));
         for (var wi: usize = 0; wi < w.wd_map.len(); wi += 1) {
             if (w.wd_map[wi].wd == wds[i]) {
@@ -678,18 +691,18 @@ fn watcher_drain_posix(w: &mut Watcher) fails io_error::IoError {
 /// Returns the next filesystem event, waiting at most `timeout` (`null` waits indefinitely).
 /// @fails Reports errors opening or enumerating the watched path.
 pub mut fn Watcher.next(timeout: Duration?): WatchEvent? fails io_error::IoError {
-    if (self.queue.len() > 0) {
+    if let ev = self.queue.pop_front() {
         self.has_overflowed = false;
-        return ok(self.queue.remove(0));
+        return ok(ev);
     }
 
     if (self.is_polling) {
         let start = Instant::now();
         while (true) {
             try self.poll_scan_once();
-            if (self.queue.len() > 0) {
+            if let ev = self.queue.pop_front() {
                 self.has_overflowed = false;
-                return ok(self.queue.remove(0));
+                return ok(ev);
             }
             if let limit = timeout {
                 if (start.elapsed() >= limit) {
@@ -723,9 +736,9 @@ pub mut fn Watcher.next(timeout: Duration?): WatchEvent? fails io_error::IoError
                 self.armed = false;
                 watcher_drain_win(self, n);
                 try watcher_arm_win(self);
-                if (self.queue.len() > 0) {
+                if let ev = self.queue.pop_front() {
                     self.has_overflowed = false;
-                    return ok(self.queue.remove(0));
+                    return ok(ev);
                 }
             }
             if let w = &self.wait_obj {
@@ -755,9 +768,9 @@ pub mut fn Watcher.next(timeout: Duration?): WatchEvent? fails io_error::IoError
         let deadline_start = Instant::now();
         while (true) {
             try watcher_drain_posix(self);
-            if (self.queue.len() > 0) {
+            if let ev = self.queue.pop_front() {
                 self.has_overflowed = false;
-                return ok(self.queue.remove(0));
+                return ok(ev);
             }
             if let w = &self.wait_obj {
                 var slice_wait: Duration? = timeout;

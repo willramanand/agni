@@ -13,6 +13,7 @@ import std::sys::posix as sys;
 import std::atomic::Atomic;
 import std::atomic;
 import std::collection::array_list::ArrayList;
+import std::hint;
 import std::io::error as io_error;
 import std::memory::core::InteriorMut;
 import std::memory::core as memory_core;
@@ -175,8 +176,10 @@ fn CancelState.acquire_lock(): CancelLockGuard {
             ok(_) => {
                 return CancelLockGuard { state: self };
             },
-            // Ignore contention or a spurious failure and retry before accessing cancellation state.
-            err(_) => {},
+            // Yield CPU pipeline briefly while spinning on contention.
+            err(_) => {
+                hint::spin_loop();
+            },
         }
     }
 }
@@ -783,8 +786,8 @@ pub(pkg) fn WeakCanceller.cancel() {
 pub struct SpawnToken: not Transfer {
     owner: usize;
     index: usize;
-    gen: u32;
-    unlink_fn: fn(usize, usize, u32);
+    gen: u64;
+    unlink_fn: fn(usize, usize, u64);
 }
 
 /// Creates a `SpawnToken` invoking `unlink_fn(owner, index, gen)` when dropped while active.
@@ -793,8 +796,8 @@ pub struct SpawnToken: not Transfer {
 pub unsafe fn SpawnToken::from_raw(
     owner: usize,
     index: usize,
-    gen: u32,
-    unlink_fn: fn(usize, usize, u32)
+    gen: u64,
+    unlink_fn: fn(usize, usize, u64)
 ): SpawnToken {
     return SpawnToken { owner: owner, index: index, gen: gen, unlink_fn: unlink_fn };
 }
@@ -2426,8 +2429,10 @@ fn lock_local_box<O: Operation>(bp: LocalBox<O>*) {
                 ok(_) => {
                     return;
                 },
-                // Ignore a failed weak exchange and retry before accessing the local box.
-                err(_) => {},
+                // Yield CPU pipeline briefly while spinning on contention.
+                err(_) => {
+                    hint::spin_loop();
+                },
             }
         }
     }

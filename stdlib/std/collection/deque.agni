@@ -551,13 +551,14 @@ pub mut fn Deque.as_mut_slices(): DequeSlicesMut<T> {
             return DequeSlicesMut<T> { first: move cut.left, second: move cut.right };
         }
     }
-    let second_len = n - (r - h);
-    /// SAFETY(parts): `second_len < h` when wrapped, so `split_at_mut` yields disjoint `[h..r)` and `[0..second_len)` slices.
+    let first_len = r - h;
+    let second_len = n - first_len;
+    /// SAFETY(parts): wrapped ring splits into disjoint initialized ranges `[h..r)` and `[0..second_len)` exclusively borrowed from `self`.
     unsafe {
-        let whole = SliceMut::from_raw_parts_mut(self, p, r);
-        let c1 = (move whole).split_at_mut(h);
-        let c2 = (move c1.left).split_at_mut(second_len);
-        return DequeSlicesMut<T> { first: move c1.right, second: move c2.left };
+        return DequeSlicesMut<T> {
+            first: SliceMut::from_raw_parts_split(self, p.add(h), first_len),
+            second: SliceMut::from_raw_parts_split(self, p, second_len),
+        };
     }
 }
 

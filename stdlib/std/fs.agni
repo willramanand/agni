@@ -66,10 +66,6 @@ fn create_view(path: PathView): File fails io_error::IoError {
     return fs_root::create_view(path);
 }
 
-fn open_with_view(path: PathView, options: &OpenOptions): File fails io_error::IoError {
-    return fs_root::open_with_view(path, options);
-}
-
 fn kind_from(k: u8): FileKind {
     return fs_root::kind_from(k);
 }
@@ -323,8 +319,8 @@ fn temp_beside(path: PathView, name: PathView, salt: u64): Path {
     return leaf.to_path();
 }
 
-// Gives the open `file` the permissions `mode` (when `keep_mode`), writes `bytes` to it,
-// flushes it to disk (when `durable`), then closes it (drop) before returning.
+// Writes `bytes` to `file` (created with mode 0600 on POSIX), applies `mode` via `fchmod` /
+// handle attributes when `keep_mode`, then flushes when `durable` before closing.
 fn fill(
     file: File,
     bytes: Slice<u8>,
@@ -333,9 +329,10 @@ fn fill(
     durable: bool
 ) fails io_error::IoError {
     var f = move file;
+    try io_stream::write_all(&mut f, bytes);
     if (keep_mode) {
         // Best effort: a file system that refuses chmod / attribute changes (CIFS, FUSE, vfat:
-        // EPERM / ENOTSUP) keeps the default mode; the write below still decides success.
+        // EPERM / ENOTSUP) keeps the default mode; the write above still decides success.
         match sys::set_permissions(fs_root::file_handle(&f), mode) {
             ok() => {},
             err(_code) => {
@@ -343,7 +340,6 @@ fn fill(
             },
         }
     }
-    try io_stream::write_all(&mut f, bytes);
     if (durable) {
         try f.sync_all();
     }
@@ -435,7 +431,7 @@ fn write_atomic_impl(
         if let name = path.file_name() {
             temp = temp_beside(path, name, tries);
         }
-        match open_with_view(temp.view(), &options) {
+        match fs_root::open_with_view_mode(temp.view(), &options, 384) {
             ok(file) => {
                 match fill(move file, bytes, keep_mode, mode, durable) {
                     ok() => {},
@@ -744,49 +740,12 @@ fn remove_dir_view(path: PathView) fails io_error::IoError {
     }
 }
 
-const REMOVE_DIR_ALL_MAX_DEPTH: usize = 256;
-
 /// Recursively removes `path` and all of its contents, without following symbolic links or
-/// junctions (`symlink_metadata` is inspected at every step).
+/// junctions (handle-relative traversal using `O_NOFOLLOW | O_DIRECTORY` on POSIX and
+/// `FILE_FLAG_OPEN_REPARSE_POINT` on Windows).
 /// @fails Reports path conversion errors or a filesystem refusal such as insufficient access.
 pub fn remove_dir_all<ref P: PathLike>(path: P) fails io_error::IoError {
-    return remove_dir_all_depth(path.as_path_view(), 0);
-}
-
-fn remove_dir_all_depth(path: PathView, depth: usize) fails io_error::IoError {
-    try check_path(path);
-    let meta = try symlink_metadata_view(path);
-    if (meta.is_symlink()) {
-        @target::os("windows") {
-            match sys::stat_path(path.as_bytes(), false) {
-                ok(s) => {
-                    if ((s.mode & 16) != 0) {
-                        return remove_dir_view(path);
-                    }
-                },
-                err(code) => {
-                    return err(fail_of(code));
-                },
-            }
-        }
-        return remove_file_view(path);
-    }
-    if (!meta.is_dir()) {
-        return remove_file_view(path);
-    }
-    if (depth >= REMOVE_DIR_ALL_MAX_DEPTH) {
-        return err(invalid());
-    }
-    let entries = try read_dir_view(path);
-    for (i in 0..entries.len()) {
-        let child_view = PathView::with_style_bytes(
-            entries[i].name.as_bytes(),
-            path.style()
-        );
-        let child = path.join(child_view);
-        try remove_dir_all_depth(child.view(), depth + 1);
-    }
-    return remove_dir_view(path);
+    return fs_root::remove_dir_all_view(path.as_path_view());
 }
 
 /// Reads the target of the symbolic link (or Windows junction) at `path`.

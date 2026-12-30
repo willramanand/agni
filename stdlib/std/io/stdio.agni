@@ -5,6 +5,7 @@ module std::io::stdio;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::fmt;
+import std::hint;
 import std::memory::core::InteriorMut;
 import std::slice;
 import std::string::String;
@@ -341,8 +342,13 @@ mut fn Printer.flush() {
                 done += n;
             },
             err(e) => {
-                self.failed = true;
-                self.error = e;
+                match e.kind {
+                    .interrupted => {},
+                    _ => {
+                        self.failed = true;
+                        self.error = e;
+                    },
+                }
             },
         }
     }
@@ -726,6 +732,7 @@ fn lock_spin(word: &Atomic<u32>): u32 {
             return state;
         }
         left -= 1;
+        hint::spin_loop();
     }
     return LOCKED;
 }
@@ -821,9 +828,21 @@ fn append_to(out: &mut OutBuffer, bytes: Slice<u8>) fails IoError {
     return ok();
 }
 
+fn compact_held(held: SliceMut<u8>, done: usize, total: usize): usize {
+    let remaining = total - done;
+    if (done != 0) {
+        var i: usize = 0;
+        while (i < remaining) {
+            held[i] = held[done + i];
+            i += 1;
+        }
+    }
+    return remaining;
+}
+
 // Writes the buffer out; the caller holds it. A console keeps an incomplete trailing UTF-8
 // sequence for the next flush (its UTF-16 conversion cannot split one) unless `whole`. On
-// failure the held bytes are dropped (an unknown prefix went out), as `BufWriter.flush` (D851).
+// failure the unwritten suffix `done..used` is preserved in the buffer.
 fn flush_to(out: &mut OutBuffer, whole: bool) fails IoError {
     let used = out.used;
     if (used == 0) {
@@ -841,23 +860,18 @@ fn flush_to(out: &mut OutBuffer, whole: bool) fails IoError {
         match write_stream(out.handle, console, &mut text, held[done..used - keep]) {
             ok(n) => {
                 if (n == 0) {
-                    out.used = 0;
+                    out.used = compact_held(held, done, used);
                     return err(IoError { kind: ErrorKind::write_zero, code: 0 });
                 }
                 done += n;
             },
             err(e) => {
-                out.used = 0;
+                out.used = compact_held(held, done, used);
                 return err(e);
             },
         }
     }
-    var i: usize = 0;
-    while (i < keep) {
-        held[i] = held[used - keep + i];
-        i += 1;
-    }
-    out.used = keep;
+    out.used = compact_held(held, used - keep, used);
     return ok();
 }
 

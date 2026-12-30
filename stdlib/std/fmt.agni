@@ -198,6 +198,7 @@ pub fn write_uint_digits(
     upper: bool,
     out: SliceMut<u8>
 ): usize {
+    assert(radix >= 2 && radix <= 36, "fmt::write_uint_digits: radix must be in 2..=36");
     var at: usize = out.len();
     var rest = magnitude;
     while (true) {
@@ -254,10 +255,18 @@ pub(pkg) fn write_u128_digits(magnitude: u128, out: &mut u8[40]): usize {
     return at;
 }
 
+fn sat_add_u64(a: u64, b: u64): u64 {
+    let max_u64 = ~(0 as u64);
+    if (a > max_u64 - b) {
+        return max_u64;
+    }
+    return a + b;
+}
+
 /// For a binary or hex hole, strip sign extension above its original width.
 pub(pkg) fn integer_bits(value: i64, bits: u64): u64 {
     let raw = memory::bitcast<u64>(value);
-    if (value >= 0 || bits == 64) {
+    if (value >= 0 || bits >= 64) {
         return raw;
     }
     return raw & (((1 as u64) << bits) - 1);
@@ -348,9 +357,9 @@ mut fn Buffer.digits(
     if (digits > count) {
         zeros = digits - count;
     }
-    var width = count + zeros;
+    var width = sat_add_u64(count, zeros);
     if (sign != 0) {
-        width += 1;
+        width = sat_add_u64(width, 1);
     }
     self.pad(lead_spaces(align, width));
     if (sign != 0) {
@@ -448,7 +457,7 @@ pub mut fn Buffer.fmt_float(
 
 // `text` then `zeros` ASCII zeros, aligned as one value.
 mut fn Buffer.padded(text: Slice<u8>, zeros: u64, align: i64) {
-    let width = (text.len() as u64) + zeros;
+    let width = sat_add_u64(text.len() as u64, zeros);
     self.pad(lead_spaces(align, width));
     self.append(text);
     var left = zeros;
@@ -630,7 +639,7 @@ mut fn Formatter.write_zeros(count: u64): bool {
 }
 
 mut fn Formatter.write_ascii_padded(text: Slice<u8>, zeros: u64, align: i64): bool {
-    let width = (text.len() as u64) + zeros;
+    let width = sat_add_u64(text.len() as u64, zeros);
     if (!self.write_spaces(lead_spaces(align, width))) {
         return false;
     }
@@ -662,9 +671,9 @@ mut fn Formatter.write_digits(
     if (digits > count) {
         zeros = digits - count;
     }
-    var width = count + zeros;
+    var width = sat_add_u64(count, zeros);
     if (sign != 0) {
-        width += 1;
+        width = sat_add_u64(width, 1);
     }
     if (!self.write_spaces(lead_spaces(align, width))) {
         return false;

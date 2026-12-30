@@ -400,6 +400,9 @@ mut fn StreamDecoder.push_pending_scalars(
         }
         let err_offset = self.bytes_seen - plen;
         self.last_err_len = next.length;
+        self.bytes_seen = err_offset;
+        self.pending = [0, 0, 0, 0];
+        self.pending_count = 0;
         return err(Utf8Error { offset: err_offset, kind: next.kind });
     }
     let consumed = next.length - plen;
@@ -442,6 +445,9 @@ mut fn StreamDecoder.push_pending_bytes(
         }
         let err_offset = self.bytes_seen - plen;
         self.last_err_len = next.length;
+        self.bytes_seen = err_offset;
+        self.pending = [0, 0, 0, 0];
+        self.pending_count = 0;
         return err(Utf8Error { offset: err_offset, kind: next.kind });
     }
     let consumed = next.length - plen;

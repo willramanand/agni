@@ -366,7 +366,8 @@ type DynRead = &mut Read;
 
 /// Type-erased `Write` wrapper borrowing `&mut Write` with loan tracking (lets non-generic or
 /// single-instantiation codecs such as `json::Encode` stream to any `Write`).
-pub ref struct WriteRef: Write, VectoredWrite, Copy {
+/// Raw-pointer fields already deny structural `Transfer`/`Share` per Spec §12.7.
+pub ref struct WriteRef: Write, VectoredWrite {
     data: u8*;
     table: usize*;
 }
@@ -397,7 +398,8 @@ pub mut fn WriteRef::VectoredWrite.write_vectored(bufs: Slice<IoSlice>): usize f
 }
 
 /// Type-erased `Read` wrapper borrowing `&mut Read` with loan tracking.
-pub ref struct ReadRef: Read, VectoredRead, Copy {
+/// Raw-pointer fields already deny structural `Transfer`/`Share` per Spec §12.7.
+pub ref struct ReadRef: Read, VectoredRead {
     data: u8*;
     table: usize*;
 }

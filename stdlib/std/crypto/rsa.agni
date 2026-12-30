@@ -7,6 +7,7 @@ module std::crypto::rsa;
 
 import std::collection::array_list::ArrayList;
 import std::crypto::error::CryptoError;
+import std::crypto::pqc_internal as pqc;
 import std::crypto::sha2;
 import std::encoding::pem;
 import std::fmt;
@@ -222,7 +223,7 @@ pub fn RsaPublicKey::from_pem(pem: Slice<u8>): Self fails CryptoError {
                     return err(CryptoError::unsupported);
                 }
                 let bits_c = sys::EVP_PKEY_bits(pkey.cast_const());
-                if (bits_c <= 0 || (bits_c as usize) > MAX_MODULUS_BITS) { // ffi: sign checked first
+                if (bits_c < 1024 || (bits_c as usize) > MAX_MODULUS_BITS) { // ffi: sign checked first
                     sys::EVP_PKEY_free(pkey);
                     return err(CryptoError::params_out_of_range);
                 }
@@ -1008,7 +1009,18 @@ pub fn RsaPrivateKey::from_pkcs8_der(bytes: Slice<u8>): Self fails CryptoError {
 /// @fails invalid_length,bad_signature,authentication_failed,entropy
 /// These cases belong to other operations on the shared error type.
 pub fn RsaPrivateKey::from_pkcs8_pem(pem: Slice<u8>): Self fails CryptoError {
-    let der = try decode_single_pem(pem, PEM_LABEL_PRIVATE);
+    if (pem.len() == 0 || pem.len() > MAX_PEM_BYTES) {
+        return err(CryptoError::params_out_of_range);
+    }
+    let der = match pqc::decode_single_pem_bytes(pem, PEM_LABEL_PRIVATE) {
+        ok(d) => move d,
+        err(e) => {
+            return match e {
+                .invalid_length => err(CryptoError::params_out_of_range),
+                _ => err(e),
+            };
+        },
+    };
     return RsaPrivateKey::from_pkcs8_der(der.expose());
 }
 

@@ -1131,9 +1131,16 @@ pub fn decode_value<T: Decode>(val: &Value): T fails Error {
 /// Decodes `T` from an already-parsed TOML `Table`.
 /// @fails Error `type_mismatch`, `missing_field`, `unknown_field`, `number_out_of_range`, or `out_of_memory`.
 pub fn decode_table<T: Decode>(table: &Table): T fails Error {
-    let copied = try clone_table(table);
-    let val = Value::table { entries: move copied };
-    return T::decode_toml(&val);
+    var tmp = memory::Uninit<Value>::new();
+    /// SAFETY(raw-rw): `tmp` is a stack-local `Uninit<Value>` that is never dropped;
+    /// it holds a temporary shallow copy of the immutably borrowed `table` only for the
+    /// duration of `T::decode_toml(&Value)`. `table` remains live and immutable, no `&mut`
+    /// alias exists, and `T::decode_toml` returns an owned `T`.
+    unsafe {
+        let shallow = (&raw *table).read();
+        tmp.write(Value::table { entries: move shallow });
+        return T::decode_toml(&*tmp.as_ptr());
+    }
 }
 
 /// Parses TOML v1.0.0 UTF-8 `bytes` with `options` and decodes the root table into `T`.

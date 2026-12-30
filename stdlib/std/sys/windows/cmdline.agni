@@ -154,6 +154,13 @@ pub fn join(
     }
     try out.try_extend_from_slice(prog_u16.as_slice());
     if (quote_prog) {
+        var bs: usize = 0;
+        var k = pn;
+        while (k > 0 && prog_u16[k - 1] == BACKSLASH) {
+            bs += 1;
+            k -= 1;
+        }
+        try push_n(out, BACKSLASH, bs);
         try out.try_push(QUOTE);
     }
 

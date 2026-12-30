@@ -187,7 +187,11 @@ fn validate_windows_program(bytes: Slice<u8>): bool {
     if (bytes.len() == 0 || has_nul(bytes) || !sys::os_bytes_ok(bytes)) {
         return false;
     }
-    // Reject `"` anywhere in program path (cannot safely delimit argv[0]), and `:` past drive prefix.
+    let is_verbatim_disk = bytes.len() >= 7 && bytes[0] == b'\\' && bytes[1] == b'\\' &&
+        bytes[2] == b'?' && bytes[3] == b'\\' && bytes[4].is_ascii_alphabetic() &&
+        bytes[5] == b':' && (bytes[6] == b'\\' || bytes[6] == b'/');
+    let colon_idx: usize = if (is_verbatim_disk) { 5 } else { 1 };
+    // Reject `"` anywhere in program path (cannot safely delimit argv[0]), and `:` outside drive prefix.
     var last_sep: usize = 0;
     var has_sep = false;
     for (i in 0..bytes.len()) {
@@ -195,7 +199,7 @@ fn validate_windows_program(bytes: Slice<u8>): bool {
         if (ch == b'"') {
             return false;
         }
-        if (ch == b':' && i != 1) {
+        if (ch == b':' && i != colon_idx) {
             return false;
         }
         if (ch == b'\\' || ch == b'/') {
@@ -203,7 +207,7 @@ fn validate_windows_program(bytes: Slice<u8>): bool {
             has_sep = true;
         }
     }
-    if (bytes.len() >= 2 && bytes[1] == b':') {
+    if (!is_verbatim_disk && bytes.len() >= 2 && bytes[1] == b':') {
         let d = bytes[0].to_ascii_lowercase();
         if (d < b'a' || d > b'z') {
             return false;
@@ -537,15 +541,45 @@ fn build_win_env_block(
     out.clear();
     for (i in 0..n) {
         let p_idx = order[i];
-        discard out.try_extend_from_slice(entries[p_idx].key.as_slice());
-        out.push(61);
-        discard out.try_extend_from_slice(entries[p_idx].val.as_slice());
-        out.push(0);
+        match out.try_extend_from_slice(entries[p_idx].key.as_slice()) {
+            ok() => {},
+            err(_) => { // fallback: map allocation failure to NO_MEMORY
+                return err(sys::NO_MEMORY);
+            },
+        }
+        match out.try_push(61) {
+            ok() => {},
+            err(_) => { // fallback: map allocation failure to NO_MEMORY
+                return err(sys::NO_MEMORY);
+            },
+        }
+        match out.try_extend_from_slice(entries[p_idx].val.as_slice()) {
+            ok() => {},
+            err(_) => { // fallback: map allocation failure to NO_MEMORY
+                return err(sys::NO_MEMORY);
+            },
+        }
+        match out.try_push(0) {
+            ok() => {},
+            err(_) => { // fallback: map allocation failure to NO_MEMORY
+                return err(sys::NO_MEMORY);
+            },
+        }
     }
     if (out.len() == 0) {
-        out.push(0);
+        match out.try_push(0) {
+            ok() => {},
+            err(_) => { // fallback: map allocation failure to NO_MEMORY
+                return err(sys::NO_MEMORY);
+            },
+        }
     }
-    out.push(0);
+    match out.try_push(0) {
+        ok() => {},
+        err(_) => { // fallback: map allocation failure to NO_MEMORY
+            return err(sys::NO_MEMORY);
+        },
+    }
     return ok();
 }
 
@@ -802,7 +836,7 @@ fn spawn_process_suspended(
     var has_attr = false;
     var flags: u32 = CREATE_UNICODE_ENVIRONMENT | sys::CREATE_SUSPENDED;
     var inherit_flag: c_int = 0;
-    var si_bytes: u8[112] = [0; 112];
+    var si_buf = sys::StartupInfoExBuf { bytes: [0; 112] };
     if (uniq_count > 0) {
         var list_size: c_size = 0;
         /// SAFETY(ffi): Size query writes only `list_size`.
@@ -849,8 +883,8 @@ fn spawn_process_suspended(
                 has_attr = true;
                 inherit_flag = 1;
                 flags = flags | EXTENDED_STARTUPINFO_PRESENT;
-                write_le32_cmd(&mut si_bytes, 0, 112);
-                write_le64_cmd(&mut si_bytes, 104, attr_addr as u64);
+                write_le32_cmd(&mut si_buf.bytes, 0, 112);
+                write_le64_cmd(&mut si_buf.bytes, 104, attr_addr as u64);
             } else {
                 if (ok_init != 0) {
                     /// SAFETY(ffi): Destroys initialized attribute list on error cleanup.
@@ -868,14 +902,14 @@ fn spawn_process_suspended(
         }
     }
     if (!has_attr) {
-        write_le32_cmd(&mut si_bytes, 0, 104);
+        write_le32_cmd(&mut si_buf.bytes, 0, 104);
     }
-    write_le32_cmd(&mut si_bytes, 60, STARTF_USESTDHANDLES);
-    write_le64_cmd(&mut si_bytes, 80, h_in as u64);
-    write_le64_cmd(&mut si_bytes, 88, h_out as u64);
-    write_le64_cmd(&mut si_bytes, 96, h_err as u64);
+    write_le32_cmd(&mut si_buf.bytes, 60, STARTF_USESTDHANDLES);
+    write_le64_cmd(&mut si_buf.bytes, 80, h_in as u64);
+    write_le64_cmd(&mut si_buf.bytes, 88, h_out as u64);
+    write_le64_cmd(&mut si_buf.bytes, 96, h_err as u64);
 
-    var pi_bytes: u8[24] = [0; 24];
+    var pi_buf = sys::Info24 { bytes: [0; 24] };
     var created: c_int = 0;
     var err_code: u32 = 0;
     {
@@ -886,8 +920,8 @@ fn spawn_process_suspended(
         if (cwd_u16.len() > 0) {
             cwd_ptr = cwd_u16.as_slice().as_ptr();
         }
-        let si_s: SliceMut<u8> = &mut si_bytes;
-        let pi_s: SliceMut<u8> = &mut pi_bytes;
+        let si_s: SliceMut<u8> = &mut si_buf.bytes;
+        let pi_s: SliceMut<u8> = &mut pi_buf.bytes;
         /// SAFETY(ffi): All string, environment, startup-info, and process-info buffers outlive `CreateProcessW`.
         unsafe {
             created = CreateProcessW(
@@ -921,7 +955,7 @@ fn spawn_process_suspended(
     if (created == 0) {
         return err(win32_err(err_code));
     }
-    let piv: Slice<u8> = &pi_bytes;
+    let piv: Slice<u8> = &pi_buf.bytes;
     let proc_handle = ((le32_cmd(piv, 4) as u64) << 32 | (le32_cmd(piv, 0) as u64)) as usize;
     let thread_handle = ((le32_cmd(piv, 12) as u64) << 32 | (le32_cmd(piv, 8) as u64)) as usize;
     let pid = le32_cmd(piv, 16);
@@ -992,7 +1026,7 @@ fn Command.start_with_modes(
         ) {
             return err(invalid_input());
         }
-        for (j in 1..kb.len()) {
+        for (j in 0..kb.len()) {
             if (kb[j] == b'=') {
                 return err(invalid_input());
             }
@@ -1471,10 +1505,15 @@ fn find_program_view(name_bytes: Slice<u8>): Path? fails io_error::IoError {
         while (end < raw.len() && raw[end] != sep) {
             end += 1;
         }
-        let dir = raw[pos..end];
-        // Skip empty entries and bare `.` so cwd is never implicitly searched.
+        var dir = raw[pos..end];
+        @target::os("windows") {
+            if (dir.len() >= 2 && dir[0] == b'"' && dir[dir.len() - 1] == b'"') {
+                dir = dir[1..dir.len() - 1];
+            }
+        }
+        // Skip empty, bare `.`, and relative entries so cwd is never implicitly searched.
         let is_dot = dir.len() == 1 && dir[0] == b'.';
-        if (dir.len() > 0 && !is_dot) {
+        if (dir.len() > 0 && !is_dot && PathView::from_bytes(dir).is_absolute()) {
             var joined = ArrayList<u8>::new();
             joined.extend_from_slice(dir);
             let last = dir[dir.len() - 1];

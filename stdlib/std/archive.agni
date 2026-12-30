@@ -7,6 +7,7 @@
 /// Layer: os.
 module std::archive;
 
+import std::archive::error as err_mod;
 import std::collection::array_list::ArrayList;
 import std::compress::error::CompressError;
 import std::compress::gzip;
@@ -82,22 +83,30 @@ pub fn tar_gz_from_bytes_with(
     gz_bytes: Slice<u8>,
     limits: ArchiveLimits
 ): ArrayList<u8> fails ArchiveError {
-    if (
-        limits.max_entries == 0 || limits.max_entry_bytes == 0 || limits.max_total_bytes == 0 ||
-            limits.max_header_bytes == 0 || limits.max_path_bytes == 0
-    ) {
-        return err(
-            ArchiveError { kind: .invalid_config, entry_index: 0, offset: 0, io: null }
-        );
-    }
-    // Allow tar header/padding overhead on top of `max_total_bytes` without integer overflow.
+    try err_mod::validate_limits(&limits);
+    // Allow tar header/padding overhead on top of `max_total_bytes` without integer overflow,
+    // and cap decompression before materializing unbounded output.
     let max_usize: u64 = (~(0 as usize)) as u64;
     let header_slack: u64 = 1024 * 1024;
-    let cap_u64 = if (limits.max_total_bytes > max_usize - header_slack) {
+    var cap_u64 = if (limits.max_total_bytes > max_usize - header_slack) {
         max_usize
     } else {
         limits.max_total_bytes + header_slack
     };
+    if (limits.max_work_units < cap_u64) {
+        cap_u64 = limits.max_work_units;
+    }
+    if (limits.max_compression_ratio > 0) {
+        let cmp = gz_bytes.len() as u64;
+        let ratio = limits.max_compression_ratio as u64;
+        let max_u64: u64 = ~(0 as u64);
+        if (cmp <= (max_u64 - 1) / ratio) {
+            let ratio_cap = cmp * ratio + 1;
+            if (ratio_cap < cap_u64) {
+                cap_u64 = ratio_cap;
+            }
+        }
+    }
     let cap = cap_u64 as usize; // bounded: <= usize::MAX
     let tar_bytes = match gzip::gzip_decompress(gz_bytes, cap) {
         ok(v) => move v,
@@ -105,21 +114,13 @@ pub fn tar_gz_from_bytes_with(
             return err(map_gz_err(e));
         },
     };
-    if (limits.max_compression_ratio > 0 && tar_bytes.len() > 0) {
-        let unc = tar_bytes.len() as u64;
-        let cmp = gz_bytes.len() as u64;
-        if (cmp == 0) {
-            return err(
-                ArchiveError { kind: .corrupt, entry_index: 0, offset: 0, io: null }
-            );
-        }
-        let ratio = limits.max_compression_ratio as u64;
-        if (unc / cmp > ratio || (unc / cmp == ratio && unc % cmp > 0)) {
-            return err(
-                ArchiveError { kind: .limit_exceeded, entry_index: 0, offset: 0, io: null }
-            );
-        }
-    }
+    try err_mod::check_compression_ratio(
+        tar_bytes.len() as u64,
+        gz_bytes.len() as u64,
+        limits.max_compression_ratio,
+        0,
+        0
+    );
     return ok(tar_bytes);
 }
 
@@ -145,6 +146,7 @@ pub fn extract_tar_gz_with<ref P: PathLike>(
     dest_dir: P,
     opts: ExtractOptions
 ) fails ArchiveError {
+    try err_mod::validate_limits(&opts.limits);
     let tar_bytes = try tar_gz_from_bytes_with(gz_bytes, opts.limits);
     var reader = try TarReader<SliceReader>::from_bytes_with(
         tar_bytes.as_slice(),
