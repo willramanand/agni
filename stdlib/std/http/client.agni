@@ -962,6 +962,24 @@ pub(pkg) fn ClientRequest.start_h1(target: StringView, host: StringView): Reques
     };
 }
 
+/// Returns `true` if a caller-supplied `Host` header override is non-empty and contains no
+/// ASCII whitespace or control bytes (`<= 0x20` or `0x7f`).
+pub(pkg) fn is_valid_host_override(host: StringView): bool {
+    let raw = host.bytes();
+    if (raw.is_empty()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < raw.len()) {
+        let b = raw[i];
+        if (b <= 32 || b == 127) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
 fn serialize_h1_request(
     req: &ClientRequest,
     parsed: &ParsedUrl,
@@ -969,7 +987,7 @@ fn serialize_h1_request(
 ): RequestWire fails HttpError {
     var host_val = String::from((*parsed).authority.view());
     if let user_host = (*req).headers.get("host") {
-        if (user_host.byte_len() == 0 || !is_valid_header_value(user_host)) {
+        if (!is_valid_host_override(user_host)) {
             return err(HttpError::with_detail(.invalid_header, "invalid Host header"));
         }
         host_val = String::from(user_host);
@@ -1032,7 +1050,7 @@ fn serialize_h1_streaming_head(
 ): RequestWire fails HttpError {
     var host_val = String::from((*parsed).authority.view());
     if let user_host = (*req).headers.get("host") {
-        if (user_host.byte_len() == 0 || !is_valid_header_value(user_host)) {
+        if (!is_valid_host_override(user_host)) {
             return err(HttpError::with_detail(.invalid_header, "invalid Host header"));
         }
         host_val = String::from(user_host);
@@ -2140,6 +2158,7 @@ struct H2ClientState {
     saw_status: bool;
     status_code: u16;
     is_informational: bool;
+    info_count: usize;
     saw_final_headers: bool;
     headers: Headers;
     trailers: Headers;
@@ -2176,6 +2195,7 @@ mut fn H2ClientState.reset_for_stream(cfg: &ClientConfig, body_bytes: Slice<u8>)
     self.saw_status = false;
     self.status_code = 0;
     self.is_informational = false;
+    self.info_count = 0;
     self.saw_final_headers = false;
     self.headers = Headers::new();
     self.trailers = Headers::new();
@@ -2358,7 +2378,21 @@ extern C fn h2_cli_on_header(
                     if let code = parse_h2_status(vl.view()) {
                         st.saw_status = true;
                         st.status_code = code;
-                        st.is_informational = code >= 100 && code < 200 && code != 101;
+                        if (code >= 100 && code < 200 && code != 101) {
+                            st.info_count += 1;
+                            if (st.info_count > MAX_INFO_RESPONSES) {
+                                st.is_informational = false;
+                                h2_fail_stream(
+                                    st,
+                                    .protocol,
+                                    "too many HTTP/2 informational responses"
+                                );
+                                return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+                            }
+                            st.is_informational = true;
+                        } else {
+                            st.is_informational = false;
+                        }
                         return 0;
                     }
                     h2_fail_stream(st, .protocol, "invalid HTTP/2 :status pseudo-header");
@@ -2647,6 +2681,7 @@ pub(pkg) fn H2ClientEngine::new(cfg: &ClientConfig): Self fails HttpError {
         saw_status: false,
         status_code: 0,
         is_informational: false,
+        info_count: 0,
         saw_final_headers: false,
         headers: Headers::new(),
         trailers: Headers::new(),
@@ -2697,23 +2732,28 @@ pub(pkg) fn H2ClientEngine::new(cfg: &ClientConfig): Self fails HttpError {
         }
     }
 
-    var settings: nghttp2::nghttp2_settings_entry[2] = [
+    let clamped_hdr = (*cfg).max_header_bytes.saturating_to_u32();
+    var settings: nghttp2::nghttp2_settings_entry[3] = [
         nghttp2::nghttp2_settings_entry {
             settings_id: nghttp2::nghttp2_settings_id::NGHTTP2_SETTINGS_ENABLE_PUSH.raw() as i32, // ffi: range checked for C ABI / wire boundary
             value: 0,
+        },
+        nghttp2::nghttp2_settings_entry {
+            settings_id: nghttp2::nghttp2_settings_id::NGHTTP2_SETTINGS_MAX_HEADER_LIST_SIZE.raw() as i32, // ffi: range checked for C ABI / wire boundary
+            value: clamped_hdr,
         },
         nghttp2::nghttp2_settings_entry {
             settings_id: nghttp2::nghttp2_settings_id::NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE.raw() as i32, // ffi: range checked for C ABI / wire boundary
             value: H2_CLIENT_WINDOW,
         }
     ];
-    /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw settings[0]` holds 2 entries.
+    /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw settings[0]` holds 3 entries.
     unsafe {
         nghttp2::nghttp2_submit_settings(
             session,
             nghttp2::nghttp2_flag::NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
             &raw settings[0],
-            2 as c_size
+            3 as c_size
         );
         nghttp2::nghttp2_session_set_local_window_size(
             session,
@@ -2741,7 +2781,7 @@ pub(pkg) mut fn H2ClientEngine.submit_request(
     }
     var authority = String::from((*parsed).authority.view());
     if let user_host = (*req).headers.get("host") {
-        if (user_host.byte_len() == 0 || !is_valid_header_value(user_host)) {
+        if (!is_valid_host_override(user_host)) {
             return err(HttpError::with_detail(.invalid_header, "invalid Host header"));
         }
         authority = String::from(user_host);
@@ -2913,6 +2953,11 @@ pub(pkg) fn H2ClientEngine.is_stream_done(): bool {
     return self.state.end_stream || self.state.stream_closed;
 }
 
+/// Returns `true` once `nghttp2` has closed the active stream (`on_stream_close`).
+pub(pkg) fn H2ClientEngine.is_stream_closed(): bool {
+    return self.state.stream_closed;
+}
+
 /// Returns the parsed HTTP/2 `:status` code for the active response.
 pub(pkg) fn H2ClientEngine.status_code(): u16 {
     return self.state.status_code;
@@ -2942,6 +2987,14 @@ pub(pkg) mut fn H2ClientEngine.take_trailers(): Headers {
 pub(pkg) mut fn H2ClientEngine.take_body(): ArrayList<u8> {
     self.state.body_pos = 0;
     return memory::replace(&mut self.state.body, ArrayList<u8>::new());
+}
+
+/// Returns `true` once all buffered or streaming request body bytes have been sent to `nghttp2`.
+pub(pkg) fn H2ClientEngine.req_body_done(): bool {
+    if (self.state.streaming_upload) {
+        return self.state.upload_eof && self.state.upload_off >= self.state.upload_buf.len();
+    }
+    return self.state.req_body_off >= self.state.req_body.len();
 }
 
 /// Clears buffered request body and streaming upload staging data.
@@ -3328,7 +3381,9 @@ mut fn H2Conn.begin_stream_request(
             return err(e);
         }
     }
-    self.engine.clear_req_body();
+    if (self.engine.is_stream_closed() || self.engine.req_body_done()) {
+        self.engine.clear_req_body();
+    }
     if (self.engine.is_stream_done()) {
         if let e = self.engine.check_finish_error() {
             return err(e);
@@ -3341,6 +3396,9 @@ mut fn H2Conn.begin_stream_request(
                     self.engine.mark_unreusable();
                 },
             }
+        }
+        if (self.engine.is_stream_closed() || self.engine.req_body_done()) {
+            self.engine.clear_req_body();
         }
     }
     return ok(sid);
@@ -4421,6 +4479,7 @@ pub mut fn StreamingResponse.read_chunk(dst: SliceMut<u8>): usize fails HttpErro
                                 },
                             }
                         }
+                        (*conn).engine.clear_req_body();
                         self.trailers_val = (*conn).engine.take_trailers();
                         self.eof = true;
                     }
@@ -4430,12 +4489,14 @@ pub mut fn StreamingResponse.read_chunk(dst: SliceMut<u8>): usize fails HttpErro
                 if let e = (*conn).engine.check_active_error(
                     (*conn).engine.active_stream_id()
                 ) {
+                    (*conn).engine.clear_req_body();
                     (*conn).tls.get_mut().clear_context();
                     self.failed = true;
                     return err(e);
                 }
                 if ((*conn).engine.is_stream_done()) {
                     if let e = (*conn).engine.check_finish_error() {
+                        (*conn).engine.clear_req_body();
                         (*conn).tls.get_mut().clear_context();
                         self.failed = true;
                         return err(e);
@@ -4453,6 +4514,7 @@ pub mut fn StreamingResponse.read_chunk(dst: SliceMut<u8>): usize fails HttpErro
                             },
                         }
                     }
+                    (*conn).engine.clear_req_body();
                     self.trailers_val = (*conn).engine.take_trailers();
                     self.eof = true;
                     self.transport = move tr;
@@ -4479,11 +4541,17 @@ pub mut fn StreamingResponse.read_chunk(dst: SliceMut<u8>): usize fails HttpErro
                     ) {
                         ok() => {},
                         err(fe) => {
+                            (*conn).engine.clear_req_body();
                             (*conn).tls.get_mut().clear_context();
                             self.failed = true;
                             return err(normalize_attempt_err(&self.ctx, move fe));
                         },
                     }
+                }
+                if (
+                    (*conn).engine.is_stream_closed() || (*conn).engine.req_body_done()
+                ) {
+                    (*conn).engine.clear_req_body();
                 }
                 var n: usize = 0;
                 match (*conn).tls.read(&mut rbuf[0..READ_CHUNK_BYTES]) {

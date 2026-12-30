@@ -43,6 +43,8 @@ import std::string::view::Text;
 import std::string;
 
 type SlotPtr<K, V> = KeyValue<K, V>*;
+type UninitSlotPtr<K, V> = memory_core::Uninit<KeyValue<K, V>>*;
+type ConstUninitSlotPtr<K, V> = const memory_core::Uninit<KeyValue<K, V>>*;
 type BytePtr = u8*;
 type WordPtr = u64*;
 
@@ -457,18 +459,17 @@ mut fn Map.set_tag(i: usize, tag: u8) {
 fn Map.slot(i: usize): &KeyValue<K, V> {
     /// SAFETY(raw-rw): caller ensures `i < self.room` and slot `i` is occupied (`tag < 0x80`), borrowed from `self`.
     unsafe {
-        let view = Slice::from_raw_parts(self, self.slots.cast_const(), self.room);
-        return &view[i];
+        let view = Slice::from_raw_parts(self, self.slots.add(i).cast_const(), 1);
+        return &view[0];
     }
 }
 
 mut fn Map.slot_mut(i: usize): &mut KeyValue<K, V> {
     let p = self.slots;
-    let n = self.room;
     /// SAFETY(raw-rw): caller ensures `i < self.room` and slot `i` is occupied (`tag < 0x80`), exclusively borrowed from `self`.
     unsafe {
-        let view = SliceMut::from_raw_parts_mut(self, p, n);
-        return &mut view[i];
+        let view = SliceMut::from_raw_parts_mut(self, p.add(i), 1);
+        return &mut view[0];
     }
 }
 
@@ -999,14 +1000,17 @@ pub mut fn Map.clear() {
 /// The entries in slot order (unspecified, stable while the map is unchanged), borrowing the
 /// map: `for (kv in map) { .. kv.key .. kv.value .. }`.
 pub fn Map.iter(): MapIter<K, V> {
-    /// SAFETY(raw-rw): `self.ctrl[0..self.room)` and `self.slots[0..self.room)` span the live table borrowed from `self`.
+    /// SAFETY(raw-rw): `self.ctrl[0..self.room)` is initialized control bytes and `self.slots[0..self.room)` is valid storage viewed as `Uninit` slots borrowed from `self`.
     unsafe {
+        let raw_slots = memory_core::transmute<ConstUninitSlotPtr<K, V>>(
+            self.slots.cast_const()
+        );
         return MapIter<
             K,
             V
         > {
             ctrl: Slice::from_raw_parts(self, self.ctrl.cast_const(), self.room),
-            slots: Slice::from_raw_parts(self, self.slots.cast_const(), self.room),
+            slots: Slice::from_raw_parts(self, raw_slots, self.room),
             at: 0,
         };
     }
@@ -1025,7 +1029,7 @@ pub fn Map.values(): MapValues<K, V> {
 /// Iterator over a map's entries (`Map.iter`); items borrow the map.
 pub ref struct MapIter<K, V>: iter::Iterator, Copy {
     ctrl: Slice<u8>;
-    slots: Slice<KeyValue<K, V>>;
+    slots: Slice<memory_core::Uninit<KeyValue<K, V>>>;
     at: usize;
 }
 
@@ -1037,7 +1041,15 @@ pub mut fn MapIter.next(): &KeyValue<K, V>? from self.slots {
         let i = self.at;
         self.at = i + 1;
         if (self.ctrl[i] < 0x80) {
-            return &self.slots[i];
+            /// SAFETY(raw-rw): `i < self.ctrl.len()` and `self.ctrl[i] < 0x80`, so slot `i` is initialized and borrowed from `self.slots`.
+            unsafe {
+                let view = Slice::from_raw_parts(
+                    &self.slots[i],
+                    self.slots[i].as_ptr(),
+                    1
+                );
+                return &view[0];
+            }
         }
     }
     return null;
@@ -1056,7 +1068,15 @@ pub mut fn MapKeys.next(): &K? from self.inner.slots {
         let i = self.inner.at;
         self.inner.at = i + 1;
         if (self.inner.ctrl[i] < 0x80) {
-            return &self.inner.slots[i].key;
+            /// SAFETY(raw-rw): `i < self.inner.ctrl.len()` and `self.inner.ctrl[i] < 0x80`, so slot `i` is initialized.
+            unsafe {
+                let view = Slice::from_raw_parts(
+                    &self.inner.slots[i],
+                    self.inner.slots[i].as_ptr(),
+                    1
+                );
+                return &view[0].key;
+            }
         }
     }
     return null;
@@ -1075,7 +1095,15 @@ pub mut fn MapValues.next(): &V? from self.inner.slots {
         let i = self.inner.at;
         self.inner.at = i + 1;
         if (self.inner.ctrl[i] < 0x80) {
-            return &self.inner.slots[i].value;
+            /// SAFETY(raw-rw): `i < self.inner.ctrl.len()` and `self.inner.ctrl[i] < 0x80`, so slot `i` is initialized.
+            unsafe {
+                let view = Slice::from_raw_parts(
+                    &self.inner.slots[i],
+                    self.inner.slots[i].as_ptr(),
+                    1
+                );
+                return &view[0].value;
+            }
         }
     }
     return null;
@@ -1215,12 +1243,17 @@ pub mut fn Map.iter_mut(): MapIterMut<K, V> {
     let ctrl = self.ctrl;
     let room = self.room;
     let p = self.slots;
-    /// SAFETY(raw-rw): `self.ctrl[0..room)` and `self.slots[0..room)` span the live table exclusively borrowed from `self`.
+    /// SAFETY(raw-rw): `self.ctrl[0..room)` is initialized control bytes and `self.slots[0..room)` is valid storage viewed as `Uninit` slots exclusively borrowed from `self`.
     unsafe {
+        let raw_slots = memory_core::transmute<UninitSlotPtr<K, V>>(p);
         return MapIterMut<
             K,
             V
-        > { ctrl: ctrl, slots: SliceMut::from_raw_parts_mut(self, p, room), at: 0, };
+        > {
+            ctrl: ctrl,
+            slots: SliceMut::from_raw_parts_mut(self, raw_slots, room),
+            at: 0,
+        };
     }
 }
 
@@ -1237,16 +1270,21 @@ pub ref struct KeyValueMut<K, V> {
     pub value: &mut V;
 }
 
-/// One entry's key (read-only) and value (writable), both borrowing `kv`.
-fn kv_parts<K, V>(kv: &mut KeyValue<K, V>): KeyValueMut<K, V> {
-    return KeyValueMut<K, V> { key: &kv.key, value: &mut kv.value };
+/// One entry's key (read-only) and value (writable), both borrowing `slot`.
+fn kv_parts<K, V>(slot: &mut memory_core::Uninit<KeyValue<K, V>>): KeyValueMut<K, V> {
+    /// SAFETY(raw-rw): caller verified control byte `< 0x80` for this disjoint slot, so `slot` holds an initialized `KeyValue<K, V>`.
+    unsafe {
+        let view = SliceMut::from_raw_parts_mut(slot, slot.as_mut_ptr(), 1);
+        let kv = &mut view[0];
+        return KeyValueMut<K, V> { key: &kv.key, value: &mut kv.value };
+    }
 }
 
 /// Iterator over a map's entries with writable values (`Map.iter_mut`). Invariant: `slots`
-/// views the not-yet-passed slots `at..room`, so element 0 of `slots` is slot `at`.
+/// views the not-yet-passed slots `at..room` as `Uninit`, so element 0 of `slots` is slot `at`.
 pub ref struct MapIterMut<K, V>: iter::Iterator {
     ctrl: u8*;
-    slots: SliceMut<KeyValue<K, V>>;
+    slots: SliceMut<memory_core::Uninit<KeyValue<K, V>>>;
     at: usize;
 }
 

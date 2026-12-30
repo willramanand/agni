@@ -230,6 +230,25 @@ fn us_to_duration(us: u64): Duration? {
     return Duration::from_micros(us);
 }
 
+fn timeout_apply_key(eff_us: u64): u64 {
+    if (eff_us == 0) {
+        return 0;
+    }
+    @target::os("windows") {
+        if let d = us_to_duration(eff_us) {
+            var m = clamp_timeout_ms(d);
+            if (m == 0) {
+                m = 1;
+            }
+            return m;
+        }
+        return 0;
+    }
+    @target::family("posix") {
+        return eff_us;
+    }
+}
+
 fn min_timeout_us(user_us: u64, rem: Duration?): u64 {
     if let r = rem {
         var rem_us = r.as_micros();
@@ -2285,17 +2304,18 @@ fn TcpStream.sync_op_timeout(is_read: bool) fails io_error::IoError {
         self.write_timeout_us.load_explicit(.acquire)
     };
     let eff_us = min_timeout_us(user_us, rem);
-    let cur_us = if (is_read) {
+    let key = timeout_apply_key(eff_us);
+    let cur_key = if (is_read) {
         self.applied_read_us.load_explicit(.acquire)
     } else {
         self.applied_write_us.load_explicit(.acquire)
     };
-    if (eff_us != cur_us) {
+    if (key != cur_key) {
         try self.apply_timeout_os(is_read, us_to_duration(eff_us));
         if (is_read) {
-            self.applied_read_us.store_explicit(eff_us, .release);
+            self.applied_read_us.store_explicit(key, .release);
         } else {
-            self.applied_write_us.store_explicit(eff_us, .release);
+            self.applied_write_us.store_explicit(key, .release);
         }
     }
     return ok();
@@ -2375,14 +2395,26 @@ pub mut fn TcpStream.clear_context() {
     self.clear_abort_hook();
     self.ctx = Context::none();
     let r_us = self.read_timeout_us.load_explicit(.acquire);
-    if (self.applied_read_us.load_explicit(.acquire) != r_us) {
-        discard self.apply_timeout_os(true, us_to_duration(r_us));
-        self.applied_read_us.store_explicit(r_us, .release);
+    let r_key = timeout_apply_key(r_us);
+    if (self.applied_read_us.load_explicit(.acquire) != r_key) {
+        match self.apply_timeout_os(true, us_to_duration(r_us)) {
+            ok() => {
+                self.applied_read_us.store_explicit(r_key, .release);
+            },
+            // Leave applied_read_us stale so the next I/O retries restoring the timeout.
+            err(_) => {},
+        }
     }
     let w_us = self.write_timeout_us.load_explicit(.acquire);
-    if (self.applied_write_us.load_explicit(.acquire) != w_us) {
-        discard self.apply_timeout_os(false, us_to_duration(w_us));
-        self.applied_write_us.store_explicit(w_us, .release);
+    let w_key = timeout_apply_key(w_us);
+    if (self.applied_write_us.load_explicit(.acquire) != w_key) {
+        match self.apply_timeout_os(false, us_to_duration(w_us)) {
+            ok() => {
+                self.applied_write_us.store_explicit(w_key, .release);
+            },
+            // Leave applied_write_us stale so the next I/O retries restoring the timeout.
+            err(_) => {},
+        }
     }
 }
 
@@ -2458,9 +2490,12 @@ fn TcpStream.wait_read_ctx_ready() fails io_error::IoError {
 pub fn TcpStream.set_read_timeout(timeout: Duration?) fails io_error::IoError {
     let user_us = duration_to_us(timeout);
     let eff_us = min_timeout_us(user_us, self.ctx.remaining());
-    try self.apply_timeout_os(true, us_to_duration(eff_us));
+    let key = timeout_apply_key(eff_us);
+    if (self.applied_read_us.load_explicit(.acquire) != key) {
+        try self.apply_timeout_os(true, us_to_duration(eff_us));
+        self.applied_read_us.store_explicit(key, .release);
+    }
     self.read_timeout_us.store_explicit(user_us, .release);
-    self.applied_read_us.store_explicit(eff_us, .release);
     return ok();
 }
 
@@ -2470,9 +2505,12 @@ pub fn TcpStream.set_read_timeout(timeout: Duration?) fails io_error::IoError {
 pub fn TcpStream.set_write_timeout(timeout: Duration?) fails io_error::IoError {
     let user_us = duration_to_us(timeout);
     let eff_us = min_timeout_us(user_us, self.ctx.remaining());
-    try self.apply_timeout_os(false, us_to_duration(eff_us));
+    let key = timeout_apply_key(eff_us);
+    if (self.applied_write_us.load_explicit(.acquire) != key) {
+        try self.apply_timeout_os(false, us_to_duration(eff_us));
+        self.applied_write_us.store_explicit(key, .release);
+    }
     self.write_timeout_us.store_explicit(user_us, .release);
-    self.applied_write_us.store_explicit(eff_us, .release);
     return ok();
 }
 

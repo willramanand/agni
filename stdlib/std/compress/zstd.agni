@@ -170,11 +170,15 @@ pub fn Dictionary.bytes(): Slice<u8> {
     return self.data.as_slice();
 }
 
-/// Returns the worst-case compressed size for a single Zstandard frame of `len` bytes.
+/// Returns the worst-case compressed size for a single Zstandard frame of `len` bytes, or `0` on overflow/error.
 pub fn compress_bound(len: usize): usize {
     /// SAFETY(ffi): Calls pure `ZSTD_compressBound(len)` with no pointer inputs.
     unsafe {
-        return sys::ZSTD_compressBound(len);
+        let b = sys::ZSTD_compressBound(len);
+        if (sys::ZSTD_isError(b) != 0) {
+            return 0;
+        }
+        return b;
     }
 }
 
@@ -469,15 +473,27 @@ pub mut fn Encoder.compress_to(
     src: Slice<u8>,
     out: &mut ArrayList<u8>
 ) fails CompressError {
-    let bound = compress_bound(src.len()) + 32;
+    let raw_bound = compress_bound(src.len());
+    if (raw_bound == 0) {
+        return err(CompressError::limit_exceeded);
+    }
+    let max_usize: usize = ~(0 as usize);
+    if (raw_bound > max_usize - 32) {
+        return err(CompressError::limit_exceeded);
+    }
+    let bound = raw_bound + 32;
     let start = out.len();
-    match out.try_resize_zeroed(start + bound) {
+    if (start > max_usize - bound) {
+        return err(CompressError::limit_exceeded);
+    }
+    let end = start + bound;
+    match out.try_resize_zeroed(end) {
         ok() => {},
         err(_) => { // fallback: error translated to domain error type
             return err(oom_err());
         },
     }
-    match self.compress(src, out.as_mut_slice()[start..(start + bound)]) {
+    match self.compress(src, out.as_mut_slice()[start..end]) {
         ok(n) => {
             out.truncate(start + n);
             return ok();
@@ -613,19 +629,28 @@ pub mut fn Decoder.decompress(
             if (fcs != sys::ZSTD_CONTENTSIZE_UNKNOWN && fcs > self.limits.max_output) {
                 return err(CompressError::limit_exceeded);
             }
-            if (
-                (dst.len() as u64) > self.limits.max_output &&
-                    fcs != sys::ZSTD_CONTENTSIZE_UNKNOWN && fcs > (dst.len() as u64)
-            ) {
-                return err(CompressError::output_too_small);
+            var dst_cap = dst.len();
+            var clamped = false;
+            if ((dst_cap as u64) > self.limits.max_output) {
+                dst_cap = self.limits.max_output as usize; // bounded: < dst.len() <= usize::MAX
+                clamped = true;
             }
             var dp = (&raw mut dummy).cast<void>();
-            if (dst.len() > 0) {
+            if (dst_cap > 0) {
                 dp = (&raw mut dst[0]).cast<void>();
             }
-            let res = sys::ZSTD_decompressDCtx(dctx, dp, dst.len(), sp, src.len());
+            let res = sys::ZSTD_decompressDCtx(dctx, dp, dst_cap, sp, src.len());
             if (sys::ZSTD_isError(res) != 0) {
-                return err(map_zstd_code(res));
+                let mapped = map_zstd_code(res);
+                if (clamped) {
+                    match mapped {
+                        .output_too_small => {
+                            return err(CompressError::limit_exceeded);
+                        },
+                        _ => {},
+                    }
+                }
+                return err(mapped);
             }
             if ((res as u64) > self.limits.max_output) {
                 return err(CompressError::limit_exceeded);
@@ -670,8 +695,20 @@ pub mut fn Decoder.decompress_to(
                 if (fcs > self.limits.max_output) {
                     return err(CompressError::limit_exceeded);
                 }
-                if (fcs > 0) {
-                    match out.try_reserve(fcs as usize) {
+                let max_usize: u64 = (~(0 as usize)) as u64;
+                let max_initial_reserve: u64 = 4 * 1024 * 1024;
+                var reserve_u64 = fcs;
+                if (self.limits.max_output < reserve_u64) {
+                    reserve_u64 = self.limits.max_output;
+                }
+                if (max_initial_reserve < reserve_u64) {
+                    reserve_u64 = max_initial_reserve;
+                }
+                if (max_usize < reserve_u64) {
+                    reserve_u64 = max_usize;
+                }
+                if (reserve_u64 > 0) {
+                    match out.try_reserve(reserve_u64 as usize) { // bounded: <= 4 MiB and <= usize::MAX
                         ok() => {},
                         err(_) => { // fallback: error translated to domain error type
                             return err(oom_err());
@@ -1215,29 +1252,33 @@ pub mut fn FrameReader::Read.read(buf: SliceMut<u8>): usize fails IoError {
     if let dctx = self.dctx {
         while (true) {
             let has_in = try self.refill();
-            if (!has_in) {
-                if (self.in_frame) {
-                    return err(IoError { kind: IoErrorKind::unexpected_eof, code: 0 });
-                }
+            if (!has_in && !self.in_frame) {
                 if (self.total_out == 0 && !self.saw_frame) {
                     return err(IoError { kind: IoErrorKind::invalid_data, code: 0 });
                 }
                 return ok(0);
             }
-            /// SAFETY(ffi): Streams `self.in_buf[in_pos..in_len]` into caller `buf` via `ZSTD_decompressStream`.
+            /// SAFETY(ffi): Streams `self.in_buf[in_pos..in_len]` (or 0 bytes when draining at EOF) into caller `buf` via `ZSTD_decompressStream`.
             unsafe {
-                var in_b = sys::ZSTD_inBuffer {
-                    src: (&raw self.in_buf.as_slice()[0]).cast<void>(),
-                    size: self.in_len as c_size,
-                    pos: self.in_pos as c_size,
-                };
+                var dummy: u8 = 0;
+                var in_ptr = (&raw dummy).cast<void>();
+                var in_size: c_size = 0;
+                var in_pos: c_size = 0;
+                if (has_in) {
+                    in_ptr = (&raw self.in_buf.as_slice()[0]).cast<void>();
+                    in_size = self.in_len as c_size;
+                    in_pos = self.in_pos as c_size;
+                }
+                var in_b = sys::ZSTD_inBuffer { src: in_ptr, size: in_size, pos: in_pos, };
                 var out_b = sys::ZSTD_outBuffer {
                     dst: (&raw mut buf[0]).cast<void>(),
                     size: buf.len() as c_size,
                     pos: 0,
                 };
                 let ret = sys::ZSTD_decompressStream(dctx, &raw mut out_b, &raw mut in_b);
-                self.in_pos = in_b.pos as usize;
+                if (has_in) {
+                    self.in_pos = in_b.pos as usize;
+                }
                 if (sys::ZSTD_isError(ret) != 0) {
                     return err(IoError { kind: IoErrorKind::invalid_data, code: 0 });
                 }
@@ -1254,6 +1295,12 @@ pub mut fn FrameReader::Read.read(buf: SliceMut<u8>): usize fails IoError {
                 }
                 if (wrote > 0) {
                     return ok(wrote);
+                }
+                if (!has_in) {
+                    if (self.in_frame) {
+                        return err(IoError { kind: IoErrorKind::unexpected_eof, code: 0 });
+                    }
+                    return ok(0);
                 }
             }
         }

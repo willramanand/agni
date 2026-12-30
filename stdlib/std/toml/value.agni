@@ -3,6 +3,7 @@
 /// Layer: coll.
 module std::toml::value;
 
+import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::hash;
 import std::iter::Iterator;
@@ -527,6 +528,76 @@ pub enum Value: ops::Eq {
     table { pub entries: Table, },
 }
 
+/// Per-process OS-CSPRNG SipHash-1-3 seed state: 0 = unset, 1 = publishing, 2 = published.
+static TOML_SEED_STATE: Atomic<u32> = Atomic::new(0);
+static TOML_SEED_K0: Atomic<u64> = Atomic::new(0);
+static TOML_SEED_K1: Atomic<u64> = Atomic::new(0);
+static TOML_TABLE_CTR: Atomic<u64> = Atomic::new(0);
+
+extern C fn agni_rt_os_random(out: u8*, len: usize): i32;
+
+fn decode_seed_half(bytes: Slice<u8>): u64 {
+    var v: u64 = 0;
+    var i: usize = 0;
+    while (i < 8) {
+        // bounded: byte index i in 0..8 shifts by 0..56 bits
+        v = v | ((bytes[i] as u64) << ((i as u64) * 8));
+        i += 1;
+    }
+    return v;
+}
+
+fn publish_hash_seeds(k0: u64, k1: u64): (u64, u64) {
+    while (true) {
+        match TOML_SEED_STATE.compare_exchange_weak_explicit(0, 1, .acq_rel, .acquire) {
+            ok(_) => {
+                TOML_SEED_K0.store_explicit(k0, .relaxed);
+                TOML_SEED_K1.store_explicit(k1, .relaxed);
+                TOML_SEED_STATE.store_explicit(2, .release);
+                return (k0, k1);
+            },
+            err(cur) => {
+                if (cur == 2 || TOML_SEED_STATE.load_explicit(.acquire) == 2) {
+                    return (
+                        TOML_SEED_K0.load_explicit(.relaxed),
+                        TOML_SEED_K1.load_explicit(.relaxed)
+                    );
+                }
+            },
+        }
+    }
+}
+
+/// Returns process-wide SipHash seeds initialized once from OS CSPRNG.
+pub(pkg) fn process_hash_seeds(): (u64, u64) {
+    if (TOML_SEED_STATE.load_explicit(.acquire) == 2) {
+        return (
+            TOML_SEED_K0.load_explicit(.relaxed),
+            TOML_SEED_K1.load_explicit(.relaxed)
+        );
+    }
+    var buf: u8[16] = [0; 16];
+    var status: i32 = -1;
+    /// SAFETY(ffi): `buf` is a live 16-byte stack buffer writable by `agni_rt_os_random`.
+    unsafe {
+        status = agni_rt_os_random(&raw mut buf[0], 16);
+    }
+    assert(status == 0, "std::toml::value: OS random source failed");
+    return publish_hash_seeds(
+        decode_seed_half(&buf[0..8]),
+        decode_seed_half(&buf[8..16])
+    );
+}
+
+/// Derives a unique per-table SipHash seed pair from the process seed and monotonic counter.
+pub(pkg) fn next_table_seed(): (u64, u64) {
+    let (k0, k1) = process_hash_seeds();
+    let ctr = TOML_TABLE_CTR.fetch_add_wrapping_explicit(1, .relaxed) +% 1;
+    let s0 = k0 ^ (ctr *% 0x9E3779B97F4A7C15);
+    let s1 = k1 ^ ((ctr +% 1) *% 0xBF58476D1CE4E5B9);
+    return (s0, s1);
+}
+
 fn hash_key(seed0: u64, seed1: u64, key: StringView): u64 {
     var h = hash::SipHash13::with_keys(seed0, seed1);
     h.write(key.bytes());
@@ -535,11 +606,12 @@ fn hash_key(seed0: u64, seed1: u64, key: StringView): u64 {
 
 /// Creates an empty `Table`.
 pub fn Table::new(): Self {
+    let (s0, s1) = next_table_seed();
     return Table {
         entries: ArrayList<TableEntry>::new(),
         buckets: ArrayList<u32>::new(),
-        seed0: 0x544F4D4C5F534545,
-        seed1: 0x4430313233343536,
+        seed0: s0,
+        seed1: s1,
         origin: TBL_EXPLICIT,
     };
 }
@@ -723,6 +795,29 @@ pub fn Table.get_array<ref T: Text>(key: T): &ArrayList<Value>? {
     return null;
 }
 
+mut fn Table.reindex_buckets_in_place() {
+    let bcap = self.buckets.len();
+    if (bcap == 0) {
+        return;
+    }
+    var slot: usize = 0;
+    while (slot < bcap) {
+        self.buckets[slot] = 0;
+        slot += 1;
+    }
+    let mask = bcap - 1;
+    var i: usize = 0;
+    while (i < self.entries.len()) {
+        let h = hash_key(self.seed0, self.seed1, self.entries[i].key.view());
+        var idx = (h as usize) & mask;
+        while (self.buckets[idx] != 0) {
+            idx = (idx + 1) & mask;
+        }
+        self.buckets[idx] = (i + 1) as u32; // The entry count fits the one-based bucket format.
+        i += 1;
+    }
+}
+
 /// Appends a new key and value and returns their insertion index. The caller checks uniqueness.
 /// @fails The entries or hash buckets could not grow.
 pub(pkg) mut fn Table.try_push_new_entry(
@@ -736,6 +831,15 @@ pub(pkg) mut fn Table.try_push_new_entry(
     if (idx >= 4294967295) {
         return err(Error::from_kind(.too_many_items));
     }
+    // Preflight bucket growth before appending to `self.entries` so OOM leaves Table coherent.
+    let new_len = idx + 1;
+    if (self.buckets.len() == 0) {
+        if (new_len > 8) {
+            try self.rebuild_buckets(32);
+        }
+    } else if (new_len * 4 >= self.buckets.len() * 3) {
+        try self.rebuild_buckets(self.buckets.len() * 2);
+    }
     match self.entries.try_push(
         TableEntry { key: move key, value: move value, flags: flags }
     ) {
@@ -744,14 +848,7 @@ pub(pkg) mut fn Table.try_push_new_entry(
             return err(Error::from_kind(.out_of_memory));
         },
     }
-    let new_len = self.entries.len();
-    if (self.buckets.len() == 0) {
-        if (new_len > 8) {
-            try self.rebuild_buckets(32);
-        }
-    } else if (new_len * 4 >= self.buckets.len() * 3) {
-        try self.rebuild_buckets(self.buckets.len() * 2);
-    } else {
+    if (self.buckets.len() > 0) {
         let mask = self.buckets.len() - 1;
         let h = hash_key(self.seed0, self.seed1, self.entries[idx].key.view());
         var slot = (h as usize) & mask;
@@ -797,7 +894,7 @@ pub mut fn Table.remove<ref T: Text>(key: T): Value? {
             if (self.entries.len() <= 8) {
                 self.buckets.clear();
             } else {
-                discard self.rebuild_buckets(self.buckets.len());
+                self.reindex_buckets_in_place();
             }
         }
         return removed.value;

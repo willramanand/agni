@@ -189,6 +189,12 @@ fn StreamReader.fail_at_offset(kind: ErrorKind, offset: usize): Error {
 
 mut fn StreamReader.stick(e: Error): Error {
     self.failed = e;
+    self.token_buf.clear();
+    self.last_escaped = false;
+    self.last_is_int = false;
+    self.last_bool = false;
+    self.has_peek = false;
+    self.peek_tok = Token::end;
     return e;
 }
 

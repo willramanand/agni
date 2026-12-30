@@ -60,6 +60,9 @@ pub struct AsyncTlsStream<S: AsyncRead + AsyncWrite>: AsyncRead, AsyncWrite {
     flushing_shutdown_err: bool;
     close_notify_done: bool;
     close_notify_err: tls::TlsError?;
+    read_write_armed: bool;
+    write_read_armed: bool;
+    write_watch_armed: bool;
 }
 
 /// Wraps `stream` and `session` without running the handshake yet (call `handshake()` to drive it).
@@ -73,6 +76,9 @@ pub fn AsyncTlsStream::unstarted(stream: S, session: tls::TlsSession): Self {
         flushing_shutdown_err: false,
         close_notify_done: false,
         close_notify_err: null,
+        read_write_armed: false,
+        write_read_armed: false,
+        write_watch_armed: false,
     };
 }
 
@@ -196,11 +202,28 @@ mut fn AsyncTlsStream.poll_flush_output(cx: &mut task::Cx): task::Poll<io_error:
 mut fn AsyncTlsStream.clear_watches() {
     self.inner.clear_read_watch();
     self.inner.clear_write_watch();
+    self.read_write_armed = false;
+    self.write_read_armed = false;
+    self.write_watch_armed = false;
 }
 
-// Attempts to flush pending TLS output without arming any reactor write watch.
+mut fn AsyncTlsStream.clear_read_cross_watch() {
+    if (self.read_write_armed) {
+        self.inner.clear_write_watch();
+        self.read_write_armed = false;
+    }
+}
+
+mut fn AsyncTlsStream.clear_write_cross_watch() {
+    if (self.write_read_armed) {
+        self.inner.clear_read_watch();
+        self.write_read_armed = false;
+    }
+}
+
+// Attempts to flush pending TLS output without arming, overwriting, or clearing any active write watch.
 mut fn AsyncTlsStream.try_flush_output_nowait() {
-    if (!self.has_pending_output()) {
+    if (!self.has_pending_output() || self.read_write_armed || self.write_watch_armed) {
         return;
     }
     let nw = task::Waker::noop();
@@ -504,10 +527,14 @@ mut fn AsyncTlsStream.poll_shutdown_step(cx: &mut task::Cx): task::Poll<tls::Tls
     if (self.flushing_shutdown_err) {
         match self.poll_flush_output(cx) {
             .pending => {
+                self.read_write_armed = false;
+                self.write_watch_armed = true;
                 return task::Poll<tls::TlsError?>::pending;
             },
             .ready { value: _ } => {
+                self.write_watch_armed = false;
                 self.flushing_shutdown_err = false;
+                self.clear_write_cross_watch();
                 let err_out = memory_core::replace(&mut self.shutdown_err, null);
                 return task::Poll<tls::TlsError?>::ready { value: move err_out };
             },
@@ -517,10 +544,14 @@ mut fn AsyncTlsStream.poll_shutdown_step(cx: &mut task::Cx): task::Poll<tls::Tls
         if (self.has_pending_output()) {
             match self.poll_flush_output(cx) {
                 .pending => {
+                    self.read_write_armed = false;
+                    self.write_watch_armed = true;
                     return task::Poll<tls::TlsError?>::pending;
                 },
                 .ready { value: io_opt } => {
+                    self.write_watch_armed = false;
                     if let fe = io_opt {
+                        self.clear_write_cross_watch();
                         return task::Poll<tls::TlsError?>::ready { value: tls_err_from_io(fe) };
                     }
                 },
@@ -531,10 +562,14 @@ mut fn AsyncTlsStream.poll_shutdown_step(cx: &mut task::Cx): task::Poll<tls::Tls
                 if (self.has_pending_output()) {
                     match self.poll_flush_output(cx) {
                         .pending => {
+                            self.read_write_armed = false;
+                            self.write_watch_armed = true;
                             return task::Poll<tls::TlsError?>::pending;
                         },
                         .ready { value: io_opt } => {
+                            self.write_watch_armed = false;
                             if let fe = io_opt {
+                                self.clear_write_cross_watch();
                                 return task::Poll<tls::TlsError?>::ready {
                                     value: tls_err_from_io(fe),
                                 };
@@ -545,9 +580,13 @@ mut fn AsyncTlsStream.poll_shutdown_step(cx: &mut task::Cx): task::Poll<tls::Tls
                 if (done) {
                     match self.inner.poll_flush(cx) {
                         .pending => {
+                            self.read_write_armed = false;
+                            self.write_watch_armed = true;
                             return task::Poll<tls::TlsError?>::pending;
                         },
                         .ready { value: io_opt } => {
+                            self.write_watch_armed = false;
+                            self.clear_write_cross_watch();
                             if let fe = io_opt {
                                 return task::Poll<tls::TlsError?>::ready {
                                     value: tls_err_from_io(fe),
@@ -559,9 +598,11 @@ mut fn AsyncTlsStream.poll_shutdown_step(cx: &mut task::Cx): task::Poll<tls::Tls
                 }
                 match self.poll_fill_input(cx) {
                     .pending => {
+                        self.write_read_armed = true;
                         return task::Poll<tls::TlsError?>::pending;
                     },
                     .ready { value } => {
+                        self.write_read_armed = false;
                         match value {
                             ok(fed) => {
                                 if (!fed) {
@@ -582,10 +623,14 @@ mut fn AsyncTlsStream.poll_shutdown_step(cx: &mut task::Cx): task::Poll<tls::Tls
                 self.flushing_shutdown_err = true;
                 match self.poll_flush_output(cx) {
                     .pending => {
+                        self.read_write_armed = false;
+                        self.write_watch_armed = true;
                         return task::Poll<tls::TlsError?>::pending;
                     },
                     .ready { value: _ } => {
+                        self.write_watch_armed = false;
                         self.flushing_shutdown_err = false;
+                        self.clear_write_cross_watch();
                         let err_out = memory_core::replace(&mut self.shutdown_err, null);
                         return task::Poll<tls::TlsError?>::ready { value: move err_out };
                     },
@@ -636,25 +681,25 @@ pub mut fn AsyncTlsStream::AsyncRead.poll_read(
     match cx.check() {
         ok() => {},
         err(e) => {
-            self.clear_watches();
+            self.inner.clear_read_watch();
+            self.clear_read_cross_watch();
             return task::Poll<Result<usize, io_error::IoError>>::ready { value: err(e) };
         },
     }
     if (!self.sess.is_handshake_done() || self.sess.is_failed()) {
+        self.clear_read_cross_watch();
         return task::Poll<Result<usize, io_error::IoError>>::ready {
             value: err(io_error::IoError { kind: .invalid_input, code: 0 }),
         };
     }
     if (buf.len() == 0) {
+        self.clear_read_cross_watch();
         return task::Poll<Result<usize, io_error::IoError>>::ready { value: ok(0) };
     }
-    var write_armed = false;
     while (true) {
         match self.sess.read(buf) {
             ok(n) => {
-                if (write_armed) {
-                    self.inner.clear_write_watch();
-                }
+                self.clear_read_cross_watch();
                 if (n == 0) {
                     self.try_flush_output_nowait();
                 }
@@ -662,9 +707,7 @@ pub mut fn AsyncTlsStream::AsyncRead.poll_read(
             },
             err(e) => {
                 if (!is_would_block(&e)) {
-                    if (write_armed) {
-                        self.inner.clear_write_watch();
-                    }
+                    self.clear_read_cross_watch();
                     self.try_flush_output_nowait();
                     return task::Poll<Result<usize, io_error::IoError>>::ready { value: err(e) };
                 }
@@ -675,10 +718,12 @@ pub mut fn AsyncTlsStream::AsyncRead.poll_read(
                 .pending => {
                     // Arm read readiness too so inbound TLS records/close_notify never deadlock
                     // behind a saturated underlying write buffer.
-                    write_armed = true;
+                    self.write_watch_armed = false;
+                    self.read_write_armed = true;
                 },
                 .ready { value: io_opt } => {
-                    write_armed = false;
+                    self.read_write_armed = false;
+                    self.write_watch_armed = false;
                     if let fe = io_opt {
                         return task::Poll<Result<usize, io_error::IoError>>::ready {
                             value: err(fe),
@@ -689,15 +734,14 @@ pub mut fn AsyncTlsStream::AsyncRead.poll_read(
         }
         match self.poll_fill_input(cx) {
             .pending => {
+                self.write_read_armed = false;
                 return task::Poll<Result<usize, io_error::IoError>>::pending;
             },
             .ready { value } => {
                 match value {
                     ok(fed) => {
                         if (!fed) {
-                            if (write_armed) {
-                                self.inner.clear_write_watch();
-                            }
+                            self.clear_read_cross_watch();
                             return task::Poll<Result<usize, io_error::IoError>>::ready {
                                 value: err(
                                     io_error::IoError { kind: .unexpected_eof, code: 0 }
@@ -706,9 +750,7 @@ pub mut fn AsyncTlsStream::AsyncRead.poll_read(
                         }
                     },
                     err(error) => {
-                        if (write_armed) {
-                            self.inner.clear_write_watch();
-                        }
+                        self.clear_read_cross_watch();
                         return task::Poll<Result<usize, io_error::IoError>>::ready {
                             value: err(error),
                         };
@@ -719,9 +761,10 @@ pub mut fn AsyncTlsStream::AsyncRead.poll_read(
     }
 }
 
-/// Clears any underlying reactor registrations left pending by a cancelled read.
+/// Clears reactor registrations owned by a cancelled read without disturbing an unrelated write watch.
 pub mut fn AsyncTlsStream::AsyncRead.clear_read_watch() {
-    self.clear_watches();
+    self.inner.clear_read_watch();
+    self.clear_read_cross_watch();
 }
 
 /// Encrypts a prefix of `bytes` and flushes queued ciphertext to the underlying stream.
@@ -733,16 +776,19 @@ pub mut fn AsyncTlsStream::AsyncWrite.poll_write(
     match cx.check() {
         ok() => {},
         err(e) => {
-            self.clear_watches();
+            self.inner.clear_write_watch();
+            self.clear_write_cross_watch();
             return task::Poll<Result<usize, io_error::IoError>>::ready { value: err(e) };
         },
     }
     if (!self.sess.is_handshake_done() || self.sess.is_failed()) {
+        self.clear_write_cross_watch();
         return task::Poll<Result<usize, io_error::IoError>>::ready {
             value: err(io_error::IoError { kind: .invalid_input, code: 0 }),
         };
     }
     if (bytes.len() == 0) {
+        self.clear_write_cross_watch();
         return task::Poll<Result<usize, io_error::IoError>>::ready { value: ok(0) };
     }
     while (true) {
@@ -752,10 +798,14 @@ pub mut fn AsyncTlsStream::AsyncWrite.poll_write(
         ) {
             match self.poll_flush_output(cx) {
                 .pending => {
+                    self.read_write_armed = false;
+                    self.write_watch_armed = true;
                     return task::Poll<Result<usize, io_error::IoError>>::pending;
                 },
                 .ready { value: io_opt } => {
+                    self.write_watch_armed = false;
                     if let fe = io_opt {
+                        self.clear_write_cross_watch();
                         return task::Poll<Result<usize, io_error::IoError>>::ready {
                             value: err(fe),
                         };
@@ -765,6 +815,7 @@ pub mut fn AsyncTlsStream::AsyncWrite.poll_write(
         }
         match self.sess.write(bytes) {
             ok(n) => {
+                self.clear_write_cross_watch();
                 // `sess.write` already accepted `n` plaintext bytes: flush best-effort without
                 // leaving a `write_reg` armed on `.ready`.
                 self.try_flush_output_nowait();
@@ -772,6 +823,7 @@ pub mut fn AsyncTlsStream::AsyncWrite.poll_write(
             },
             err(e) => {
                 if (!is_would_block(&e)) {
+                    self.clear_write_cross_watch();
                     self.try_flush_output_nowait();
                     return task::Poll<Result<usize, io_error::IoError>>::ready { value: err(e) };
                 }
@@ -782,10 +834,14 @@ pub mut fn AsyncTlsStream::AsyncWrite.poll_write(
         if (queued > 0) {
             match self.poll_flush_output(cx) {
                 .pending => {
+                    self.read_write_armed = false;
+                    self.write_watch_armed = true;
                     write_pending = true;
                 },
                 .ready { value: io_opt } => {
+                    self.write_watch_armed = false;
                     if let fe = io_opt {
+                        self.clear_write_cross_watch();
                         return task::Poll<Result<usize, io_error::IoError>>::ready {
                             value: err(fe),
                         };
@@ -799,14 +855,17 @@ pub mut fn AsyncTlsStream::AsyncWrite.poll_write(
         }
         match self.poll_fill_input(cx) {
             .pending => {
+                self.write_read_armed = true;
                 return task::Poll<Result<usize, io_error::IoError>>::pending;
             },
             .ready { value } => {
+                self.write_read_armed = false;
                 match value {
                     ok(fed) => {
                         if (!fed) {
                             if (write_pending) {
                                 self.inner.clear_write_watch();
+                                self.write_watch_armed = false;
                             }
                             return task::Poll<Result<usize, io_error::IoError>>::ready {
                                 value: err(
@@ -818,6 +877,7 @@ pub mut fn AsyncTlsStream::AsyncWrite.poll_write(
                     err(error) => {
                         if (write_pending) {
                             self.inner.clear_write_watch();
+                            self.write_watch_armed = false;
                         }
                         return task::Poll<Result<usize, io_error::IoError>>::ready {
                             value: err(error),
@@ -836,15 +896,28 @@ pub mut fn AsyncTlsStream::AsyncWrite.poll_flush(
 ): task::Poll<io_error::IoError?> {
     match self.poll_flush_output(cx) {
         .pending => {
+            self.read_write_armed = false;
+            self.write_watch_armed = true;
             return task::Poll<io_error::IoError?>::pending;
         },
         .ready { value: io_opt } => {
+            self.write_watch_armed = false;
             if let fe = io_opt {
                 return task::Poll<io_error::IoError?>::ready { value: fe };
             }
         },
     }
-    return self.inner.poll_flush(cx);
+    match self.inner.poll_flush(cx) {
+        .pending => {
+            self.read_write_armed = false;
+            self.write_watch_armed = true;
+            return task::Poll<io_error::IoError?>::pending;
+        },
+        .ready { value: io_opt } => {
+            self.write_watch_armed = false;
+            return task::Poll<io_error::IoError?>::ready { value: io_opt };
+        },
+    }
 }
 
 /// Sends TLS `close_notify` and flushes it to the underlying stream.
@@ -865,9 +938,11 @@ pub mut fn AsyncTlsStream::AsyncWrite.poll_shutdown(
     }
 }
 
-/// Clears any underlying reactor registrations left pending by a cancelled write/flush/shutdown.
+/// Clears reactor registrations owned by a cancelled write/flush/shutdown without disturbing an unrelated read watch.
 pub mut fn AsyncTlsStream::AsyncWrite.clear_write_watch() {
-    self.clear_watches();
+    self.inner.clear_write_watch();
+    self.write_watch_armed = false;
+    self.clear_write_cross_watch();
 }
 
 fn make_tls_handshake_op<S: AsyncRead + AsyncWrite>(

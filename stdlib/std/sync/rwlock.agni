@@ -7,6 +7,7 @@ import std::sys::windows as sys;
 @target::family("posix")
 import std::sys::posix as sys;
 import std::atomic::Atomic;
+import std::hint;
 import std::memory::core::InteriorMut;
 import std::memory::core::Uninit;
 import std::ops::Deref;
@@ -196,6 +197,7 @@ fn RwLock.acquire_read_contended() {
                 break;
             }
             spins -= 1;
+            hint::spin_loop();
             s = self.state.load_explicit(.relaxed);
         }
         if ((s & READERS_WAITING_BIT) == 0) {
@@ -221,6 +223,9 @@ fn RwLock.acquire_read_contended() {
 }
 
 /// Releases one read lock; wakes a waiting writer if this was the last reader and writers wait.
+/// Invariant: Guards hold `&RwLock<T>`, keeping the lock live through `drop fn` (Spec §6).
+/// Do not reorder: `writer_notify` must update after `state` release to match
+/// `acquire_write_contended`'s load-`seq`-before-recheck protocol.
 fn RwLock.read_unlock() {
     let prev = self.state.fetch_sub_wrapping_explicit(1, .release);
     if ((prev & READER_MASK) == 1 && (prev & WRITERS_WAITING_BIT) != 0) {
@@ -284,6 +289,7 @@ fn RwLock.acquire_write_contended() {
                 break;
             }
             spins -= 1;
+            hint::spin_loop();
             s = self.state.load_explicit(.relaxed);
         }
         // Load seq BEFORE setting WRITERS_WAITING_BIT and re-checking state so a concurrent
@@ -319,6 +325,9 @@ fn RwLock.acquire_write_contended() {
 
 /// Releases the write lock, waking a waiting writer if any are queued or all waiting readers
 /// otherwise.
+/// Invariant: Guards hold `&RwLock<T>`, keeping the lock live through `drop fn` (Spec §6).
+/// Do not reorder: `writer_notify` must update after `state` release to match
+/// `acquire_write_contended`'s load-`seq`-before-recheck protocol.
 fn RwLock.write_unlock() {
     let state_word = key(&self.state);
     let notify_word = key(&self.writer_notify);

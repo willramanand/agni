@@ -279,9 +279,14 @@ pub(pkg) fn unescape_in_place(
                             }
                         }
                     }
-                    replace_surrogates;
+                    if (!replace_surrogates) {
+                        return err(err_mod::fail_at(buf[..], .lone_surrogate, src - 4));
+                    }
                     dst += encode_utf8(0xFFFD, buf, dst);
                 } else if (u1 >= 0xDC00 && u1 <= 0xDFFF) {
+                    if (!replace_surrogates) {
+                        return err(err_mod::fail_at(buf[..], .lone_surrogate, src - 4));
+                    }
                     dst += encode_utf8(0xFFFD, buf, dst);
                 } else {
                     dst += encode_utf8(u1, buf, dst);

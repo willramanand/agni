@@ -132,7 +132,7 @@ drop fn OpaqueAsyncIdle(self: &mut OpaqueAsyncIdle) {
 struct AsyncWaiterEntry {
     id: u64;
     waker: task::Waker;
-    deadline: Instant;
+    deadline: Instant?;
     timed_out: bool;
     notified: bool;
 }
@@ -789,12 +789,18 @@ fn find_earliest_waiter_waker_locked(st: &mut PoolState): task::Waker? {
     var i: usize = 0;
     while (i < st.async_waiters.len()) {
         if (!st.async_waiters[i].timed_out) {
-            if let bi = best_idx {
-                if (st.async_waiters[i].deadline < st.async_waiters[bi].deadline) {
+            if let d = st.async_waiters[i].deadline {
+                if let bi = best_idx {
+                    if let bd = st.async_waiters[bi].deadline {
+                        if (d < bd) {
+                            best_idx = i;
+                        }
+                    } else {
+                        best_idx = i;
+                    }
+                } else {
                     best_idx = i;
                 }
-            } else {
-                best_idx = i;
             }
         }
         i += 1;
@@ -813,13 +819,17 @@ fn sweep_expired_async_waiters_locked(
 ) {
     var i: usize = 0;
     while (i < st.async_waiters.len()) {
-        if (!st.async_waiters[i].timed_out && now >= st.async_waiters[i].deadline) {
-            st.async_waiters[i].timed_out = true;
-            if (
-                st.async_waiters[i].id != self_id && !st.async_waiters[i].notified
-            ) {
-                st.async_waiters[i].notified = true;
-                wakers.push(st.async_waiters[i].waker.clone());
+        if (!st.async_waiters[i].timed_out) {
+            if let d = st.async_waiters[i].deadline {
+                if (now >= d) {
+                    st.async_waiters[i].timed_out = true;
+                    if (
+                        st.async_waiters[i].id != self_id && !st.async_waiters[i].notified
+                    ) {
+                        st.async_waiters[i].notified = true;
+                        wakers.push(st.async_waiters[i].waker.clone());
+                    }
+                }
             }
         }
         i += 1;
@@ -841,7 +851,7 @@ fn release_timer_leader_locked(st: &mut PoolState, self_id: u64): task::Waker? {
 struct AcquireWaiter {
     id: u64 = 0;
     registered: bool = false;
-    deadline: Instant;
+    deadline: Instant?;
 }
 
 // Waking a task or dropping an evicted connection can run user or driver code.
@@ -913,20 +923,23 @@ mut fn AcquireWaiter.register_locked(st: &mut PoolState, cx: &mut task::Cx) {
 }
 
 fn AcquireWaiter.claim_timer_locked(st: &mut PoolState): bool {
-    if let owner = st.timer_owner_id {
-        if (owner != self.id) {
-            if let current = st.timer_deadline {
-                if (self.deadline >= current) {
+    if let my_deadline = self.deadline {
+        if let owner = st.timer_owner_id {
+            if (owner != self.id) {
+                if let current = st.timer_deadline {
+                    if (my_deadline >= current) {
+                        return false;
+                    }
+                } else {
                     return false;
                 }
-            } else {
-                return false;
             }
         }
+        st.timer_owner_id = self.id;
+        st.timer_deadline = my_deadline;
+        return true;
     }
-    st.timer_owner_id = self.id;
-    st.timer_deadline = self.deadline;
-    return true;
+    return false;
 }
 
 mut fn AcquireWaiter.step_locked(
@@ -961,10 +974,12 @@ mut fn AcquireWaiter.step_locked(
     }
     let now = Instant::now();
     sweep_expired_async_waiters_locked(st, now, self.id, &mut actions.wakers);
-    if (now >= self.deadline) {
-        self.remove_locked(st, &mut actions.wakers);
-        st.total_timeouts += 1;
-        return err(SqlError::of(.pool_timeout));
+    if let d = self.deadline {
+        if (now >= d) {
+            self.remove_locked(st, &mut actions.wakers);
+            st.total_timeouts += 1;
+            return err(SqlError::of(.pool_timeout));
+        }
     }
     self.register_locked(st, cx);
     actions.lead_timer = self.claim_timer_locked(st);
@@ -1004,24 +1019,28 @@ drop fn PoolAcquireWaitOp(self: &mut PoolAcquireWaitOp) {
 }
 
 mut fn PoolAcquireWaitOp.timer_elapsed(cx: &mut task::Cx): bool {
-    let now = Instant::now();
-    if (now >= self.waiter.deadline) {
+    if let d = self.waiter.deadline {
+        let now = Instant::now();
+        if (now >= d) {
+            self.sleep = null;
+            return true;
+        }
+        if (self.sleep == null) {
+            self.sleep = timer::sleep(d.duration_since(now));
+        }
+        if let sp = &mut self.sleep {
+            match sp.poll(cx) {
+                .pending => {
+                    return false;
+                },
+                .ready { value: _ } => {},
+            }
+        }
         self.sleep = null;
         return true;
     }
-    if (self.sleep == null) {
-        self.sleep = timer::sleep(self.waiter.deadline.duration_since(now));
-    }
-    if let sp = &mut self.sleep {
-        match sp.poll(cx) {
-            .pending => {
-                return false;
-            },
-            .ready { value: _ } => {},
-        }
-    }
     self.sleep = null;
-    return true;
+    return false;
 }
 
 mut fn PoolAcquireWaitOp.poll(
@@ -1134,9 +1153,7 @@ async fn pool_acquire_async_impl(
 ): AsyncPooledConn fails SqlError {
     try validate_async_pool_backend(inner.get());
     let now0 = Instant::now();
-    let deadline = if let d = now0.checked_add(
-        inner.get().cfg.acquire_timeout
-    ) { d } else { now0 };
+    let deadline: Instant? = now0.checked_add(inner.get().cfg.acquire_timeout);
     while (true) {
         let step = try await (PoolAcquireWaitOp {
             inner: inner.clone(),
@@ -1170,10 +1187,12 @@ async fn pool_acquire_async_impl(
             if (!healthy) {
                 discard move c;
                 discard move guard;
-                if (Instant::now() >= deadline) {
-                    var sg = inner.get().state.lock();
-                    sg.get_mut().total_timeouts += 1;
-                    return err(SqlError::of(.pool_timeout));
+                if let d = deadline {
+                    if (Instant::now() >= d) {
+                        var sg = inner.get().state.lock();
+                        sg.get_mut().total_timeouts += 1;
+                        return err(SqlError::of(.pool_timeout));
+                    }
                 }
                 continue;
             }

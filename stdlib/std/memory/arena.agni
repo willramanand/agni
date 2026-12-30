@@ -323,7 +323,7 @@ type ListSlot<ref T> = (T?)*;
 /// and leaves the old one to the arena. Elements left in the list are never dropped (as
 /// `Arena::create`): store values without a destructor, or take them out with `pop_front`.
 /// SAFETY(owner): ArenaList stores grow-only arena blocks and never moves or invalidates live slots across `&self` reads or `&mut self` pushes.
-pub ref struct ArenaList<ref T>: Copy, unsafe StableList {
+pub ref struct ArenaList<ref T>: unsafe StableList {
     arena: &Arena;
     /// `room` slots from the arena; `start..count` hold elements.
     ptr: ListSlot<T>;
@@ -356,12 +356,16 @@ pub fn ArenaList.len(): usize {
 @runtime::lang_item("stable_list_push")
 pub mut fn ArenaList.push(value: T) {
     if (self.count == self.room) {
-        var room = self.room * 2;
-        if (room < 4) {
-            room = 4;
+        var room: usize = 4;
+        if (self.room > 0) {
+            assert(self.room <= MAX_BYTES / 2, "ArenaList: capacity overflow");
+            room = self.room * 2;
+            if (room < 4) {
+                room = 4;
+            }
         }
         let size = memory::size_of<T?>();
-        assert(room <= MAX_BYTES / size, "ArenaList: capacity overflow");
+        assert(size == 0 || room <= MAX_BYTES / size, "ArenaList: capacity overflow");
         let found: u8*? = match self.arena.bump(room * size, memory::align_of<T?>()) {
             ok(p) => p,
             err(_e) => null, // fallback: error translated to domain error type
@@ -372,7 +376,9 @@ pub mut fn ArenaList.push(value: T) {
             let block = memory::transmute<ListSlot<T>>(
                 found ?? memory::without_provenance<u8>(0)
             );
-            memory::copy_nonoverlapping(self.ptr.cast_const(), block, self.count);
+            if (self.count > 0) {
+                memory::copy_nonoverlapping(self.ptr.cast_const(), block, self.count);
+            }
             self.ptr = block;
         }
         self.room = room;

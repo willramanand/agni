@@ -656,6 +656,7 @@ pub move fn Mat4.to_cols_array(): f32[16] {
 
 /// The element at `row`, `col` (each 0..3; out of range traps).
 pub move fn Mat4.at(row: usize, col: usize): f32 {
+    assert(row < 4 && col < 4, "Mat4.at: index out of bounds");
     let a = self.to_cols_array();
     return a[4 * col + row];
 }
@@ -1864,6 +1865,7 @@ pub move fn DMat4.to_cols_array(): f64[16] {
 
 /// The element at `row`, `col` (each 0..3; out of range traps).
 pub move fn DMat4.at(row: usize, col: usize): f64 {
+    assert(row < 4 && col < 4, "DMat4.at: index out of bounds");
     let a = self.to_cols_array();
     return a[4 * col + row];
 }

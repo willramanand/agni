@@ -615,6 +615,15 @@ pub extern C fn nghttp2_session_consume(
     size: c_size
 ): c_int;
 
+/// Binding of the C function `nghttp2_session_consume_connection`.
+@link::name("crux_nghttp2_1_66_nghttp2_session_consume_connection")
+@link::library("nghttp2")
+@link::vendor
+pub extern C fn nghttp2_session_consume_connection(
+    session: nghttp2_session*?,
+    size: c_size
+): c_int;
+
 /// Binding of the C function `nghttp2_strerror`.
 @link::name("crux_nghttp2_1_66_nghttp2_strerror")
 @link::library("nghttp2")

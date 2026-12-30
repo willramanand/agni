@@ -10,7 +10,9 @@ module std::http::websocket::transport;
 import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::encoding::base64;
+import std::http::message::OwnedUpgradeEndpoint;
 import std::http::message::UpgradeStream;
+import std::http::message::lookup_active_upgrade;
 import std::http::types::Headers;
 import std::http::types::h2_string_from_c_slice;
 import std::http::types::parse_h2_status;
@@ -44,90 +46,157 @@ struct RawIfaceParts {
 
 type DynUpgradeStream = &mut UpgradeStream;
 
-/// Borrowed fat-pointer wrapper for server `&mut UpgradeStream` inside `WebSocket`.
+/// Server `&mut UpgradeStream` adapter inside `WebSocket`.
 ///
-/// Not `Transfer` or `Share`: the underlying `&mut UpgradeStream` is valid only synchronously
-/// within `http::server`'s `UpgradeCallback` stack scope.
-pub struct RawUpgradeAdapter: Copy {
-    data: u8*;
-    table: usize*;
+/// When created inside an active HTTP/1.1 or HTTP/2 upgrade bridge scope, upgrades to an owned
+/// `AtomicShared<UpgradeBridge>` handle (`owned`) so a moved/escaped `WebSocket` safely observes
+/// EOF/closed instead of dereferencing a dangling stack `&mut UpgradeStream`. Falls back to the
+/// raw borrowed `(data, table)` pair only for direct custom `UpgradeStream` callers outside a bridge.
+pub struct RawUpgradeAdapter {
+    owned: OwnedUpgradeEndpoint?;
+    data: u8*?;
+    table: usize*?;
 }
 
-/// Wraps a borrowed `&mut UpgradeStream` into a `RawUpgradeAdapter` for `std::http::websocket::conn`.
+/// Wraps a server `&mut UpgradeStream` into a `RawUpgradeAdapter` for `std::http::websocket::conn`.
 pub(pkg) fn RawUpgradeAdapter::from_ref(stream: &mut UpgradeStream): Self {
-    /// SAFETY(pun): `stream` is borrowed `&mut UpgradeStream` outliving `RawUpgradeAdapter`, decomposed into `RawIfaceParts`.
+    /// SAFETY(pun): `stream` is borrowed `&mut UpgradeStream`, decomposed into `RawIfaceParts` to look up its active owned bridge or retain fallback parts.
     unsafe {
         let parts = memory::transmute<RawIfaceParts>(move stream);
-        return RawUpgradeAdapter { data: parts.data, table: parts.table };
+        let ptr_addr = memory::transmute<usize>(parts.data);
+        if let bridge = lookup_active_upgrade(ptr_addr) {
+            return RawUpgradeAdapter {
+                owned: OwnedUpgradeEndpoint::new(move bridge, Context::none()),
+                data: null,
+                table: null,
+            };
+        }
+        return RawUpgradeAdapter { owned: null, data: parts.data, table: parts.table, };
     }
 }
 
 /// Reads upgraded bytes into `buf` and returns the count.
 /// @fails The stream could not provide data.
 pub mut fn RawUpgradeAdapter.read_upgraded(buf: SliceMut<u8>): usize fails IoError {
-    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
-    unsafe {
-        let parts = RawIfaceParts { data: self.data, table: self.table };
-        return memory::transmute<DynUpgradeStream>(move parts).read_upgraded(buf);
+    if let ep = &mut self.owned {
+        return (*ep).read_upgraded(buf);
     }
+    if let dp = self.data {
+        if let tp = self.table {
+            /// SAFETY(pun): fallback `self.data` and `self.table` hold the live `DynUpgradeStream` pair for direct non-bridge callers.
+            unsafe {
+                let parts = RawIfaceParts { data: dp, table: tp };
+                return memory::transmute<DynUpgradeStream>(move parts).read_upgraded(buf);
+            }
+        }
+    }
+    return ok(0);
 }
 
 /// Writes upgraded bytes and returns the number accepted.
 /// @fails The stream could not accept data.
 pub mut fn RawUpgradeAdapter.write_upgraded(bytes: Slice<u8>): usize fails IoError {
-    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
-    unsafe {
-        let parts = RawIfaceParts { data: self.data, table: self.table };
-        return memory::transmute<DynUpgradeStream>(move parts).write_upgraded(bytes);
+    if let ep = &mut self.owned {
+        return (*ep).write_upgraded(bytes);
     }
+    if let dp = self.data {
+        if let tp = self.table {
+            /// SAFETY(pun): fallback `self.data` and `self.table` hold the live `DynUpgradeStream` pair for direct non-bridge callers.
+            unsafe {
+                let parts = RawIfaceParts { data: dp, table: tp };
+                return memory::transmute<DynUpgradeStream>(move parts).write_upgraded(bytes);
+            }
+        }
+    }
+    return err(IoError { kind: .broken_pipe, code: 0 });
 }
 
 /// Flushes pending output on the underlying stream.
 /// @fails The transport could not flush its output.
 pub mut fn RawUpgradeAdapter.flush_upgraded() fails IoError {
-    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
-    unsafe {
-        let parts = RawIfaceParts { data: self.data, table: self.table };
-        return memory::transmute<DynUpgradeStream>(move parts).flush_upgraded();
+    if let ep = &mut self.owned {
+        return (*ep).flush_upgraded();
     }
+    if let dp = self.data {
+        if let tp = self.table {
+            /// SAFETY(pun): fallback `self.data` and `self.table` hold the live `DynUpgradeStream` pair for direct non-bridge callers.
+            unsafe {
+                let parts = RawIfaceParts { data: dp, table: tp };
+                return memory::transmute<DynUpgradeStream>(move parts).flush_upgraded();
+            }
+        }
+    }
+    return ok();
 }
 
 /// Applies the deadline and cancellation context to subsequent operations.
 /// @fails The transport could not apply the context.
 pub mut fn RawUpgradeAdapter.set_upgrade_context(ctx: &Context) fails IoError {
-    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
-    unsafe {
-        let parts = RawIfaceParts { data: self.data, table: self.table };
-        return memory::transmute<DynUpgradeStream>(move parts).set_upgrade_context(ctx);
+    if let ep = &mut self.owned {
+        return (*ep).set_upgrade_context(ctx);
     }
+    if let dp = self.data {
+        if let tp = self.table {
+            /// SAFETY(pun): fallback `self.data` and `self.table` hold the live `DynUpgradeStream` pair for direct non-bridge callers.
+            unsafe {
+                let parts = RawIfaceParts { data: dp, table: tp };
+                return memory::transmute<DynUpgradeStream>(move parts).set_upgrade_context(ctx);
+            }
+        }
+    }
+    return ok();
 }
 
 /// Removes the deadline and cancellation context from subsequent operations.
 pub mut fn RawUpgradeAdapter.clear_upgrade_context() {
-    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
-    unsafe {
-        let parts = RawIfaceParts { data: self.data, table: self.table };
-        memory::transmute<DynUpgradeStream>(move parts).clear_upgrade_context();
+    if let ep = &mut self.owned {
+        (*ep).clear_upgrade_context();
+        return;
+    }
+    if let dp = self.data {
+        if let tp = self.table {
+            /// SAFETY(pun): fallback `self.data` and `self.table` hold the live `DynUpgradeStream` pair for direct non-bridge callers.
+            unsafe {
+                let parts = RawIfaceParts { data: dp, table: tp };
+                memory::transmute<DynUpgradeStream>(move parts).clear_upgrade_context();
+            }
+        }
     }
 }
 
 /// Reports whether the transport already holds unread input.
 pub fn RawUpgradeAdapter.has_buffered_input(): bool {
-    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
-    unsafe {
-        let parts = RawIfaceParts { data: self.data, table: self.table };
-        return memory::transmute<DynUpgradeStream>(move parts).has_buffered_input();
+    if let ep = &self.owned {
+        return (*ep).has_buffered_input();
     }
+    if let dp = self.data {
+        if let tp = self.table {
+            /// SAFETY(pun): fallback `self.data` and `self.table` hold the live `DynUpgradeStream` pair for direct non-bridge callers.
+            unsafe {
+                let parts = RawIfaceParts { data: dp, table: tp };
+                return memory::transmute<DynUpgradeStream>(move parts).has_buffered_input();
+            }
+        }
+    }
+    return false;
 }
 
 /// Ends the write side of the upgraded stream.
 /// @fails The transport could not finish writing.
 pub mut fn RawUpgradeAdapter.close_write() fails IoError {
-    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
-    unsafe {
-        let parts = RawIfaceParts { data: self.data, table: self.table };
-        return memory::transmute<DynUpgradeStream>(move parts).close_write();
+    if let ep = &mut self.owned {
+        return (*ep).close_write();
     }
+    if let dp = self.data {
+        if let tp = self.table {
+            /// SAFETY(pun): fallback `self.data` and `self.table` hold the live `DynUpgradeStream` pair for direct non-bridge callers.
+            unsafe {
+                let parts = RawIfaceParts { data: dp, table: tp };
+                return memory::transmute<DynUpgradeStream>(move parts).close_write();
+            }
+        }
+    }
+    return err(IoError { kind: .broken_pipe, code: 0 });
 }
 
 /// Owned client HTTP/1.1 TCP WebSocket transport.
@@ -1221,6 +1290,7 @@ fn perform_h1_handshake<S: io_stream::Read + io_stream::Write>(
     var buf = ArrayList<u8>::new();
     var chunk: u8[4096] = [0; 4096];
     var hdr_end_opt: usize? = null;
+    var scan_pos: usize = 0;
     while (true) {
         if let r = (*ctx).reason() {
             return err(WsError::from_reason(r));
@@ -1240,9 +1310,21 @@ fn perform_h1_handshake<S: io_stream::Read + io_stream::Write>(
             );
         }
         buf.extend_from_slice((&chunk)[0..n]);
-        if let end_pos = find_header_end(buf.as_slice()) {
+        if let rel_end = find_header_end(buf.as_slice()[scan_pos..buf.len()]) {
+            let end_pos = scan_pos + rel_end;
+            if (end_pos > max_header_bytes) {
+                return err(
+                    WsError::with_detail(
+                        .handshake_failed,
+                        "WebSocket upgrade response headers exceed limit"
+                    )
+                );
+            }
             hdr_end_opt = end_pos;
             break;
+        }
+        if (buf.len() >= 3) {
+            scan_pos = buf.len() - 3;
         }
         if (buf.len() > max_header_bytes) {
             return err(
@@ -1281,19 +1363,23 @@ pub enum H2WsAttempt {
     fallback_h1,
 }
 
+static H2_EMPTY_BYTE: u8 = 0;
+
 fn clone_nv(name: &String, val: &String): nghttp2::nghttp2_nv {
-    /// SAFETY(raw-rw): `name` and `val` strings remain alive in `owned_names`/`owned_vals` across `nghttp2_submit_request2`.
+    /// SAFETY(raw-rw): `name` and `val` strings remain alive in `owned_names`/`owned_vals` across `nghttp2_submit_request2`; zero-length pointers reference static `H2_EMPTY_BYTE`.
     unsafe {
         let nb = (*name).view().bytes();
         let vb = (*val).view().bytes();
-        var np: u8*? = null;
-        var vp: u8*? = null;
-        if (nb.len() > 0) {
-            np = (&raw nb[0]).cast_mut();
-        }
-        if (vb.len() > 0) {
-            vp = (&raw vb[0]).cast_mut();
-        }
+        let np: u8* = if (nb.len() > 0) {
+            (&raw nb[0]).cast_mut()
+        } else {
+            (&raw H2_EMPTY_BYTE).cast_mut()
+        };
+        let vp: u8* = if (vb.len() > 0) {
+            (&raw vb[0]).cast_mut()
+        } else {
+            (&raw H2_EMPTY_BYTE).cast_mut()
+        };
         return nghttp2::nghttp2_nv {
             name: np,
             value: vp,
@@ -1740,6 +1826,16 @@ pub(pkg) fn dial_client_transport(
     let peer_sig_policy = tls_cfg.peer_signature;
     let verify_host = tls_cfg.verify_hostname_enabled();
     let skip_verify = tls_cfg.cert_verify_skipped();
+    let ocsp_stapling = tls_cfg.ocsp_stapling_enabled();
+    var id_copy: tls::Identity? = null;
+    if let id = tls_cfg.identity_ref() {
+        id_copy = match id.clone_for_fallback() {
+            ok(c) => move c,
+            err(te) => {
+                return err(WsError::from_tls(move te));
+            },
+        };
+    }
     let trust_copy = clone_trust_policy(&tls_cfg.trust);
 
     let want_h2 = alpn_mode == .auto || alpn_mode == .h2_or_http1 || alpn_mode == .h2_only;
@@ -1847,13 +1943,22 @@ pub(pkg) fn dial_client_transport(
         move trust_copy
     ).with_min_version(
         min_v
-    ).with_max_version(max_v).with_key_exchange(kex_policy).with_peer_signature(peer_sig_policy);
-    let fb_ver = if (skip_verify) {
-        (move fb_base).without_cert_verify()
-    } else if (!verify_host) {
-        (move fb_base).without_hostname_check()
+    ).with_max_version(
+        max_v
+    ).with_key_exchange(
+        kex_policy
+    ).with_peer_signature(peer_sig_policy).with_ocsp_stapling(ocsp_stapling);
+    let fb_with_id = if let id = move id_copy {
+        (move fb_base).with_identity(move id)
     } else {
         move fb_base
+    };
+    let fb_ver = if (skip_verify) {
+        (move fb_with_id).without_cert_verify()
+    } else if (!verify_host) {
+        (move fb_with_id).without_hostname_check()
+    } else {
+        move fb_with_id
     };
     let fb_cfg = match (move fb_ver).with_alpn(&alpn_fb) {
         ok(c) => move c,

@@ -879,8 +879,8 @@ fn drain_two_pipes_limited(
         return .os { code: win32_err(code) };
     }
 
-    var ol_out: u8[32] = [0; 32];
-    var ol_err: u8[32] = [0; 32];
+    var ol_out = sys::OverlappedBuf { bytes: [0; 32] };
+    var ol_err = sys::OverlappedBuf { bytes: [0; 32] };
     var chunk_out: u8[16384] = [0; 16384];
     var chunk_err: u8[16384] = [0; 16384];
     var out_pending = false;
@@ -905,7 +905,7 @@ fn drain_two_pipes_limited(
             if let ab = issue_pipe_read_limited(
                 out_h,
                 ev_out,
-                &mut ol_out,
+                &mut ol_out.bytes,
                 &mut chunk_out,
                 true,
                 state,
@@ -921,7 +921,7 @@ fn drain_two_pipes_limited(
             if let ab = issue_pipe_read_limited(
                 err_h,
                 ev_err,
-                &mut ol_err,
+                &mut ol_err.bytes,
                 &mut chunk_err,
                 false,
                 state,
@@ -940,7 +940,7 @@ fn drain_two_pipes_limited(
             if (made_progress) {
                 if let ab = check_pipe_limited(
                     out_h,
-                    &mut ol_out,
+                    &mut ol_out.bytes,
                     (&chunk_out)[0..16384],
                     true,
                     state,
@@ -954,7 +954,7 @@ fn drain_two_pipes_limited(
                 }
                 if let ab = check_pipe_limited(
                     err_h,
-                    &mut ol_err,
+                    &mut ol_err.bytes,
                     (&chunk_err)[0..16384],
                     false,
                     state,
@@ -1006,7 +1006,7 @@ fn drain_two_pipes_limited(
             }
             if let ab = check_pipe_limited(
                 out_h,
-                &mut ol_out,
+                &mut ol_out.bytes,
                 (&chunk_out)[0..16384],
                 true,
                 state,
@@ -1020,7 +1020,7 @@ fn drain_two_pipes_limited(
             }
             if let ab = check_pipe_limited(
                 err_h,
-                &mut ol_err,
+                &mut ol_err.bytes,
                 (&chunk_err)[0..16384],
                 false,
                 state,
@@ -1037,10 +1037,10 @@ fn drain_two_pipes_limited(
     }
 
     if (out_pending) {
-        cancel_pipe_io(out_h, &mut ol_out);
+        cancel_pipe_io(out_h, &mut ol_out.bytes);
     }
     if (err_pending) {
-        cancel_pipe_io(err_h, &mut ol_err);
+        cancel_pipe_io(err_h, &mut ol_err.bytes);
     }
     sys::close_handle(ev_cancel);
     sys::close_handle(ev_out);

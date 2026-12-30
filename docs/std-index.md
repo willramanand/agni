@@ -367,7 +367,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DEFAULT_MAX_HEADER_BYTES:` | const | `pub const DEFAULT_MAX_HEADER_BYTES: usize = 65536` | Default maximum byte length of per-entry metadata, PAX headers, or ZIP extra/comment fields (`64 KiB`). |
 | `DEFAULT_MAX_PATH_BYTES:` | const | `pub const DEFAULT_MAX_PATH_BYTES: usize = 4096` | Default maximum byte length of an entry path or link target (`4 KiB`). |
 | `DEFAULT_MAX_PATH_DEPTH:` | const | `pub const DEFAULT_MAX_PATH_DEPTH: usize = 32` | Default maximum number of normalized path components in an entry path (`32`). |
-| `DEFAULT_MAX_WORK_UNITS:` | const | `pub const DEFAULT_MAX_WORK_UNITS: u64 = 16000000` | Default maximum cumulative work units (headers, skipped bytes, payload/decompressed bytes) (`16,000,000`). |
+| `DEFAULT_MAX_WORK_UNITS:` | const | `pub const DEFAULT_MAX_WORK_UNITS: u64 = 16000000` | Default maximum cumulative work units (`16,000,000`). |
 | `DEFAULT_MAX_COMPRESSION_RATIO:` | const | `pub const DEFAULT_MAX_COMPRESSION_RATIO: u32 = 0` | Default compression ratio cap (`0` = disabled; byte bounds `max_entry_bytes` / `max_total_bytes` remain enforced). |
 | `ArchiveLimits:` | struct | `pub struct ArchiveLimits: Eq, Copy` | Resource bounds enforced while reading or extracting archives to prevent archive/zip bombs. |
 | `ArchiveLimits::Eq.eq` | fn | `pub fn ArchiveLimits::Eq.eq(other: &Self): bool` | Equality check for `ArchiveLimits`. |
@@ -713,7 +713,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FixedBitSet.last_one` | fn | `pub fn FixedBitSet.last_one(): usize?` | Index of the largest set bit, or `null` when empty. |
 | `FixedBitSet.first_zero` | fn | `pub fn FixedBitSet.first_zero(): usize?` | Index of the smallest unset bit in `0..BITS`, or `null` when full or `BITS == 0`. |
 | `FixedBitSet.last_zero` | fn | `pub fn FixedBitSet.last_zero(): usize?` | Index of the largest unset bit in `0..BITS`, or `null` when full or `BITS == 0`. |
-| `FixedBitSet.eq` | fn | `pub fn FixedBitSet.eq(other: &Self): bool` | Exact word-wise equality across all `(BITS + 63) / 64` words. |
+| `FixedBitSet.eq` | fn | `pub fn FixedBitSet.eq(other: &Self): bool` | Exact word-wise equality across all valid bits in `0..BITS`. |
 | `FixedBitSet.is_subset` | fn | `pub fn FixedBitSet.is_subset(other: &FixedBitSet<BITS>): bool` | True when every bit in `self` is also set in `other`. |
 | `FixedBitSet.is_superset` | fn | `pub fn FixedBitSet.is_superset(other: &FixedBitSet<BITS>): bool` | True when every bit in `other` is also set in `self`. |
 | `FixedBitSet.is_disjoint` | fn | `pub fn FixedBitSet.is_disjoint(other: &FixedBitSet<BITS>): bool` | True when `self` and `other` share no set bit. |
@@ -1054,7 +1054,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Dictionary::from_bytes` | fn | `pub fn Dictionary::from_bytes(bytes: Slice<u8>): Self fails CompressError` | Wraps an existing dictionary byte slice by copying it into an owned `Dictionary`. |
 | `Dictionary::train` | fn | `pub fn Dictionary::train(samples: Slice<Slice<u8>>, max_size: usize): Self fails CompressError` | Trains a Zstandard dictionary up to `max_size` bytes from sample slices via `ZDICT_trainFromBuffer`. |
 | `Dictionary.bytes` | fn | `pub fn Dictionary.bytes(): Slice<u8>` | Returns the raw dictionary bytes. |
-| `compress_bound` | fn | `pub fn compress_bound(len: usize): usize` | Returns the worst-case compressed size for a single Zstandard frame of `len` bytes. |
+| `compress_bound` | fn | `pub fn compress_bound(len: usize): usize` | Returns the worst-case compressed size for a single Zstandard frame of `len` bytes, or `0` on overflow/error. |
 | `compress` | fn | `pub fn compress(src: Slice<u8>, dst: SliceMut<u8>, level: i32): usize fails CompressError` | Compresses `src` into `dst` at `level` (`-7..22`), returning the compressed byte count. |
 | `compress_to` | fn | `pub fn compress_to(src: Slice<u8>, out: &mut ArrayList<u8>, level: i32) fails CompressError` | Compresses `src` at `level` and appends the resulting Zstandard frame onto `out`. |
 | `decompress` | fn | `pub fn decompress(src: Slice<u8>, dst: SliceMut<u8>, limits: Limits): usize fails CompressError` | Decompresses a Zstandard payload `src` into fixed buffer `dst`, enforcing `limits`. |
@@ -1747,7 +1747,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Crl::from_der` | fn | `pub fn Crl::from_der(der: Slice<u8>): Crl fails X509Error` | Parses a single DER-encoded X.509 CRL, rejecting empty, oversized, or trailing-byte inputs. |
 | `Crl::from_pem` | fn | `pub fn Crl::from_pem<ref T: Text>(pem_text: T): Crl fails X509Error` | Parses the first `X509 CRL` PEM block in `pem_text`. |
 | `Crl.to_der` | fn | `pub fn Crl.to_der(): ArrayList<u8> fails X509Error` | Serializes the CRL as ASN.1 DER bytes. |
-| `Crl.verify_issuer` | fn | `pub fn Crl.verify_issuer(issuer: &Certificate) fails X509Error` | Verifies that `self` was issued by `issuer` (issuer name equality and cryptographic signature). |
+| `Crl.verify_issuer` | fn | `pub fn Crl.verify_issuer(issuer: &Certificate) fails X509Error` | Verifies that `self` was issued by `issuer` (issuer name equality, issuer `cRLSign` KeyUsage when present, and cryptographic signature). |
 | `Crl.check_cert` | fn | `pub fn Crl.check_cert(cert: &Certificate, issuer: &Certificate, at_time: SystemTime?): RevocationStatus fails X509Error` | Checks `cert` against `self` after verifying issuer match, CRL signature, and freshness at `at_time` (defaults to current UTC wall time). |
 | `OcspResponse:` | struct | `pub struct OcspResponse: unsafe Transfer` | A parsed DER-encoded OCSP response (`OCSP_RESPONSE*`). |
 | `OcspResponse::from_der` | fn | `pub fn OcspResponse::from_der(der: Slice<u8>): OcspResponse fails X509Error` | Parses a DER-encoded OCSP response bounded to `DEFAULT_MAX_OCSP_BYTES` (64 KiB) and rejects trailing bytes. |
@@ -2478,7 +2478,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `create_dir` | fn | `pub fn create_dir<ref P: PathLike>(path: P) fails io_error::IoError` | Creates the directory `path`; its parent must exist (`not_found` otherwise) and nothing may be at `path` (`already_exists`). |
 | `create_dir_all` | fn | `pub fn create_dir_all<ref P: PathLike>(path: P) fails io_error::IoError` | Creates `path` and every missing parent. |
 | `remove_dir` | fn | `pub fn remove_dir<ref P: PathLike>(path: P) fails io_error::IoError` | Removes the empty directory `path` (`directory_not_empty` otherwise). |
-| `remove_dir_all` | fn | `pub fn remove_dir_all<ref P: PathLike>(path: P) fails io_error::IoError` | Recursively removes `path` and all of its contents, without following symbolic links or junctions (`symlink_metadata` is inspected at every step). |
+| `remove_dir_all` | fn | `pub fn remove_dir_all<ref P: PathLike>(path: P) fails io_error::IoError` | Recursively removes `path` and all of its contents, without following symbolic links or junctions (handle-relative traversal using `O_NOFOLLOW \| O_DIRECTORY` on POSIX and `FILE_FLAG_OPEN_REPARSE_PO... |
 | `read_link` | fn | `pub fn read_link<ref P: PathLike>(path: P): Path fails io_error::IoError` | Reads the target of the symbolic link (or Windows junction) at `path`. |
 | `symlink_file` | fn | `pub fn symlink_file<ref P: PathLike, ref Q: PathLike>(original: P, link: Q) fails io_error::IoError` | Creates a symbolic link at `link` pointing to `original` (intended for files). |
 | `symlink_dir` | fn | `pub fn symlink_dir<ref P: PathLike, ref Q: PathLike>(original: P, link: Q) fails io_error::IoError` | Creates a symbolic link at `link` pointing to `original` (intended for directories). |
@@ -2629,7 +2629,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Hash` | interface | `pub interface Hash` | A value that feeds its identity into a hasher: equal values (`ops::Eq`) must feed equal bytes. |
 | `Hasher` | interface | `pub interface Hasher` | A streaming 64-bit hash: `write` any number of times, then `finish` (which does not reset the state, so writing may continue). |
-| `SipHash13:` | struct | `pub struct SipHash13: Hasher, Copy, Plain` | Keyed SipHash-1-3, 64-bit output. |
+| `SipHash13:` | struct | `pub struct SipHash13: Hasher, Copy` | Keyed SipHash-1-3, 64-bit output. |
 | `SipHash13::new` | fn | `pub fn SipHash13::new(): SipHash13` | A hasher with the all-zero key. |
 | `SipHash13::with_keys` | fn | `pub fn SipHash13::with_keys(k0: u64, k1: u64): SipHash13` | A hasher keyed by `k0` (key bytes 0..8, little-endian) and `k1` (bytes 8..16). |
 | `SipHash13.finish` | fn | `pub fn SipHash13.finish(): u64` | The 64-bit hash of everything written so far; the state is unchanged. |
@@ -3275,7 +3275,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `RawUpgradeAdapter:` | struct | `pub struct RawUpgradeAdapter: Copy` | Borrowed fat-pointer wrapper for server `&mut UpgradeStream` inside `WebSocket`. |
+| `RawUpgradeAdapter` | struct | `pub struct RawUpgradeAdapter` | Server `&mut UpgradeStream` adapter inside `WebSocket`. |
 | `RawUpgradeAdapter.has_buffered_input` | fn | `pub fn RawUpgradeAdapter.has_buffered_input(): bool` | Reports whether the transport already holds unread input. |
 | `WsClientH1TcpStream` | struct | `pub struct WsClientH1TcpStream` | Owned client HTTP/1.1 TCP WebSocket transport. |
 | `WsClientH1TcpStream.has_buffered_input` | fn | `pub fn WsClientH1TcpStream.has_buffered_input(): bool` | Reports whether the transport already holds unread input. |
@@ -3457,9 +3457,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SliceReader.remaining` | fn | `pub fn SliceReader.remaining(): Slice<u8>` | Returns the unread tail of the underlying byte slice. |
 | `SliceReader.position` | fn | `pub fn SliceReader.position(): usize` | Returns the number of bytes read so far. |
 | `SliceReader.is_empty` | fn | `pub fn SliceReader.is_empty(): bool` | Returns `true` when no unread bytes remain. |
-| `WriteRef:` | ref struct | `pub ref struct WriteRef: Write, VectoredWrite, Copy` | Type-erased `Write` wrapper borrowing `&mut Write` with loan tracking (lets non-generic or single-instantiation codecs such as `json::Encode` stream to any `Write`). |
+| `WriteRef:` | ref struct | `pub ref struct WriteRef: Write, VectoredWrite` | Type-erased `Write` wrapper borrowing `&mut Write` with loan tracking (lets non-generic or single-instantiation codecs such as `json::Encode` stream to any `Write`). |
 | `WriteRef::new` | fn | `pub fn WriteRef::new(inner: &mut Write): Self` | Wraps `&mut Write` as a concrete `Write` value whose lifetime is tied to `inner`. |
-| `ReadRef:` | ref struct | `pub ref struct ReadRef: Read, VectoredRead, Copy` | Type-erased `Read` wrapper borrowing `&mut Read` with loan tracking. |
+| `ReadRef:` | ref struct | `pub ref struct ReadRef: Read, VectoredRead` | Type-erased `Read` wrapper borrowing `&mut Read` with loan tracking. |
 | `ReadRef::new` | fn | `pub fn ReadRef::new(inner: &mut Read): Self` | Wraps `&mut Read` as a concrete `Read` value whose lifetime is tied to `inner`. |
 | `write_all` | fn | `pub fn write_all<linear ref W: Write>(w: &mut W, bytes: Slice<u8>) fails IoError` | Writes all of `bytes`, looping over short writes and retrying `ErrorKind.interrupted`. |
 | `write_all_vectored` | fn | `pub fn write_all_vectored<linear ref W: VectoredWrite>(writer: &mut W, bufs: Slice<IoSlice>): u64 fails VectoredWriteError` | Writes all bytes across `bufs` as one logical concatenated stream, skipping empty segments, handling arbitrary short writes landing inside any segment without mutating `bufs`, retrying `ErrorKind.i... |
@@ -4325,7 +4325,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Arena.create` | fn | `pub fn Arena.create<ref T: NoDrop>(value: T): &mut T` | Moves `value` into the arena; the result lives as long as the arena. |
 | `Arena.try_create` | fn | `pub fn Arena.try_create<ref T: NoDrop>(value: T): &mut T fails AllocError` | Moves `value` into the arena, or returns the allocator's error (the value is dropped). |
 | `Arena.chunk_bytes` | fn | `pub fn Arena.chunk_bytes(): usize` | Bytes held in chunks (bump chunks and own chunks), for tests and tuning. |
-| `ArenaList` | ref struct | `pub ref struct ArenaList<ref T>: Copy, unsafe StableList` | A growable list whose element block lives in an arena (Rhift -5). |
+| `ArenaList` | ref struct | `pub ref struct ArenaList<ref T>: unsafe StableList` | A growable list whose element block lives in an arena (Rhift -5). |
 | `ArenaList::new` | fn | `pub fn ArenaList::new(arena: &Arena): Self` | An empty list in `arena`; nothing is allocated until the first push. |
 | `ArenaList.len` | fn | `pub fn ArenaList.len(): usize` | The number of elements not yet taken by `pop_front`. |
 | `ArenaList.get` | fn | `pub fn ArenaList.get(i: usize): &T?` | The element `i` places after the oldest one not yet taken, or `null` past the end. |
@@ -5040,7 +5040,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TlsSession.tls_exporter_channel_binding` | fn | `pub fn TlsSession.tls_exporter_channel_binding(): TlsExporterChannelBinding fails TlsError` | Computes the RFC 9266 `tls-exporter` channel binding (32 secret bytes) for a TLS 1.3 session. |
 | `TlsSession.tls_server_end_point` | fn | `pub fn TlsSession.tls_server_end_point(): ArrayList<u8> fails TlsError` | RFC 5929 `tls-server-end-point` channel binding of the server certificate (SCRAM-PLUS): computed on a client session over the peer's leaf certificate. |
 | `tls_server_end_point` | fn | `pub fn tls_server_end_point(cert_der: Slice<u8>): ArrayList<u8> fails TlsError` | RFC 5929 section 4.1 `tls-server-end-point` of a DER X.509 certificate: its hash under the hash of the certificate's signature algorithm, with MD5 and SHA-1 upgraded to SHA-256. |
-| `TlsStream` | struct | `pub struct TlsStream<S: io_stream::Read + io_stream::Write>: io_stream::Read, io_stream::Write, io_stream::Flush, unsafe Transfer` | Encrypted TLS stream wrapping an underlying byte stream `S: io::Read + io::Write`: a `TlsSession` plus the blocking loop that moves its ciphertext over `S`. |
+| `TlsStream` | struct | `pub struct TlsStream<S: io_stream::Read + io_stream::Write>: io_stream::Read, io_stream::Write, io_stream::Flush` | Encrypted TLS stream wrapping an underlying byte stream `S: io::Read + io::Write`: a `TlsSession` plus the blocking loop that moves its ciphertext over `S`. |
 | `TlsStream::from_session` | fn | `pub fn TlsStream::from_session(stream: S, session: TlsSession): Self fails TlsError` | Wraps `stream` around `session` and completes the session's handshake over it (a no-op when the handshake already finished elsewhere, e.g. |
 | `TlsStream.session` | fn | `pub fn TlsStream.session(): &TlsSession` | Returns the sans-IO session under this stream. |
 | `TlsStream.has_buffered_input` | fn | `pub fn TlsStream.has_buffered_input(): bool` | Returns whether input is already buffered inside the TLS layer (decrypted plaintext or received ciphertext not yet decrypted), so a `read` can progress without new transport bytes. |
@@ -7065,7 +7065,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Canceller.clone` | fn | `pub fn Canceller.clone(): Canceller` | Returns another handle to the same cancellation trigger. |
 | `Canceller.scope` | fn | `pub fn Canceller.scope(): Scope` | Returns a read-side `Scope` view sharing this token's cancellation state and deadline. |
 | `SpawnToken:` | struct | `pub struct SpawnToken: not Transfer` | RAII registration of a spawned task slot with an executor `Spawner`; dropping it unlinks the task. |
-| `SpawnToken::from_raw` | fn | `pub unsafe fn SpawnToken::from_raw(owner: usize, index: usize, gen: u32, unlink_fn: fn(usize, usize, u32)): SpawnToken` | Creates a `SpawnToken` invoking `unlink_fn(owner, index, gen)` when dropped while active. |
+| `SpawnToken::from_raw` | fn | `pub unsafe fn SpawnToken::from_raw(owner: usize, index: usize, gen: u64, unlink_fn: fn(usize, usize, u64)): SpawnToken` | Creates a `SpawnToken` invoking `unlink_fn(owner, index, gen)` when dropped while active. |
 | `Spawner` | interface | `pub interface Spawner` | Executor capability allowing structured task `Group`s to spawn sibling child operations concurrently. |
 | `Cx` | ref struct | `pub ref struct Cx` | What one `poll` sees: the waker of the task being polled, ambient cancellation `scope`, and under a reactor executor, the reactor native wake sources register with (reached through `Cx`, never a gl... |
 | `Cx::from_waker` | fn | `pub fn Cx::from_waker(waker: &Waker): Cx` | A poll context lending `waker` for one poll, with no reactor and root `Scope.none()`. |
@@ -7192,7 +7192,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `OpVtable` | struct | `pub struct OpVtable<T>: Copy` | Type-erased vtable for polling and dropping a placed concrete `Operation`. |
 | `vtable_for` | fn | `pub fn vtable_for<ref O: task::Operation>(): OpVtable<O::Output>` | Builds the `OpVtable<O.Output>` for concrete operation type `O`. |
-| `ErasedOp` | ref struct | `pub ref struct ErasedOp<T>: task::Operation` | Type-erased owning `Operation` holding a concrete child operation in caller-provided buffer storage (`in_buffer`) or explicit allocator storage (`using` / `boxed`). |
+| `ErasedOp` | ref struct | `pub ref struct ErasedOp<T>: task::Operation, not Transfer, not Share` | Type-erased owning `Operation` holding a concrete child operation in caller-provided buffer storage (`in_buffer`) or explicit allocator storage (`using` / `boxed`). |
 | `BoxedOp` | type | `pub type BoxedOp<T> = ErasedOp<T>` | Heap-allocated alias for `ErasedOp<T>` (explicit allocation for recursive async or type erasure). |
 | `ErasedOp::in_buffer` | fn | `pub fn ErasedOp::in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>): ErasedOp<O::Output>` | Places `op` directly into caller-owned slice `buf` with zero heap allocation (asserts size & alignment fit). |
 | `ErasedOp::using` | fn | `pub fn ErasedOp::using<ref O: task::Operation>(var op: O, allocator: AllocRef): ErasedOp<O::Output>` | Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`. |

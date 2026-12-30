@@ -278,7 +278,11 @@ fn pin_from_raw(data: usize): AtomicShared<ReactorPin> {
     }
 }
 
-fn drain_cross(pin: &ReactorPin, core: &mut ReactorCore) {
+fn drain_cross(
+    pin: &ReactorPin,
+    core: &mut ReactorCore,
+    out_dropped: &mut ArrayList<task::Waker>
+) {
     if (!pin.has_cross.load_explicit(.acquire)) {
         return;
     }
@@ -293,12 +297,12 @@ fn drain_cross(pin: &ReactorPin, core: &mut ReactorCore) {
     }
     var i: usize = 0;
     while (i < handles.len()) {
-        release_handle_local(core, handles[i]);
+        release_handle_local(core, handles[i], out_dropped);
         i += 1;
     }
     var j: usize = 0;
     while (j < sockets.len()) {
-        release_socket_local(core, sockets[j]);
+        release_socket_local(core, sockets[j], out_dropped);
         j += 1;
     }
 }
@@ -309,19 +313,23 @@ pub fn OsReactor.len(): usize {
     if (!pin.alive.load_explicit(.acquire)) {
         return 0;
     }
+    var dropped = ArrayList<task::Waker>::new();
+    var count: usize = 0;
     /// SAFETY(confined): `OsReactor` runs on `owner_thread`, granting exclusive mutable access to `pin.core`.
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut::from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
         if let core = &mut view[0] {
             if (sys::current_thread_id() == pin.owner_thread.load_explicit(.acquire)) {
-                drain_cross(pin, core);
+                drain_cross(pin, core, &mut dropped);
             }
             let guard = pin.timers.lock();
-            return core.ids.len() + core.sock_live + guard.get().heap.len();
+            count = core.ids.len() + core.sock_live + guard.get().heap.len();
         }
     }
-    return 0;
+    // Drop detached wakers strictly after releasing `&mut ReactorCore`.
+    discard move dropped;
+    return count;
 }
 
 /// A waker that interrupts `wait` from any thread (it signals the wake source; the task it
@@ -345,26 +353,61 @@ pub mut fn OsReactor.register(
     waker: task::Waker
 ): task::Registration fails io_error::IoError {
     let pin = self.pin.get();
+    var dropped = ArrayList<task::Waker>::new();
+    var reg_out: task::Registration? = null;
+    var reg_err: io_error::IoError? = null;
+    var ran = false;
     /// SAFETY(confined): `&mut OsReactor` runs on `owner_thread`, granting exclusive mutable access to `pin.core`.
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut::from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
         if let core = &mut view[0] {
-            drain_cross(pin, core);
+            ran = true;
+            drain_cross(pin, core, &mut dropped);
             let id = core.next;
             core.next += 1;
+            var watch_ok = true;
             @target::os("windows") {
-                try watch_handle(core, source.as_raw(), id);
+                match watch_handle(core, source.as_raw(), id) {
+                    ok() => {},
+                    err(e) => {
+                        watch_ok = false;
+                        reg_err = e;
+                    },
+                }
             }
             @target::family("posix") {
                 // ffi: non-negative POSIX fd fits in usize
-                try watch_handle(core, source.as_raw() as usize, id);
+                match watch_handle(core, source.as_raw() as usize, id) {
+                    ok() => {},
+                    err(e) => {
+                        watch_ok = false;
+                        reg_err = e;
+                    },
+                }
             }
-            core.ids.push(id);
-            core.wakers.push(move waker);
-            let owner = pin_into_raw(self.pin.clone());
-            return ok(task::Registration::from_raw(owner, id, release_handle));
+            if (watch_ok) {
+                core.ids.push(id);
+                core.wakers.push(move waker);
+                let owner = pin_into_raw(self.pin.clone());
+                reg_out = task::Registration::from_raw(owner, id, release_handle);
+            } else {
+                dropped.push(move waker);
+            }
+        } else {
+            dropped.push(move waker);
         }
+    }
+    // Drop detached wakers strictly after releasing `&mut ReactorCore`.
+    discard move dropped;
+    if (!ran) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    if let e = reg_err {
+        return err(e);
+    }
+    if let reg = move reg_out {
+        return ok(reg);
     }
     return err(io_error::IoError { kind: .invalid_input, code: 0 });
 }
@@ -383,14 +426,20 @@ pub mut fn OsReactor.register_socket(
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
     }
     let pin = self.pin.get();
+    var dropped = ArrayList<task::Waker>::new();
+    var reg_out: task::Registration? = null;
+    var reg_err: io_error::IoError? = null;
+    var ran = false;
     /// SAFETY(confined): `&mut OsReactor` runs on `owner_thread`, granting exclusive mutable access to `pin.core`.
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut::from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
         if let core = &mut view[0] {
-            drain_cross(pin, core);
+            ran = true;
+            drain_cross(pin, core, &mut dropped);
             let watch_idx = alloc_watch(core);
             var slot_idx: usize = 0;
+            var ok_slot = true;
             if let existing = map_find(&*core, socket) {
                 slot_idx = existing;
                 let slot = &mut core.slots[slot_idx];
@@ -409,41 +458,57 @@ pub mut fn OsReactor.register_socket(
                 }
             } else {
                 slot_idx = alloc_slot(core);
-                let poller_id = match core.sock_poller.register(
-                    socket,
-                    slot_idx as u64,
-                    masked
-                ) {
-                    ok(pid) => pid,
+                match core.sock_poller.register(socket, slot_idx as u64, masked) {
+                    ok(pid) => {
+                        let slot = &mut core.slots[slot_idx];
+                        slot.sock = socket;
+                        slot.poller_id = pid;
+                        slot.head = watch_idx;
+                        slot.interest = masked;
+                        slot.alive = true;
+                        let w = &mut core.watches[watch_idx];
+                        w.slot = slot_idx;
+                        w.next = null;
+                        w.interest = masked;
+                        w.waker = move waker;
+                        w.active = true;
+                        map_insert(core, socket, slot_idx);
+                    },
                     err(e) => {
                         core.slots[slot_idx].alive = false;
                         core.slot_free.push(slot_idx);
                         core.watches[watch_idx].active = false;
-                        core.watches[watch_idx].gen +%= 1;
-                        core.watch_free.push(watch_idx);
-                        return err(e);
+                        if (core.watches[watch_idx].gen < 4294967295) {
+                            core.watches[watch_idx].gen += 1;
+                            core.watch_free.push(watch_idx);
+                        }
+                        dropped.push(move waker);
+                        reg_err = e;
+                        ok_slot = false;
                     },
-                };
-                let slot = &mut core.slots[slot_idx];
-                slot.sock = socket;
-                slot.poller_id = poller_id;
-                slot.head = watch_idx;
-                slot.interest = masked;
-                slot.alive = true;
-                let w = &mut core.watches[watch_idx];
-                w.slot = slot_idx;
-                w.next = null;
-                w.interest = masked;
-                w.waker = move waker;
-                w.active = true;
-                map_insert(core, socket, slot_idx);
+                }
             }
-            core.sock_live += 1;
-            let gen = core.watches[watch_idx].gen;
-            let reg_id = (watch_idx as u64) | ((gen as u64) << 32);
-            let owner = pin_into_raw(self.pin.clone());
-            return ok(task::Registration::from_raw(owner, reg_id, release_socket));
+            if (ok_slot) {
+                core.sock_live += 1;
+                let gen = core.watches[watch_idx].gen;
+                let reg_id = (watch_idx as u64) | ((gen as u64) << 32);
+                let owner = pin_into_raw(self.pin.clone());
+                reg_out = task::Registration::from_raw(owner, reg_id, release_socket);
+            }
+        } else {
+            dropped.push(move waker);
         }
+    }
+    // Drop detached wakers strictly after releasing `&mut ReactorCore`.
+    discard move dropped;
+    if (!ran) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    if let e = reg_err {
+        return err(e);
+    }
+    if let reg = move reg_out {
+        return ok(reg);
     }
     return err(io_error::IoError { kind: .invalid_input, code: 0 });
 }
@@ -505,19 +570,63 @@ pub mut fn OsReactor.wait(timeout: Duration?) fails io_error::IoError {
             millis += 1;
         }
     }
-    /// SAFETY(confined): `OsReactor.poll` runs on `owner_thread`, granting exclusive mutable access to `pin.core`.
+    var fired = ArrayList<task::Waker>::new();
+    var dropped = ArrayList<task::Waker>::new();
+    var wait_err: io_error::IoError? = null;
+    var ran = false;
+    /// SAFETY(confined): `OsReactor.wait` runs on `owner_thread`, granting exclusive mutable access to `pin.core` only while detaching wakers.
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut::from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
         if let core = &mut view[0] {
-            drain_cross(pin, core);
-            let res = wait_backend(core, effective, millis);
-            drain_cross(pin, core);
-            fire_due(pin, Instant::now());
-            return res;
+            ran = true;
+            drain_cross(pin, core, &mut dropped);
+            fired = memory_core::replace(
+                &mut core.fired_wakers,
+                ArrayList<task::Waker>::new()
+            );
+            fired.clear();
+            match wait_backend(core, effective, millis, &mut fired) {
+                ok() => {},
+                err(e) => {
+                    wait_err = e;
+                },
+            }
+            drain_cross(pin, core, &mut dropped);
         }
     }
-    return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    // Drop detached wakers, invoke ready wakers, and fire due timers strictly after releasing
+    // `&mut ReactorCore` so reentrant `Registration` drops cannot alias `ReactorCore`.
+    discard move dropped;
+    while (true) {
+        if let wk = fired.pop() {
+            wk.wake();
+        } else {
+            break;
+        }
+    }
+    /// SAFETY(confined): Returns the drained scratch buffer to `pin.core` on `owner_thread` if still alive.
+    unsafe {
+        var anchor_back: u8 = 0;
+        let view_back = SliceMut::from_raw_parts_mut(
+            &mut anchor_back,
+            pin.core.get_ptr(),
+            1
+        );
+        if let core_back = &mut view_back[0] {
+            if (core_back.fired_wakers.is_empty()) {
+                core_back.fired_wakers = move fired;
+            }
+        }
+    }
+    fire_due(pin, Instant::now());
+    if (!ran) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    if let e = wait_err {
+        return err(e);
+    }
+    return ok();
 }
 
 fn block_on_reactor_inner<ref O: task::Operation>(
@@ -852,7 +961,8 @@ fn ensure_mixed_slots(reactor: &mut ReactorCore) {
 fn wait_backend(
     reactor: &mut ReactorCore,
     timeout: Duration?,
-    millis: u64
+    millis: u64,
+    out_wakers: &mut ArrayList<task::Waker>
 ) fails io_error::IoError {
     // Fast path 1: no sockets registered — pure WaitHandle wait (existing path).
     if (reactor.sock_live == 0) {
@@ -867,7 +977,7 @@ fn wait_backend(
         }
         if let index = fired {
             if (index > 0) {
-                fire(reactor, index - 1);
+                detach_handle(reactor, index - 1, out_wakers);
             } else {
                 // Cross-thread wake event fired: drain any paired PollWaker packet in IOCP.
                 discard reactor.sock_poller.wait(
@@ -885,7 +995,7 @@ fn wait_backend(
         if (n == 0) {
             discard sys::handles_wait(reactor.handles.as_slice()[0..1], 0);
         } else {
-            dispatch_sock_events(reactor);
+            dispatch_sock_events(reactor, out_wakers);
         }
         return ok();
     }
@@ -906,11 +1016,11 @@ fn wait_backend(
         Duration::from_millis(0)
     );
     if (sock_now > 0) {
-        dispatch_sock_events(reactor);
+        dispatch_sock_events(reactor, out_wakers);
     }
     if let index = fired_now {
         if (index > 0) {
-            fire(reactor, index - 1);
+            detach_handle(reactor, index - 1, out_wakers);
         }
         return ok();
     }
@@ -936,9 +1046,11 @@ fn wait_backend(
     let count = reactor.ids.len();
     let port = reactor.sock_poller.wake_handle();
     var wait_handles: usize[64] = [0; 64];
+    var wait_ids: u64[64] = [0; 64];
     var registered: usize = 0;
     var reg_err: i32 = 0;
     while (registered < count) {
+        wait_ids[registered] = reactor.ids[registered];
         reactor.mixed_slots[registered].port = port;
         reactor.mixed_slots[registered].fired.store(0);
         var wh: usize = 0;
@@ -991,16 +1103,18 @@ fn wait_backend(
         return err(err_wait);
     }
 
-    // Fire any WaitHandles whose callback triggered (reverse order keeps earlier indices valid).
-    var k = count;
-    while (k > 0) {
-        k -= 1;
+    // Detach any WaitHandles whose callback triggered by stable registration id.
+    var k: usize = 0;
+    while (k < count) {
         if (reactor.mixed_slots[k].fired.load() != 0) {
-            fire(reactor, k);
+            if let at = position(&*reactor, wait_ids[k]) {
+                detach_handle(reactor, at, out_wakers);
+            }
         }
+        k += 1;
     }
     if (!reactor.sock_events.is_empty()) {
-        dispatch_sock_events(reactor);
+        dispatch_sock_events(reactor, out_wakers);
     } else {
         discard sys::handles_wait(reactor.handles.as_slice()[0..1], 0);
     }
@@ -1011,14 +1125,15 @@ fn wait_backend(
 fn wait_backend(
     reactor: &mut ReactorCore,
     timeout: Duration?,
-    millis: u64
+    millis: u64,
+    out_wakers: &mut ArrayList<task::Waker>
 ) fails io_error::IoError {
     if (reactor.ids.len() == 0 && reactor.sock_live > 0) {
         let n = try reactor.sock_poller.wait(&mut reactor.sock_events, timeout);
         if (n == 0) {
             sys::counter_drain(reactor.os_wake);
         } else {
-            dispatch_sock_events(reactor);
+            dispatch_sock_events(reactor, out_wakers);
         }
         return ok();
     }
@@ -1039,7 +1154,7 @@ fn wait_backend(
         } else if (tokens[i] == SOCK_POLLER_TOKEN) {
             check_socks = true;
         } else if let at = position(&*reactor, tokens[i]) {
-            fire(reactor, at);
+            detach_handle(reactor, at, out_wakers);
         }
     }
     if (check_socks) {
@@ -1048,16 +1163,20 @@ fn wait_backend(
             Duration::from_millis(0)
         );
         if (n > 0) {
-            dispatch_sock_events(reactor);
+            dispatch_sock_events(reactor, out_wakers);
         }
     }
     return ok();
 }
 
-// Ends WaitHandle registration `at` and wakes its task.
-fn fire(reactor: &mut ReactorCore, at: usize) {
+// Detaches WaitHandle registration `at` and appends its waker to `out_wakers`.
+fn detach_handle(
+    reactor: &mut ReactorCore,
+    at: usize,
+    out_wakers: &mut ArrayList<task::Waker>
+) {
     let waker = unwatch(reactor, at);
-    waker.wake();
+    out_wakers.push(move waker);
 }
 
 fn position(reactor: &ReactorCore, id: u64): usize? {
@@ -1082,9 +1201,14 @@ fn unwatch(reactor: &mut ReactorCore, at: usize): task::Waker {
     return reactor.wakers.remove(at);
 }
 
-fn release_handle_local(reactor: &mut ReactorCore, id: u64) {
+fn release_handle_local(
+    reactor: &mut ReactorCore,
+    id: u64,
+    out_dropped: &mut ArrayList<task::Waker>
+) {
     if let at = position(&*reactor, id) {
-        unwatch(reactor, at);
+        let waker = unwatch(reactor, at);
+        out_dropped.push(move waker);
     }
 }
 
@@ -1096,14 +1220,16 @@ fn release_handle(owner: usize, id: u64) {
         return;
     }
     if (sys::current_thread_id() == pin.owner_thread.load_explicit(.acquire)) {
-        /// SAFETY(confined): Thread matches `owner_thread` while `alive` is checked, allowing direct `release_handle_local`.
+        var dropped = ArrayList<task::Waker>::new();
+        /// SAFETY(confined): Thread matches `owner_thread` while `alive` is checked, detaching waker to drop outside `&mut ReactorCore`.
         unsafe {
             var anchor: u8 = 0;
             let view = SliceMut::from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
             if let core = &mut view[0] {
-                release_handle_local(core, id);
+                release_handle_local(core, id, &mut dropped);
             }
         }
+        discard move dropped;
         return;
     }
     {
@@ -1278,8 +1404,10 @@ fn update_slot_interest(reactor: &mut ReactorCore, slot_idx: usize) {
     }
 }
 
-fn dispatch_sock_events(reactor: &mut ReactorCore) {
-    reactor.fired_wakers.clear();
+fn dispatch_sock_events(
+    reactor: &mut ReactorCore,
+    out_wakers: &mut ArrayList<task::Waker>
+) {
     var i: usize = 0;
     while (i < reactor.sock_events.len()) {
         let ev = reactor.sock_events[i];
@@ -1300,17 +1428,22 @@ fn dispatch_sock_events(reactor: &mut ReactorCore) {
         while (cur != null) {
             if let widx = cur {
                 let nxt = reactor.watches[widx].next;
-                if ((reactor.watches[widx].interest & ev_mask) != 0) {
+                if (
+                    reactor.watches[widx].active && reactor.watches[widx].slot == slot_idx &&
+                        (reactor.watches[widx].interest & ev_mask) != 0
+                ) {
                     if let wk = memory_core::replace(
                         &mut reactor.watches[widx].waker,
                         null
                     ) {
-                        reactor.fired_wakers.push(move wk);
+                        out_wakers.push(move wk);
                     }
                     reactor.watches[widx].active = false;
                     reactor.watches[widx].next = null;
-                    reactor.watches[widx].gen +%= 1;
-                    reactor.watch_free.push(widx);
+                    if (reactor.watches[widx].gen < 4294967295) {
+                        reactor.watches[widx].gen += 1;
+                        reactor.watch_free.push(widx);
+                    }
                     reactor.sock_live -= 1;
                 } else {
                     reactor.watches[widx].next = kept_head;
@@ -1322,14 +1455,13 @@ fn dispatch_sock_events(reactor: &mut ReactorCore) {
         reactor.slots[slot_idx].head = kept_head;
         update_slot_interest(reactor, slot_idx);
     }
-    while (reactor.fired_wakers.len() > 0) {
-        if let wk = reactor.fired_wakers.pop() {
-            wk.wake();
-        }
-    }
 }
 
-fn release_socket_local(r: &mut ReactorCore, id: u64) {
+fn release_socket_local(
+    r: &mut ReactorCore,
+    id: u64,
+    out_dropped: &mut ArrayList<task::Waker>
+) {
     let watch_idx = (id & 4294967295) as usize;
     let gen = (id >> 32) as u32;
     if (watch_idx >= r.watches.len()) {
@@ -1356,11 +1488,15 @@ fn release_socket_local(r: &mut ReactorCore, id: u64) {
             cur = r.watches[widx].next;
         }
     }
+    if let wk = memory_core::replace(&mut r.watches[watch_idx].waker, null) {
+        out_dropped.push(move wk);
+    }
     r.watches[watch_idx].active = false;
-    r.watches[watch_idx].waker = null;
     r.watches[watch_idx].next = null;
-    r.watches[watch_idx].gen +%= 1;
-    r.watch_free.push(watch_idx);
+    if (r.watches[watch_idx].gen < 4294967295) {
+        r.watches[watch_idx].gen += 1;
+        r.watch_free.push(watch_idx);
+    }
     r.sock_live -= 1;
     update_slot_interest(r, slot_idx);
 }
@@ -1373,14 +1509,16 @@ fn release_socket(owner: usize, id: u64) {
         return;
     }
     if (sys::current_thread_id() == pin.owner_thread.load_explicit(.acquire)) {
-        /// SAFETY(confined): Thread matches `owner_thread` while `alive` is checked, allowing direct `release_socket_local`.
+        var dropped = ArrayList<task::Waker>::new();
+        /// SAFETY(confined): Thread matches `owner_thread` while `alive` is checked, detaching waker to drop outside `&mut ReactorCore`.
         unsafe {
             var anchor: u8 = 0;
             let view = SliceMut::from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
             if let r = &mut view[0] {
-                release_socket_local(r, id);
+                release_socket_local(r, id, &mut dropped);
             }
         }
+        discard move dropped;
         return;
     }
     {

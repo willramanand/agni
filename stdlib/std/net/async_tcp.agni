@@ -897,6 +897,7 @@ pub struct AsyncConnectHostOp: task::Operation {
     port: u16;
     resolved: bool;
     dns_op: blocking::BlockingOp<DnsOutcome>?;
+    done: Done?;
     inner: AsyncConnectAddrsOp;
 }
 
@@ -911,6 +912,7 @@ pub fn AsyncConnectHostOp.poll(
     if (!self.resolved) {
         if let r = self.inner.ctx.reason() {
             self.dns_op = null;
+            self.done = null;
             return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready {
                 value: err(r.to_io_error()),
             };
@@ -926,10 +928,28 @@ pub fn AsyncConnectHostOp.poll(
         if let op = &mut self.dns_op {
             match op.poll(cx) {
                 .pending => {
+                    if (!self.inner.ctx.never_done()) {
+                        if (self.done == null) {
+                            self.done = self.inner.ctx.done();
+                        }
+                        if let d = &mut self.done {
+                            match d.poll(cx) {
+                                .ready { value: r } => {
+                                    self.dns_op = null;
+                                    self.done = null;
+                                    return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready {
+                                        value: err(r.to_io_error()),
+                                    };
+                                },
+                                .pending => {},
+                            }
+                        }
+                    }
                     return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::pending;
                 },
                 .ready { value } => {
                     self.dns_op = null;
+                    self.done = null;
                     if let r = self.inner.ctx.reason() {
                         return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready {
                             value: err(r.to_io_error()),
@@ -1019,6 +1039,7 @@ pub fn AsyncTcpStream::connect_host(
         port: port,
         resolved: false,
         dns_op: null,
+        done: null,
         inner: AsyncConnectAddrsOp {
             ctx: ctx.clone(),
             addrs: ArrayList<SocketAddr>::new(),
@@ -1041,6 +1062,7 @@ pub fn AsyncTcpStream::connect_host_on(
         port: port,
         resolved: false,
         dns_op: start_dns_lookup(pool, host, port),
+        done: null,
         inner: AsyncConnectAddrsOp {
             ctx: ctx.clone(),
             addrs: ArrayList<SocketAddr>::new(),

@@ -851,14 +851,15 @@ pub fn Uri::parse(target: StringView): Self fails HttpError {
     }
     // Strip optional origin prefix if absolute-form request-target was sent.
     var path_start: usize = 0;
-    if (target.starts_with("http://") || target.starts_with("https://")) {
-        var slash_at: usize = 7;
-        if (target.starts_with("https://")) {
-            slash_at = 8;
-        }
+    let is_http = bytes.len() >= 7 &&
+        ascii::bytes_eq_ignore_ascii_case(bytes[0..7], "http://".bytes());
+    let is_https = bytes.len() >= 8 &&
+        ascii::bytes_eq_ignore_ascii_case(bytes[0..8], "https://".bytes());
+    if (is_http || is_https) {
+        var slash_at: usize = if (is_https) { 8 } else { 7 };
         var found = false;
         while (slash_at < bytes.len()) {
-            if (bytes[slash_at] == 47 || bytes[slash_at] == 63) {
+            if (bytes[slash_at] == 47 || bytes[slash_at] == 63 || bytes[slash_at] == 35) {
                 found = true;
                 break;
             }
@@ -885,7 +886,8 @@ pub fn Uri::parse(target: StringView): Self fails HttpError {
             break;
         }
         if (bytes[i] == 35) {
-            // Stop before fragment if any caller passed a local test URI with #frag.
+            // Stop before fragment so #fragment never leaks into Uri.path.
+            q_idx = i;
             break;
         }
         i += 1;

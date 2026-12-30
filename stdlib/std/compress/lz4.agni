@@ -224,13 +224,18 @@ pub fn compress_to(
         return err(CompressError::limit_exceeded);
     }
     let start = out.len();
-    match out.try_resize_zeroed(start + bound) {
+    let max_usize: usize = ~(0 as usize);
+    if (start > max_usize - bound) {
+        return err(CompressError::limit_exceeded);
+    }
+    let end = start + bound;
+    match out.try_resize_zeroed(end) {
         ok() => {},
         err(_) => { // fallback: error translated to domain error type
             return err(oom_err());
         },
     }
-    match compress(src, out.as_mut_slice()[start..(start + bound)], level) {
+    match compress(src, out.as_mut_slice()[start..end], level) {
         ok(n) => {
             out.truncate(start + n);
             return ok();
@@ -589,6 +594,10 @@ pub fn compress_frame_to(
     unsafe {
         let bound = sys::LZ4F_compressFrameBound(src.len(), &raw prefs) as usize;
         let start = out.len();
+        let max_usize: usize = ~(0 as usize);
+        if (start > max_usize - bound) {
+            return err(CompressError::limit_exceeded);
+        }
         match out.try_resize_zeroed(start + bound) {
             ok() => {},
             err(_) => { // fallback: error translated to domain error type
@@ -678,7 +687,20 @@ pub fn decompress_frame_to(
                     return err(CompressError::limit_exceeded);
                 }
                 if (info.contentSize > 0) {
-                    match out.try_reserve(info.contentSize as usize) {
+                    let max_usize: u64 = (~(0 as usize)) as u64;
+                    let remaining = limits.max_output - total_out;
+                    let max_initial_reserve: u64 = 4 * 1024 * 1024;
+                    var reserve_u64 = info.contentSize as u64;
+                    if (remaining < reserve_u64) {
+                        reserve_u64 = remaining;
+                    }
+                    if (max_initial_reserve < reserve_u64) {
+                        reserve_u64 = max_initial_reserve;
+                    }
+                    if (max_usize < reserve_u64) {
+                        reserve_u64 = max_usize;
+                    }
+                    match out.try_reserve(reserve_u64 as usize) { // bounded: <= 4 MiB and <= usize::MAX
                         ok() => {},
                         err(_) => { // fallback: error translated to domain error type
                             return err(oom_err());
@@ -957,6 +979,7 @@ pub mut fn FrameWriter.finish() fails CompressError {
                 match self.out_buf.try_resize_zeroed(need) {
                     ok() => {},
                     err(_) => { // fallback: error translated to domain error type
+                        self.failed = true;
                         return err(oom_err());
                     },
                 }
@@ -1215,19 +1238,22 @@ pub mut fn FrameReader::Read.read(buf: SliceMut<u8>): usize fails IoError {
                 }
             }
             let has_in = try self.refill();
-            if (!has_in) {
-                return err(IoError { kind: IoErrorKind::unexpected_eof, code: 0 });
-            }
 
-            /// SAFETY(ffi): Decompresses `[in_pos..in_len]` from `self.in_buf` directly into caller `buf` within exact lengths.
+            /// SAFETY(ffi): Decompresses `[in_pos..in_len]` (or 0 bytes when draining at EOF) directly into caller `buf` within exact lengths.
             unsafe {
+                var dummy: u8 = 0;
+                var src_ptr = (&raw dummy).cast<void>();
+                var src_avail: c_size = 0;
+                if (has_in) {
+                    src_ptr = (&raw self.in_buf.as_slice()[self.in_pos]).cast<void>();
+                    src_avail = (self.in_len - self.in_pos) as c_size;
+                }
                 var dst_cap = buf.len() as c_size;
-                var src_avail = (self.in_len - self.in_pos) as c_size;
                 let dret = sys::LZ4F_decompress(
                     dctx,
                     (&raw mut buf[0]).cast<void>(),
                     &raw mut dst_cap,
-                    (&raw self.in_buf.as_slice()[self.in_pos]).cast<void>(),
+                    src_ptr,
                     &raw mut src_avail,
                     &raw opts,
                 );
@@ -1236,7 +1262,9 @@ pub mut fn FrameReader::Read.read(buf: SliceMut<u8>): usize fails IoError {
                 }
                 let wrote = dst_cap as usize;
                 let consumed = src_avail as usize;
-                self.in_pos += consumed;
+                if (has_in) {
+                    self.in_pos += consumed;
+                }
                 if ((wrote as u64) > self.limits.max_output - self.total_out) {
                     return err(IoError { kind: IoErrorKind::invalid_data, code: 0 });
                 }
@@ -1246,6 +1274,12 @@ pub mut fn FrameReader::Read.read(buf: SliceMut<u8>): usize fails IoError {
                 }
                 if (wrote > 0) {
                     return ok(wrote);
+                }
+                if (dret != 0 && consumed == 0 && wrote == 0) {
+                    if (!has_in) {
+                        return err(IoError { kind: IoErrorKind::unexpected_eof, code: 0 });
+                    }
+                    return err(IoError { kind: IoErrorKind::invalid_data, code: 0 });
                 }
             }
         }

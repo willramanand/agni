@@ -54,9 +54,7 @@ fn Parser.error_at(kind: ErrorKind, offset: usize): Error {
 
 mut fn Parser.next_seed(): (u64, u64) {
     self.seed_ctr += 1;
-    let s0 = (self.seed_ctr *% 0x9E3779B97F4A7C15) ^ ((self.bytes.len() as u64) +% 0x517CC1B727220A95);
-    let s1 = ((self.seed_ctr +% 1) *% 0xBF58476D1CE4E5B9) ^ 0x94D049BB133111EB;
-    return (s0, s1);
+    return val_mod::next_table_seed();
 }
 
 mut fn Parser.count_item(err_pos: usize) fails Error {

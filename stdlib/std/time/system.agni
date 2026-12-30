@@ -25,6 +25,8 @@ const NANOS_PER_SEC_U32: u32 = 1000000000;
 const NANOS_PER_MILLI_U32: u32 = 1000000;
 const I64_MAX: i64 = 9223372036854775807;
 const I64_MIN: i64 = -9223372036854775808;
+const I32_MAX: i32 = 2147483647;
+const I32_MIN: i32 = -2147483648;
 
 /// A measurement of the system wall clock, relative to the Unix epoch (`1970-01-01T00:00:00Z`).
 ///
@@ -48,9 +50,13 @@ pub fn SystemTime::now(): SystemTime {
 }
 
 /// Constructs a `SystemTime` from signed Unix seconds and subsecond nanoseconds (normalized).
+/// Saturates at `I64_MAX` seconds if carrying `nanos / 1_000_000_000` would overflow `i64`.
 pub fn SystemTime::from_unix_secs(secs: i64, nanos: u32): SystemTime {
     let extra = (nanos / NANOS_PER_SEC_U32) as i64;
     let rem = nanos % NANOS_PER_SEC_U32;
+    if (secs > I64_MAX - extra) {
+        return SystemTime { secs: I64_MAX, nanos: NANOS_PER_SEC_U32 - 1 };
+    }
     return SystemTime { secs: secs + extra, nanos: rem };
 }
 
@@ -285,11 +291,36 @@ pub fn DateTime::now_local(): DateTime {
 }
 
 /// Converts Unix seconds and subsecond nanoseconds to a UTC `DateTime`.
+/// Clamps timestamps outside representable `i32` proleptic Gregorian years to the nearest boundary.
 pub fn DateTime::from_unix_secs(secs: i64, nanos: u32): DateTime {
     let normalized = SystemTime::from_unix_secs(secs, nanos);
     var days: i64 = 0;
     var sec_of_day: i64 = 0;
     civil::split_unix_secs(normalized.unix_secs(), &mut days, &mut sec_of_day);
+    if (days < civil::MIN_CIVIL_DAYS) {
+        return DateTime {
+            year: I32_MIN,
+            month: 1,
+            day: 1,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            nanosecond: 0,
+            utc_offset_secs: 0,
+        };
+    }
+    if (days > civil::MAX_CIVIL_DAYS) {
+        return DateTime {
+            year: I32_MAX,
+            month: 12,
+            day: 31,
+            hour: 23,
+            minute: 59,
+            second: 59,
+            nanosecond: NANOS_PER_SEC_U32 - 1,
+            utc_offset_secs: 0,
+        };
+    }
     var ymd: i32[3] = [0, 0, 0];
     civil::civil_from_days(days, &mut ymd);
     let hour = (sec_of_day / 3600) as u8; // bounded: calendar component / timestamp range checked
@@ -309,10 +340,18 @@ pub fn DateTime::from_unix_secs(secs: i64, nanos: u32): DateTime {
 }
 
 /// Converts this calendar date-time back to whole Unix seconds (accounting for `utc_offset_secs`).
+/// Clamps to `I64_MIN..=I64_MAX` if intermediate arithmetic would exceed `i64`.
 pub fn DateTime.to_unix_secs(): i64 {
     let days = civil::days_from_civil(self.year, self.month, self.day);
     let hms = (self.hour as i64) * 3600 + (self.minute as i64) * 60 + (self.second as i64);
-    return (days * 86400 + hms) - (self.utc_offset_secs as i64);
+    let total: i128 = (days as i128) * 86400 + (hms as i128) - (self.utc_offset_secs as i128);
+    if (total < (I64_MIN as i128)) {
+        return I64_MIN;
+    }
+    if (total > (I64_MAX as i128)) {
+        return I64_MAX;
+    }
+    return total as i64; // bounded: clamped to I64_MIN..=I64_MAX
 }
 
 /// Equality check between two `DateTime` values.
@@ -471,8 +510,16 @@ pub fn DateTime.local(): LocalDateTime? {
 
 /// Projects the same instant as `self` into `offset`.
 pub fn DateTime.with_offset(offset: UtcOffset): DateTime {
+    let off = offset.total_seconds();
     let unix_secs = self.to_unix_secs();
-    let local_secs = unix_secs + (offset.total_seconds() as i64);
+    let local_total: i128 = (unix_secs as i128) + (off as i128);
+    let local_secs: i64 = if (local_total < (I64_MIN as i128)) {
+        I64_MIN
+    } else if (local_total > (I64_MAX as i128)) {
+        I64_MAX
+    } else {
+        local_total as i64 // bounded: clamped to I64_MIN..=I64_MAX
+    };
     let norm = DateTime::from_unix_secs(local_secs, self.nanosecond);
     return DateTime {
         year: norm.year,
@@ -482,7 +529,7 @@ pub fn DateTime.with_offset(offset: UtcOffset): DateTime {
         minute: norm.minute,
         second: norm.second,
         nanosecond: norm.nanosecond,
-        utc_offset_secs: offset.total_seconds(),
+        utc_offset_secs: off,
     };
 }
 

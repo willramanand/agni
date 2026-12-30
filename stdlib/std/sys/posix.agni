@@ -439,30 +439,30 @@ fn open_flags(): OpenFlags {
 
 @target::os("linux")
 @target::arch("x86_64")
-fn o_directory(): c_int {
+pub(pkg) fn o_directory(): c_int {
     return 65536; // O_DIRECTORY (0200000)
 }
 
 @target::os("linux")
 @target::arch("aarch64")
-fn o_directory(): c_int {
+pub(pkg) fn o_directory(): c_int {
     return 16384; // O_DIRECTORY (040000)
 }
 
 @target::os("macos")
 @target::arch("aarch64")
-fn o_directory(): c_int {
+pub(pkg) fn o_directory(): c_int {
     return 1048576; // O_DIRECTORY (0x100000)
 }
 
 @target::os("macos")
 @target::arch("x86_64")
-fn o_directory(): c_int {
+pub(pkg) fn o_directory(): c_int {
     return 1048576; // O_DIRECTORY (0x100000)
 }
 
 @target::os("windows")
-fn o_directory(): c_int {
+pub(pkg) fn o_directory(): c_int {
     return 0;
 }
 
@@ -485,6 +485,17 @@ fn c_path(path: Slice<u8>, out: &mut ArrayList<u8>): bool {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn open_file(path: Slice<u8>, options: &OpenOptions): usize fails i32 {
+    return open_file_mode(path, options, 438 as c_uint);
+}
+
+/// Opens `path` (NUL-free) with explicit creation `mode` (0600 for private temp files, 0666 default).
+/// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
+/// reserved.
+pub(pkg) fn open_file_mode(
+    path: Slice<u8>,
+    options: &OpenOptions,
+    mode: c_uint
+): usize fails i32 {
     var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
@@ -518,7 +529,7 @@ pub(pkg) fn open_file(path: Slice<u8>, options: &OpenOptions): usize fails i32 {
         var fd: c_int = 0;
         /// SAFETY(ffi): `c_name` is NUL-terminated and outlives `open`.
         unsafe {
-            fd = open(c_name.as_ptr(), flags, 438 as c_uint);
+            fd = open(c_name.as_ptr(), flags, mode);
         }
         if (fd >= 0) {
             return ok(fd as usize); // ffi: range checked for C ABI / wire boundary
@@ -2005,15 +2016,14 @@ fn dl_message(message: &mut ArrayList<u8>) {
     }
 }
 
-/// True when `LD_LIBRARY_PATH` is unset, empty, or every element is an absolute path. glibc reads
-/// an empty element (`:/opt`, `/opt:`, `a::b`) or a relative one (`lib`, `$ORIGIN/x` unexpanded
-/// here) against the current directory, so a bare-name `dlopen` would search it. Separators are `:`
-/// and `;`, as glibc splits them.
-pub(pkg) fn dylib_search_path_safe(): bool {
+/// True when loader library search-path variables are unset, empty, or contain only absolute
+/// elements. On Linux this validates `LD_LIBRARY_PATH`; on macOS it validates `DYLD_LIBRARY_PATH`,
+/// `DYLD_FALLBACK_LIBRARY_PATH`, and `LD_LIBRARY_PATH`. Separators are `:` and `;`.
+fn env_search_path_safe(name_z: const u8*): bool {
     var value: (const u8*)? = null;
-    /// SAFETY(ffi): Literal `LD_LIBRARY_PATH\0` is NUL-terminated and `getenv` returns null or a C string.
+    /// SAFETY(ffi): `name_z` is a NUL-terminated static literal and `getenv` returns null or a C string.
     unsafe {
-        value = getenv("LD_LIBRARY_PATH\0".bytes().as_ptr());
+        value = getenv(name_z);
     }
     if let p = value {
         var at_start = true;
@@ -2025,7 +2035,6 @@ pub(pkg) fn dylib_search_path_safe(): bool {
                 byte = p.add(i).read();
             }
             if (byte == 0) {
-                // An empty value is ignored by glibc; a trailing separator is an empty element.
                 return i == 0 || !at_start;
             }
             if (byte == 58 || byte == 59) {
@@ -2043,6 +2052,18 @@ pub(pkg) fn dylib_search_path_safe(): bool {
         }
     }
     return true;
+}
+
+pub(pkg) fn dylib_search_path_safe(): bool {
+    @target::os("macos") {
+        if (!env_search_path_safe("DYLD_LIBRARY_PATH\0".bytes().as_ptr())) {
+            return false;
+        }
+        if (!env_search_path_safe("DYLD_FALLBACK_LIBRARY_PATH\0".bytes().as_ptr())) {
+            return false;
+        }
+    }
+    return env_search_path_safe("LD_LIBRARY_PATH\0".bytes().as_ptr());
 }
 
 /// Loads the shared library `name` (NUL-free bytes, checked by std::dylib) with RTLD_NOW |
@@ -2214,9 +2235,14 @@ pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
 @target::os("linux")
 extern C fn epoll_create1(flags: c_int): c_int;
 @target::os("linux")
-extern C fn epoll_ctl(epoll: c_int, op: c_int, fd: c_int, event: u32*): c_int;
+extern C fn epoll_ctl(epoll: c_int, op: c_int, fd: c_int, event: EpollEvent*): c_int;
 @target::os("linux")
-extern C fn epoll_wait(epoll: c_int, events: u32*, count: c_int, millis: c_int): c_int;
+extern C fn epoll_wait(
+    epoll: c_int,
+    events: EpollEvent*,
+    count: c_int,
+    millis: c_int
+): c_int;
 @target::os("linux")
 extern C fn eventfd(initial: c_uint, flags: c_int): c_int;
 @target::os("linux")
@@ -2239,9 +2265,113 @@ const EFD_NONBLOCK: c_int = 2048;
 const TFD_CLOEXEC: c_int = 524288;
 const CLOCK_MONOTONIC: c_int = 1;
 
-/// The u32 words of one `struct epoll_event` (x86_64 packs it: events + u64 data = 3 words).
-/// This packed layout is specific to x86-64. The unpacked AArch64 layout uses four words.
+/// The u32 words of one `struct epoll_event` (x86_64 packed: 3 words / 12 bytes; aarch64: 4 words / 16 bytes align 8).
+@target::os("linux")
+@target::arch("aarch64")
+pub(pkg) const EPOLL_EVENT_WORDS: usize = 4;
+@target::os("linux")
+@target::arch("x86_64")
 pub(pkg) const EPOLL_EVENT_WORDS: usize = 3;
+@target::os("macos")
+pub(pkg) const EPOLL_EVENT_WORDS: usize = 3;
+@target::os("windows")
+pub(pkg) const EPOLL_EVENT_WORDS: usize = 3;
+
+// Linux aarch64: 16 bytes, align 8 (`events` @ 0, zero pad @ 4, `data` @ 8).
+@target::os("linux")
+@target::arch("aarch64")
+c struct EpollEvent {
+    events: u32;
+    pad: u32;
+    data: u64;
+}
+
+// Linux x86_64: packed 12 bytes, align 4 (`events` @ 0, `data` @ 4).
+@target::os("linux")
+@target::arch("x86_64")
+c struct EpollEvent {
+    events: u32;
+    data_lo: u32;
+    data_hi: u32;
+}
+
+@target::os("macos")
+c struct EpollEvent {
+    events: u32;
+    data_lo: u32;
+    data_hi: u32;
+}
+
+@target::os("windows")
+c struct EpollEvent {
+    events: u32;
+    data_lo: u32;
+    data_hi: u32;
+}
+
+fn epoll_event_zero(): EpollEvent {
+    return epoll_event_pack(0, 0);
+}
+
+@target::os("linux")
+@target::arch("aarch64")
+fn epoll_event_pack(events: u32, token: u64): EpollEvent {
+    return EpollEvent { events: events, pad: 0, data: token };
+}
+
+@target::os("linux")
+@target::arch("x86_64")
+fn epoll_event_pack(events: u32, token: u64): EpollEvent {
+    return EpollEvent {
+        events: events,
+        data_lo: (token & 4294967295) as u32,
+        data_hi: (token >> 32) as u32,
+    };
+}
+
+@target::os("macos")
+fn epoll_event_pack(events: u32, token: u64): EpollEvent {
+    return EpollEvent {
+        events: events,
+        data_lo: (token & 4294967295) as u32,
+        data_hi: (token >> 32) as u32,
+    };
+}
+
+@target::os("windows")
+fn epoll_event_pack(events: u32, token: u64): EpollEvent {
+    return EpollEvent {
+        events: events,
+        data_lo: (token & 4294967295) as u32,
+        data_hi: (token >> 32) as u32,
+    };
+}
+
+fn epoll_event_events(ev: &EpollEvent): u32 {
+    return ev.events;
+}
+
+@target::os("linux")
+@target::arch("aarch64")
+fn epoll_event_token(ev: &EpollEvent): u64 {
+    return ev.data;
+}
+
+@target::os("linux")
+@target::arch("x86_64")
+fn epoll_event_token(ev: &EpollEvent): u64 {
+    return (ev.data_lo as u64) | ((ev.data_hi as u64) << 32);
+}
+
+@target::os("macos")
+fn epoll_event_token(ev: &EpollEvent): u64 {
+    return (ev.data_lo as u64) | ((ev.data_hi as u64) << 32);
+}
+
+@target::os("windows")
+fn epoll_event_token(ev: &EpollEvent): u64 {
+    return (ev.data_lo as u64) | ((ev.data_hi as u64) << 32);
+}
 
 /// A new epoll instance (close-on-exec).
 /// @fails Returns the POSIX status code if the operating system rejects the request.
@@ -2267,16 +2397,16 @@ pub(pkg) fn epoll_add(epoll: usize, fd: usize, token: u64, level: bool) fails i3
     if (level) {
         events = EPOLLIN;
     }
-    var event: u32[3] = [events, (token & 4294967295) as u32, (token >> 32) as u32];
+    var event = epoll_event_pack(events, token);
     var status: c_int = -1;
     @target::os("linux") {
-        /// SAFETY(ffi): `event` is a live 12-byte `epoll_event` for `epoll_ctl(EPOLL_CTL_ADD)`.
+        /// SAFETY(ffi): `event` is a target-layout `struct epoll_event` for `epoll_ctl(EPOLL_CTL_ADD)`.
         unsafe {
             status = epoll_ctl(
                 epoll as c_int, // ffi: range checked for C ABI / wire boundary
                 EPOLL_CTL_ADD,
                 fd as c_int, // ffi: range checked for C ABI / wire boundary
-                &raw mut event[0]
+                &raw mut event
             );
         }
     }
@@ -2288,11 +2418,11 @@ pub(pkg) fn epoll_add(epoll: usize, fd: usize, token: u64, level: bool) fails i3
 
 /// Stops watching `fd` (a descriptor never added, or already closed, is ignored).
 pub(pkg) fn epoll_remove(epoll: usize, fd: usize) {
-    var event: u32[3] = [0, 0, 0];
+    var event = epoll_event_zero();
     @target::os("linux") {
-        /// SAFETY(ffi): `event` is a live 12-byte `epoll_event` for `epoll_ctl(EPOLL_CTL_DEL)`.
+        /// SAFETY(ffi): `event` is a target-layout `struct epoll_event` for `epoll_ctl(EPOLL_CTL_DEL)`.
         unsafe {
-            epoll_ctl(epoll as c_int, EPOLL_CTL_DEL, fd as c_int, &raw mut event[0]); // ffi: range checked for C ABI / wire boundary
+            epoll_ctl(epoll as c_int, EPOLL_CTL_DEL, fd as c_int, &raw mut event); // ffi: range checked for C ABI / wire boundary
         }
     }
 }
@@ -2309,14 +2439,14 @@ pub(pkg) fn epoll_wait_tokens(
     if (millis < MAX_POLL_MILLIS) {
         limit = millis as c_int; // ffi: range checked for C ABI / wire boundary
     }
-    var events: u32[48] = [0; 48];
+    var events: EpollEvent[16] = [epoll_event_zero(); 16];
     var max = tokens.len();
     if (max > 16) {
         max = 16;
     }
     var ready: c_int = -1;
     @target::os("linux") {
-        /// SAFETY(ffi): `events` holds 16 `epoll_event` structs (`>= max`) writable by `epoll_wait`.
+        /// SAFETY(ffi): `events` holds 16 target-layout `epoll_event` structs (`>= max`) writable by `epoll_wait`.
         unsafe {
             ready = epoll_wait(epoll as c_int, &raw mut events[0], max as c_int, limit); // ffi: range checked for C ABI / wire boundary
         }
@@ -2330,9 +2460,7 @@ pub(pkg) fn epoll_wait_tokens(
     }
     let n = ready as usize; // ffi: range checked for C ABI / wire boundary
     for (i in 0..n) {
-        let low = events[i * 3 + 1] as u64;
-        let high = events[i * 3 + 2] as u64;
-        tokens[i] = low | (high << 32);
+        tokens[i] = epoll_event_token(&events[i]);
     }
     return ok(n);
 }
@@ -2356,13 +2484,12 @@ pub(pkg) fn epoll_ctl_events(
     if ((interest & 2) != 0) {
         events = events | 4;
     }
-    // Low / high word of `token` (the wake token is all ones, so a bare `as u32` would panic).
-    var event: u32[3] = [events, (token & 4294967295) as u32, (token >> 32) as u32];
+    var event = epoll_event_pack(events, token);
     var status: c_int = -1;
     @target::os("linux") {
-        /// SAFETY(ffi): `event` is a live 12-byte `epoll_event` for `epoll_ctl`.
+        /// SAFETY(ffi): `event` is a target-layout `struct epoll_event` for `epoll_ctl`.
         unsafe {
-            status = epoll_ctl(epoll as c_int, op, fd as c_int, &raw mut event[0]); // ffi: range checked for C ABI / wire boundary
+            status = epoll_ctl(epoll as c_int, op, fd as c_int, &raw mut event); // ffi: range checked for C ABI / wire boundary
         }
     }
     if (status < 0) {
@@ -2383,7 +2510,7 @@ pub(pkg) fn epoll_wait_events(
     if (millis < MAX_POLL_MILLIS) {
         limit = millis as c_int; // ffi: range checked for C ABI / wire boundary
     }
-    var events: u32[768] = [0; 768];
+    var events: EpollEvent[256] = [epoll_event_zero(); 256];
     var max = tokens.len();
     if (flags.len() < max) {
         max = flags.len();
@@ -2393,7 +2520,7 @@ pub(pkg) fn epoll_wait_events(
     }
     var ready: c_int = -1;
     @target::os("linux") {
-        /// SAFETY(ffi): `events` holds 256 `epoll_event` structs (`>= max`) writable by `epoll_wait`.
+        /// SAFETY(ffi): `events` holds 256 target-layout `epoll_event` structs (`>= max`) writable by `epoll_wait`.
         unsafe {
             ready = epoll_wait(epoll as c_int, &raw mut events[0], max as c_int, limit); // ffi: range checked for C ABI / wire boundary
         }
@@ -2407,10 +2534,8 @@ pub(pkg) fn epoll_wait_events(
     }
     let n = ready as usize; // ffi: range checked for C ABI / wire boundary
     for (i in 0..n) {
-        flags[i] = events[i * 3];
-        let low = events[i * 3 + 1] as u64;
-        let high = events[i * 3 + 2] as u64;
-        tokens[i] = low | (high << 32);
+        flags[i] = epoll_event_events(&events[i]);
+        tokens[i] = epoll_event_token(&events[i]);
     }
     return ok(n);
 }
@@ -2705,10 +2830,30 @@ pub(pkg) fn spawn_process(
         }
         if (last && env_set[i] != 0) {
             var kv = ArrayList<u8>::new();
-            discard kv.try_extend_from_slice(env_keys[i].as_bytes());
-            kv.push(b'=');
-            discard kv.try_extend_from_slice(env_vals[i].as_bytes());
-            kv.push(0);
+            match kv.try_extend_from_slice(env_keys[i].as_bytes()) {
+                ok() => {},
+                err(_) => { // fallback: map allocation failure to NO_MEMORY
+                    return err(NO_MEMORY);
+                },
+            }
+            match kv.try_push(b'=') {
+                ok() => {},
+                err(_) => { // fallback: map allocation failure to NO_MEMORY
+                    return err(NO_MEMORY);
+                },
+            }
+            match kv.try_extend_from_slice(env_vals[i].as_bytes()) {
+                ok() => {},
+                err(_) => { // fallback: map allocation failure to NO_MEMORY
+                    return err(NO_MEMORY);
+                },
+            }
+            match kv.try_push(0) {
+                ok() => {},
+                err(_) => { // fallback: map allocation failure to NO_MEMORY
+                    return err(NO_MEMORY);
+                },
+            }
             env_bufs.push(move kv);
         }
     }
@@ -3877,11 +4022,11 @@ pub(pkg) fn o_nofollow(): c_int {
     return 0x20000;
 }
 
-/// Returns `O_NOFOLLOW` for Linux AArch64.
+/// Returns `O_NOFOLLOW` for Linux AArch64 (`0100000`).
 @target::os("linux")
 @target::arch("aarch64")
 pub(pkg) fn o_nofollow(): c_int {
-    return 0x10000;
+    return 0x8000;
 }
 
 /// Returns `O_NOFOLLOW` for macOS.

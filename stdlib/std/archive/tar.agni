@@ -1437,14 +1437,22 @@ pub mut fn TarReader.extract_to_with<ref P: PathLike>(
                         idx,
                         off
                     );
-                    try apath::materialize_confined_hardlink(
+                    var budget = apath::HardlinkBudget {
+                        total_bytes: self.total_bytes,
+                        work_units: self.work_units,
+                        entry_index: idx,
+                        offset: off,
+                    };
+                    let hl_res = apath::materialize_confined_hardlink(
                         canonical_root.view(),
                         target_path.view(),
                         link_target.view(),
                         &opts,
-                        idx,
-                        off
+                        &mut budget
                     );
+                    self.total_bytes = budget.total_bytes;
+                    self.work_units = budget.work_units;
+                    try hl_res;
                 },
                 .other => {
                     return err(err_mod::make_error_at(.unsupported, idx, off));

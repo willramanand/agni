@@ -72,6 +72,7 @@ functions = [
   "nghttp2_session_mem_send2",
   "nghttp2_session_resume_data",
   "nghttp2_session_consume",
+  "nghttp2_session_consume_connection",
   "nghttp2_session_want_read",
   "nghttp2_session_want_write",
   "nghttp2_submit_settings",

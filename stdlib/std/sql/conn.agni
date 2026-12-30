@@ -25,7 +25,7 @@ import std::sql::value::SqlStatement;
 import std::sql::value::SqlValue;
 import std::sql::value::Table;
 import std::sql::value::TxOptions;
-import std::sql::value::bind_named;
+import std::sql::value::bind_named_for_dialect;
 import std::sql::value::decode_row_take;
 import std::sql::wire::driver::BatchOp;
 import std::sql::wire::driver::BatchResult;
@@ -479,7 +479,7 @@ pub mut fn Connection.exec_named(
     sql: StringView,
     params: Slice<NamedParam>,
 ): u64 fails SqlError {
-    let stmt = try bind_named(sql, params);
+    let stmt = try bind_named_for_dialect(sql, params, self.dialect());
     return self.exec_stmt(&stmt);
 }
 
@@ -490,7 +490,7 @@ pub mut fn Connection.query_named<T: meta::Record>(
     sql: StringView,
     params: Slice<NamedParam>,
 ): ArrayList<T> fails SqlError {
-    let stmt = try bind_named(sql, params);
+    let stmt = try bind_named_for_dialect(sql, params, self.dialect());
     return self.query<T>(stmt.sql.view(), stmt.params.as_slice());
 }
 
@@ -501,7 +501,7 @@ pub mut fn Connection.query_opt_named<T: meta::Record>(
     sql: StringView,
     params: Slice<NamedParam>,
 ): T? fails SqlError {
-    let stmt = try bind_named(sql, params);
+    let stmt = try bind_named_for_dialect(sql, params, self.dialect());
     return self.query_opt<T>(stmt.sql.view(), stmt.params.as_slice());
 }
 
@@ -512,7 +512,7 @@ pub mut fn Connection.query_one_named<T: meta::Record>(
     sql: StringView,
     params: Slice<NamedParam>,
 ): T fails SqlError {
-    let stmt = try bind_named(sql, params);
+    let stmt = try bind_named_for_dialect(sql, params, self.dialect());
     return self.query_one<T>(stmt.sql.view(), stmt.params.as_slice());
 }
 
@@ -523,7 +523,7 @@ pub mut fn Connection.scalar_named<T: SqlDecode>(
     sql: StringView,
     params: Slice<NamedParam>,
 ): T fails SqlError {
-    let stmt = try bind_named(sql, params);
+    let stmt = try bind_named_for_dialect(sql, params, self.dialect());
     return self.scalar<T>(stmt.sql.view(), stmt.params.as_slice());
 }
 
@@ -534,7 +534,7 @@ pub mut fn Connection.query_column_named<T: SqlDecode>(
     sql: StringView,
     params: Slice<NamedParam>,
 ): ArrayList<T> fails SqlError {
-    let stmt = try bind_named(sql, params);
+    let stmt = try bind_named_for_dialect(sql, params, self.dialect());
     return self.query_column<T>(stmt.sql.view(), stmt.params.as_slice());
 }
 

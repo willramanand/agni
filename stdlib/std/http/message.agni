@@ -8,6 +8,8 @@ import std::atomic::Atomic;
 import std::atomic as atomic;
 import std::collection::array_list::ArrayList;
 import std::context::Context;
+import std::context::DoneHook;
+import std::context::Reason;
 import std::fs::File;
 import std::http::cookie::Cookie;
 import std::http::cookie::SetCookie;
@@ -34,10 +36,14 @@ import std::json::typed::encode;
 import std::json::writer::Format;
 import std::json::writer::Writer;
 import std::ops::Eq;
+import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Condvar;
 import std::sync::mutex::Mutex;
+import std::sync::mutex::MutexGuard;
 import std::sync::once::Once;
 import std::thread;
 import std::time::duration::Duration;
@@ -369,6 +375,559 @@ pub interface UpgradeStream {
 
 /// Callback executed after a transport commits a protocol upgrade (`101` / HTTP/2 `200`).
 pub type UpgradeCallback = own FnMut(&mut UpgradeStream, &Context): void;
+
+/// Default high-water mark (256 KiB) for inbound upgrade bridge buffering before pausing reads.
+pub(pkg) const UPGRADE_RX_HIGH_WATER: usize = 262144;
+/// Default low-water mark (128 KiB) for resuming inbound upgrade bridge reads after draining.
+pub(pkg) const UPGRADE_RX_LOW_WATER: usize = 131072;
+
+/// Thread-safe, `Share + Transfer` wake callback attached to an `UpgradeBridge`.
+pub(pkg) struct UpgradeWake {
+    cb: own Fn(): void;
+}
+
+/// SAFETY(carried): `UpgradeWake::new` requires `F: Share + Transfer`, and `cb` is exclusively owned.
+UpgradeWake impl unsafe Transfer;
+/// SAFETY(carried): `UpgradeWake::new` requires `F: Share + Transfer`, and invoking `Fn` takes `&self`.
+UpgradeWake impl unsafe Share;
+
+/// Boxes a `Share + Transfer` wake callback.
+pub(pkg) fn UpgradeWake::new<F: Fn(): void + Share + Transfer>(cb: F): Self {
+    let boxed: own Fn(): void = new fn [move cb]() {
+        cb();
+    };
+    return UpgradeWake { cb: move boxed };
+}
+
+/// Invokes the wake callback.
+pub(pkg) fn UpgradeWake.call() {
+    (self.cb)();
+}
+
+/// Mutable state shared between a transport pump and an owned `OwnedUpgradeEndpoint`.
+pub(pkg) struct UpgradeBridgeState {
+    /// Buffered inbound bytes received from the transport.
+    pub rx: ArrayList<u8>;
+    /// Current read cursor inside `rx`.
+    pub rx_pos: usize;
+    /// True once the peer has closed the inbound half.
+    pub rx_eof: bool;
+    /// Sticky inbound transport error, if any.
+    pub rx_err: IoError?;
+    /// True if inbound bytes exceeded `rx_max_bytes`.
+    pub rx_overflow: bool;
+    /// Consumed inbound bytes not yet reported back to H2 flow control.
+    pub rx_to_consume: usize;
+    /// Hard cap on buffered unread inbound bytes (0 = unlimited).
+    pub rx_max_bytes: usize;
+    /// High-water mark at which inbound reads pause.
+    pub rx_high_water: usize;
+    /// Low-water mark at which paused inbound reads resume.
+    pub rx_low_water: usize;
+    /// True while inbound transport pumping is paused for backpressure.
+    pub rx_paused: bool;
+    /// Minimum consumed bytes before waking the transport to replenish flow control.
+    pub rx_consume_wake_threshold: usize;
+    /// Buffered outbound bytes waiting to flush to the transport.
+    pub tx: ArrayList<u8>;
+    /// Current write cursor inside `tx`.
+    pub tx_pos: usize;
+    /// Maximum buffered outbound bytes (0 = unlimited).
+    pub max_tx_bytes: usize;
+    /// True to block writers when `tx` reaches `max_tx_bytes` instead of returning WouldBlock.
+    pub block_on_tx_full: bool;
+    /// True once the application has finished writing outbound data.
+    pub tx_eof: bool;
+    /// True once the outbound transport half has closed.
+    pub tx_closed: bool;
+    /// Sticky outbound transport error, if any.
+    pub tx_err: IoError?;
+    /// True if the upgraded stream was cancelled.
+    pub cancelled: bool;
+    /// True once the upgrade handler has dropped its endpoint.
+    pub handler_closed: bool;
+    /// True when the transport should resume draining `tx`.
+    pub needs_resume: bool;
+    /// True once the upgrade worker thread/task has exited.
+    pub worker_done: bool;
+    /// True if an HTTP/2 RST_STREAM has been queued for this stream.
+    pub rst_queued: bool;
+    /// Callback invoked when outbound data becomes ready to flush.
+    pub tx_wake: UpgradeWake?;
+    /// Callback invoked when inbound buffer drops below low-water / consume threshold.
+    pub rx_resume_wake: UpgradeWake?;
+}
+
+/// Owned, reference-counted bridge shared by the HTTP transport and upgraded stream handles.
+///
+/// Keeping the bridge inside `AtomicShared` ensures any `WebSocket` moved/escaped past its
+/// synchronous upgrade handler safely observes EOF/closed instead of dereferencing a dangling
+/// stack `&mut UpgradeStream`.
+pub(pkg) struct UpgradeBridge {
+    /// Mutex guarding `UpgradeBridgeState`.
+    pub mu: Mutex<UpgradeBridgeState>;
+    /// Condition variable signalled on inbound data, EOF, or error.
+    pub rx_cv: Condvar;
+    /// Condition variable signalled on outbound drain, close, or error.
+    pub tx_cv: Condvar;
+}
+
+/// Configuration for constructing an `AtomicShared<UpgradeBridge>`.
+pub(pkg) struct UpgradeBridgeConfig {
+    /// Maximum buffered outbound bytes (0 = unlimited).
+    pub max_tx_bytes: usize = 0;
+    /// True to block writers when `tx` is full.
+    pub block_on_tx_full: bool = false;
+    /// Hard cap on buffered unread inbound bytes (0 = unlimited).
+    pub rx_max_bytes: usize = 0;
+    /// High-water mark at which inbound reads pause.
+    pub rx_high_water: usize = 0;
+    /// Low-water mark at which paused inbound reads resume.
+    pub rx_low_water: usize = 0;
+    /// Minimum consumed bytes before waking transport for flow-control credit.
+    pub rx_consume_wake_threshold: usize = 0;
+    /// Optional wake callback invoked on outbound writes.
+    pub tx_wake: UpgradeWake? = null;
+    /// Optional wake callback invoked on inbound drain/resume.
+    pub rx_resume_wake: UpgradeWake? = null;
+}
+
+/// Constructs a new `AtomicShared<UpgradeBridge>` from `initial_rx` and `cfg`.
+pub(pkg) fn UpgradeBridge::new(
+    initial_rx: Slice<u8>,
+    cfg: UpgradeBridgeConfig
+): AtomicShared<Self> {
+    var rx_buf = ArrayList<u8>::new();
+    if (!initial_rx.is_empty()) {
+        rx_buf.extend_from_slice(initial_rx);
+    }
+    let UpgradeBridgeConfig {
+        max_tx_bytes,
+        block_on_tx_full,
+        rx_max_bytes,
+        rx_high_water,
+        rx_low_water,
+        rx_consume_wake_threshold,
+        tx_wake,
+        rx_resume_wake,
+    } = move cfg;
+    return AtomicShared::new(
+        UpgradeBridge {
+            mu: Mutex<UpgradeBridgeState>::new(
+                UpgradeBridgeState {
+                    rx: move rx_buf,
+                    rx_pos: 0,
+                    rx_eof: false,
+                    rx_err: null,
+                    rx_overflow: false,
+                    rx_to_consume: 0,
+                    rx_max_bytes: rx_max_bytes,
+                    rx_high_water: rx_high_water,
+                    rx_low_water: rx_low_water,
+                    rx_paused: false,
+                    rx_consume_wake_threshold: rx_consume_wake_threshold,
+                    tx: ArrayList<u8>::new(),
+                    tx_pos: 0,
+                    max_tx_bytes: max_tx_bytes,
+                    block_on_tx_full: block_on_tx_full,
+                    tx_eof: false,
+                    tx_closed: false,
+                    tx_err: null,
+                    cancelled: false,
+                    handler_closed: false,
+                    needs_resume: false,
+                    worker_done: false,
+                    rst_queued: false,
+                    tx_wake: move tx_wake,
+                    rx_resume_wake: move rx_resume_wake,
+                }
+            ),
+            rx_cv: Condvar::new(),
+            tx_cv: Condvar::new(),
+        }
+    );
+}
+
+/// Returns a reference to `tx_wake` invocation outside the mutex lock.
+pub(pkg) fn UpgradeBridge.wake_tx() {
+    var has_wake = false;
+    {
+        var g = self.mu.lock();
+        if let w = &g.get().tx_wake {
+            has_wake = true;
+            w.call();
+        }
+    }
+    has_wake;
+}
+
+/// Invokes `rx_resume_wake` if configured.
+pub(pkg) fn UpgradeBridge.wake_rx_resume() {
+    var g = self.mu.lock();
+    if let w = &g.get().rx_resume_wake {
+        w.call();
+    }
+}
+
+/// Wakes all blocked readers and writers waiting on `rx_cv` / `tx_cv`.
+pub(pkg) fn UpgradeBridge.wake_waiters() {
+    {
+        var _g = self.mu.lock();
+    }
+    self.rx_cv.notify_all();
+    self.tx_cv.notify_all();
+}
+
+/// Marks the bridge closed when the upgrade handler returns, waking blocked parties once
+/// while preserving any already-queued outbound TX bytes for final drain.
+pub(pkg) fn UpgradeBridge.mark_handler_closed() {
+    {
+        var g = self.mu.lock();
+        let st = g.get_mut();
+        st.handler_closed = true;
+        st.worker_done = true;
+        st.rx_eof = true;
+        st.tx_eof = true;
+        st.needs_resume = true;
+        st.rx_paused = false;
+        if let w = &st.tx_wake {
+            w.call();
+        }
+        if let rw = &st.rx_resume_wake {
+            rw.call();
+        }
+    }
+    self.rx_cv.notify_all();
+    self.tx_cv.notify_all();
+}
+
+/// Consumes `count` bytes from the front of `self.tx`, compacting only when worthwhile.
+pub(pkg) mut fn UpgradeBridgeState.consume_tx(count: usize) {
+    self.tx_pos += count;
+    if (self.tx_pos >= self.tx.len()) {
+        self.tx.clear();
+        self.tx_pos = 0;
+        return;
+    }
+    let rem = self.tx.len() - self.tx_pos;
+    if (self.tx_pos > 32768 && self.tx_pos >= rem) {
+        var i: usize = 0;
+        while (i < rem) {
+            self.tx[i] = self.tx[self.tx_pos + i];
+            i += 1;
+        }
+        self.tx.truncate(rem);
+        self.tx_pos = 0;
+    }
+}
+
+/// Owned endpoint wrapping `AtomicShared<UpgradeBridge>` so server `WebSocket` handles never
+/// hold raw borrowed pointers into a stack-scoped `&mut UpgradeStream`.
+pub(pkg) struct OwnedUpgradeEndpoint: UpgradeStream {
+    bridge: AtomicShared<UpgradeBridge>;
+    ctx: Context;
+    done_hook: DoneHook?;
+}
+
+/// Wraps `bridge` and `ctx` into an owned `OwnedUpgradeEndpoint`.
+pub(pkg) fn OwnedUpgradeEndpoint::new(
+    bridge: AtomicShared<UpgradeBridge>,
+    ctx: Context
+): Self {
+    return OwnedUpgradeEndpoint { bridge: move bridge, ctx: move ctx, done_hook: null, };
+}
+
+fn drain_upgrade_rx(st: &mut UpgradeBridgeState, buf: SliceMut<u8>): (usize, bool, bool) {
+    let avail = st.rx.len() - st.rx_pos;
+    var take = avail;
+    if (take > buf.len()) {
+        take = buf.len();
+    }
+    buf[0..take].copy_from(st.rx.as_slice()[st.rx_pos..(st.rx_pos + take)]);
+    st.rx_pos += take;
+    if (st.rx_pos >= st.rx.len()) {
+        st.rx.clear();
+        st.rx_pos = 0;
+    } else if (st.rx_pos >= 32768 && st.rx_pos * 2 >= st.rx.len()) {
+        let len_cur = st.rx.len();
+        let pos_cur = st.rx_pos;
+        let rem = len_cur - pos_cur;
+        var wi: usize = 0;
+        while (wi < rem) {
+            st.rx[wi] = st.rx[pos_cur + wi];
+            wi += 1;
+        }
+        st.rx.truncate(rem);
+        st.rx_pos = 0;
+    }
+    let remaining = st.rx.len() - st.rx_pos;
+    st.rx_to_consume += take;
+    let wake_tx = st.rx_consume_wake_threshold > 0 &&
+        (st.rx_to_consume >= st.rx_consume_wake_threshold || remaining == 0);
+    var wake_resume = false;
+    if (st.rx_paused && remaining < st.rx_low_water) {
+        st.rx_paused = false;
+        wake_resume = true;
+    }
+    return (take, wake_tx, wake_resume);
+}
+
+fn wait_upgrade_cv(
+    cv: &Condvar,
+    g: &mut MutexGuard<UpgradeBridgeState>,
+    ctx: &Context
+): IoError? {
+    if let r = (*ctx).reason() {
+        return r.to_io_error();
+    }
+    if let rem = (*ctx).remaining() {
+        if (rem == Duration::from_nanos(0)) {
+            return IoError { kind: .timed_out, code: 0 };
+        }
+        (*cv).wait_timeout(g, rem);
+        return null;
+    }
+    (*cv).wait(g);
+    return null;
+}
+
+/// Reads up to `buf.len()` bytes from the bridge (`0` on EOF or after handler close).
+/// @fails Propagates cancellation, timeout, overflow, or transport read errors.
+pub(pkg) mut fn OwnedUpgradeEndpoint.read_upgraded(buf: SliceMut<u8>): usize fails IoError {
+    if (buf.len() == 0) {
+        return ok(0);
+    }
+    let b = self.bridge.get();
+    var g = b.mu.lock();
+    while (true) {
+        let st = g.get_mut();
+        if (st.cancelled) {
+            return err(IoError { kind: .cancelled, code: 0 });
+        }
+        if (st.rx_overflow) {
+            return err(IoError { kind: .message_too_long, code: 0 });
+        }
+        if (st.rx.len() > st.rx_pos) {
+            try self.ctx.check();
+            let (copied, wake_tx, wake_resume) = drain_upgrade_rx(st, buf);
+            if (wake_tx) {
+                if let w = &st.tx_wake {
+                    w.call();
+                }
+            }
+            if (wake_resume) {
+                if let rw = &st.rx_resume_wake {
+                    rw.call();
+                }
+            }
+            return ok(copied);
+        }
+        if (st.handler_closed) {
+            return ok(0);
+        }
+        if (st.rx_eof || st.tx_closed) {
+            if let e = st.rx_err {
+                return err(e);
+            }
+            return ok(0);
+        }
+        if let we = wait_upgrade_cv(&b.rx_cv, &mut g, &self.ctx) {
+            return err(we);
+        }
+    }
+}
+
+fn try_push_upgrade_tx(
+    st: &mut UpgradeBridgeState,
+    bytes: Slice<u8>
+): usize? fails IoError {
+    if let e = st.tx_err {
+        return err(e);
+    }
+    if (st.tx_eof || st.tx_closed || st.handler_closed) {
+        return err(IoError { kind: .broken_pipe, code: 0 });
+    }
+    let queued = st.tx.len() - st.tx_pos;
+    if (!st.block_on_tx_full) {
+        if (
+            st.max_tx_bytes > 0 &&
+                (bytes.len() > st.max_tx_bytes || queued > st.max_tx_bytes - bytes.len())
+        ) {
+            return err(IoError { kind: .would_block, code: 0 });
+        }
+        st.tx.extend_from_slice(bytes);
+        st.needs_resume = true;
+        if let w = &st.tx_wake {
+            w.call();
+        }
+        return ok(bytes.len());
+    }
+    if (st.max_tx_bytes > 0 && queued >= st.max_tx_bytes) {
+        return ok(null);
+    }
+    var space = bytes.len();
+    if (st.max_tx_bytes > 0 && st.max_tx_bytes - queued < space) {
+        space = st.max_tx_bytes - queued;
+    }
+    st.tx.extend_from_slice(bytes[0..space]);
+    st.needs_resume = true;
+    if let w = &st.tx_wake {
+        w.call();
+    }
+    return ok(space);
+}
+
+/// Writes bytes into the bridge outbound buffer.
+/// @fails Returns `broken_pipe` once closed, `would_block` when non-blocking buffer is full, or context error.
+pub(pkg) mut fn OwnedUpgradeEndpoint.write_upgraded(bytes: Slice<u8>): usize fails IoError {
+    if (bytes.is_empty()) {
+        return ok(0);
+    }
+    let b = self.bridge.get();
+    var g = b.mu.lock();
+    while (true) {
+        if let wrote = try try_push_upgrade_tx(g.get_mut(), bytes) {
+            return ok(wrote);
+        }
+        if let we = wait_upgrade_cv(&b.tx_cv, &mut g, &self.ctx) {
+            return err(we);
+        }
+    }
+}
+
+/// Wakes the transport TX pump to flush buffered outbound bytes.
+/// @fails Returns transport TX error if recorded.
+pub(pkg) mut fn OwnedUpgradeEndpoint.flush_upgraded() fails IoError {
+    let b = self.bridge.get();
+    var g = b.mu.lock();
+    let st = g.get();
+    if let e = st.tx_err {
+        return err(e);
+    }
+    if (st.handler_closed) {
+        return ok();
+    }
+    if let w = &st.tx_wake {
+        w.call();
+    }
+    return ok();
+}
+
+/// Binds `ctx` for bounded cancellation on blocking waits.
+/// @fails Returns an error if `ctx` is already expired or cancelled.
+pub(pkg) mut fn OwnedUpgradeEndpoint.set_upgrade_context(ctx: &Context) fails IoError {
+    try (*ctx).check();
+    self.ctx = (*ctx).clone();
+    let b = self.bridge.clone();
+    self.done_hook = (*ctx).on_done(
+        fn [move b](_r: Reason) {
+            b.get().wake_waiters();
+        }
+    );
+    return ok();
+}
+
+/// Detaches any previously bound `&Context`.
+pub(pkg) mut fn OwnedUpgradeEndpoint.clear_upgrade_context() {
+    self.done_hook = null;
+    self.ctx = Context::none();
+}
+
+/// Returns `true` when buffered inbound bytes or EOF remain readable.
+pub(pkg) fn OwnedUpgradeEndpoint.has_buffered_input(): bool {
+    let b = self.bridge.get();
+    var g = b.mu.lock();
+    let st = g.get();
+    return st.rx_pos < st.rx.len() || st.rx_eof || st.handler_closed;
+}
+
+/// Marks the outbound write direction finished and wakes the transport pump.
+/// @fails Always succeeds unless an I/O error is later reported by the transport.
+pub(pkg) mut fn OwnedUpgradeEndpoint.close_write() fails IoError {
+    let b = self.bridge.get();
+    var g = b.mu.lock();
+    let st = g.get_mut();
+    st.tx_eof = true;
+    st.needs_resume = true;
+    if let w = &st.tx_wake {
+        w.call();
+    }
+    return ok();
+}
+
+struct ActiveUpgradeEntry {
+    thread_id: u64;
+    stream_ptr: usize;
+    bridge: AtomicShared<UpgradeBridge>;
+}
+
+static ACTIVE_UPGRADES: Once<Mutex<ArrayList<ActiveUpgradeEntry>>> = Once::new();
+
+fn active_upgrade_registry(): &Mutex<ArrayList<ActiveUpgradeEntry>> {
+    return ACTIVE_UPGRADES.get_or_init(
+        fn(): Mutex<ArrayList<ActiveUpgradeEntry>> {
+            return Mutex<ArrayList<ActiveUpgradeEntry>>::new(
+                ArrayList<ActiveUpgradeEntry>::new()
+            );
+        }
+    );
+}
+
+/// Registers an active stack `UpgradeStream` data pointer with its owned `UpgradeBridge`
+/// for the current thread so `RawUpgradeAdapter::from_ref` upgrades it to an owned handle.
+pub(pkg) fn register_active_upgrade(stream_ptr: usize, bridge: AtomicShared<UpgradeBridge>) {
+    let tid = thread::current_id().as_u64();
+    var g = active_upgrade_registry().lock();
+    g.get_mut().push(
+        ActiveUpgradeEntry { thread_id: tid, stream_ptr: stream_ptr, bridge: move bridge, }
+    );
+}
+
+/// Unregisters the active `UpgradeBridge` matching `(current_thread, stream_ptr)`.
+pub(pkg) fn unregister_active_upgrade(stream_ptr: usize) {
+    let tid = thread::current_id().as_u64();
+    var g = active_upgrade_registry().lock();
+    let list = g.get_mut();
+    var i = list.len();
+    while (i > 0) {
+        i -= 1;
+        if (list[i].thread_id == tid && list[i].stream_ptr == stream_ptr) {
+            list.swap_remove(i);
+            return;
+        }
+    }
+}
+
+/// Looks up and clones the owned `UpgradeBridge` for `(current_thread, stream_ptr)` if active.
+pub(pkg) fn lookup_active_upgrade(stream_ptr: usize): AtomicShared<UpgradeBridge>? {
+    let tid = thread::current_id().as_u64();
+    var g = active_upgrade_registry().lock();
+    let list = g.get();
+    var i = list.len();
+    while (i > 0) {
+        i -= 1;
+        if (list[i].thread_id == tid && list[i].stream_ptr == stream_ptr) {
+            return list[i].bridge.clone();
+        }
+    }
+    return null;
+}
+
+/// Returns `true` iff `value` satisfies RFC 9110 §8.6 `Content-Length = 1*DIGIT`.
+pub(pkg) fn is_strict_content_length(value: StringView): bool {
+    let b = value.bytes();
+    if (b.is_empty()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] < 48 || b[i] > 57) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
 
 /// Thread-transferable `ChunkProducer` boxed only from a `Transfer` closure.
 pub struct TransferChunkProducer {
@@ -900,7 +1459,7 @@ pub mut fn Response.write_to<ref W: io_stream::Write>(
     while (i < hdrs.len()) {
         let nm = hdrs[i].name.view();
         let vl = hdrs[i].value.view();
-        if (nm.eq_ignore_ascii_case("content-length") && is_valid_header_value(vl)) {
+        if (nm.eq_ignore_ascii_case("content-length") && is_strict_content_length(vl)) {
             explicit_clen = vl;
         } else if (
             !nm.eq_ignore_ascii_case("content-length") &&

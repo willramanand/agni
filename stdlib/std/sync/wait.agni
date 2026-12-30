@@ -19,8 +19,8 @@ import std::memory::core as memory_core;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
 
-// Bounds wait sleep while a cancellable `Context` is attached so the narrow window
-// between `ctx.is_done()` and entering `futex_wait` cannot park indefinitely.
+// Invariant: bounds sleep while a cancellable `Context` is attached so a lost-wakeup race
+// cannot park indefinitely when `ctx.cancel()` fires between `ctx.is_done()` and `futex_wait`.
 const CTX_POLL_SLICE_NANOS: u64 = 5000000;
 
 fn nanos_of(span: Duration): u64 {
@@ -410,6 +410,8 @@ pub fn WaitableWord.wait_while_equal_ctx(expected: u32, ctx: &Context): bool {
         if (ctx.is_done()) {
             return false;
         }
+        // Keeps a bounded fallback slice so `ctx.cancel()` firing between `ctx.is_done()`
+        // and `futex_wait` cannot cause an indefinite lost-wakeup park.
         var wait_nanos: u64 = if (cancellable) {
             CTX_POLL_SLICE_NANOS
         } else {

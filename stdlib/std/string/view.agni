@@ -144,22 +144,235 @@ pub move fn StringView.ends_with_ignore_ascii_case(suffix: StringView): bool {
     );
 }
 
+fn tw_byte(s: Slice<u8>, idx: usize, fold_case: bool, reverse: bool): u8 {
+    let raw = if (reverse) { s[s.len() - 1 - idx] } else { s[idx] };
+    if (fold_case) {
+        return ascii::to_lower(raw);
+    }
+    return raw;
+}
+
+fn tw_maximal_suffix(
+    needle: Slice<u8>,
+    fold_case: bool,
+    reverse: bool,
+    cmp_gt: bool
+): (usize, usize) {
+    let m = needle.len();
+    var ms_p1: usize = 0;
+    var j: usize = 0;
+    var k: usize = 1;
+    var p: usize = 1;
+    while (j + k < m) {
+        let a = tw_byte(needle, j + k, fold_case, reverse);
+        let b = tw_byte(needle, ms_p1 + k - 1, fold_case, reverse);
+        let less = if (cmp_gt) { a > b } else { a < b };
+        if (less) {
+            j += k;
+            k = 1;
+            p = j + 1 - ms_p1;
+        } else if (a == b) {
+            if (k != p) {
+                k += 1;
+            } else {
+                j += p;
+                k = 1;
+            }
+        } else {
+            ms_p1 = j + 1;
+            j = ms_p1;
+            k = 1;
+            p = 1;
+        }
+    }
+    return (ms_p1, p);
+}
+
+fn tw_is_periodic(
+    needle: Slice<u8>,
+    ell: usize,
+    p: usize,
+    fold_case: bool,
+    reverse: bool
+): bool {
+    if (ell + p > needle.len()) {
+        return false;
+    }
+    var idx: usize = 0;
+    while (idx < ell) {
+        if (tw_byte(
+            needle,
+            idx,
+            fold_case,
+            reverse
+        ) != tw_byte(needle, idx + p, fold_case, reverse)) {
+            return false;
+        }
+        idx += 1;
+    }
+    return true;
+}
+
+fn tw_match_right(
+    hay: Slice<u8>,
+    needle: Slice<u8>,
+    pos: usize,
+    start: usize,
+    fold_case: bool,
+    reverse: bool
+): usize {
+    var i = start;
+    let m = needle.len();
+    while (
+        i < m &&
+            tw_byte(needle, i, fold_case, reverse) == tw_byte(hay, pos + i, fold_case, reverse)
+    ) {
+        i += 1;
+    }
+    return i;
+}
+
+fn tw_match_left(
+    hay: Slice<u8>,
+    needle: Slice<u8>,
+    pos: usize,
+    ell: usize,
+    stop: usize,
+    fold_case: bool,
+    reverse: bool
+): usize {
+    var j = ell;
+    while (
+        j > stop &&
+            tw_byte(
+                needle,
+                j - 1,
+                fold_case,
+                reverse
+            ) == tw_byte(hay, pos + j - 1, fold_case, reverse)
+    ) {
+        j -= 1;
+    }
+    return j;
+}
+
+fn tw_search_periodic(
+    hay: Slice<u8>,
+    needle: Slice<u8>,
+    ell: usize,
+    p: usize,
+    fold_case: bool,
+    reverse: bool
+): usize? {
+    let n = hay.len();
+    let m = needle.len();
+    var pos: usize = 0;
+    var memory: usize = 0;
+    while (pos + m <= n) {
+        let start = if (ell > memory) { ell } else { memory };
+        let i = tw_match_right(hay, needle, pos, start, fold_case, reverse);
+        if (i < m) {
+            pos += (i - ell) + 1;
+            memory = 0;
+            continue;
+        }
+        let j = tw_match_left(hay, needle, pos, ell, memory, fold_case, reverse);
+        if (j <= memory) {
+            return if (reverse) { n - m - pos } else { pos };
+        }
+        pos += p;
+        memory = m - p;
+    }
+    return null;
+}
+
+fn tw_search_non_periodic(
+    hay: Slice<u8>,
+    needle: Slice<u8>,
+    ell: usize,
+    fold_case: bool,
+    reverse: bool
+): usize? {
+    let n = hay.len();
+    let m = needle.len();
+    let q = (if (ell > m - ell) { ell } else { m - ell }) + 1;
+    var pos: usize = 0;
+    while (pos + m <= n) {
+        let i = tw_match_right(hay, needle, pos, ell, fold_case, reverse);
+        if (i < m) {
+            pos += (i - ell) + 1;
+            continue;
+        }
+        let j = tw_match_left(hay, needle, pos, ell, 0, fold_case, reverse);
+        if (j == 0) {
+            return if (reverse) { n - m - pos } else { pos };
+        }
+        pos += q;
+    }
+    return null;
+}
+
+// Crochemore-Perrin Two-Way substring search: O(n + m) time, O(1) space.
+enum TwoWayMode {
+    forward,
+    reverse,
+    forward_fold,
+}
+
+fn find_bytes_two_way(hay: Slice<u8>, needle: Slice<u8>, mode: TwoWayMode): usize? {
+    let fold_case = match mode {
+        .forward_fold => true,
+        _ => false,
+    };
+    let reverse = match mode {
+        .reverse => true,
+        _ => false,
+    };
+    let (ms1, p1) = tw_maximal_suffix(needle, fold_case, reverse, false);
+    let (ms2, p2) = tw_maximal_suffix(needle, fold_case, reverse, true);
+    let ell = if (ms1 > ms2) { ms1 } else { ms2 };
+    let p = if (ms1 > ms2) { p1 } else { p2 };
+    if (tw_is_periodic(needle, ell, p, fold_case, reverse)) {
+        return tw_search_periodic(hay, needle, ell, p, fold_case, reverse);
+    }
+    return tw_search_non_periodic(hay, needle, ell, fold_case, reverse);
+}
+
 /// The byte offset of the first occurrence of `needle` in `self`, or `null`; an empty needle is
 /// found at 0. Both are well-formed UTF-8, so a match always starts on a scalar boundary.
 pub move fn StringView.find(needle: StringView): usize? {
     let hay = self.bytes();
     let want = needle.bytes();
+    if (want.len() == 0) {
+        return 0;
+    }
     if (want.len() > hay.len()) {
         return null;
     }
-    var at: usize = 0;
-    while (at <= hay.len() - want.len()) {
-        if (bytes_eq(hay[at..at + want.len()], want)) {
-            return at;
+    if (want.len() == 1) {
+        let target = want[0];
+        var at: usize = 0;
+        while (at < hay.len()) {
+            if (hay[at] == target) {
+                return at;
+            }
+            at += 1;
         }
-        at = at + 1;
+        return null;
     }
-    return null;
+    if (want.len() <= 4) {
+        let first = want[0];
+        let limit = hay.len() - want.len();
+        var at: usize = 0;
+        while (at <= limit) {
+            if (hay[at] == first && bytes_eq(hay[at..at + want.len()], want)) {
+                return at;
+            }
+            at += 1;
+        }
+        return null;
+    }
+    return find_bytes_two_way(hay, want, .forward);
 }
 
 /// True when `index` lies on a UTF-8 scalar boundary (including `0` and `byte_len()`).
@@ -376,14 +589,29 @@ pub move fn StringView.rfind(needle: StringView): usize? {
     if (want.len() > hay.len()) {
         return null;
     }
-    var pos = hay.len() - want.len() + 1;
-    while (pos > 0) {
-        pos -= 1;
-        if (bytes_eq(hay[pos..pos + want.len()], want)) {
-            return pos;
+    if (want.len() == 1) {
+        let target = want[0];
+        var pos = hay.len();
+        while (pos > 0) {
+            pos -= 1;
+            if (hay[pos] == target) {
+                return pos;
+            }
         }
+        return null;
     }
-    return null;
+    if (want.len() <= 4) {
+        let first = want[0];
+        var pos = hay.len() - want.len() + 1;
+        while (pos > 0) {
+            pos -= 1;
+            if (hay[pos] == first && bytes_eq(hay[pos..pos + want.len()], want)) {
+                return pos;
+            }
+        }
+        return null;
+    }
+    return find_bytes_two_way(hay, want, .reverse);
 }
 
 move fn StringView.split_at_match(at: usize, sep_len: usize): (StringView, StringView) {
@@ -431,13 +659,31 @@ pub move fn StringView.contains_ignore_ascii_case(needle: StringView): bool {
     if (n.len() > h.len()) {
         return false;
     }
-    var i: usize = 0;
-    let limit = h.len() - n.len();
-    while (i <= limit) {
-        if (ascii::bytes_eq_ignore_ascii_case(h[i..i + n.len()], n)) {
-            return true;
+    if (n.len() == 1) {
+        let target = ascii::to_lower(n[0]);
+        var i: usize = 0;
+        while (i < h.len()) {
+            if (ascii::to_lower(h[i]) == target) {
+                return true;
+            }
+            i += 1;
         }
-        i += 1;
+        return false;
     }
-    return false;
+    if (n.len() <= 4) {
+        let first = ascii::to_lower(n[0]);
+        var i: usize = 0;
+        let limit = h.len() - n.len();
+        while (i <= limit) {
+            if (
+                ascii::to_lower(h[i]) == first &&
+                    ascii::bytes_eq_ignore_ascii_case(h[i..i + n.len()], n)
+            ) {
+                return true;
+            }
+            i += 1;
+        }
+        return false;
+    }
+    return find_bytes_two_way(h, n, .forward_fold) != null;
 }
