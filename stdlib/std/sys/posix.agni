@@ -1584,7 +1584,8 @@ pub(pkg) fn thread_create(
 ): usize fails i32 {
     var thread: c_size = 0;
     var code: c_int = 0;
-    // `pthread_attr_t` is 56 bytes on glibc x86-64 and 64 on macOS: 64 aligned bytes fit both.
+    // `pthread_attr_t` is 56 bytes on glibc x86-64, 64 on glibc aarch64, and 64 on macOS (all
+    // 8-aligned): 64 aligned bytes fit all three.
     var attributes: u64[8] = [0; 8];
     /// SAFETY(ffi): `attributes` is 64-byte 8-aligned storage for `pthread_attr_t`, destroyed once; `start`/`parameter` follow caller contract.
     unsafe {
@@ -2444,15 +2445,18 @@ pub(pkg) fn epoll_wait_tokens(
     tokens: SliceMut<u64>,
     millis: u64
 ): usize fails i32 {
+    var max = tokens.len();
+    if (max == 0) {
+        return ok(0);
+    }
+    if (max > 16) {
+        max = 16;
+    }
     var limit: c_int = -1;
     if (millis < MAX_POLL_MILLIS) {
         limit = millis as c_int; // ffi: range checked for C ABI / wire boundary
     }
     var events: EpollEvent[16] = [epoll_event_zero(); 16];
-    var max = tokens.len();
-    if (max > 16) {
-        max = 16;
-    }
     var ready: c_int = -1;
     @target::os("linux") {
         /// SAFETY(ffi): `events` holds 16 target-layout `epoll_event` structs (`>= max`) writable by `epoll_wait`.
@@ -2515,18 +2519,21 @@ pub(pkg) fn epoll_wait_events(
     flags: SliceMut<u32>,
     millis: u64
 ): usize fails i32 {
+    var max = tokens.len();
+    if (flags.len() < max) {
+        max = flags.len();
+    }
+    if (max == 0) {
+        return ok(0);
+    }
+    if (max > 256) {
+        max = 256;
+    }
     var limit: c_int = -1;
     if (millis < MAX_POLL_MILLIS) {
         limit = millis as c_int; // ffi: range checked for C ABI / wire boundary
     }
     var events: EpollEvent[256] = [epoll_event_zero(); 256];
-    var max = tokens.len();
-    if (flags.len() < max) {
-        max = flags.len();
-    }
-    if (max > 256) {
-        max = 256;
-    }
     var ready: c_int = -1;
     @target::os("linux") {
         /// SAFETY(ffi): `events` holds 256 target-layout `epoll_event` structs (`>= max`) writable by `epoll_wait`.

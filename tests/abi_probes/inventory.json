@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "description": "Linux x86_64 and aarch64 ABI inventory verified against real target glibc/kernel headers by check_linux_abi.py",
+  "architectures": ["x86_64", "aarch64"],
+  "sources": [
+    "stdlib/std/sys/posix.agni",
+    "stdlib/std/fs/root.agni",
+    "stdlib/std/task/reactor.agni"
+  ],
+  "expected_arch_divergences": [
+    "structs.epoll_event (x86_64: size 12 align 1 data@4; aarch64: size 16 align 8 data@8)",
+    "structs.stat.st_mode (x86_64: offset 24; aarch64: offset 16)",
+    "structs.stat.st_nlink (x86_64: offset 16 size 8; aarch64: offset 20 size 4)",
+    "structs.stat.st_blksize (x86_64: offset 56 size 8; aarch64: offset 56 size 4)",
+    "structs.stat.size (x86_64: 144; aarch64: 128)",
+    "structs.pthread_attr_t (x86_64: size 56 align 8; aarch64: size 64 align 8)",
+    "constants.O_DIRECTORY (x86_64: 0x10000; aarch64: 0x4000)",
+    "constants.O_NOFOLLOW (x86_64: 0x20000; aarch64: 0x8000)",
+    "constants.O_DIRECT (x86_64: 0x4000; aarch64: 0x10000)",
+    "constants.O_LARGEFILE (glibc LP64: 0 on both x86_64 and aarch64)",
+    "constants.SYS_futex (x86_64: 202; aarch64: 98)",
+    "legacy_syscalls_present (aarch64 asm-generic omits SYS_open/SYS_stat/SYS_lstat/SYS_unlink/SYS_mkdir/SYS_epoll_create/SYS_epoll_wait/SYS_poll/SYS_fork)"
+  ],
+  "forbidden_aarch64_legacy_syscalls": [
+    "SYS_open",
+    "SYS_stat",
+    "SYS_lstat",
+    "SYS_unlink",
+    "SYS_mkdir",
+    "SYS_epoll_create",
+    "SYS_epoll_wait",
+    "SYS_poll",
+    "SYS_fork"
+  ],
+  "required_modern_syscalls": [
+    "SYS_openat",
+    "SYS_openat2",
+    "SYS_newfstatat",
+    "SYS_unlinkat",
+    "SYS_mkdirat",
+    "SYS_renameat",
+    "SYS_readlinkat",
+    "SYS_epoll_create1",
+    "SYS_epoll_ctl",
+    "SYS_epoll_pwait",
+    "SYS_ppoll",
+    "SYS_clone",
+    "SYS_futex"
+  ],
+  "checked_structs": [
+    "epoll_event",
+    "stat",
+    "dirent",
+    "timespec",
+    "itimerspec",
+    "timeval",
+    "pollfd",
+    "pthread_attr_t",
+    "sockaddr_un",
+    "sockaddr_in",
+    "sockaddr_in6",
+    "ip_mreq",
+    "ipv6_mreq",
+    "iovec",
+    "msghdr",
+    "mmsghdr",
+    "rlimit",
+    "inotify_event",
+    "open_how",
+    "sigaction",
+    "termios"
+  ]
+}
