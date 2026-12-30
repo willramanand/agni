@@ -147,15 +147,23 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
     if (!request.m_TargetSdk.empty())
     {
         const auto k_Doctor = Cli::InspectTarget(*m_Selected, request.m_TargetSdk, false);
-        if (k_Doctor.m_Provider != Cli::TargetProvider::ExternalSdk || !k_Doctor.m_Link.m_Executable)
+        const bool k_CheckOrObj = request.m_Command == "check" || request.m_EmitObj;
+        const bool k_StaticLib = request.m_LibraryKind == "static";
+        const bool k_SharedLib = request.m_LibraryKind == "shared" || request.m_LibraryKind == "reloadable";
+        const std::string_view k_Op = k_StaticLib ? "link.static" : k_SharedLib ? "link.shared" : "link.executable";
+        const bool k_CapOk = k_CheckOrObj  ? (k_Doctor.m_Provider == Cli::TargetProvider::ExternalSdk)
+                             : k_StaticLib ? k_Doctor.m_Link.m_Static
+                             : k_SharedLib ? k_Doctor.m_Link.m_Shared
+                                           : k_Doctor.m_Link.m_Executable;
+        if (k_Doctor.m_Provider != Cli::TargetProvider::ExternalSdk || !k_CapOk)
         {
-            const std::string k_Reason = k_Doctor.FirstReason("link.executable");
-            const auto* detail = k_Doctor.PrimaryReasonFor("link.executable");
+            const std::string k_Reason = k_Doctor.FirstReason(k_Op);
+            const auto* detail = k_Doctor.PrimaryReasonFor(k_Op);
             return k_Fail("E0901", "target SDK for '" + request.m_Target + "' is invalid (reason: " +
                                        (k_Reason.empty() ? std::string(Cli::k_ReasonSdkMissing) : k_Reason) + ")" +
                                        (detail && !detail->m_Detail.empty() ? ": " + detail->m_Detail : ""));
         }
-        if (request.m_Command != "check" && !request.m_EmitObj)
+        if (!k_CheckOrObj)
         {
             if (request.m_Command == "run")
             {

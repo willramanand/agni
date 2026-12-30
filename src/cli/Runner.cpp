@@ -249,7 +249,13 @@ auto ClassifyRunOutcome(bool spawned, int exitCode, const std::string& stderrTex
         return result;
     }
 #endif
-    if (exitCode == 127 || (usedQemu && ContainsLoaderError(stderrText)) || ContainsLoaderError(stderrText))
+    if (usedQemu && exitCode == 127 && !ContainsLoaderError(stderrText))
+    {
+        result.m_Kind = RunOutcomeKind::MissingRunner;
+        result.m_Detail = "qemu-user runner not found or not executable";
+        return result;
+    }
+    if (exitCode == 127 || ContainsLoaderError(stderrText))
     {
         result.m_Kind = RunOutcomeKind::LoaderError;
         result.m_Detail = "dynamic loader or executable format error";
@@ -300,13 +306,9 @@ auto ExecuteWithPlan(const ExecutionPlan& plan, const Fs::path& executable, cons
 
 auto IsSafeRelativeBundlePath(std::string_view path) -> bool
 {
-    if (path.empty())
+    if (path.empty() || path == ".")
     {
         return false;
-    }
-    if (path == ".")
-    {
-        return true;
     }
     if (ContainsAbsoluteHostPath(path) || path.find('\\') != std::string_view::npos)
     {
@@ -365,7 +367,7 @@ auto EmitTestManifestJson(const TestTransportManifest& manifest) -> std::expecte
         {
             return std::unexpected("non-relative or unsafe executable path in test manifest: " + t.m_Executable);
         }
-        if (!IsSafeRelativeBundlePath(t.m_Cwd))
+        if (t.m_Cwd != "." && !IsSafeRelativeBundlePath(t.m_Cwd))
         {
             return std::unexpected("non-relative or unsafe cwd in test manifest: " + t.m_Cwd);
         }

@@ -639,16 +639,62 @@ void RunVerifyLinkProbe(TargetDoctorReport& report, const TargetDescription& tar
     }
     if (lld && !lld->m_Path.empty())
     {
-        const std::vector<std::string> k_ExeArgs = {clang->m_Path,
-                                                    "--no-default-config",
-                                                    "--target=" + std::string(target.m_LlvmTriple),
-                                                    "--sysroot=" + k_Sysroot,
-                                                    "--ld-path=" + lld->m_Path,
-                                                    "-pie",
-                                                    k_Obj.string(),
-                                                    "-o",
-                                                    k_Exe.string()};
-        const auto k_ExeRes = TryCaptureProcess(k_ExeArgs, 65536, false, 30000);
+        const auto k_FindCrt = [&](std::string_view name) -> std::string
+        {
+            std::error_code ec;
+            for (const auto& libRel : report.m_Sdk.m_LibraryRoots)
+            {
+                const Fs::path k_Candidate = sdkRootCanon / Fs::path(libRel) / std::string(name);
+                if (IsConfinedUnderRoot(sdkRootCanon, k_Candidate, true) && Fs::is_regular_file(k_Candidate, ec) && !ec)
+                {
+                    return k_Candidate.string();
+                }
+            }
+            return {};
+        };
+        const std::string k_Scrt1 = k_FindCrt("Scrt1.o");
+        const std::string k_Crti = k_FindCrt("crti.o");
+        const std::string k_CrtBeginS = k_FindCrt("crtbeginS.o");
+        const std::string k_CrtEndS = k_FindCrt("crtendS.o");
+        const std::string k_Crtn = k_FindCrt("crtn.o");
+        const bool k_HasExeCrt =
+            !k_Scrt1.empty() && !k_Crti.empty() && !k_CrtBeginS.empty() && !k_CrtEndS.empty() && !k_Crtn.empty();
+        const bool k_HasDsoCrt = !k_Crti.empty() && !k_CrtBeginS.empty() && !k_CrtEndS.empty() && !k_Crtn.empty();
+
+        std::vector<std::string> exeArgs = {clang->m_Path, "--no-default-config",
+                                            "--target=" + std::string(target.m_LlvmTriple), "--sysroot=" + k_Sysroot,
+                                            "--ld-path=" + lld->m_Path};
+        for (const auto& libRel : report.m_Sdk.m_LibraryRoots)
+        {
+            exeArgs.push_back("-L" + (sdkRootCanon / Fs::path(libRel)).string());
+        }
+        if (k_HasExeCrt)
+        {
+            exeArgs.emplace_back("-nostdlib");
+            exeArgs.emplace_back("-pie");
+            if (!report.m_Sdk.m_Interpreter.empty())
+            {
+                exeArgs.push_back("-Wl,-dynamic-linker," + report.m_Sdk.m_Interpreter);
+            }
+            exeArgs.push_back(k_Scrt1);
+            exeArgs.push_back(k_Crti);
+            exeArgs.push_back(k_CrtBeginS);
+            exeArgs.push_back(k_Obj.string());
+            exeArgs.emplace_back("-Wl,--start-group");
+            exeArgs.emplace_back("-lc");
+            exeArgs.emplace_back("-lgcc");
+            exeArgs.emplace_back("-Wl,--end-group");
+            exeArgs.push_back(k_CrtEndS);
+            exeArgs.push_back(k_Crtn);
+        }
+        else
+        {
+            exeArgs.emplace_back("-pie");
+            exeArgs.push_back(k_Obj.string());
+        }
+        exeArgs.emplace_back("-o");
+        exeArgs.push_back(k_Exe.string());
+        const auto k_ExeRes = TryCaptureProcess(exeArgs, 65536, false, 30000);
         if (!k_ExeRes || k_ExeRes->m_ExitCode != 0)
         {
             report.m_Link.m_Executable = false;
@@ -662,17 +708,37 @@ void RunVerifyLinkProbe(TargetDoctorReport& report, const TargetDescription& tar
             allPassed = false;
             AddReason(report, "link.executable", k_ReasonWrongMachine, machineDetail);
         }
-        const std::vector<std::string> k_DsoArgs = {clang->m_Path,
-                                                    "--no-default-config",
-                                                    "--target=" + std::string(target.m_LlvmTriple),
-                                                    "--sysroot=" + k_Sysroot,
-                                                    "--ld-path=" + lld->m_Path,
-                                                    "-shared",
-                                                    "-Wl,-soname,libprobe.so",
-                                                    k_Obj.string(),
-                                                    "-o",
-                                                    k_Dso.string()};
-        const auto k_DsoRes = TryCaptureProcess(k_DsoArgs, 65536, false, 30000);
+        std::vector<std::string> dsoArgs = {clang->m_Path, "--no-default-config",
+                                            "--target=" + std::string(target.m_LlvmTriple), "--sysroot=" + k_Sysroot,
+                                            "--ld-path=" + lld->m_Path};
+        for (const auto& libRel : report.m_Sdk.m_LibraryRoots)
+        {
+            dsoArgs.push_back("-L" + (sdkRootCanon / Fs::path(libRel)).string());
+        }
+        if (k_HasDsoCrt)
+        {
+            dsoArgs.emplace_back("-nostdlib");
+            dsoArgs.emplace_back("-shared");
+            dsoArgs.emplace_back("-Wl,-soname,libprobe.so");
+            dsoArgs.push_back(k_Crti);
+            dsoArgs.push_back(k_CrtBeginS);
+            dsoArgs.push_back(k_Obj.string());
+            dsoArgs.emplace_back("-Wl,--start-group");
+            dsoArgs.emplace_back("-lc");
+            dsoArgs.emplace_back("-lgcc");
+            dsoArgs.emplace_back("-Wl,--end-group");
+            dsoArgs.push_back(k_CrtEndS);
+            dsoArgs.push_back(k_Crtn);
+        }
+        else
+        {
+            dsoArgs.emplace_back("-shared");
+            dsoArgs.emplace_back("-Wl,-soname,libprobe.so");
+            dsoArgs.push_back(k_Obj.string());
+        }
+        dsoArgs.emplace_back("-o");
+        dsoArgs.push_back(k_Dso.string());
+        const auto k_DsoRes = TryCaptureProcess(dsoArgs, 65536, false, 30000);
         if (!k_DsoRes || k_DsoRes->m_ExitCode != 0)
         {
             report.m_Link.m_Shared = false;
@@ -1082,6 +1148,15 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
         AddReason(report, "link.shared", k_ReasonSysrootIncomplete, arrErr);
         return report;
     }
+    const auto k_IsHex64 = [](std::string_view s) -> bool
+    {
+        return s.size() == 64 && std::all_of(s.begin(), s.end(),
+                                             [](unsigned char ch)
+                                             {
+                                                 return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+                                                        (ch >= 'A' && ch <= 'F');
+                                             });
+    };
     const auto k_ValidateArtifactEntry = [&](const Json& obj, std::string_view label, std::string& outPath) -> bool
     {
         if (!obj.IsObject())
@@ -1092,10 +1167,18 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
         const auto* pathStr = obj.StringAt("path");
         const auto* shaStr = obj.StringAt("sha256");
         const auto* picVal = obj.Get("pic");
-        if (!pathStr || !IsSafeSdkRelativePath(*pathStr) || !shaStr || shaStr->size() != 64 || !picVal ||
+        if (!pathStr || !IsSafeSdkRelativePath(*pathStr) || !shaStr || !k_IsHex64(*shaStr) || !picVal ||
             !picVal->IsBoolean())
         {
             arrErr = std::string(label) + " requires safe relative path, 64-hex sha256, and boolean pic";
+            return false;
+        }
+        const Fs::path k_ArtifactPath = k_SdkRootCanon / Fs::path(*pathStr);
+        std::error_code artEc;
+        if (!IsConfinedUnderRoot(k_SdkRootCanon, k_ArtifactPath, false) ||
+            !Fs::is_regular_file(k_ArtifactPath, artEc) || artEc)
+        {
+            arrErr = std::string(label) + " missing or escapes SDK root: " + *pathStr;
             return false;
         }
         outPath = *pathStr;
@@ -1413,21 +1496,47 @@ auto RunTargetCommand(std::span<const char* const> arguments) -> int
     std::string sdkPath;
     std::string parseError;
     const std::string_view k_Sub = arguments.size() > 2 ? std::string_view(arguments[2]) : std::string_view();
+    // Pre-scan for JSON preference so even malformed option parsing emits valid JSON on stdout.
     for (std::size_t i = 3; i < arguments.size(); ++i)
     {
         const std::string_view k_Arg = arguments[i];
-        if (k_Arg == "--format" && i + 1 < arguments.size())
+        if (k_Arg == "--json" || k_Arg == "--format=json" ||
+            (k_Arg == "--format" && i + 1 < arguments.size() && std::string_view(arguments[i + 1]) == "json"))
         {
-            const std::string_view k_Val = arguments[++i];
-            if (k_Val == "json")
+            json = true;
+        }
+    }
+    for (std::size_t i = 3; i < arguments.size(); ++i)
+    {
+        const std::string_view k_Arg = arguments[i];
+        if (k_Arg == "--format" || k_Arg.starts_with("--format="))
+        {
+            std::string_view val;
+            if (k_Arg == "--format")
+            {
+                if (i + 1 >= arguments.size())
+                {
+                    if (parseError.empty())
+                    {
+                        parseError = "missing value after --format";
+                    }
+                    break;
+                }
+                val = arguments[++i];
+            }
+            else
+            {
+                val = k_Arg.substr(9);
+            }
+            if (val == "json")
             {
                 json = true;
             }
-            else if (k_Val == "human")
+            else if (val == "human")
             {
                 json = false;
             }
-            else
+            else if (parseError.empty())
             {
                 parseError = "format must be json or human";
             }
@@ -1440,21 +1549,67 @@ auto RunTargetCommand(std::span<const char* const> arguments) -> int
         {
             verify = true;
         }
-        else if (k_Arg == "--target" && i + 1 < arguments.size())
+        else if (k_Arg == "--target" || k_Arg.starts_with("--target="))
         {
-            targetName = arguments[++i];
+            std::string_view val;
+            if (k_Arg == "--target")
+            {
+                if (i + 1 >= arguments.size())
+                {
+                    if (parseError.empty())
+                    {
+                        parseError = "missing value after --target";
+                    }
+                    break;
+                }
+                val = arguments[++i];
+            }
+            else
+            {
+                val = k_Arg.substr(9);
+            }
+            if (val.empty())
+            {
+                if (parseError.empty())
+                {
+                    parseError = "--target requires a non-empty profile name";
+                }
+            }
+            else
+            {
+                targetName = std::string(val);
+            }
         }
-        else if (k_Arg.starts_with("--target="))
+        else if (k_Arg == "--target-sdk" || k_Arg.starts_with("--target-sdk="))
         {
-            targetName = std::string(k_Arg.substr(9));
-        }
-        else if (k_Arg == "--target-sdk" && i + 1 < arguments.size())
-        {
-            sdkPath = arguments[++i];
-        }
-        else if (k_Arg.starts_with("--target-sdk="))
-        {
-            sdkPath = std::string(k_Arg.substr(13));
+            std::string_view val;
+            if (k_Arg == "--target-sdk")
+            {
+                if (i + 1 >= arguments.size())
+                {
+                    if (parseError.empty())
+                    {
+                        parseError = "missing value after --target-sdk";
+                    }
+                    break;
+                }
+                val = arguments[++i];
+            }
+            else
+            {
+                val = k_Arg.substr(13);
+            }
+            if (val.empty())
+            {
+                if (parseError.empty())
+                {
+                    parseError = "--target-sdk requires a non-empty directory path";
+                }
+            }
+            else
+            {
+                sdkPath = std::string(val);
+            }
         }
         else if (parseError.empty())
         {

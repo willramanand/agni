@@ -127,9 +127,15 @@ def test_target_doctor(tool, work: Path):
     proc = run_cli(tool, work, "target", "nope", "--format", "json", exit_code=1)
     doc = json.loads(proc.stdout)
     require(doc["schema"] == 1 and doc["reasons"], doc)
-    proc = run_cli(tool, work, "target", "doctor", "--bad-flag", "--format", "json", exit_code=1)
+    proc = run_cli(tool, work, "target", "doctor", "--bad-flag", "--format=json", exit_code=1)
+    require(not proc.stderr, proc.stderr)
     doc = json.loads(proc.stdout)
     require(doc["schema"] == 1 and doc["reasons"], doc)
+    for empty_arg in ("--target=", "--target-sdk="):
+        proc = run_cli(tool, work, "target", "doctor", empty_arg, "--format=json", exit_code=1)
+        require(not proc.stderr, proc.stderr)
+        doc = json.loads(proc.stdout)
+        require(doc["schema"] == 1 and doc["reasons"], (empty_arg, doc))
 
     # Missing SDK on foreign target
     proc = run_cli(tool, work, "target", "doctor", "--target", CROSS, "--format", "json",
@@ -217,6 +223,23 @@ def test_target_doctor(tool, work: Path):
     doc = json.loads(proc.stdout)
     require(doc["verify"]["files_verified"] is False and any(r["reason"] == "sdk_changed" for r in doc["reasons"]), doc)
 
+    # Schema v1 lock: reject non-hex sha256 and missing runtimeVariants file on disk
+    badhex_sdk = make_fake_sdk(work / "badhex-sdk")
+    m = json.loads((badhex_sdk / "target-sdk.json").read_text(encoding="utf-8"))
+    m["runtimeVariants"]["O0"]["sha256"] = "z" * 64
+    (badhex_sdk / "target-sdk.json").write_text(json.dumps(m), encoding="utf-8")
+    proc = run_cli(tool, work, "target", "doctor", "--target", CROSS, "--target-sdk", str(badhex_sdk),
+                   "--format", "json", exit_code=1)
+    doc = json.loads(proc.stdout)
+    require(any(r["reason"] == "runtime_variant_missing" for r in doc["reasons"]), doc)
+
+    missing_var_sdk = make_fake_sdk(work / "missing-var-sdk")
+    (missing_var_sdk / "lib" / "runtime-O0.o").unlink()
+    proc = run_cli(tool, work, "target", "doctor", "--target", CROSS, "--target-sdk", str(missing_var_sdk),
+                   "--format", "json", exit_code=1)
+    doc = json.loads(proc.stdout)
+    require(any(r["reason"] == "runtime_variant_missing" for r in doc["reasons"]), doc)
+
     # --verify detects tampered SDK file (sdk_changed)
     tamper_sdk = make_fake_sdk(work / "tamper-sdk")
     (tamper_sdk / "lib" / "libagni_builtins.a").write_bytes(b"TAMPERED")
@@ -253,6 +276,12 @@ def test_direct_file_cli(tool, work: Path):
     missing = str(work / "missing-sdk")
     proc = run_cli(tool, work, "build", str(src), "--target-sdk", missing, "--format", "json", exit_code=1)
     require("sdk_missing" in proc.stdout, proc.stdout)
+
+    # Explicit valid --target-sdk passes check and --emit-obj without demanding executable link
+    valid_sdk = make_fake_sdk(work / "valid-check-sdk")
+    run_cli(tool, work, "check", str(src), "--target", CROSS, "--target-sdk", str(valid_sdk), exit_code=0)
+    run_cli(tool, work, "build", str(src), "--target", CROSS, "--target-sdk", str(valid_sdk),
+            "--emit-obj", "-o", str(work / "objs-sdk"), exit_code=0)
 
     # AGNI_TARGET_SDK does NOT implicitly switch host target build
     exe = work / ("host_ok.exe" if os.name == "nt" else "host_ok")
@@ -303,9 +332,29 @@ def test_project_no_run_manifest(tool, work: Path):
         require(len(t["sha256"]) == 64, t)
         for arg in t["argv"]:
             require(not arg.startswith("/") and not abs_win_re.match(arg), arg)
+        if t["kind"] == "unit":
+            require("--agni-test-run" not in t["argv"], t["argv"])
         actual_path = build_root / exe_rel
         require(actual_path.is_file(), f"missing built binary {actual_path}")
         require(hashlib.sha256(actual_path.read_bytes()).hexdigest() == t["sha256"], f"digest mismatch for {exe_rel}")
+
+    # Verify the emitted unit argv actually executes unit tests (failing test must exit nonzero).
+    fail_proj = work / "fail_proj"
+    run_cli(tool, work, "new", str(fail_proj), exit_code=0)
+    (fail_proj / "src" / "main.agni").write_text(
+        "module main;\ntest \"fails\" { assert(false); }\nfn main(): i32 { return 0; }\n",
+        encoding="utf-8",
+    )
+    proc = run_cli(tool, fail_proj, "test", "--no-run", "--format", "json", env={"AGNI_TARGET_SDK": None}, exit_code=0)
+    fdoc = json.loads(proc.stdout)
+    unit_entries = [t for t in fdoc["tests"] if t["kind"] == "unit"]
+    require(len(unit_entries) == 1, fdoc)
+    u = unit_entries[0]
+    require("--agni-test-run" not in u["argv"], u["argv"])
+    unit_bin = fail_proj / ".agni" / "build" / u["executable"]
+    exec_proc = subprocess.run([str(unit_bin), *u["argv"][1:]], cwd=fail_proj / ".agni" / "build",
+                               capture_output=True, text=True, timeout=60)
+    require(exec_proc.returncode != 0, (exec_proc.returncode, exec_proc.stdout, exec_proc.stderr))
 
     # Invalid flag combinations
     run_cli(tool, proj, "test", "--no-run", "--list", "--format", "json", exit_code=1)

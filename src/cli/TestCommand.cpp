@@ -1033,8 +1033,7 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
         };
         if (!builtUnitBinary.empty() && Fs::is_regular_file(builtUnitBinary, ec) && !ec)
         {
-            if (const auto k_Ok = k_AddBinary("unit::" + k_PackageName, "unit", builtUnitBinary, {"--agni-test-run"});
-                !k_Ok)
+            if (const auto k_Ok = k_AddBinary("unit::" + k_PackageName, "unit", builtUnitBinary, {}); !k_Ok)
             {
                 return std::unexpected(k_Ok.error());
             }
