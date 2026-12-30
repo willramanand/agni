@@ -139,10 +139,17 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
     {
         options.m_Build.m_Release = true;
     }
+    const bool k_NeedsLink =
+        report.m_Command == "build" || report.m_Command == "run" || report.m_Command == "test" || k_BenchCmd || k_Fuzz;
+    const bool k_NeedsExec =
+        report.m_Command == "run" || (report.m_Command == "test" && !options.m_Test.m_NoRun) || k_BenchCmd || k_Fuzz;
     if (!options.m_Build.m_TargetSdk.empty())
     {
         const auto k_Doctor = InspectTarget(*selected, options.m_Build.m_TargetSdk, false);
-        if (k_Doctor.m_Provider != TargetProvider::ExternalSdk || !k_Doctor.m_Link.m_Executable)
+        const bool k_CapOk =
+            !k_NeedsLink ? (k_Doctor.m_Provider == TargetProvider::ExternalSdk)
+                         : (k_Doctor.m_Link.m_Executable || k_Doctor.m_Link.m_Static || k_Doctor.m_Link.m_Shared);
+        if (k_Doctor.m_Provider != TargetProvider::ExternalSdk || !k_CapOk)
         {
             const std::string k_Reason = k_Doctor.FirstReason("link.executable");
             const auto* detail = k_Doctor.PrimaryReasonFor("link.executable");
@@ -151,15 +158,24 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
                                          (k_Reason.empty() ? std::string(k_ReasonSdkMissing) : k_Reason) + ")" +
                                          (detail && !detail->m_Detail.empty() ? ": " + detail->m_Detail : "")));
         }
+        if (k_NeedsExec)
+        {
+            const Fs::path k_Sysroot =
+                k_Doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
+            const auto k_Exec = ResolveExecutionPlan(*selected, options.m_Build.m_Runner, k_Sysroot);
+            if (!k_Exec.Runnable())
+            {
+                return std::unexpected(Cp::Error("PKG0901", "cannot run target '" + options.m_Build.m_Target +
+                                                                "' (reason: " + k_Exec.m_Reason +
+                                                                "): " + k_Exec.m_Remedy));
+            }
+        }
     }
-    const bool k_NeedsLink =
-        report.m_Command == "build" || report.m_Command == "run" || report.m_Command == "test" || k_BenchCmd || k_Fuzz;
-    const bool k_NeedsExec =
-        report.m_Command == "run" || (report.m_Command == "test" && !options.m_Test.m_NoRun) || k_BenchCmd || k_Fuzz;
     if (k_NeedsLink && !Agni::NativeTargetAvailable(*selected))
     {
         const auto k_Doctor = InspectTarget(*selected, options.m_Build.m_TargetSdk, false);
-        if (k_Doctor.m_Provider != TargetProvider::ExternalSdk || !k_Doctor.m_Link.m_Executable)
+        if (k_Doctor.m_Provider != TargetProvider::ExternalSdk ||
+            !(k_Doctor.m_Link.m_Executable || k_Doctor.m_Link.m_Static || k_Doctor.m_Link.m_Shared))
         {
             const std::string k_Reason = k_Doctor.FirstReason("link.executable");
             const auto* detail = k_Doctor.PrimaryReasonFor("link.executable");
@@ -180,11 +196,6 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
                                                                 "): " + k_Exec.m_Remedy));
             }
         }
-        return std::unexpected(
-            Cp::Error("PKG0901", "target SDK validated for '" + options.m_Build.m_Target +
-                                     "', but cross-link execution is pending Wave 2 CrossLinkPlan integration "
-                                     "(reason: " +
-                                     std::string(k_ReasonUnsupportedMode) + ")"));
     }
     if (k_NeedsExec && !options.m_Build.m_Runner.empty())
     {
@@ -195,7 +206,7 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
                                                             " (reason: " + k_Exec.m_Reason + "): " + k_Exec.m_Remedy));
         }
     }
-    if (!options.m_Build.m_TargetSdk.empty() && k_NeedsLink)
+    if (!options.m_Build.m_TargetSdk.empty() && k_NeedsLink && Agni::IsHostTarget(*selected))
     {
         return std::unexpected(Cp::Error(
             "PKG0901", "explicit --target-sdk for host target '" + options.m_Build.m_Target +

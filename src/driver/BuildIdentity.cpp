@@ -139,8 +139,10 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     m_Int128Fp = Fingerprint(filePlan.m_Int128Bytes);
     const std::string k_RuntimeVariant =
         ResolveRuntimeVariantKey(filePlan.m_Option, fileRequest.m_TraceResources, filePlan.m_SanitizeKey);
+    const std::string k_SdkPath =
+        filePlan.m_VerifiedSdk ? filePlan.m_VerifiedSdk->m_Root.string() : fileRequest.m_TargetSdk;
     const TargetSdkCacheStamp k_SdkStamp =
-        filePlan.m_Selected ? ReadTargetSdkCacheStamp(*filePlan.m_Selected, {}, nullptr) : TargetSdkCacheStamp{};
+        filePlan.m_Selected ? ReadTargetSdkCacheStamp(*filePlan.m_Selected, k_SdkPath, nullptr) : TargetSdkCacheStamp{};
     const std::string k_RuntimeAbi =
         k_SdkStamp.m_Available && !k_SdkStamp.m_RuntimeAbi.empty() ? k_SdkStamp.m_RuntimeAbi : std::string("1");
     std::string runtimeContext = "agni-runtime-9\n";

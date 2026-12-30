@@ -9,6 +9,10 @@
 
 #include "package/Error.hpp"
 
+namespace Agni
+{
+struct TargetDescription;
+}
 namespace Agni::Cli
 {
 struct CompileResult;
@@ -25,6 +29,9 @@ struct ProgramRun
     const std::vector<std::string>& m_Arguments;
     const std::filesystem::path& m_Root;
     const std::string& m_FuzzDirectory;
+    const TargetDescription* m_Target = nullptr;
+    std::string_view m_TargetSdk;
+    std::string_view m_Runner;
 
     [[nodiscard]]
     auto Execute(CompileResult& out) const -> std::expected<int, Project::Error>;

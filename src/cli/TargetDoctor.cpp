@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "DiagnosticRender.hpp"
+#include "config.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
@@ -383,6 +384,26 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
         info.m_Provenance = "path";
         info.m_Version = ProbeToolVersion(info.m_Path);
         return info;
+    }
+    const std::string_view k_ConfiguredClang = AGNI_CLANG_PATH;
+    if (!k_ConfiguredClang.empty())
+    {
+        const auto k_LlvmBinDir = Fs::path(k_ConfiguredClang).parent_path();
+        if (!k_LlvmBinDir.empty())
+        {
+            for (const auto k_Name : candidateNames)
+            {
+                std::error_code ec;
+                const auto k_Candidate = k_LlvmBinDir / std::string(k_Name);
+                if (Fs::is_regular_file(k_Candidate, ec) && !ec)
+                {
+                    info.m_Path = k_Candidate.string();
+                    info.m_Provenance = "configured_llvm";
+                    info.m_Version = ProbeToolVersion(info.m_Path);
+                    return info;
+                }
+            }
+        }
     }
     info.m_Provenance = "missing";
     return info;
@@ -894,12 +915,12 @@ auto HostOsName() noexcept -> std::string_view
 
 auto IsHostTarget(const TargetDescription& target) noexcept -> bool
 {
-    return std::string_view(target.m_Name) == HostTarget().m_Name;
+    return Agni::IsHostTarget(target);
 }
 
 auto AllowsHostCpu(const TargetDescription& target) noexcept -> bool
 {
-    return IsHostTarget(target);
+    return Agni::IsHostTarget(target);
 }
 
 auto ConventionalTargetSdkPath(std::string_view profile) -> Fs::path
@@ -925,7 +946,7 @@ auto ResolveSdkSelection(const TargetDescription& target, std::string_view expli
         info.m_Path = Fs::path(explicitSdkPath);
         return info;
     }
-    if (IsHostTarget(target))
+    if (Agni::IsHostTarget(target))
     {
         // Never let AGNI_TARGET_SDK implicitly switch or override a host native target.
         info.m_Source = SdkSource::None;
@@ -986,7 +1007,7 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     report.m_Sdk = ResolveSdkSelection(target, explicitSdkPath);
 
     // Host native path when no explicit --target-sdk overrides it.
-    if (IsHostTarget(target) && report.m_Sdk.m_Source == SdkSource::None)
+    if (Agni::IsHostTarget(target) && report.m_Sdk.m_Source == SdkSource::None)
     {
         const bool k_NativeOk = NativeTargetAvailable(target);
         report.m_Provider = k_NativeOk ? TargetProvider::HostNative : TargetProvider::Unavailable;
@@ -1475,7 +1496,7 @@ auto CrossCompilationCapability(std::string_view explicitSdkPath) -> std::string
 {
     for (const auto& target : TargetDescriptions())
     {
-        if (IsHostTarget(target))
+        if (Agni::IsHostTarget(target))
         {
             continue;
         }

@@ -316,8 +316,8 @@ def test_project_no_run_manifest(tool, work: Path):
 
     proc = run_cli(tool, proj, "test", "--no-run", "--format", "json", env={"AGNI_TARGET_SDK": None}, exit_code=0)
     doc = json.loads(proc.stdout)
-    require(doc["schema"] == 1 and doc["target"] == HOST, doc)
-    require(doc["triple"] and doc["profile"] == "dev" and doc["build_id"] and doc["runtime_id"], doc)
+    require(doc["schema"] == 1 and doc["format"] == "agni-test-bundle/1" and doc["target"] == HOST, doc)
+    require(doc["triple"] and doc["metadata"]["profile"] == "dev" and doc["build_id"] and doc["runtime_id"], doc)
     require(len(doc["tests"]) >= 2, doc["tests"])
 
     build_root = proj / ".agni" / "build"
@@ -328,17 +328,17 @@ def test_project_no_run_manifest(tool, work: Path):
         require("\\" not in exe_rel and ".." not in exe_rel.split("/"), exe_rel)
         require(t["cwd"] == ".", t)
         require(t["mode"] == "0755", t)
-        require(t["timeout_ms"] > 0, t)
+        require(t["timeout_sec"] > 0, t)
         require(len(t["sha256"]) == 64, t)
-        for arg in t["argv"]:
+        for arg in t["args"]:
             require(not arg.startswith("/") and not abs_win_re.match(arg), arg)
-        if t["kind"] == "unit":
-            require("--agni-test-run" not in t["argv"], t["argv"])
+        if t["id"].startswith("unit::"):
+            require("--agni-test-run" not in t["args"], t["args"])
         actual_path = build_root / exe_rel
         require(actual_path.is_file(), f"missing built binary {actual_path}")
         require(hashlib.sha256(actual_path.read_bytes()).hexdigest() == t["sha256"], f"digest mismatch for {exe_rel}")
 
-    # Verify the emitted unit argv actually executes unit tests (failing test must exit nonzero).
+    # Verify the emitted unit args actually execute unit tests (failing test must exit nonzero).
     fail_proj = work / "fail_proj"
     run_cli(tool, work, "new", str(fail_proj), exit_code=0)
     (fail_proj / "src" / "main.agni").write_text(
@@ -347,12 +347,12 @@ def test_project_no_run_manifest(tool, work: Path):
     )
     proc = run_cli(tool, fail_proj, "test", "--no-run", "--format", "json", env={"AGNI_TARGET_SDK": None}, exit_code=0)
     fdoc = json.loads(proc.stdout)
-    unit_entries = [t for t in fdoc["tests"] if t["kind"] == "unit"]
+    unit_entries = [t for t in fdoc["tests"] if t["id"].startswith("unit::")]
     require(len(unit_entries) == 1, fdoc)
     u = unit_entries[0]
-    require("--agni-test-run" not in u["argv"], u["argv"])
+    require("--agni-test-run" not in u["args"], u["args"])
     unit_bin = fail_proj / ".agni" / "build" / u["executable"]
-    exec_proc = subprocess.run([str(unit_bin), *u["argv"][1:]], cwd=fail_proj / ".agni" / "build",
+    exec_proc = subprocess.run([str(unit_bin), *u["args"]], cwd=fail_proj / ".agni" / "build",
                                capture_output=True, text=True, timeout=60)
     require(exec_proc.returncode != 0, (exec_proc.returncode, exec_proc.stdout, exec_proc.stderr))
 
@@ -360,12 +360,10 @@ def test_project_no_run_manifest(tool, work: Path):
     run_cli(tool, proj, "test", "--no-run", "--list", "--format", "json", exit_code=1)
     run_cli(tool, proj, "test", "--no-run", "--runner=qemu-user", "--format", "json", exit_code=1)
     missing = str(work / "proj-missing-sdk")
-    proc = run_cli(tool, proj, "build", "--target", CROSS, f"--target-sdk={missing}", "--format", "json", exit_code=1)
+    proc = run_cli(tool, proj, "build", "--target", CROSS, "--target-sdk", missing, "--format", "json", exit_code=1)
     require("sdk_missing" in proc.stdout, proc.stdout)
-    # Note: space-separated `--runner qemu-user` / `--target-sdk PATH` on project
-    # commands require Wave 2 adding "--runner"/"--target-sdk" to CommandRoute.cpp.
     if os.name == "nt":
-        proc = run_cli(tool, proj, "run", "--runner=qemu-user", "--format", "json", exit_code=1)
+        proc = run_cli(tool, proj, "run", "--runner", "qemu-user", "--format", "json", exit_code=1)
         require("unsupported_mode" in proc.stdout or "unsupported_mode" in proc.stderr, proc.stdout + proc.stderr)
 
 

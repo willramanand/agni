@@ -482,6 +482,45 @@ auto PlanCrossLink(const CrossLinkOptions& options) -> std::expected<CrossLinkIn
         driver.emplace_back("--gc-sections");
     }
 
+    // Use explicit CRT objects when the SDK provides a flat relocatable sysroot/lib + sysroot/lib/gcc
+    // layout (e.g. L3 target SDK) where Clang's GCC-triplet discovery does not locate crtbeginS.o.
+    const auto k_FindCrt = [&](std::string_view fileName) -> Fs::path
+    {
+        std::error_code ec;
+        for (const auto& root : options.m_Sdk.m_LibraryRoots)
+        {
+            const Fs::path k_Candidate = root / fileName;
+            if (!root.empty() && Fs::is_regular_file(k_Candidate, ec) && !ec)
+            {
+                return k_Candidate;
+            }
+            ec.clear();
+        }
+        const Fs::path k_Fallback = options.m_Sdk.m_Sysroot / "lib" / fileName;
+        if (Fs::is_regular_file(k_Fallback, ec) && !ec)
+        {
+            return k_Fallback;
+        }
+        return {};
+    };
+    const Fs::path k_Scrt1 = k_IsPieExe ? k_FindCrt("Scrt1.o") : Fs::path{};
+    const Fs::path k_Crti = k_FindCrt("crti.o");
+    const Fs::path k_CrtbeginS = k_FindCrt("crtbeginS.o");
+    const Fs::path k_CrtendS = k_FindCrt("crtendS.o");
+    const Fs::path k_Crtn = k_FindCrt("crtn.o");
+    const bool k_ExplicitCrt = !k_Crti.empty() && !k_CrtbeginS.empty() && !k_CrtendS.empty() && !k_Crtn.empty() &&
+                               (!k_IsPieExe || !k_Scrt1.empty());
+    if (k_ExplicitCrt)
+    {
+        driver.emplace_back("-nostdlib");
+        if (k_IsPieExe)
+        {
+            driver.push_back(FormatPathForGnuDriver(k_Scrt1));
+        }
+        driver.push_back(FormatPathForGnuDriver(k_Crti));
+        driver.push_back(FormatPathForGnuDriver(k_CrtbeginS));
+    }
+
     // Preserve exact LinkInputs / LinkRuntime dependency ordering inside Clang's CRT wrapper.
     for (const auto& input : options.m_Objects)
     {
@@ -510,6 +549,22 @@ auto PlanCrossLink(const CrossLinkOptions& options) -> std::expected<CrossLinkIn
     {
         driver.emplace_back("-Xlinker");
         driver.push_back(extra);
+    }
+
+    if (k_ExplicitCrt)
+    {
+        driver.emplace_back("-lc");
+        driver.emplace_back("-lgcc");
+        if (!k_FindCrt("libgcc_s.so").empty())
+        {
+            driver.emplace_back("-Xlinker");
+            driver.emplace_back("--as-needed");
+            driver.emplace_back("-lgcc_s");
+            driver.emplace_back("-Xlinker");
+            driver.emplace_back("--no-as-needed");
+        }
+        driver.push_back(FormatPathForGnuDriver(k_CrtendS));
+        driver.push_back(FormatPathForGnuDriver(k_Crtn));
     }
 
     const bool k_HadRsp = !options.m_ResponseFile.empty();

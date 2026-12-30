@@ -143,76 +143,6 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
         RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0}, source.Locate({0, 0})});
         return false;
     };
-    // Explicit --target-sdk must never silently fall back to host native (even on check/--emit-obj).
-    if (!request.m_TargetSdk.empty())
-    {
-        const auto k_Doctor = Cli::InspectTarget(*m_Selected, request.m_TargetSdk, false);
-        const bool k_CheckOrObj = request.m_Command == "check" || request.m_EmitObj;
-        const bool k_StaticLib = request.m_LibraryKind == "static";
-        const bool k_SharedLib = request.m_LibraryKind == "shared" || request.m_LibraryKind == "reloadable";
-        const std::string_view k_Op = k_StaticLib ? "link.static" : k_SharedLib ? "link.shared" : "link.executable";
-        const bool k_CapOk = k_CheckOrObj  ? (k_Doctor.m_Provider == Cli::TargetProvider::ExternalSdk)
-                             : k_StaticLib ? k_Doctor.m_Link.m_Static
-                             : k_SharedLib ? k_Doctor.m_Link.m_Shared
-                                           : k_Doctor.m_Link.m_Executable;
-        if (k_Doctor.m_Provider != Cli::TargetProvider::ExternalSdk || !k_CapOk)
-        {
-            const std::string k_Reason = k_Doctor.FirstReason(k_Op);
-            const auto* detail = k_Doctor.PrimaryReasonFor(k_Op);
-            return k_Fail("E0901", "target SDK for '" + request.m_Target + "' is invalid (reason: " +
-                                       (k_Reason.empty() ? std::string(Cli::k_ReasonSdkMissing) : k_Reason) + ")" +
-                                       (detail && !detail->m_Detail.empty() ? ": " + detail->m_Detail : ""));
-        }
-        if (!k_CheckOrObj)
-        {
-            if (request.m_Command == "run")
-            {
-                const std::filesystem::path k_Sysroot = k_Doctor.m_Sdk.m_Sysroot.empty()
-                                                            ? std::filesystem::path()
-                                                            : k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
-                const auto k_Exec = Cli::ResolveExecutionPlan(*m_Selected, request.m_Runner, k_Sysroot);
-                if (!k_Exec.Runnable())
-                {
-                    return k_Fail("E0901", "cannot run target '" + request.m_Target + "' (reason: " + k_Exec.m_Reason +
-                                               "): " + k_Exec.m_Remedy);
-                }
-            }
-            return k_Fail("E0901", "target SDK validated for '" + request.m_Target +
-                                       "', but cross-link execution is pending Wave 2 CrossLinkPlan integration "
-                                       "(reason: " +
-                                       std::string(Cli::k_ReasonUnsupportedMode) +
-                                       "); use --emit-obj for object generation");
-        }
-    }
-    // H7.0b: every profile has a code generator (`codegen_only`); only the host
-    // links without a target SDK.
-    if (request.m_Command != "check" && !request.m_EmitObj && !NativeTargetAvailable(*m_Selected))
-    {
-        const auto k_Doctor = Cli::InspectTarget(*m_Selected, request.m_TargetSdk, false);
-        const std::string k_Reason = k_Doctor.FirstReason("link.executable");
-        const auto* detail = k_Doctor.PrimaryReasonFor("link.executable");
-        if (k_Doctor.m_Provider == Cli::TargetProvider::ExternalSdk && k_Doctor.m_Link.m_Executable)
-        {
-            return k_Fail("E0901", "target SDK validated for '" + request.m_Target +
-                                       "', but cross-link execution is pending Wave 2 CrossLinkPlan integration "
-                                       "(reason: " +
-                                       std::string(Cli::k_ReasonUnsupportedMode) +
-                                       "); use --emit-obj for object generation");
-        }
-        return k_Fail("E0901", "native build backend for target '" + request.m_Target + "' is unavailable (reason: " +
-                                   (k_Reason.empty() ? std::string(Cli::k_ReasonSdkMissing) : k_Reason) + ")" +
-                                   (detail && !detail->m_Detail.empty() ? ": " + detail->m_Detail : "") +
-                                   "; use check for cross-target analysis or build --emit-obj for its objects");
-    }
-    if (request.m_Command == "run" && !request.m_Runner.empty())
-    {
-        const auto k_Exec = Cli::ResolveExecutionPlan(*m_Selected, request.m_Runner, {});
-        if (!k_Exec.Runnable())
-        {
-            return k_Fail("E0901", "cannot run with --runner " + request.m_Runner + " (reason: " + k_Exec.m_Reason +
-                                       "): " + k_Exec.m_Remedy);
-        }
-    }
     // H1.5 slice 5d (D516): a fuzzer build needs its target; only a fuzzer build
     // takes one.
     m_Fuzzer = request.m_Sanitize.find("fuzzer") != std::string::npos;
@@ -235,6 +165,98 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
         {
             return k_Fail("E0816", "--sanitize=" + request.m_Sanitize + " is not available for target '" +
                                        request.m_Target + "' on this compiler");
+        }
+    }
+    const bool k_CheckOrObj = request.m_Command == "check" || request.m_EmitObj;
+    const bool k_NeedsExternalSdk =
+        !request.m_TargetSdk.empty() || (!k_CheckOrObj && !NativeTargetAvailable(*m_Selected));
+    if (k_NeedsExternalSdk)
+    {
+        const auto k_Doctor = Cli::InspectTarget(*m_Selected, request.m_TargetSdk, false);
+        const bool k_StaticLib = request.m_LibraryKind == "static";
+        const bool k_SharedLib = request.m_LibraryKind == "shared" || request.m_LibraryKind == "reloadable";
+        const std::string_view k_Op = k_StaticLib ? "link.static" : k_SharedLib ? "link.shared" : "link.executable";
+        const bool k_CapOk = k_CheckOrObj  ? (k_Doctor.m_Provider == Cli::TargetProvider::ExternalSdk)
+                             : k_StaticLib ? k_Doctor.m_Link.m_Static
+                             : k_SharedLib ? k_Doctor.m_Link.m_Shared
+                                           : k_Doctor.m_Link.m_Executable;
+        if (k_Doctor.m_Provider != Cli::TargetProvider::ExternalSdk || !k_CapOk)
+        {
+            const std::string k_Reason = k_Doctor.FirstReason(k_Op);
+            const auto* detail = k_Doctor.PrimaryReasonFor(k_Op);
+            return k_Fail("E0901", "target SDK for '" + request.m_Target + "' is invalid (reason: " +
+                                       (k_Reason.empty() ? std::string(Cli::k_ReasonSdkMissing) : k_Reason) + ")" +
+                                       (detail && !detail->m_Detail.empty() ? ": " + detail->m_Detail : ""));
+        }
+        if (!k_CheckOrObj)
+        {
+            if (Cli::IsHostTarget(*m_Selected) && !request.m_TargetSdk.empty())
+            {
+                return k_Fail("E0901", "explicit --target-sdk for host target '" + request.m_Target +
+                                           "' cannot fall back to host native (reason: " +
+                                           std::string(Cli::k_ReasonUnsupportedMode) + ")");
+            }
+            const auto k_Variant = ResolveRuntimeVariant(request.m_OptLevel, request.m_TraceResources,
+                                                         m_AddressSanitizer, m_ThreadSanitizer);
+            if (!k_Variant)
+            {
+                return k_Fail("E0901", k_Variant.error().m_Message +
+                                           " (reason: " + std::string(k_Variant.error().ReasonCode()) + ")");
+            }
+            auto verified = LoadAndVerifyTargetSdk(k_Doctor.m_Sdk.m_Path, *m_Selected, *k_Variant, "1");
+            if (!verified)
+            {
+                return k_Fail("E0901", verified.error().m_Message +
+                                           " (reason: " + std::string(verified.error().ReasonCode()) + ")");
+            }
+            const std::filesystem::path k_Sysroot = verified->m_Manifest.m_Sysroot.empty()
+                                                        ? std::filesystem::path()
+                                                        : verified->m_Root / verified->m_Manifest.m_Sysroot;
+            if (request.m_Command == "run")
+            {
+                const auto k_Exec = Cli::ResolveExecutionPlan(*m_Selected, request.m_Runner, k_Sysroot);
+                if (!k_Exec.Runnable())
+                {
+                    return k_Fail("E0901", "cannot run target '" + request.m_Target + "' (reason: " + k_Exec.m_Reason +
+                                               "): " + k_Exec.m_Remedy);
+                }
+            }
+            CrossLinkSdk crossSdk;
+            crossSdk.m_Sysroot = k_Sysroot;
+            crossSdk.m_DynamicInterpreter = verified->m_Manifest.m_Interpreter;
+            for (const auto& libRoot : verified->m_Manifest.m_LibraryRoots)
+            {
+                crossSdk.m_LibraryRoots.push_back(verified->m_Root / libRoot);
+            }
+            CrossLinkTools crossTools;
+            for (const auto& tool : k_Doctor.m_Tools)
+            {
+                if (tool.m_Name == "clang" && !tool.m_Path.empty())
+                {
+                    crossTools.m_Clang = tool.m_Path;
+                }
+                else if (tool.m_Name == "ld.lld" && !tool.m_Path.empty())
+                {
+                    crossTools.m_Lld = tool.m_Path;
+                }
+                else if (tool.m_Name == "llvm-ar" && !tool.m_Path.empty())
+                {
+                    crossTools.m_Archiver = tool.m_Path;
+                }
+            }
+            m_HasExternalSdk = true;
+            m_VerifiedSdk = std::move(*verified);
+            m_CrossSdk = std::move(crossSdk);
+            m_CrossTools = std::move(crossTools);
+        }
+    }
+    if (request.m_Command == "run" && !request.m_Runner.empty() && !m_HasExternalSdk)
+    {
+        const auto k_Exec = Cli::ResolveExecutionPlan(*m_Selected, request.m_Runner, {});
+        if (!k_Exec.Runnable())
+        {
+            return k_Fail("E0901", "cannot run with --runner " + request.m_Runner + " (reason: " + k_Exec.m_Reason +
+                                       "): " + k_Exec.m_Remedy);
         }
     }
     return true;
@@ -402,6 +424,47 @@ auto FilePlan::SelectRuntime(const FileRequest& request, Source& source) -> bool
     // D919).
     if (request.m_Command != "check" && !request.m_EmitObj)
     {
+        if (m_HasExternalSdk && m_VerifiedSdk)
+        {
+            const auto& manifest = m_VerifiedSdk->m_Manifest;
+            ExternalRuntimeBundle bundle;
+            bundle.m_TargetTriple = manifest.m_Triple;
+            bundle.m_RuntimeAbi = 1;
+            for (const auto& variant : manifest.m_RuntimeVariants)
+            {
+                bundle.m_Variants.emplace_back(
+                    variant.m_Name, RuntimeArtifactRef{m_VerifiedSdk->m_Root / variant.m_Path, variant.m_Sha256, 1});
+            }
+            bundle.m_Builtins =
+                RuntimeArtifactRef{m_VerifiedSdk->m_Root / manifest.m_Builtins.m_Path, manifest.m_Builtins.m_Sha256, 1};
+            const RuntimeVariantKey k_Key{m_Optimize, request.m_TraceResources, m_AddressSanitizer, m_ThreadSanitizer};
+            const auto k_Resolved = ResolveRuntimeForTarget(m_Selected->m_LlvmTriple, k_Key, &bundle, 1);
+            if (!k_Resolved)
+            {
+                RecordFailure(source, Diagnostic{"E0901",
+                                                 "SDK runtime selection failed for '" + request.m_Target +
+                                                     "': " + k_Resolved.error().m_Message,
+                                                 {0, 0},
+                                                 source.Locate({0, 0})});
+                return false;
+            }
+            auto rtBytes = TryReadWholeFile(k_Resolved->m_RuntimePath);
+            auto biBytes = TryReadWholeFile(k_Resolved->m_BuiltinsPath);
+            if (!rtBytes || !biBytes)
+            {
+                RecordFailure(source, Diagnostic{"E9000",
+                                                 "cannot read verified SDK runtime/builtins: " +
+                                                     (!rtBytes ? rtBytes.error() : biBytes.error()),
+                                                 {0, 0},
+                                                 source.Locate({0, 0})});
+                return false;
+            }
+            m_OwnedRuntimeBytes = std::move(*rtBytes);
+            m_OwnedInt128Bytes = std::move(*biBytes);
+            m_RuntimeBytes = m_OwnedRuntimeBytes;
+            m_Int128Bytes = m_OwnedInt128Bytes;
+            return true;
+        }
         m_RuntimeBytes = EmbeddedRuntime(m_Selected->m_LlvmTriple, m_Optimize, request.m_TraceResources,
                                          m_AddressSanitizer, m_ThreadSanitizer);
         m_Int128Bytes = EmbeddedInt128(m_Selected->m_LlvmTriple);

@@ -508,6 +508,7 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     request.m_Pic = true;
     request.m_RuntimeAbi = "1";
     request.m_RuntimeVariant = Agni::ResolveRuntimeVariantKey(option, false, m_SanitizeKey);
+    request.m_SdkRoot = m_Options.m_Build.m_TargetSdk;
     request.m_LinkFlags = m_LinkLibraries;
     const auto& jobs = m_Options.m_Build.m_Jobs;
     const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
@@ -887,6 +888,10 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
                                      m_CacheRoot.string(),
                                      "--target",
                                      m_Build.m_Selected.m_Name};
+    if (!m_Options.m_Build.m_TargetSdk.empty())
+    {
+        command.push_back("--target-sdk=" + m_Options.m_Build.m_TargetSdk);
+    }
     const Agni::LanguageMode k_EffectiveLanguage = m_Options.m_Build.m_LanguageMode.value_or(m_Entry.m_LanguageMode);
     if (k_EffectiveLanguage != Agni::LanguageMode::Legacy || m_Options.m_Build.m_LanguageMode.has_value() ||
         m_Entry.m_LanguageModeExplicit)
@@ -1157,9 +1162,15 @@ auto BuildPlan::PublishAndRun(CompileResult& out) const -> std::expected<void, P
         out.m_ExitCode = 0;
         return {}; // L3 / G1b / test-bundle: caller drives the binary
     }
-    const ProgramRun k_Run{m_Build.m_Command,    m_Build.m_Json,
-                           m_Task.m_Destination, m_Options.m_ProgramArguments,
-                           m_Build.m_Root,       m_Build.m_FuzzDirectory};
+    const ProgramRun k_Run{m_Build.m_Command,
+                           m_Build.m_Json,
+                           m_Task.m_Destination,
+                           m_Options.m_ProgramArguments,
+                           m_Build.m_Root,
+                           m_Build.m_FuzzDirectory,
+                           &m_Build.m_Selected,
+                           m_Options.m_Build.m_TargetSdk,
+                           m_Options.m_Build.m_Runner};
     const auto k_Code = k_Run.Execute(out);
     if (!k_Code)
     {

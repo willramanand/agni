@@ -121,7 +121,7 @@ auto ResolveExecutionPlan(const TargetDescription& target, std::string_view expl
     ExecutionPlan plan;
     if (explicitRunner.empty())
     {
-        if (IsHostTarget(target))
+        if (Agni::IsHostTarget(target))
         {
             plan.m_Mode = ExecutionMode::Direct;
             return plan;
@@ -355,11 +355,12 @@ auto EmitTestManifestJson(const TestTransportManifest& manifest) -> std::expecte
     {
         return std::unexpected("unsupported test transport manifest schema");
     }
-    std::string out = "{\"schema\":1,\"target\":" + Agni::Support::JsonString(manifest.m_Target) +
-                      ",\"triple\":" + Agni::Support::JsonString(manifest.m_Triple) +
-                      ",\"profile\":" + Agni::Support::JsonString(manifest.m_Profile) +
-                      ",\"build_id\":" + Agni::Support::JsonString(manifest.m_BuildId) +
-                      ",\"runtime_id\":" + Agni::Support::JsonString(manifest.m_RuntimeId) + ",\"tests\":[";
+    std::string out =
+        "{\"schema\":1,\"format\":\"agni-test-bundle/1\",\"target\":" + Agni::Support::JsonString(manifest.m_Target) +
+        ",\"triple\":" + Agni::Support::JsonString(manifest.m_Triple) +
+        ",\"build_id\":" + Agni::Support::JsonString(manifest.m_BuildId) +
+        ",\"runtime_id\":" + Agni::Support::JsonString(manifest.m_RuntimeId) +
+        ",\"metadata\":{\"profile\":" + Agni::Support::JsonString(manifest.m_Profile) + "},\"tests\":[";
     for (std::size_t i = 0; i < manifest.m_Tests.size(); ++i)
     {
         const auto& t = manifest.m_Tests[i];
@@ -386,20 +387,23 @@ auto EmitTestManifestJson(const TestTransportManifest& manifest) -> std::expecte
         {
             out += ',';
         }
-        out += "{\"id\":" + Agni::Support::JsonString(t.m_Id) + ",\"kind\":" + Agni::Support::JsonString(t.m_Kind) +
+        const std::size_t k_ArgStart =
+            (!t.m_Argv.empty() && t.m_Argv.front() == t.m_Executable) ? std::size_t{1} : std::size_t{0};
+        const double k_TimeoutSec = t.m_TimeoutMs > 0 ? static_cast<double>(t.m_TimeoutMs) / 1000.0 : 30.0;
+        out += "{\"id\":" + Agni::Support::JsonString(t.m_Id) +
                ",\"executable\":" + Agni::Support::JsonString(t.m_Executable) +
                ",\"sha256\":" + Agni::Support::JsonString(t.m_Sha256) +
                ",\"mode\":" + Agni::Support::JsonString(t.m_Mode) + ",\"cwd\":" + Agni::Support::JsonString(t.m_Cwd) +
-               ",\"argv\":[";
-        for (std::size_t j = 0; j < t.m_Argv.size(); ++j)
+               ",\"args\":[";
+        for (std::size_t j = k_ArgStart; j < t.m_Argv.size(); ++j)
         {
-            if (j > 0)
+            if (j > k_ArgStart)
             {
                 out += ',';
             }
             out += Agni::Support::JsonString(t.m_Argv[j]);
         }
-        out += "],\"timeout_ms\":" + std::to_string(t.m_TimeoutMs) + ",\"data\":[";
+        out += "],\"timeout_sec\":" + std::to_string(k_TimeoutSec) + ",\"data\":[";
         for (std::size_t j = 0; j < t.m_Data.size(); ++j)
         {
             const auto& d = t.m_Data[j];

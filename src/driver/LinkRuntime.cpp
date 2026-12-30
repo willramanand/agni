@@ -1,7 +1,9 @@
 #include "driver/LinkRuntime.hpp"
 
 #include <algorithm>
+#include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -130,7 +132,14 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
     // to a build without vendored C.
     if (!vendorNeeded.empty())
     {
-        const auto k_VendorDirRes = TryVendorRoot();
+        const std::string_view k_TargetName = filePlan.m_Selected->m_Name;
+        std::error_code sdkVendorEc;
+        const std::optional<Fs::path> k_SdkVendor =
+            (filePlan.m_VerifiedSdk && Fs::is_directory(filePlan.m_VerifiedSdk->m_Root / "vendor", sdkVendorEc))
+                ? std::optional<Fs::path>(filePlan.m_VerifiedSdk->m_Root / "vendor")
+                : std::nullopt;
+        const auto k_VendorDirRes =
+            k_SdkVendor ? std::expected<Fs::path, std::string>(*k_SdkVendor) : TryVendorRoot(k_TargetName);
         if (!k_VendorDirRes)
         {
             RecordFailure(source, Diagnostic{"E9000", k_VendorDirRes.error(), {0, 0}, source.Locate({0, 0})});
@@ -143,7 +152,7 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
     {
         m_VendorDir.clear();
     }
-    m_Vendored = VendorLinkInputs(vendorNeeded, m_VendorDir);
+    m_Vendored = VendorLinkInputs(vendorNeeded, m_VendorDir, filePlan.m_Selected->m_Name);
     if (!m_Vendored.m_Error.empty())
     {
         RecordFailure(

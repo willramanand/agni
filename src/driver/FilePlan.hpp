@@ -1,11 +1,14 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "backend/llvm/Emit.hpp"
+#include "driver/link/ToolchainResolver.hpp"
+#include "link/CrossLinkPlan.hpp"
 #include "source/PackagePlan.hpp"
 #include "Target.hpp"
 
@@ -41,6 +44,12 @@ struct FilePlan
     std::string m_UnsafeChecksKey;
     std::string_view m_RuntimeBytes;
     std::string_view m_Int128Bytes;
+    std::string m_OwnedRuntimeBytes;
+    std::string m_OwnedInt128Bytes;
+    bool m_HasExternalSdk = false;
+    std::optional<VerifiedTargetSdk> m_VerifiedSdk;
+    std::optional<CrossLinkSdk> m_CrossSdk;
+    std::optional<CrossLinkTools> m_CrossTools;
     const char* m_Triple = nullptr;
     std::unique_ptr<SourcePlan> m_SourcePlan;
     std::string m_Option;

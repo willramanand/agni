@@ -46,13 +46,13 @@ auto InputPublication::RecordVendorFiles(const std::vector<std::string>& vendorN
     bool vendorRecorded = true;
     if (m_CacheState.k_UseStore && !vendorNeeded.empty())
     {
-        const auto k_VendorDirRes = TryVendorRoot();
+        const auto k_VendorDirRes = TryVendorRoot(m_FileRequest.m_Target);
         if (!k_VendorDirRes)
         {
             return std::unexpected(k_VendorDirRes.error());
         }
         const auto& vendorDir = *k_VendorDirRes;
-        const auto k_Link = VendorLinkInputs(vendorNeeded, vendorDir);
+        const auto k_Link = VendorLinkInputs(vendorNeeded, vendorDir, m_FileRequest.m_Target);
         vendorRecorded = k_Link.m_Error.empty();
         const auto k_IsVendorArchive = [&](const Fs::path& file)
         {
