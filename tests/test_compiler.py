@@ -25122,13 +25122,47 @@ fn main(): i32 {
                 self.assertEqual([line[0] for line in lines], ["load", "check", "borrow", "codegen"],
                                  emitted.stderr)
                 self.assertEqual(lines[-1][1:], (str(objects), str(objects)), emitted.stderr)
-        # Objects only: run / check refuse it, and a linking cross build stays E0901.
-        refused = self.invoke("run", source, "--emit-obj")
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("E0005", refused.stderr + refused.stdout)
+
+    def test_cross_emit_obj_mode_restrictions(self):
+        # Design §12.2.2: `--emit-obj` is valid only on `build`; `run` and `check` refuse it.
+        source = self.fixture("module cross_modes;\n"
+                              "fn main(): i32 { return 0; }\n")
+        for command in ("run", "check"):
+            with self.subTest(command=command):
+                refused = self.invoke(command, source, "--emit-obj")
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("E0005", refused.stderr + refused.stdout)
+
+    def test_cross_link_without_sdk_characterization(self):
+        # Design §12.2.2 / XC-004: baseline linked cross build for linux-arm64 with no target SDK
+        # refuses cleanly (E0901 on baseline aca8811dc).
+        source = self.fixture("module cross_nosdk;\n"
+                              "fn add(a: i32, b: i32): i32 { return a + b; }\n"
+                              "fn main(): i32 { return add(40, 2); }\n")
         refused = self.invoke("build", source, "--target", "linux-arm64", "--format", "json")
+        self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+        data = self.envelope(refused)
+        self.assertEqual(data["status"], "unsupported", data)
         self.assertIn("E0901", refused.stdout)
         self.assertIn("--emit-obj", refused.stdout)
+
+    def test_native_host_link_unaffected_by_cross_check(self):
+        # Design §12.2.2: cross check and --emit-obj in a shared cache root never corrupt native
+        # host compilation or linking.
+        source = self.fixture("module cross_native_iso;\n"
+                              "fn add(a: i32, b: i32): i32 { return a + b; }\n"
+                              "fn main(): i32 { return add(40, 2); }\n")
+        cache = source.parent / "cache-shared"
+        chk = self.invoke("check", source, "--target", "linux-arm64", "--cache-root", cache)
+        self.assertEqual(chk.returncode, 0, chk.stderr + chk.stdout)
+        emitted = self.invoke("build", source, "--target", "linux-arm64", "--emit-obj",
+                              "-o", source.parent / "obj-arm64", "--cache-root", cache)
+        self.assertEqual(emitted.returncode, 0, emitted.stderr + emitted.stdout)
+        exe = source.parent / ("host.exe" if os.name == "nt" else "host")
+        built = self.invoke("build", source, "-o", exe, "--cache-root", cache)
+        self.assertEqual(built.returncode, 0, built.stderr + built.stdout)
+        ran = subprocess.run([str(exe)], capture_output=True, timeout=30 * SCALE)
+        self.assertEqual(ran.returncode, 42)
 
     def test_float_math_vectors(self):
         # H7.7 (D-H7.10, D924): every f32 / f64 math method against the committed
