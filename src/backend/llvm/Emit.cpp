@@ -1,0 +1,703 @@
+#include "backend/llvm/Emit.hpp"
+
+#include <llvm-c/Analysis.h>
+#include <llvm-c/Comdat.h>
+#include <llvm-c/Core.h>
+#include <llvm-c/Error.h>
+#include <llvm-c/TargetMachine.h>
+#include <llvm-c/Types.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdio>
+#include <iterator>
+#include <mutex>
+#include <ratio>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "backend/llvm/LlvmApi.hpp"
+#include "backend/llvm/ModuleSections.hpp"
+#include "backend/llvm/Optimization.hpp"
+#include "backend/llvm/Ownership.hpp"
+#include "backend/llvm/TargetPool.hpp"
+#include "backend/llvm/Targets.hpp"
+#include "platform/Crash.hpp"
+#include "platform/Environment.hpp"
+#include "support/ToolName.hpp"
+#include "target/ObjectFormat.hpp"
+
+namespace Agni
+{
+
+namespace
+{
+struct HostCpuInfo
+{
+    std::string m_Name;
+    std::string m_Features;
+};
+auto GetHostCpuInfo() -> const HostCpuInfo&
+{
+    static const HostCpuInfo k_Info = []
+    {
+        HostCpuInfo info;
+        ReadLlvmHostCpu(info.m_Name, info.m_Features);
+        return info;
+    }();
+    return k_Info;
+}
+struct LlvmEmitState
+{
+    std::atomic<bool> m_RemarksEnabled{false};
+    std::mutex m_ClOptionsMutex;
+    std::mutex m_PgoProfileMutex;
+    std::string m_PgoProfileFile;
+    std::string m_PgoProfileArg;
+};
+
+auto EmitState() -> LlvmEmitState&
+{
+    static LlvmEmitState sState;
+    return sState;
+}
+
+void ParseLlvmClOptionsLocked(const LlvmApi& api, int argc, const char* const* argv)
+{
+    const std::scoped_lock k_Lock(EmitState().m_ClOptionsMutex);
+    api.m_LlvmParseCommandLineOptions(argc, argv, nullptr);
+}
+
+auto InitializePgoProfileFile(const LlvmApi& api, const std::string& path) -> std::string
+{
+    auto& state = EmitState();
+    const std::scoped_lock k_Lock(state.m_PgoProfileMutex);
+    if (state.m_PgoProfileFile.empty())
+    {
+        if (path.empty())
+        {
+            return "PGO use requires a non-empty profile path";
+        }
+        state.m_PgoProfileArg = "-pgo-test-profile-file=" + path;
+        const char* const k_Arguments[] = {k_ToolName.data(), state.m_PgoProfileArg.c_str()};
+        ParseLlvmClOptionsLocked(api, static_cast<int>(std::size(k_Arguments)), k_Arguments);
+        state.m_PgoProfileFile = path;
+        return {};
+    }
+    if (state.m_PgoProfileFile != path)
+    {
+        return "conflicting PGO profile paths in one process";
+    }
+    return {};
+}
+
+void AddPgoProfileFilenameGlobal(const LlvmApi& api, LLVMModuleRef module, ObjectFormat format,
+                                 const std::string& pgoDir)
+{
+    if (api.m_LlvmGetNamedGlobal(module, "__llvm_profile_filename"))
+    {
+        return;
+    }
+    std::string pattern = pgoDir;
+    for (char& ch : pattern)
+    {
+        if (ch == '\\')
+        {
+            ch = '/';
+        }
+    }
+    if (!pattern.empty() && pattern.back() != '/')
+    {
+        pattern.push_back('/');
+    }
+    pattern += "default_%m_%p.profraw";
+    LLVMContextRef context = api.m_LlvmGetModuleContext(module);
+    LLVMTypeRef i8 = api.m_LlvmIntTypeInContext(context, 8);
+    LLVMTypeRef arrayType = api.m_LlvmArrayType2(i8, pattern.size() + 1);
+    LLVMValueRef init = api.m_LlvmConstStringInContext2(context, pattern.data(), pattern.size(), 0);
+    LLVMValueRef global = api.m_LlvmAddGlobal(module, arrayType, "__llvm_profile_filename");
+    api.m_LlvmSetInitializer(global, init);
+    api.m_LlvmSetGlobalConstant(global, 1);
+    api.m_LlvmSetLinkage(global, LLVMLinkOnceODRLinkage);
+    api.m_LlvmSetVisibility(global, LLVMHiddenVisibility);
+    if (format == ObjectFormat::Coff || format == ObjectFormat::Elf)
+    {
+        LLVMComdatRef comdat = api.m_LlvmGetOrInsertComdat(module, "__llvm_profile_filename");
+        api.m_LlvmSetComdatSelectionKind(comdat, LLVMAnyComdatSelectionKind);
+        api.m_LlvmSetComdat(global, comdat);
+    }
+    // Pin in llvm.used so GlobalDCE in default<Ox> and linker GC keep the symbol.
+    LLVMTypeRef ptrType = api.m_LlvmPointerTypeInContext(context, 0);
+    std::vector<LLVMValueRef> used;
+    if (LLVMValueRef old = api.m_LlvmGetNamedGlobal(module, "llvm.used"))
+    {
+        if (LLVMValueRef oldInit = api.m_LlvmGetInitializer(old))
+        {
+            const int k_Count = api.m_LlvmGetNumOperands(oldInit);
+            for (int i = 0; i < k_Count; ++i)
+            {
+                used.push_back(api.m_LlvmGetOperand(oldInit, static_cast<unsigned>(i)));
+            }
+        }
+        api.m_LlvmDeleteGlobal(old);
+    }
+    used.push_back(global);
+    LLVMTypeRef usedType = api.m_LlvmArrayType2(ptrType, used.size());
+    LLVMValueRef usedGlobal = api.m_LlvmAddGlobal(module, usedType, "llvm.used");
+    api.m_LlvmSetInitializer(usedGlobal, api.m_LlvmConstArray2(ptrType, used.data(), used.size()));
+    api.m_LlvmSetLinkage(usedGlobal, LLVMAppendingLinkage);
+    api.m_LlvmSetSection(usedGlobal, "llvm.metadata");
+}
+
+void InitializeLlvmTimePasses(const LlvmApi& api)
+{
+    const auto k_TimePasses = TryEnvironmentValue("AGNI_INTERNAL_LLVM_TIME_PASSES");
+    if (!k_TimePasses || *k_TimePasses != "1")
+    {
+        return;
+    }
+    static std::once_flag once;
+    std::call_once(once,
+                   [&api]
+                   {
+                       static const char* const k_Arguments[] = {k_ToolName.data(), "-time-passes"};
+                       ParseLlvmClOptionsLocked(api, static_cast<int>(std::size(k_Arguments)), k_Arguments);
+                   });
+}
+void InitializeCoffAsanOptions(const LlvmApi& api)
+{
+    static std::once_flag once;
+    std::call_once(once,
+                   [&api]
+                   {
+                       // COFF has no weak non-COMDAT symbols for ASan's `__odr_asan_gen_*`
+                       // indicators, so multi-CGU `linkonce_odr` COMDAT vtables (`agni_vt$*`)
+                       // would fail linking with duplicate ODR indicator symbols unless ODR
+                       // indicators are disabled for COFF ASan builds.
+                       static const char* const k_Arguments[] = {k_ToolName.data(), "-asan-use-odr-indicator=0"};
+                       ParseLlvmClOptionsLocked(api, static_cast<int>(std::size(k_Arguments)), k_Arguments);
+                   });
+}
+void InitializeLlvmRemarks(const LlvmApi& api)
+{
+    static std::once_flag once;
+    std::call_once(once,
+                   [&api]
+                   {
+                       static const char* const k_Arguments[] = {
+                           k_ToolName.data(),
+                           "-pass-remarks=inline|loop-vectorize|slp-vectorizer",
+                           "-pass-remarks-missed=inline|loop-vectorize|slp-vectorizer",
+                           "-pass-remarks-analysis=inline|loop-vectorize|slp-vectorizer",
+                       };
+                       EmitState().m_RemarksEnabled.store(true, std::memory_order_release);
+                       ParseLlvmClOptionsLocked(api, static_cast<int>(std::size(k_Arguments)), k_Arguments);
+                   });
+}
+
+auto ContainsAsciiNoCase(std::string_view haystack, std::string_view needle) noexcept -> bool
+{
+    if (needle.empty())
+    {
+        return true;
+    }
+    if (haystack.size() < needle.size())
+    {
+        return false;
+    }
+    const std::size_t k_Limit = haystack.size() - needle.size();
+    for (std::size_t i = 0; i <= k_Limit; ++i)
+    {
+        bool match = true;
+        for (std::size_t j = 0; j < needle.size(); ++j)
+        {
+            unsigned char lhs = static_cast<unsigned char>(haystack[i + j]);
+            unsigned char rhs = static_cast<unsigned char>(needle[j]);
+            if (lhs >= 'A' && lhs <= 'Z')
+            {
+                lhs = static_cast<unsigned char>(lhs + ('a' - 'A'));
+            }
+            if (rhs >= 'A' && rhs <= 'Z')
+            {
+                rhs = static_cast<unsigned char>(rhs + ('a' - 'A'));
+            }
+            if (lhs != rhs)
+            {
+                match = false;
+                break;
+            }
+        }
+        if (match)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto ClassifyRemarkPass(std::string_view message) -> std::string
+{
+    if (ContainsAsciiNoCase(message, "slp"))
+    {
+        return "slp-vectorizer";
+    }
+    if (ContainsAsciiNoCase(message, "loop-vectorize") || ContainsAsciiNoCase(message, "vectorized loop") ||
+        ContainsAsciiNoCase(message, "loop not vectorized") || ContainsAsciiNoCase(message, "interleaved loop") ||
+        ContainsAsciiNoCase(message, "vectoriz"))
+    {
+        return "loop-vectorize";
+    }
+    if (ContainsAsciiNoCase(message, "inlin"))
+    {
+        return "inline";
+    }
+    return "other";
+}
+
+auto ClassifyRemarkDecision(LLVMDiagnosticSeverity severity, std::string_view message) -> std::string
+{
+    if (ContainsAsciiNoCase(message, "not inlined") || ContainsAsciiNoCase(message, "will not be inlined") ||
+        ContainsAsciiNoCase(message, "not vectorized") || ContainsAsciiNoCase(message, "cannot slp") ||
+        ContainsAsciiNoCase(message, "missed") || ContainsAsciiNoCase(message, "failed to") ||
+        ContainsAsciiNoCase(message, "failed:"))
+    {
+        return "missed";
+    }
+    if (ContainsAsciiNoCase(message, "inlined into") || ContainsAsciiNoCase(message, "vectorized loop") ||
+        ContainsAsciiNoCase(message, "slp vectorized") || ContainsAsciiNoCase(message, "interleaved loop") ||
+        ContainsAsciiNoCase(message, "unrolled loop"))
+    {
+        return "applied";
+    }
+    if (severity == LLVMDSNote || ContainsAsciiNoCase(message, "analysis") || ContainsAsciiNoCase(message, "cost") ||
+        ContainsAsciiNoCase(message, "threshold") || ContainsAsciiNoCase(message, "benefit") ||
+        ContainsAsciiNoCase(message, "could not") || ContainsAsciiNoCase(message, "unable to") ||
+        ContainsAsciiNoCase(message, "unsafe dependent") || ContainsAsciiNoCase(message, "might"))
+    {
+        return "analysis";
+    }
+    return "remark";
+}
+
+auto ExtractRemarkFunction(std::string_view pass, std::string_view message) -> std::string
+{
+    if (pass != "inline")
+    {
+        return {};
+    }
+    static constexpr std::string_view k_Marker = "inlined into ";
+    const std::size_t k_Pos = message.find(k_Marker);
+    if (k_Pos == std::string_view::npos)
+    {
+        return {};
+    }
+    std::string_view tail = message.substr(k_Pos + k_Marker.size());
+    if (!tail.empty() && tail.front() == '\'')
+    {
+        tail.remove_prefix(1);
+    }
+    std::size_t end = 0;
+    while (end < tail.size())
+    {
+        const char k_Ch = tail[end];
+        if (k_Ch == ' ' || k_Ch == '\t' || k_Ch == '\r' || k_Ch == '\n' || k_Ch == ',' || k_Ch == ';' || k_Ch == ':' ||
+            k_Ch == '(' || k_Ch == ')' || k_Ch == '\'')
+        {
+            break;
+        }
+        ++end;
+    }
+    return std::string(tail.substr(0, end));
+}
+
+auto ShouldKeepRemark(std::string_view pass, bool explainInlining, bool explainVectorization) noexcept -> bool
+{
+    if (!explainInlining && !explainVectorization)
+    {
+        return true;
+    }
+    if (explainInlining && pass == "inline")
+    {
+        return true;
+    }
+    if (explainVectorization && (pass == "loop-vectorize" || pass == "slp-vectorizer"))
+    {
+        return true;
+    }
+    return false;
+}
+
+struct DiagnosticCaptureState
+{
+    const LlvmApi& m_Api;
+    bool m_Capture = false;
+    bool m_ExplainInlining = false;
+    bool m_ExplainVectorization = false;
+    LLVMDiagnosticHandler m_PrevHandler = nullptr;
+    void* m_PrevContext = nullptr;
+    std::vector<LlvmOptRemark>& m_Remarks;
+    std::string* m_FirstError = nullptr;
+};
+
+void HandleLlvmDiagnostic(LLVMDiagnosticInfoRef diagInfo, void* rawContext)
+{
+    auto* state = static_cast<DiagnosticCaptureState*>(rawContext);
+    if (!state)
+    {
+        return;
+    }
+    const LLVMDiagnosticSeverity k_Severity = state->m_Api.m_LlvmGetDiagInfoSeverity(diagInfo);
+    switch (k_Severity)
+    {
+    case LLVMDSError:
+        if (state->m_FirstError)
+        {
+            const std::string k_Text =
+                TakeLlvmMessage(state->m_Api, state->m_Api.m_LlvmGetDiagInfoDescription(diagInfo), "");
+            if (!k_Text.empty() && state->m_FirstError->empty())
+            {
+                *state->m_FirstError = k_Text;
+            }
+            if (state->m_PrevHandler)
+            {
+                state->m_PrevHandler(diagInfo, state->m_PrevContext);
+            }
+            return;
+        }
+        [[fallthrough]];
+    case LLVMDSWarning:
+        if (state->m_PrevHandler)
+        {
+            state->m_PrevHandler(diagInfo, state->m_PrevContext);
+            return;
+        }
+        {
+            const std::string k_Text =
+                TakeLlvmMessage(state->m_Api, state->m_Api.m_LlvmGetDiagInfoDescription(diagInfo), "");
+            if (!k_Text.empty())
+            {
+                std::fputs(k_Severity == LLVMDSError ? "error: " : "warning: ", stderr);
+                std::fputs(k_Text.c_str(), stderr);
+                std::fputc('\n', stderr);
+            }
+        }
+        return;
+    case LLVMDSRemark:
+    case LLVMDSNote:
+        if (!state->m_Capture)
+        {
+            return;
+        }
+        {
+            const std::string k_Text =
+                TakeLlvmMessage(state->m_Api, state->m_Api.m_LlvmGetDiagInfoDescription(diagInfo), "");
+            if (k_Text.empty())
+            {
+                return;
+            }
+            std::string pass = ClassifyRemarkPass(k_Text);
+            if (k_Severity == LLVMDSNote && !state->m_ExplainInlining && !state->m_ExplainVectorization &&
+                pass == "other")
+            {
+                return;
+            }
+            if (!ShouldKeepRemark(pass, state->m_ExplainInlining, state->m_ExplainVectorization))
+            {
+                return;
+            }
+            LlvmOptRemark remark;
+            remark.m_Decision = ClassifyRemarkDecision(k_Severity, k_Text);
+            remark.m_Function = ExtractRemarkFunction(pass, k_Text);
+            remark.m_Pass = std::move(pass);
+            remark.m_Message = k_Text;
+            state->m_Remarks.push_back(std::move(remark));
+        }
+        return;
+    }
+}
+
+class LlvmDiagnosticGuard
+{
+public:
+    LlvmDiagnosticGuard(const LlvmApi& api, LLVMContextRef context, DiagnosticCaptureState& state, bool active)
+        : m_Api(api), m_Context(context), m_Active(active && context != nullptr)
+    {
+        if (!m_Active)
+        {
+            return;
+        }
+        m_PrevHandler = m_Api.m_LlvmContextGetDiagnosticHandler(m_Context);
+        m_PrevContext = m_Api.m_LlvmContextGetDiagnosticContext(m_Context);
+        state.m_PrevHandler = m_PrevHandler;
+        state.m_PrevContext = m_PrevContext;
+        m_Api.m_LlvmContextSetDiagnosticHandler(m_Context, &HandleLlvmDiagnostic, &state);
+    }
+    ~LlvmDiagnosticGuard()
+    {
+        if (m_Active)
+        {
+            m_Api.m_LlvmContextSetDiagnosticHandler(m_Context, m_PrevHandler, m_PrevContext);
+        }
+    }
+    LlvmDiagnosticGuard(const LlvmDiagnosticGuard&) = delete;
+    auto operator=(const LlvmDiagnosticGuard&) -> LlvmDiagnosticGuard& = delete;
+    LlvmDiagnosticGuard(LlvmDiagnosticGuard&&) = delete;
+    auto operator=(LlvmDiagnosticGuard&&) -> LlvmDiagnosticGuard& = delete;
+
+private:
+    const LlvmApi& m_Api;
+    LLVMContextRef m_Context = nullptr;
+    LLVMDiagnosticHandler m_PrevHandler = nullptr;
+    void* m_PrevContext = nullptr;
+    bool m_Active = false;
+};
+} // namespace
+auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy pool) -> EmitResult
+{
+    EmitResult result;
+    const auto k_ApiRes = TryGetLlvmApi();
+    if (!k_ApiRes)
+    {
+        result.m_Error = k_ApiRes.error();
+        return result;
+    }
+    const LlvmApi& api = **k_ApiRes;
+    if (!InitializeLlvmTarget(options.m_Triple))
+    {
+        result.m_Error = "no LLVM target for " + options.m_Triple;
+        return result;
+    }
+    LLVMTargetRef target = nullptr;
+    char* message = nullptr;
+    if (api.m_LlvmGetTargetFromTriple(options.m_Triple.c_str(), &target, &message))
+    {
+        result.m_Error = TakeLlvmMessage(api, message);
+        return result;
+    }
+    // The cc1 codegen flags of `clang -target <triple> -O0|-O2 -x ir -c`:
+    // -target-cpu x86-64, no feature list (H5.2: the configured CPU / features),
+    // -mrelocation-model pic (Windows and Linux; Linux links PIE). cc1's
+    // -faddrsig has no C API setter: no .llvm_addrsig section (p1b plan Calls
+    // D25).
+    std::string resolvedCpu;
+    std::string resolvedFeatures;
+    if (options.m_Cpu == "native")
+    {
+        const auto& host = GetHostCpuInfo();
+        resolvedCpu = host.m_Name;
+        resolvedFeatures = host.m_Features;
+        if (!options.m_Features.empty())
+        {
+            if (!resolvedFeatures.empty())
+            {
+                resolvedFeatures += ',';
+            }
+            resolvedFeatures += options.m_Features;
+        }
+    }
+    const OptRecipe k_Recipe = SelectOptRecipe(options);
+    if (k_Recipe.m_Pipeline.empty())
+    {
+        result.m_Error = "AGNI_INTERNAL_O1_PIPELINE: malformed recipe";
+        return result;
+    }
+    const std::string_view k_CpuEff =
+        options.m_Cpu == "native" ? std::string_view(resolvedCpu) : std::string_view(options.m_Cpu);
+    const std::string_view k_FeatEff =
+        options.m_Cpu == "native" ? std::string_view(resolvedFeatures) : std::string_view(options.m_Features);
+    std::string tmKey;
+    tmKey.reserve(options.m_Triple.size() + k_CpuEff.size() + k_FeatEff.size() + 32);
+    tmKey += options.m_Triple;
+    tmKey.push_back('\0');
+    tmKey += k_CpuEff;
+    tmKey.push_back('\0');
+    tmKey += k_FeatEff;
+    tmKey.push_back('\0');
+    tmKey += std::to_string(static_cast<int>(k_Recipe.m_Codegen));
+    tmKey.push_back(options.m_Pic ? 'P' : 'S');
+    // Code model is currently LLVMCodeModelDefault everywhere.
+    tmKey.push_back('D');
+    LlvmInternal::MachineLease machine(api, tmKey, pool);
+    if (!machine.m_Pm.m_Tm)
+    {
+        const OwnedLlvm k_MachineOptions(api.m_LlvmCreateTargetMachineOptions(), api.m_LlvmDisposeTargetMachineOptions);
+        api.m_LlvmTargetMachineOptionsSetCpu(k_MachineOptions.m_Handle,
+                                             options.m_Cpu == "native" ? resolvedCpu.c_str() : options.m_Cpu.c_str());
+        api.m_LlvmTargetMachineOptionsSetFeatures(k_MachineOptions.m_Handle, options.m_Cpu == "native"
+                                                                                 ? resolvedFeatures.c_str()
+                                                                                 : options.m_Features.c_str());
+        api.m_LlvmTargetMachineOptionsSetCodeGenOptLevel(k_MachineOptions.m_Handle, k_Recipe.m_Codegen);
+        api.m_LlvmTargetMachineOptionsSetRelocMode(k_MachineOptions.m_Handle,
+                                                   options.m_Pic ? LLVMRelocPIC : LLVMRelocStatic);
+        machine.m_Pm.m_Tm =
+            api.m_LlvmCreateTargetMachineWithOptions(target, options.m_Triple.c_str(), k_MachineOptions.m_Handle);
+        if (!machine.m_Pm.m_Tm)
+        {
+            result.m_Error = "cannot create an LLVM target machine for " + options.m_Triple;
+            return result;
+        }
+        machine.m_Pm.m_DataLayout = api.m_LlvmCreateTargetDataLayout(machine.m_Pm.m_Tm);
+    }
+    api.m_LlvmSetTarget(module, options.m_Triple.c_str());
+    api.m_LlvmSetModuleDataLayout(module, machine.m_Pm.m_DataLayout);
+    // PipelineTuningOptions per recipe (clang's O2: loop + SLP vectorization,
+    // interleaving, unrolling), pooled per worker across CGUs.
+    const LlvmInternal::PassOptionsLease k_PassOptions(api, k_Recipe, pool.m_Resident);
+    const ObjectFormat k_ObjectFormat = ObjectFormatForTriple(options.m_Triple);
+    // H1.5 (D81): sanitizer passes after default<Ox> (clang's OptimizerLast
+    // slot), sancov first.
+    std::string pipeline = k_Recipe.m_Pipeline;
+    bool pgoUse = false;
+    if (options.m_Optimize)
+    {
+        switch (options.m_PgoMode)
+        {
+        case PgoMode::Off:
+            break;
+        case PgoMode::Generate:
+            AddPgoProfileFilenameGlobal(api, module, k_ObjectFormat, options.m_PgoPath);
+            pipeline.insert(0, "pgo-instr-gen,instrprof,");
+            break;
+        case PgoMode::Use:
+            result.m_Error = InitializePgoProfileFile(api, options.m_PgoPath);
+            if (!result.m_Error.empty())
+            {
+                return result;
+            }
+            pipeline.insert(0, "pgo-instr-use,");
+            pgoUse = true;
+            break;
+        }
+    }
+    if (options.m_FuzzerCoverage)
+    {
+        pipeline += ",sancov-module";
+    }
+    if (options.m_AddressSanitizer)
+    {
+        if (k_ObjectFormat == ObjectFormat::Coff)
+        {
+            InitializeCoffAsanOptions(api);
+        }
+        pipeline += ",asan";
+    }
+    if (options.m_ThreadSanitizer)
+    {
+        // R8.2: the module pass adds the `tsan.module_ctor`; the function pass
+        // instruments accesses + atomics of functions carrying `sanitize_thread`.
+        pipeline += ",tsan-module,function(tsan)";
+    }
+    InitializeLlvmTimePasses(api);
+    const bool k_WantRemarks = options.m_CaptureRemarks && options.m_Optimize;
+    if (k_WantRemarks)
+    {
+        InitializeLlvmRemarks(api);
+        result.m_RemarksAvailable = true;
+    }
+    const bool k_QuietRemarks = !k_WantRemarks && EmitState().m_RemarksEnabled.load(std::memory_order_acquire);
+    std::string pgoError;
+    DiagnosticCaptureState diagState{
+        .m_Api = api,
+        .m_Capture = k_WantRemarks,
+        .m_ExplainInlining = options.m_ExplainInlining,
+        .m_ExplainVectorization = options.m_ExplainVectorization,
+        .m_PrevHandler = nullptr,
+        .m_PrevContext = nullptr,
+        .m_Remarks = result.m_Remarks,
+        .m_FirstError = pgoUse ? &pgoError : nullptr,
+    };
+    const LlvmDiagnosticGuard k_DiagGuard(api, api.m_LlvmGetModuleContext(module), diagState,
+                                          k_WantRemarks || k_QuietRemarks || pgoUse);
+    const auto k_PassesStart = std::chrono::steady_clock::now();
+    if (LLVMErrorRef error = api.m_LlvmRunPasses(module, pipeline.c_str(), machine.m_Pm.m_Tm, k_PassOptions.m_Handle))
+    {
+        result.m_Error = TakePassError(api, error, "LLVM pass pipeline failed");
+        return result;
+    }
+    if (!pgoError.empty())
+    {
+        result.m_Error = std::move(pgoError);
+        return result;
+    }
+    result.m_LlvmPassesMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - k_PassesStart).count();
+    if (options.m_CaptureOptIr)
+    {
+        result.m_OptIr = TakeLlvmMessage(api, api.m_LlvmPrintModuleToString(module), "");
+    }
+    const bool k_EmitBitcode = options.m_ThinLto && options.m_Optimize;
+    if (!k_EmitBitcode)
+    {
+        if ((options.m_FuzzerCoverage || options.m_AddressSanitizer || options.m_ThreadSanitizer) &&
+            options.m_Triple.find("linux") != std::string::npos)
+        {
+            LlvmInternal::CtorsToInitArray(api, module);
+        }
+        LlvmInternal::FunctionSections(api, module, k_ObjectFormat);
+    }
+    if (options.m_VerifyAfterPasses)
+    {
+        char* verifyMessage = nullptr;
+        const bool k_Broken = api.m_LlvmVerifyModule(module, LLVMReturnStatusAction, &verifyMessage);
+        const auto k_Text = TakeLlvmMessage(api, verifyMessage);
+        if (k_Broken)
+        {
+            result.m_Error = "LLVM verifier after passes: " + k_Text;
+            return result;
+        }
+    }
+    if (options.m_EmitAsm)
+    {
+        const OwnedLlvm k_AsmModule(api.m_LlvmCloneModule(module), api.m_LlvmDisposeModule);
+        if (!k_AsmModule.m_Handle)
+        {
+            result.m_Error = "LLVMCloneModule failed for assembly emission";
+            return result;
+        }
+        LLVMMemoryBufferRef asmBuf = nullptr;
+        char* asmMessage = nullptr;
+        if (api.m_LlvmTargetMachineEmitToMemoryBuffer(machine.m_Pm.m_Tm, k_AsmModule.m_Handle, LLVMAssemblyFile,
+                                                      &asmMessage, &asmBuf))
+        {
+            result.m_Error = TakeLlvmMessage(api, asmMessage);
+            return result;
+        }
+        const OwnedLlvm k_Asm(asmBuf, api.m_LlvmDisposeMemoryBuffer);
+        result.m_Assembly.assign(api.m_LlvmGetBufferStart(k_Asm.m_Handle), api.m_LlvmGetBufferSize(k_Asm.m_Handle));
+    }
+    const auto k_McStart = std::chrono::steady_clock::now();
+    LLVMMemoryBufferRef buffer = nullptr;
+    if (k_EmitBitcode)
+    {
+        buffer = api.m_LlvmWriteBitcodeToMemoryBuffer(module);
+        if (!buffer)
+        {
+            result.m_Error = "LLVMWriteBitcodeToMemoryBuffer failed";
+            return result;
+        }
+    }
+    else if (api.m_LlvmTargetMachineEmitToMemoryBuffer(machine.m_Pm.m_Tm, module, LLVMObjectFile, &message, &buffer))
+    {
+        result.m_Error = TakeLlvmMessage(api, message);
+        return result;
+    }
+    result.m_LlvmMcEmitMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - k_McStart).count();
+    const OwnedLlvm k_Object(buffer, api.m_LlvmDisposeMemoryBuffer);
+    result.m_Object.assign(api.m_LlvmGetBufferStart(k_Object.m_Handle), api.m_LlvmGetBufferSize(k_Object.m_Handle));
+    machine.m_Reusable = true;
+    return result;
+}
+LlvmFatalScope::LlvmFatalScope(const LlvmApi& llvm) : m_Api(llvm)
+{
+    m_Api.m_LlvmInstallFatalErrorHandler(CrashFatalError);
+}
+LlvmFatalScope::~LlvmFatalScope()
+{
+    m_Api.m_LlvmResetFatalErrorHandler();
+}
+
+} // namespace Agni
