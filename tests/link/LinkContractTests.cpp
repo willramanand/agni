@@ -472,6 +472,31 @@ void CheckCrossLinkPlan(const Fs::path& root)
             "StaticArchive uses llvm-ar rcsD with flattened .o members");
     Require(arRes->m_Arguments[3].ends_with(".o") && arRes->m_Arguments[4].ends_with(".o"),
             "StaticArchive contains only flattened objects");
+
+    // Reject COFF llvm-lib/llvm-lib.exe archivers.
+    auto llvmLibAr = arOpts;
+    llvmLibAr.m_Tools.m_Archiver = "C:/LLVM/bin/llvm-lib.exe";
+    Require(!Agni::PlanCrossLink(llvmLibAr).has_value(), "StaticArchive rejects llvm-lib.exe");
+    llvmLibAr.m_Tools.m_Archiver = "/usr/bin/llvm-lib";
+    Require(!Agni::PlanCrossLink(llvmLibAr).has_value(), "StaticArchive rejects llvm-lib");
+
+    // Reject .a/.lib nesting without m_ArchiveStagingDir even when !m_ValidateInputMachines.
+    auto nestedNoStage = arOpts;
+    nestedNoStage.m_ArchiveStagingDir.clear();
+    nestedNoStage.m_ValidateInputMachines = false;
+    Require(!Agni::PlanCrossLink(nestedNoStage).has_value(),
+            "StaticArchive rejects archive input without staging dir even when !ValidateInputMachines");
+
+    // Strip --whole-archive/--no-whole-archive when m_ValidateInputMachines && no staging dir.
+    auto markersOnly = arOpts;
+    markersOnly.m_ArchiveStagingDir.clear();
+    markersOnly.m_ValidateInputMachines = true;
+    markersOnly.m_Objects = {"--whole-archive", k_ArmObj.string(), "--no-whole-archive"};
+    auto markersRes = Agni::PlanCrossLink(markersOnly);
+    Require(markersRes.has_value() && markersRes->m_Arguments.size() == 4 &&
+                ArgIndex(markersRes->m_Arguments, "--whole-archive") < 0 &&
+                ArgIndex(markersRes->m_Arguments, "--no-whole-archive") < 0,
+            "StaticArchive strips whole-archive markers before validation");
 }
 
 void CheckOutputNaming()
@@ -573,6 +598,53 @@ void CheckElfValidation()
     const std::string k_HostPath = MakeSyntheticElfDynamic(Agni::k_ElfMachineAArch64, "/lib/ld-linux-aarch64.so.1", "",
                                                            {"libc.so.6"}, "/usr/lib/x86_64-linux-gnu", true);
     Require(!Agni::ValidateElfArtifact(k_HostPath, pieExp).has_value(), "host absolute DT_RUNPATH rejected");
+    auto nativeExp = pieExp;
+    nativeExp.m_ForbidAbsoluteRunpath = false;
+    Require(Agni::ValidateElfArtifact(k_HostPath, nativeExp).has_value(),
+            "native absolute DT_RUNPATH allowed when !m_ForbidAbsoluteRunpath");
+
+    // Unresolved DT_STRTAB with DT_NEEDED/DT_SONAME/DT_RUNPATH must fail closed.
+    std::string badStrtab;
+    badStrtab.append("\x7f"
+                     "ELF",
+                     4);
+    badStrtab.push_back(static_cast<char>(Agni::k_ElfClass64));
+    badStrtab.push_back(static_cast<char>(Agni::k_ElfData2Lsb));
+    badStrtab.push_back(1);
+    badStrtab.append(9, '\0');
+    AppendLe16(badStrtab, Agni::k_ElfTypeDyn);
+    AppendLe16(badStrtab, Agni::k_ElfMachineAArch64);
+    AppendLe32(badStrtab, 1);
+    AppendLe64(badStrtab, 0x1000ULL);
+    AppendLe64(badStrtab, 64ULL); // phoff
+    AppendLe64(badStrtab, 0);
+    AppendLe32(badStrtab, 0);
+    AppendLe16(badStrtab, 64);
+    AppendLe16(badStrtab, 56);
+    AppendLe16(badStrtab, 1); // phnum = 1 (PT_DYNAMIC only, no PT_LOAD/PT_STRTAB mapping)
+    AppendLe16(badStrtab, 0);
+    AppendLe16(badStrtab, 0);
+    AppendLe16(badStrtab, 0);
+    const std::uint64_t k_BadDynOff = 64ULL + 56ULL;
+    AppendLe32(badStrtab, 2 /*PT_DYNAMIC*/);
+    AppendLe32(badStrtab, 4);
+    AppendLe64(badStrtab, k_BadDynOff);
+    AppendLe64(badStrtab, 0x1000ULL + k_BadDynOff);
+    AppendLe64(badStrtab, 0x1000ULL + k_BadDynOff);
+    AppendLe64(badStrtab, 64ULL);
+    AppendLe64(badStrtab, 64ULL);
+    AppendLe64(badStrtab, 8ULL);
+    AppendLe64(badStrtab, 1ULL /*DT_NEEDED*/);
+    AppendLe64(badStrtab, 1ULL);
+    AppendLe64(badStrtab, 5ULL /*DT_STRTAB*/);
+    AppendLe64(badStrtab, 0x9999000ULL); // unmapped
+    AppendLe64(badStrtab, 10ULL /*DT_STRSZ*/);
+    AppendLe64(badStrtab, 32ULL);
+    AppendLe64(badStrtab, 0ULL /*DT_NULL*/);
+    AppendLe64(badStrtab, 0ULL);
+    auto badStrtabRes = Agni::InspectElf(badStrtab);
+    Require(!badStrtabRes.has_value() && badStrtabRes.error().find("DT_STRTAB") != std::string::npos,
+            "unresolved DT_STRTAB fails closed");
 
     // Archive member validation: mixed x64 + arm64 rejected naming offending member.
     std::string mixedAr = "!<arch>\n";

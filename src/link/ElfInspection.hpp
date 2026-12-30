@@ -60,6 +60,7 @@ struct ElfValidationExpectations
     std::string m_ExpectedSoname;
     bool m_RequireBuildId = false;
     bool m_RequirePie = true;
+    bool m_ForbidAbsoluteRunpath = true;
     // Extra substrings forbidden in DT_NEEDED, DT_SONAME, DT_RUNPATH/DT_RPATH, PT_INTERP.
     std::vector<std::string> m_ForbiddenSubstrings;
 };

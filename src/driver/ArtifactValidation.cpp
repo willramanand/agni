@@ -669,6 +669,7 @@ auto ValidateLinkedArtifact(const Fs::path& stagedOutput, const TargetDescriptio
     }
     expected.m_ExpectedMachine = k_ExpectedMachine;
     expected.m_RequireBuildId = isCrossLink;
+    expected.m_ForbidAbsoluteRunpath = isCrossLink;
     expected.m_ForbiddenSubstrings = forbiddenSubstrings;
     auto infoRes = ValidateElfArtifact(*bytesRes, expected);
     if (!infoRes)

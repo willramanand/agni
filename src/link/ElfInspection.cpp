@@ -615,6 +615,10 @@ auto InspectElf(std::string_view bytes) -> std::expected<ElfInfo, std::string>
                 }
             }
         }
+        else if (!neededOffsets.empty() || sonameOffset.has_value() || !runpathOffsets.empty())
+        {
+            return std::unexpected("ELF dynamic string table (DT_STRTAB) could not be resolved");
+        }
     }
 
     return info;
@@ -824,7 +828,9 @@ auto ValidateElfArtifact(std::string_view bytes, const ElfValidationExpectations
             const bool k_IsOrigin = k_Part == "$ORIGIN" || k_Part.starts_with("$ORIGIN/");
             if (!k_IsOrigin)
             {
-                if (auto ok = CheckContamination("DT_RUNPATH", k_Part, expected.m_ForbiddenSubstrings, true); !ok)
+                if (auto ok = CheckContamination("DT_RUNPATH", k_Part, expected.m_ForbiddenSubstrings,
+                                                 expected.m_ForbidAbsoluteRunpath);
+                    !ok)
                 {
                     return std::unexpected(ok.error());
                 }

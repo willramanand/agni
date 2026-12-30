@@ -312,12 +312,21 @@ auto PlanCrossLink(const CrossLinkOptions& options) -> std::expected<CrossLinkIn
             return std::unexpected("missing cross archiver (llvm-ar) for target '" + options.m_Target.m_Triple + "'");
         }
         const std::string k_ArLeaf = AsciiLowerCopy(options.m_Tools.m_Archiver.filename().string());
-        if (k_ArLeaf.find("lld-link") != std::string::npos || k_ArLeaf == "lib.exe")
+        if (k_ArLeaf.find("lld-link") != std::string::npos || k_ArLeaf.find("llvm-lib") != std::string::npos ||
+            k_ArLeaf == "lib.exe")
         {
             return std::unexpected("COFF archiver '" + options.m_Tools.m_Archiver.string() +
                                    "' cannot produce GNU/Linux ELF static archive");
         }
-        std::vector<std::string> members = options.m_Objects;
+        std::vector<std::string> members;
+        members.reserve(options.m_Objects.size());
+        for (const auto& member : options.m_Objects)
+        {
+            if (member != "--whole-archive" && member != "--no-whole-archive")
+            {
+                members.push_back(member);
+            }
+        }
         if (!options.m_ArchiveStagingDir.empty())
         {
             auto flatRes = FlattenArchiveInputs(members, options.m_ArchiveStagingDir, k_ExpectedMachine);
@@ -327,19 +336,11 @@ auto PlanCrossLink(const CrossLinkOptions& options) -> std::expected<CrossLinkIn
             }
             members = std::move(*flatRes);
         }
-        else if (options.m_ValidateInputMachines)
+        else
         {
-            if (auto ok = ValidateInputObjectsMachine(members, k_ExpectedMachine); !ok)
-            {
-                return std::unexpected(ok.error());
-            }
-            // Reject archive inputs when no staging dir is provided so opaque nesting never happens.
+            // Never allow nested opaque archives when no staging directory is provided.
             for (const auto& member : members)
             {
-                if (member == "--whole-archive" || member == "--no-whole-archive")
-                {
-                    continue;
-                }
                 const std::string k_Ext = AsciiLowerCopy(Fs::path(member).extension().string());
                 if (k_Ext == ".a" || k_Ext == ".lib")
                 {
@@ -348,20 +349,17 @@ auto PlanCrossLink(const CrossLinkOptions& options) -> std::expected<CrossLinkIn
                                            "disallowed)");
                 }
             }
-        }
-        else
-        {
-            // Strip linker whole-archive markers even if caller passed raw OrderLinkInputs output.
-            std::vector<std::string> cleaned;
-            cleaned.reserve(members.size());
-            for (const auto& member : members)
+            if (options.m_ValidateInputMachines)
             {
-                if (member != "--whole-archive" && member != "--no-whole-archive")
+                if (auto ok = ValidateInputObjectsMachine(members, k_ExpectedMachine); !ok)
                 {
-                    cleaned.push_back(FormatPathForGnuDriver(Fs::path(member)));
+                    return std::unexpected(ok.error());
                 }
             }
-            members = std::move(cleaned);
+            for (auto& member : members)
+            {
+                member = FormatPathForGnuDriver(Fs::path(member));
+            }
         }
 
         std::vector<std::string> arArgs;
