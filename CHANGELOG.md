@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.1
+
+- fix(ir,perf-gate): preserve enum variant payloads in ShapeOf, update aggregate IR test and Linux link\_input\_bytes ([afe925133](https://github.com/willramanand/agni/commit/afe92513381793099ea8a8465b6118913f3438a0))
+- perf(compiler,runtime,cmake): add verified IR attributes, tagged-union overlap, TLS alloc counters, async frame compaction, and host PCH ([5b8a5d2e4](https://github.com/willramanand/agni/commit/5b8a5d2e432eddcaad4bb0a283762ad79bc469b1))
+
 ## 0.19.0
 
 - fix(stdlib,tests): satisfy docs, hygiene, rationale, and perf-bucket gates ([bba89013c](https://github.com/willramanand/agni/commit/bba89013c5d7b1fdf21481af6d5beeb79210b7de))
