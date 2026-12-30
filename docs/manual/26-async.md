@@ -563,7 +563,7 @@ module manual::boxed_recursive_await;
 import std::task;
 import std::task::erased;
 
-async fn sum_down(n: i32): i32 {
+@task::local async fn sum_down(n: i32): i32 {
     if (n <= 0) { return 0; }
     return n + await erased::boxed(sum_down(n - 1));
 }
