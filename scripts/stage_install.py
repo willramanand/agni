@@ -4,22 +4,41 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release_payload import VENDOR, staged_files  # noqa: E402
+from release_payload import VENDOR, staged_files, target_is_windows  # noqa: E402
 import vendor_c  # noqa: E402
 
 SAMPLE = b"module m;\nfn f( a:i32 ) {   g(a); }\n"
 PRETTY = b"module m;\nfn f(a: i32) {\n    g(a);\n}\n"
 
 
-def verify_native(tool, work):
+def detect_host_target() -> str:
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "amd64", "x64"):
+        arch = "x64"
+    elif machine in ("arm64", "aarch64"):
+        arch = "arm64"
+    else:
+        arch = machine
+    if sys.platform.startswith("win"):
+        return f"windows-{arch}"
+    if sys.platform == "darwin":
+        return f"macos-{arch}"
+    if sys.platform.startswith("linux"):
+        return f"linux-{arch}"
+    raise ValueError(f"unsupported host platform: {sys.platform} ({machine})")
+
+
+def verify_native(tool, work, *, target=None):
     """Build from a clean directory with the installed driver and host LLVM/SDK only."""
     work.mkdir()
-    windows = os.name == "nt"
+    host_target = target or detect_host_target()
+    windows = target_is_windows(host_target)
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("AGNI_")}
     for key in ("AGNI_LLVM_LIBRARY", "AGNI_LIBCLANG", "AGNI_CLANG", "AGNI_LLD",
                 "AGNI_LLVM_AR", "AGNI_LLVM_SYMBOLIZER"):
@@ -73,8 +92,7 @@ def verify_native(tool, work):
     system_headers = "#include <stdio.h>\n#include <vcruntime.h>\n" if windows else ""
     (source / "calc.c").write_text(system_headers + '#include "calc.h"\nint native_add(int a, int b) '
                                    "{ return a + b; }\n", encoding="utf-8")
-    bind = ("bind-c", "--header", header, "--module", "native_ffi", "--target",
-            "windows-x64" if windows else "linux-x64", "--out")
+    bind = ("bind-c", "--header", header, "--module", "native_ffi", "--target", host_target, "--out")
     refused = invoke(*bind, work / "invalid.agni", want=1, override={"AGNI_LIBCLANG": relative})
     if b"AGNI_LIBCLANG must be an absolute path" not in refused.stderr:
         raise ValueError(f"relative AGNI_LIBCLANG was not refused: {refused.stderr[:400]!r}")
@@ -137,9 +155,16 @@ def build_std_index(prefix, work):
     )
 
 
-def verify(prefix, work, build=None, native=False, *, expected_version=None):
-    windows = os.name == "nt"
-    entries = staged_files(prefix, windows, release=build is not None)
+def verify(prefix, work, build=None, native=False, *, expected_version=None, target=None):
+    host_target = target or detect_host_target()
+    windows = target_is_windows(host_target)
+    entries = staged_files(
+        prefix,
+        windows,
+        release=build is not None,
+        target=host_target,
+        require_binary=build is not None or native,
+    )
     if build is not None:
         for p, name in entries:
             if name.startswith(VENDOR + "/"):
@@ -237,7 +262,7 @@ def verify(prefix, work, build=None, native=False, *, expected_version=None):
         hidden.rename(std)
     run(*check)
     if native or build is not None:
-        verify_native(tool, work / "native smoke")
+        verify_native(tool, work / "native smoke", target=host_target)
 
 
 def main():
