@@ -1,0 +1,951 @@
+#include "driver/EmitBatch.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <expected>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "backend/IrFailure.hpp"
+#include "backend/llvm/Emit.hpp"
+#include "backend/llvm/LlvmApi.hpp"
+#include "backend/llvm/OptReport.hpp"
+#include "backend/llvm/SinkCheck.hpp"
+#include "backend/llvm/Targets.hpp"
+#include "backend/x64/EmitX64.hpp"
+#include "base/concurrency/AdmissionBudget.hpp"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "base/concurrency/WorkerPool.hpp"
+#include "cache/CguKeys.hpp"
+#include "cache/Products.hpp"
+#include "config.hpp"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
+#include "driver/CguArtifacts.hpp"
+#include "driver/EmitUnit.hpp"
+#include "driver/FilePlan.hpp"
+#include "driver/FileRequest.hpp"
+#include "driver/FileSession.hpp"
+#include "driver/IrFaultPlan.hpp"
+#include "driver/LlvmSession.hpp"
+#include "driver/OutputPlan.hpp"
+#include "ffi/CHeader.hpp"
+#include "ir/ArrayPassing.hpp"
+#include "lowering/api/Emit.hpp"
+#include "lowering/api/Options.hpp"
+#include "model/Function.hpp"
+#include "model/Interface.hpp"
+#include "model/SummaryStale.hpp"
+#include "NativeTools.hpp"
+#include "Noop.hpp"
+#include "partition/CrossUnitCost.hpp"
+#include "partition/Partition.hpp"
+#include "partition/QueryIndex.hpp"
+#include "platform/Crash.hpp"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "Progress.hpp"
+#include "source/SourceFile.hpp"
+#include "StageTimer.hpp"
+#include "support/count/ParseCount.hpp"
+#include "Target.hpp"
+
+namespace Agni
+{
+namespace
+{
+auto MakeCrashEnvelope(FileSession& session, IrFault fault) -> CrashEnvelope
+{
+    const auto& fileRequest = session.m_FileRequest;
+    auto& source = session.m_Source;
+    const auto& active = session.m_Active;
+    const auto& checks = session.m_Checks;
+    // D24: from here to the object, an LLVM fatal error or a crash ends the
+    // process with this E9001 report, formatted now so the handlers only write
+    // it.
+    const auto k_ReportText = [&](const std::string& message)
+    {
+        auto failed = checks;
+        failed[active] = "failed";
+        source.m_Diagnostics.push_back({"E9001", message, {0, 0}, std::nullopt});
+        std::ostringstream text;
+        source.Report(fileRequest.m_Json, failed, "build", fileRequest.m_Target, text, text, false,
+                      fileRequest.m_Version);
+        source.m_Diagnostics.pop_back();
+        return text.str();
+    };
+    CrashEnvelope envelope;
+    envelope.m_Fd = fileRequest.m_Json ? 1 : 2;
+    envelope.m_Json = fileRequest.m_Json;
+    envelope.m_RefaultForTest = fault == IrFault::LlvmFatalRefault;
+    envelope.m_Crash = k_ReportText("internal compiler error: compiler crashed during code generation; "
+                                    "please report");
+    const std::string k_ReasonMark = "@agni-llvm-reason@";
+    const auto k_Fatal = k_ReportText("internal compiler error: LLVM failed: " + k_ReasonMark + "; please report");
+    const auto k_ReasonAt = k_Fatal.find(k_ReasonMark);
+    envelope.m_FatalPrefix = k_Fatal.substr(0, k_ReasonAt);
+    envelope.m_FatalSuffix = k_Fatal.substr(k_ReasonAt + k_ReasonMark.size());
+
+    return envelope;
+}
+
+auto CguWeight(const FileRequest& fileRequest, const Partition& cgus, std::size_t cguIndex) -> std::uint64_t
+{
+    std::uint64_t weight = 0;
+    for (const auto& entry : cgus.m_Cgus[cguIndex].m_Fns)
+    {
+        const Function& f = *entry.m_Function;
+        if ((f.m_Test && !fileRequest.m_TestBuild) ||
+            (f.m_Bench && !fileRequest.m_BenchBuild && !fileRequest.m_TestBuild) ||
+            f.m_CAbi == Function::CAbi::Extern || f.m_Builtin)
+        {
+            continue;
+        }
+        const std::uint64_t k_Span =
+            f.m_Span.m_End > f.m_Span.m_Start ? static_cast<std::uint64_t>(f.m_Span.m_End - f.m_Span.m_Start) : 0;
+        weight += k_Span + 64;
+    }
+    return weight;
+}
+
+auto IsDirectoryTarget(const std::filesystem::path& target) -> bool
+{
+    const std::string k_Str = target.string();
+    if (!k_Str.empty() && (k_Str.back() == '/' || k_Str.back() == '\\'))
+    {
+        return true;
+    }
+    std::error_code ec;
+    return std::filesystem::is_directory(target, ec) && !ec;
+}
+
+auto WriteArtifactOutputs(const std::filesystem::path& target, std::size_t cguCount,
+                          const std::vector<CguOutcome>& outcomes, bool isAsm, std::vector<std::string>& writtenPaths)
+    -> std::expected<void, std::string>
+{
+    namespace Fs = std::filesystem;
+    if (target.empty() || cguCount == 0)
+    {
+        return {};
+    }
+    const std::string_view k_Ext = isAsm ? ".s" : ".ll";
+    const bool k_IsDir = IsDirectoryTarget(target);
+    std::error_code ec;
+    const Fs::path k_Parent = k_IsDir ? target : target.parent_path();
+    if (!k_Parent.empty())
+    {
+        Fs::create_directories(k_Parent, ec);
+        if (ec)
+        {
+            return std::unexpected("cannot create output directory " + k_Parent.string() + ": " + ec.message());
+        }
+    }
+    if (k_IsDir)
+    {
+        for (std::size_t cgu = 0; cgu < cguCount; ++cgu)
+        {
+            const std::string& content = isAsm ? outcomes[cgu].m_Assembly : outcomes[cgu].m_OptIr;
+            if (content.empty())
+            {
+                continue;
+            }
+            const Fs::path k_Path = target / ("cgu-" + std::to_string(cgu) + std::string(k_Ext));
+            if (auto wr = TryWriteWholeFile(k_Path, content); !wr)
+            {
+                return std::unexpected(wr.error());
+            }
+            writtenPaths.push_back(k_Path.string());
+        }
+        return {};
+    }
+    if (cguCount == 1)
+    {
+        const std::string& content = isAsm ? outcomes[0].m_Assembly : outcomes[0].m_OptIr;
+        if (auto wr = TryWriteWholeFile(target, content); !wr)
+        {
+            return std::unexpected(wr.error());
+        }
+        writtenPaths.push_back(target.string());
+        return {};
+    }
+    std::string combined;
+    const Fs::path k_Stem = target.parent_path() / target.stem();
+    for (std::size_t cgu = 0; cgu < cguCount; ++cgu)
+    {
+        const std::string& content = isAsm ? outcomes[cgu].m_Assembly : outcomes[cgu].m_OptIr;
+        if (content.empty())
+        {
+            continue;
+        }
+        Fs::path cguPath = k_Stem;
+        cguPath += ".cgu-" + std::to_string(cgu) + std::string(k_Ext);
+        if (auto wr = TryWriteWholeFile(cguPath, content); !wr)
+        {
+            return std::unexpected(wr.error());
+        }
+        writtenPaths.push_back(cguPath.string());
+        combined += "; === CGU " + std::to_string(cgu) + " ===\n";
+        combined += content;
+        if (combined.back() != '\n')
+        {
+            combined += '\n';
+        }
+    }
+    if (auto wr = TryWriteWholeFile(target, combined); !wr)
+    {
+        return std::unexpected(wr.error());
+    }
+    writtenPaths.push_back(target.string());
+    return {};
+}
+} // namespace
+
+auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& codegenStage) const
+    -> std::expected<void, SummaryStale>
+{
+    const auto& fileRequest = session.m_FileRequest;
+    auto& source = session.m_Source;
+    auto& timings = session.m_Timings;
+    const auto k_Fault = m_FaultPlan.Mode();
+    const auto k_CguCount = m_Cgus.m_Cgus.size();
+    const bool k_Copying = m_Cgus.m_CrossUnitInline;
+    const auto k_ParseOptToggle = [](const char* name) -> std::optional<bool>
+    {
+        const auto k_Env = TryEnvironmentValue(name);
+        if (!k_Env || !*k_Env || (*k_Env)->empty())
+        {
+            return std::nullopt;
+        }
+        std::string lower = **k_Env;
+        for (char& ch : lower)
+        {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (lower == "on" || lower == "1" || lower == "true")
+        {
+            return true;
+        }
+        if (lower == "off" || lower == "0" || lower == "false")
+        {
+            return false;
+        }
+        return std::nullopt;
+    };
+    const auto k_TraceEnv = TryEnvironmentValue("AGNI_INTERNAL_OPT_TRACE");
+    const bool k_OptTrace = k_TraceEnv && *k_TraceEnv && (**k_TraceEnv == "1" || **k_TraceEnv == "true");
+    const LoweringOptions k_LoweringOptions{
+        .m_Remap = fileRequest.m_Remap,
+        .m_FuzzTarget =
+            m_FilePlan.m_Fuzzer ? FuzzTargetFunction(m_Program, fileRequest.m_FuzzTarget)->m_LinkName : std::string(),
+        .m_TestFilter = fileRequest.m_TestFilter,
+        .m_AbiSymbol = m_LibraryHeader.m_AbiSymbol,
+        .m_Debug = fileRequest.m_DebugLevel,
+        .m_TraceResources = fileRequest.m_TraceResources,
+        .m_TypeFault = k_Fault == IrFault::Type,
+        .m_WidthFault = k_Fault == IrFault::Width,
+        .m_VerifyFault = k_Fault == IrFault::Verify,
+        .m_FatalFault = LlvmFatalFault(k_Fault),
+        .m_AddressSanitizer = m_FilePlan.m_AddressSanitizer,
+        .m_ThreadSanitizer = m_FilePlan.m_ThreadSanitizer,
+        .m_UnsafeChecks = m_FilePlan.m_UnsafeChecks,
+        .m_Test = fileRequest.m_TestBuild,
+        .m_Bench = fileRequest.m_BenchBuild,
+        .m_DllExport = (fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable") &&
+                       std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",
+        .m_Optimize = m_FilePlan.m_Optimize,
+        .m_OptTrace = k_OptTrace,
+        .m_UseCpuDetectCall = fileRequest.m_OptLevel <= 1 && std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",
+        .m_OptBounds = k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
+        .m_OptAggregate = k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
+        .m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION")};
+    const auto k_SinkCheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
+    const bool k_CheckSinksEnabled = k_SinkCheckEnv && *k_SinkCheckEnv == std::optional<std::string>("1");
+    const std::filesystem::path& optIrTarget = fileRequest.m_EmitOptIrPath;
+    const bool k_ForceLlvm = fileRequest.WantsOptInspection() || m_FilePlan.m_PgoMode != PgoMode::Off;
+    // A module LLVM rejects is a compiler bug (E9000): reported with a bounded
+    // excerpt, its text (TextSink: the built module discards local names) kept,
+    // bounded, as the slot's one failed-module.ll.
+    const auto k_Reject = [&](const std::string& diagnostic, const std::string& text)
+    {
+        const auto k_Dump = FailedIrPath(m_Cache);
+        std::string saved;
+        if (auto wr = TryWriteWholeFile(m_StagedIr, text); !wr)
+        {
+            saved = "; IR not saved: " + wr.error();
+        }
+        else if (auto pub = TryPublishFile(m_StagedIr, k_Dump); !pub)
+        {
+            saved = "; IR not saved: " + pub.error();
+        }
+        else
+        {
+            saved = "; IR saved to " + k_Dump.string();
+        }
+        const auto k_Excerpt = IrErrorExcerpt(diagnostic, m_StagedIr.string(), k_Dump.filename().string());
+        RecordFailure(source, Diagnostic{"E9000",
+                                         "internal compiler error: LLVM rejected the generated IR: " +
+                                             (k_Excerpt.empty() ? std::string("no diagnostic") : k_Excerpt) + saved +
+                                             "; please report",
+                                         {0, 0},
+                                         source.Locate({0, 0})});
+    };
+    auto envelope = MakeCrashEnvelope(session, k_Fault);
+    // Nothing to build (every object reused, the executable stale or missing), OR
+    // every missed CGU handled by fast_x64: LLVM-C.dll is loaded lazily ONLY when
+    // at least one CGU requires LLVM!
+    std::optional<CrashGuard> crashGuard;
+    std::optional<LlvmFatalScope> fatalScope;
+    if (!m_Artifacts.m_Misses.empty())
+    {
+        const StageScope k_Setup("lowering_setup");
+        crashGuard.emplace(std::move(envelope));
+        SettleLoweringMemos(m_Program);
+    }
+    // Test-only: AGNI_INTERNAL_IR_FAULT_CGU=k moves the llvm-fatal / llvm-crash /
+    // llvm-abort fault into CGU k (an index past the last injects nothing).
+    // Default: llvm-fatal in the entry CGU, crash and abort in CGU 0.
+    std::size_t crashCgu = 0;
+    std::size_t fatalCgu = static_cast<std::size_t>(std::find_if(m_Cgus.m_Cgus.begin(), m_Cgus.m_Cgus.end(),
+                                                                 [](const Cgu& unit)
+                                                                 {
+                                                                     return unit.m_Entry;
+                                                                 }) -
+                                                    m_Cgus.m_Cgus.begin());
+    if (const auto k_ChosenEnv = TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT_CGU"); k_ChosenEnv && *k_ChosenEnv)
+    {
+        if (const auto k_Index = Agni::ParseCount(**k_ChosenEnv))
+        {
+            crashCgu = fatalCgu = *k_Index;
+        }
+    }
+    std::vector<CguOutcome> outcomes(k_CguCount);
+    const auto k_OptionsFor = [&](std::size_t cgu)
+    {
+        auto options = k_LoweringOptions;
+        options.m_FatalFault = LlvmFatalFault(k_Fault) && cgu == fatalCgu;
+        return options;
+    };
+    const UnitEmission k_Emission{fileRequest, m_FilePlan,          m_FaultPlan, m_Program,
+                                  m_Cgus,      m_Staging,           m_StagedIr,  m_StagedIrs,
+                                  m_Secret,    k_CheckSinksEnabled, crashCgu,    !optIrTarget.empty()};
+    const auto k_BuildCgu = [&](std::size_t cgu, bool runSlowSpin)
+    {
+        return k_Emission.EmitLlvm(cgu, k_OptionsFor(cgu), runSlowSpin, outcomes[cgu]);
+    };
+    codegenStage.emplace(Progress::Stage::Codegen, m_Artifacts.m_Misses.size());
+    Progress::Add(Progress::g_State.m_Cached, k_CguCount - m_Artifacts.m_Misses.size());
+    if (!m_Artifacts.m_Misses.empty())
+    {
+        // R10.3: schedule missed CGUs in Longest Processing Time first (LPT) order
+        // across all opt levels so heavy instance shards or large modules never
+        // tail the pool.
+        std::vector<std::uint64_t> missWeights(m_Cgus.m_Cgus.size(), 0);
+        for (const std::size_t k_Cgu : m_Artifacts.m_Misses)
+        {
+            missWeights[k_Cgu] = CguWeight(fileRequest, m_Cgus, k_Cgu);
+        }
+        std::stable_sort(m_Artifacts.m_Misses.begin(), m_Artifacts.m_Misses.end(),
+                         [&](std::size_t a, std::size_t b)
+                         {
+                             return missWeights[a] > missWeights[b];
+                         });
+
+        // Phase 5A: partition missed CGUs into fast_x64 candidates vs LLVM CGUs.
+        // Run fast_x64 first without touching LLVM-C.dll; any CGU that hits an
+        // unsupported construct seamlessly joins `llvm_misses`.
+        const bool k_AllowFast = m_FilePlan.m_BackendKey == "fast" && k_Fault == IrFault::None && !k_ForceLlvm;
+        std::vector<std::size_t> fastCandidates;
+        std::vector<std::size_t> llvmMisses;
+        for (const std::size_t k_Cgu : m_Artifacts.m_Misses)
+        {
+            if (k_AllowFast && FastX64Eligible(*m_FilePlan.m_Selected, fileRequest.m_OptLevel, k_OptionsFor(k_Cgu),
+                                               m_Cgus.m_Cgus[k_Cgu], fileRequest.m_EmitLlvm, m_FilePlan.m_ThinLto,
+                                               k_CheckSinksEnabled))
+            {
+                fastCandidates.push_back(k_Cgu);
+            }
+            else
+            {
+                llvmMisses.push_back(k_Cgu);
+            }
+        }
+        bool slowSpinDone = false;
+        timings.Measure(
+            "cgu_codegen",
+            [&]
+            {
+                if (!fastCandidates.empty())
+                {
+                    const std::size_t k_FastWorkers =
+                        DefaultCodegenWorkers(fastCandidates.size(), fileRequest.m_OptLevel, fileRequest.m_Jobs);
+                    RunPoolEx(
+                        k_FastWorkers, fastCandidates.size(),
+                        PoolRunOptions{"codegen_fast", ResourceClass::FastCodegen, true, false, 1, 4, true, nullptr},
+                        [&](std::size_t idx)
+                        {
+                            const std::size_t k_Cgu = fastCandidates[idx];
+                            auto& outcome = outcomes[k_Cgu];
+                            const auto k_Started = std::chrono::steady_clock::now();
+                            auto res = EmitCguFastX64(m_Program, m_Cgus, k_Cgu, k_OptionsFor(k_Cgu));
+                            if (!res.m_Supported && res.m_Failure != Lowering::LowerFailureKind::None)
+                            {
+                                if (res.m_Failure == Lowering::LowerFailureKind::SummaryStale)
+                                {
+                                    outcome.m_SummaryStale = true;
+                                    return false;
+                                }
+                                if (res.m_Failure == Lowering::LowerFailureKind::Diagnostic && res.m_Diagnostic)
+                                {
+                                    outcome.m_Diagnostic = std::move(res.m_Diagnostic);
+                                    return false;
+                                }
+                                outcome.m_InternalError = std::move(res.m_FallbackReason);
+                                return false;
+                            }
+                            if (res.m_Supported)
+                            {
+                                double spinMs = 0.0;
+                                if (k_Cgu == m_Artifacts.m_Misses.front())
+                                {
+                                    const auto k_SpinStarted = std::chrono::steady_clock::now();
+                                    RunSlowIrHook();
+                                    spinMs = ElapsedMs(k_SpinStarted);
+                                }
+                                const Progress::Step k_Step(nullptr);
+                                if (auto wr = TryWriteWholeFile(m_Staging / ObjectName(k_Cgu), res.m_Object); !wr)
+                                {
+                                    outcome.m_InternalError = wr.error();
+                                    return false;
+                                }
+                                outcome.m_Digest = ProductDigest(m_Secret, res.m_Object);
+                                outcome.m_Size = res.m_Object.size();
+                                outcome.m_Counts = std::move(res.m_Counts);
+                                outcome.m_LlvmIrMs = res.m_LoweringMs + spinMs;
+                                outcome.m_ObjectGenerationMs = res.m_EmitMs;
+                                outcome.m_FastX64Ms = ElapsedMs(k_Started);
+                                outcome.m_FastUsed = true;
+                                outcome.m_Ran = true;
+                            }
+                            else
+                            {
+                                outcome.m_FastFallbackReason = std::move(res.m_FallbackReason);
+                            }
+                            return true;
+                        });
+                    bool fastFailed = false;
+                    for (const unsigned long long k_Cgu : fastCandidates)
+                    {
+                        if (outcomes[k_Cgu].m_SummaryStale || outcomes[k_Cgu].m_Diagnostic.has_value() ||
+                            outcomes[k_Cgu].m_InternalError.has_value())
+                        {
+                            // Do not fall back to LLVM on a stale summary or internal lowering
+                            // error.
+                            fastFailed = true;
+                        }
+                        else if (!outcomes[k_Cgu].m_FastUsed)
+                        {
+                            llvmMisses.push_back(k_Cgu);
+                        }
+                        else if (k_Cgu == m_Artifacts.m_Misses.front())
+                        {
+                            slowSpinDone = true;
+                        }
+                    }
+                    if (fastFailed)
+                    {
+                        llvmMisses.clear();
+                    }
+                }
+                if (!llvmMisses.empty())
+                {
+                    // Lazy LLVM-C.dll load + target setup ONLY when needed!
+                    {
+                        const StageScope k_LlvmSetup("cgu_codegen.llvm_setup");
+                        const auto k_ApiRes = TryGetLlvmApi();
+                        if (!k_ApiRes)
+                        {
+                            RecordFailure(source, Diagnostic{"E9000", k_ApiRes.error(), {0, 0}, source.Locate({0, 0})});
+                            return;
+                        }
+                        fatalScope.emplace(**k_ApiRes);
+                        InitializeLlvmTarget(m_FilePlan.m_Triple);
+                        if (m_FilePlan.m_Fuzzer)
+                        {
+                            // D81: the `sancov-module` options are process-global cl::opts.
+                            InitializeFuzzerCoverage();
+                        }
+                    }
+                    std::stable_sort(llvmMisses.begin(), llvmMisses.end(),
+                                     [&](std::size_t a, std::size_t b)
+                                     {
+                                         return missWeights[a] > missWeights[b];
+                                     });
+                    const std::size_t k_Workers =
+                        DefaultCodegenWorkers(llvmMisses.size(), fileRequest.m_OptLevel, fileRequest.m_Jobs);
+                    if (k_Workers > 1)
+                    {
+                        WarmLlvmParallelEmit({m_FilePlan.m_Triple,
+                                              m_FilePlan.m_Optimize,
+                                              true,
+                                              false,
+                                              m_FilePlan.m_AddressSanitizer,
+                                              m_FilePlan.m_Fuzzer,
+                                              m_FilePlan.m_ThreadSanitizer,
+                                              LlvmTargetCpu(m_FilePlan.m_Build),
+                                              LlvmTargetFeatures(m_FilePlan.m_Build),
+                                              fileRequest.m_OptLevel,
+                                              m_FilePlan.m_ThinLto,
+                                              false,
+                                              false,
+                                              false,
+                                              false,
+                                              false,
+                                              PgoMode::Off,
+                                              {}},
+                                             DriverLlvmPool());
+                    }
+                    // Codegen lowers recursive AST/ConstEval/Borrow/Type graphs sized for
+                    // the 256 MiB frontend stack (matching `-j 1`); use RunPoolEx with
+                    // m_FrontendStack = true so parallel `-j N` builds never overflow an
+                    // 8 MiB worker stack while participating in cooperative admission.
+                    RunPoolEx(
+                        k_Workers, llvmMisses.size(),
+                        PoolRunOptions{"codegen_llvm", ResourceClass::LlvmCodegen, true, false, 1, 1, false, nullptr},
+                        [&](std::size_t idx)
+                        {
+                            const std::size_t k_Cgu = llvmMisses[idx];
+                            const Progress::Step k_Step(nullptr);
+                            return k_BuildCgu(k_Cgu, !slowSpinDone && idx == 0);
+                        });
+                }
+            });
+        // Report stale summaries and internal errors before scheduled outcome
+        // checks so skipped LLVM/pool CGUs (!outcome.ran) never mask an earlier or
+        // later failure.
+        if (!source.m_Diagnostics.empty())
+        {
+            return {};
+        }
+        for (const std::size_t k_Cgu : m_Artifacts.m_Misses)
+        {
+            if (outcomes[k_Cgu].m_SummaryStale)
+            {
+                return std::unexpected(SummaryStale{});
+            }
+        }
+        for (const std::size_t k_Cgu : m_Artifacts.m_Misses)
+        {
+            if (const auto& diag = outcomes[k_Cgu].m_Diagnostic)
+            {
+                const auto& d = *diag;
+                const Source& locSrc = d.m_Source ? *d.m_Source : source;
+                RecordFailure(source, Diagnostic{d.m_Code, d.m_Message, d.m_Span, locSrc.Locate(d.m_Span)});
+                return {};
+            }
+        }
+        for (const std::size_t k_Cgu : m_Artifacts.m_Misses)
+        {
+            if (const auto& internalError = outcomes[k_Cgu].m_InternalError)
+            {
+                RecordFailure(source, Diagnostic{"E9000", *internalError, {0, 0}, source.Locate({0, 0})});
+                return {};
+            }
+        }
+        std::vector<std::size_t> copyKeyMisses;
+        if (k_Copying)
+        {
+            copyKeyMisses.reserve(m_Artifacts.m_Misses.size());
+        }
+        for (const unsigned long long k_Cgu : m_Artifacts.m_Misses)
+        {
+            const auto& outcome = outcomes[k_Cgu];
+            timings.m_Stages["llvm_ir"] += outcome.m_LlvmIrMs;
+            timings.m_Stages["object_generation"] += outcome.m_ObjectGenerationMs;
+            timings.m_Stages["llvm_passes"] += outcome.m_LlvmPassesMs;
+            timings.m_Stages["llvm_mc_emit"] += outcome.m_LlvmMcEmitMs;
+            if (outcome.m_FastX64Ms > 0)
+            {
+                timings.m_Stages["fast_x64"] += outcome.m_FastX64Ms;
+            }
+            if (k_CheckSinksEnabled)
+            {
+                timings.m_Stages["sink_check"] += outcome.m_SinkCheckMs;
+            }
+            timings.m_Counters.m_FunctionsLowered += outcome.m_Counts.m_Functions;
+            timings.m_Counters.m_IrInstructions += outcome.m_Counts.m_Instructions;
+            if (!outcome.m_ParseError.empty())
+            {
+                k_Reject(outcome.m_ParseError, outcome.m_FaultedText);
+                return {};
+            }
+            if (!outcome.m_VerifyError.empty())
+            {
+                auto text = LlvmIr(m_Program, m_Cgus, k_Cgu, k_OptionsFor(k_Cgu));
+                if (!text.Ok())
+                {
+                    if (text.SummaryStale())
+                    {
+                        return std::unexpected(SummaryStale{});
+                    }
+                    if (text.HasDiagnostic() && text.m_Diagnostic)
+                    {
+                        const auto& d = *text.m_Diagnostic;
+                        const Source& locSrc = d.m_Source ? *d.m_Source : source;
+                        RecordFailure(source, Diagnostic{d.m_Code, d.m_Message, d.m_Span, locSrc.Locate(d.m_Span)});
+                        return {};
+                    }
+                    RecordFailure(source, Diagnostic{"E9000", text.m_Message, {0, 0}, source.Locate({0, 0})});
+                    return {};
+                }
+                k_Reject("error: " + outcome.m_VerifyError, text.m_Text);
+                return {};
+            }
+            if (!outcome.m_SinkMismatch.empty())
+            {
+                // A disagreement is a compiler bug whatever its class; a class the
+                // audit already knows is named so it never reads as a new one.
+                const auto k_Known = KnownSinkDifference(outcome.m_SinkMismatch);
+                std::string message = "internal compiler error: IR sinks disagree: ";
+                if (!k_Known.empty())
+                {
+                    message += "known " + k_Known + ": ";
+                }
+                message += outcome.m_SinkMismatch;
+                message += "; please report";
+                RecordFailure(source, Diagnostic{"E9000", std::move(message), {0, 0}, source.Locate({0, 0})});
+                return {};
+            }
+            if (!outcome.m_EmitError.empty())
+            {
+                fatalScope.reset();
+                crashGuard.reset();
+                RecordFailure(source, Diagnostic{"E9001",
+                                                 "LLVM object generation failed: " + outcome.m_EmitError,
+                                                 {0, 0},
+                                                 source.Locate({0, 0})});
+                return {};
+            }
+            if (!outcome.m_Ran)
+            {
+                // Unreachable: a CGU is skipped only above a failed one, reported
+                // above.
+                RecordFailure(source, Diagnostic{"E9000",
+                                                 "internal compiler error: CGU " + std::to_string(k_Cgu) +
+                                                     " was not built; please report",
+                                                 {0, 0},
+                                                 source.Locate({0, 0})});
+                return {};
+            }
+            m_Artifacts.m_Digests[k_Cgu] = outcome.m_Digest;
+            m_Artifacts.m_Sizes[k_Cgu] = outcome.m_Size;
+            m_Artifacts.m_Objects[k_Cgu] = m_Staging / ObjectName(k_Cgu);
+            ++timings.m_Counters.m_CgusBuilt;
+            if (outcome.m_FastUsed)
+            {
+                ++timings.m_Counters.m_FastCgus;
+            }
+            else
+            {
+                ++timings.m_Counters.m_LlvmCgus;
+            }
+            if (k_Copying)
+            {
+                m_Artifacts.m_Callees[k_Cgu].emplace(outcome.m_Counts.m_CrossUnitCallees);
+                copyKeyMisses.push_back(static_cast<std::size_t>(k_Cgu));
+            }
+        }
+        if (k_Copying && !copyKeyMisses.empty())
+        {
+            const StageScope k_CopyScope("cgu_codegen.copy_keys");
+            const std::size_t k_CopyWorkers = fileRequest.m_Jobs ? std::min(fileRequest.m_Jobs, copyKeyMisses.size())
+                                                                 : DefaultWorkers(copyKeyMisses.size());
+            if (const auto k_Precomputed = PrecomputeInterfaceSurfaces(m_Program, k_CopyWorkers); !k_Precomputed)
+            {
+                std::fprintf(stderr, "internal error: %s\n", k_Precomputed.error().c_str());
+                std::fflush(stderr);
+                std::abort();
+            }
+            for (std::size_t u = 0; u < m_Program.m_Units.size(); ++u)
+            {
+                (void)m_UnitInput(u);
+            }
+            if (k_CopyWorkers <= 1 || copyKeyMisses.size() < 4)
+            {
+                CopyKeyMemo copyMemo;
+                for (const std::size_t k_Cgu : copyKeyMisses)
+                {
+                    const auto& callees = m_Artifacts.m_Callees[k_Cgu];
+                    if (!callees.has_value())
+                    {
+                        continue;
+                    }
+                    const std::size_t k_CguUnit =
+                        (m_Cgus.m_Cgus[k_Cgu].m_WholeProgram || m_Cgus.m_Cgus[k_Cgu].m_Instances)
+                            ? SIZE_MAX
+                            : m_Cgus.m_Cgus[k_Cgu].m_Unit;
+                    m_Artifacts.m_Keys[k_Cgu] = CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program, m_Cgus,
+                                                        *callees, m_UnitInput, k_CguUnit, copyMemo);
+                }
+            }
+            else
+            {
+                const std::size_t k_ChunkCount = std::min(k_CopyWorkers, copyKeyMisses.size());
+                RunPool(k_ChunkCount, k_ChunkCount,
+                        [&](std::size_t w)
+                        {
+                            const std::size_t k_Begin = (copyKeyMisses.size() * w) / k_ChunkCount;
+                            const std::size_t k_End = (copyKeyMisses.size() * (w + 1)) / k_ChunkCount;
+                            CopyKeyMemo copyMemo;
+                            for (std::size_t idx = k_Begin; idx < k_End; ++idx)
+                            {
+                                const std::size_t k_Cgu = copyKeyMisses[idx];
+                                const auto& callees = m_Artifacts.m_Callees[k_Cgu];
+                                if (!callees.has_value())
+                                {
+                                    continue;
+                                }
+                                const std::size_t k_CguUnit =
+                                    (m_Cgus.m_Cgus[k_Cgu].m_WholeProgram || m_Cgus.m_Cgus[k_Cgu].m_Instances)
+                                        ? SIZE_MAX
+                                        : m_Cgus.m_Cgus[k_Cgu].m_Unit;
+                                m_Artifacts.m_Keys[k_Cgu] = CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program,
+                                                                    m_Cgus, *callees, m_UnitInput, k_CguUnit, copyMemo);
+                            }
+                            return true;
+                        });
+            }
+        }
+        if (fileRequest.m_ExplainCache)
+        {
+            const Progress::Hold k_Quiet;
+            std::cerr << "[cache] codegen backend=" << m_FilePlan.m_BackendKey
+                      << " fast_cgus=" << timings.m_Counters.m_FastCgus
+                      << " llvm_cgus=" << timings.m_Counters.m_LlvmCgus
+                      << " llvm_loaded=" << (NativeTools::IsLlvmMapped() ? "1" : "0") << '\n';
+            for (const std::size_t k_Cgu : m_Artifacts.m_Misses)
+            {
+                if (!outcomes[k_Cgu].m_FastFallbackReason.empty())
+                {
+                    std::cerr << "[cache] cgu " << k_Cgu
+                              << " fast_x64 fallback -> llvm: " << outcomes[k_Cgu].m_FastFallbackReason << '\n';
+                }
+            }
+        }
+    }
+    if (m_Cgus.m_QueryIndex)
+    {
+        const auto k_Snap = m_Cgus.m_QueryIndex->Snapshot();
+        auto& lq = timings.m_LoweringQueries;
+        lq.m_Mode = k_Snap.m_Mode;
+        lq.m_Functions = k_Snap.m_Functions;
+        lq.m_Edges = k_Snap.m_Edges;
+        lq.m_InlineCallerQueries = k_Snap.m_InlineCallerQueries;
+        lq.m_ClosureSpecQueries = k_Snap.m_ClosureSpecQueries;
+        lq.m_InlineAstWalksAvoided = k_Snap.m_InlineAstWalksAvoided;
+        lq.m_ClosureAstWalksAvoided = k_Snap.m_ClosureAstWalksAvoided;
+        lq.m_FallbackQueries = k_Snap.m_FallbackQueries;
+        lq.m_BuildMs = k_Snap.m_BuildMs;
+    }
+    std::shared_ptr<const CrossUnitCostShadow> localCostShadow;
+    const CrossUnitCostShadow* activeCostShadow = m_Cgus.m_CostShadow.get();
+    if (!activeCostShadow && (!fileRequest.m_OptimizationReportPath.empty() || fileRequest.m_ExplainInlining))
+    {
+        localCostShadow = BuildCrossUnitCostShadow(m_Cgus);
+        activeCostShadow = localCostShadow.get();
+    }
+    if (activeCostShadow)
+    {
+        const auto& sum = activeCostShadow->m_Summary;
+        auto& cu = timings.m_CrossUnitCost;
+        cu.m_Active = sum.m_Active;
+        cu.m_Evaluated = sum.m_Evaluated;
+        cu.m_Agreed = sum.m_Agreed;
+        cu.m_ByteOnlyAccepts = sum.m_ByteOnlyAccepts;
+        cu.m_StructuralOnlyAccepts = sum.m_StructuralOnlyAccepts;
+        cu.m_CombinedAccepts = sum.m_CombinedAccepts;
+        cu.m_AvgScore = sum.m_AvgScore;
+        cu.m_ComputeMs = sum.m_ComputeMs;
+    }
+    if (fileRequest.WantsOptInspection() || !optIrTarget.empty())
+    {
+        OptReportPayload payload;
+        payload.m_CompilerVersion = AGNI_COMPILER_VERSION;
+        payload.m_LlvmVersion = AGNI_LLVM_VERSION;
+        if (NativeTools::IsLlvmMapped())
+        {
+            if (const auto k_ApiRes = TryGetLlvmApi(); k_ApiRes && (*k_ApiRes)->m_LlvmGetVersion)
+            {
+                unsigned maj = 0;
+                unsigned min = 0;
+                unsigned pat = 0;
+                (*k_ApiRes)->m_LlvmGetVersion(&maj, &min, &pat);
+                payload.m_LlvmVersion = std::to_string(maj) + '.' + std::to_string(min) + '.' + std::to_string(pat);
+            }
+        }
+        payload.m_TargetTriple = m_FilePlan.m_Triple ? std::string(m_FilePlan.m_Triple) : std::string();
+        payload.m_Cpu = LlvmTargetCpu(m_FilePlan.m_Build);
+        payload.m_Features = LlvmTargetFeatures(m_FilePlan.m_Build);
+        payload.m_OptLevel = fileRequest.m_OptLevel;
+        payload.m_Optimize = m_FilePlan.m_Optimize;
+        payload.m_LtoMode = m_FilePlan.m_LtoKey.empty() ? std::string("off") : m_FilePlan.m_LtoKey;
+        payload.m_ProfileProvenance =
+            m_FilePlan.m_PgoMode == PgoMode::Generate ? std::string("pgo-generate")
+            : m_FilePlan.m_PgoMode == PgoMode::Use
+                ? ("pgo-" + m_FilePlan.m_PgoKey)
+                : (fileRequest.m_Profile.empty() ? (fileRequest.m_Release ? "release" : "dev") : fileRequest.m_Profile);
+        payload.m_ExplainInlining = fileRequest.m_ExplainInlining;
+        payload.m_ExplainVectorization = fileRequest.m_ExplainVectorization;
+        if (!fileRequest.m_EmitAsmPath.empty())
+        {
+            if (auto wr =
+                    WriteArtifactOutputs(fileRequest.m_EmitAsmPath, k_CguCount, outcomes, true, payload.m_AsmOutputs);
+                !wr)
+            {
+                fatalScope.reset();
+                crashGuard.reset();
+                RecordFailure(source, Diagnostic{"E9000", wr.error(), {0, 0}, source.Locate({0, 0})});
+                return {};
+            }
+        }
+        if (!optIrTarget.empty())
+        {
+            if (auto wr = WriteArtifactOutputs(optIrTarget, k_CguCount, outcomes, false, payload.m_OptIrOutputs); !wr)
+            {
+                fatalScope.reset();
+                crashGuard.reset();
+                RecordFailure(source, Diagnostic{"E9000", wr.error(), {0, 0}, source.Locate({0, 0})});
+                return {};
+            }
+        }
+        if (fileRequest.WantsOptInspection())
+        {
+            if (m_Cgus.m_QueryIndex)
+            {
+                const auto k_Snap = m_Cgus.m_QueryIndex->Snapshot();
+                AgniOptDecision queryDecision;
+                queryDecision.m_Stage = "lowering_query";
+                queryDecision.m_Pass = "query_index";
+                queryDecision.m_Decision = k_Snap.m_Mode;
+                queryDecision.m_Evidence = "functions=" + std::to_string(k_Snap.m_Functions) +
+                                           " edges=" + std::to_string(k_Snap.m_Edges) +
+                                           " inline_walks_avoided=" + std::to_string(k_Snap.m_InlineAstWalksAvoided) +
+                                           " closure_walks_avoided=" + std::to_string(k_Snap.m_ClosureAstWalksAvoided) +
+                                           " fallback=" + std::to_string(k_Snap.m_FallbackQueries);
+                payload.m_AgniDecisions.push_back(std::move(queryDecision));
+            }
+            if (activeCostShadow)
+            {
+                for (const auto& entry : activeCostShadow->m_Entries)
+                {
+                    AgniOptDecision costDecision;
+                    costDecision.m_Stage = "cross_unit_cost";
+                    costDecision.m_Pass = "cross_unit_inline";
+                    costDecision.m_Function = entry.m_LinkName;
+                    costDecision.m_Decision = entry.m_BytePolicyAccepts ? "byte_accept" : "byte_reject";
+                    costDecision.m_Evidence =
+                        "structural_accept=" + std::string(entry.m_StructuralPolicyAccepts ? "true" : "false") +
+                        " combined_accept=" + std::string(entry.m_CombinedPolicyAccepts ? "true" : "false") +
+                        " bytes=" + std::to_string(entry.m_SourceBytes) +
+                        " score=" + std::to_string(entry.m_Score.m_TotalScore) +
+                        " benefit=" + std::to_string(entry.m_Score.m_BenefitScore);
+                    costDecision.m_CostEstimate = static_cast<int64_t>(entry.m_Score.m_TotalScore);
+                    payload.m_AgniDecisions.push_back(std::move(costDecision));
+                }
+            }
+            bool anyRemarksAvailable = false;
+            for (std::size_t cgu = 0; cgu < k_CguCount; ++cgu)
+            {
+                const auto& outcome = outcomes[cgu];
+                AgniOptDecision backendDecision;
+                backendDecision.m_Stage = "cgu_backend";
+                backendDecision.m_Pass = outcome.m_FastUsed ? "fast_x64" : "llvm";
+                backendDecision.m_Function = "cgu-" + std::to_string(cgu);
+                backendDecision.m_Decision = outcome.m_FastUsed ? "selected_fast" : "selected_llvm";
+                backendDecision.m_Evidence =
+                    m_FilePlan.m_PgoMode != PgoMode::Off
+                        ? std::string("forced_pgo")
+                        : (fileRequest.WantsOptInspection() ? std::string("forced_opt_inspection")
+                                                            : outcome.m_FastFallbackReason);
+                payload.m_AgniDecisions.push_back(std::move(backendDecision));
+                if (outcome.m_RemarksAvailable)
+                {
+                    anyRemarksAvailable = true;
+                }
+                for (const auto& remark : outcome.m_OptRemarks)
+                {
+                    payload.m_LlvmRemarks.push_back(remark);
+                }
+            }
+            payload.m_LlvmRemarksAvailable = anyRemarksAvailable;
+            if (!m_FilePlan.m_Optimize)
+            {
+                payload.m_LlvmRemarksStatus = "unavailable_at_o0";
+            }
+            else if (anyRemarksAvailable)
+            {
+                payload.m_LlvmRemarksStatus = "captured";
+            }
+            else if (!fileRequest.m_ExplainInlining && !fileRequest.m_ExplainVectorization &&
+                     fileRequest.m_OptimizationReportPath.empty())
+            {
+                payload.m_LlvmRemarksStatus = "not_requested";
+            }
+            else
+            {
+                payload.m_LlvmRemarksStatus = "unavailable";
+            }
+            if (!fileRequest.m_OptimizationReportPath.empty())
+            {
+                std::error_code dirEc;
+                const auto k_ReportParent = fileRequest.m_OptimizationReportPath.parent_path();
+                if (!k_ReportParent.empty())
+                {
+                    std::filesystem::create_directories(k_ReportParent, dirEc);
+                    if (dirEc)
+                    {
+                        fatalScope.reset();
+                        crashGuard.reset();
+                        RecordFailure(source, Diagnostic{"E9000",
+                                                         "cannot create optimization report directory " +
+                                                             k_ReportParent.string() + ": " + dirEc.message(),
+                                                         {0, 0},
+                                                         source.Locate({0, 0})});
+                        return {};
+                    }
+                }
+                if (auto wr =
+                        TryWriteWholeFile(fileRequest.m_OptimizationReportPath, FormatOptimizationReportJson(payload));
+                    !wr)
+                {
+                    fatalScope.reset();
+                    crashGuard.reset();
+                    RecordFailure(source, Diagnostic{"E9000", wr.error(), {0, 0}, source.Locate({0, 0})});
+                    return {};
+                }
+            }
+            if ((fileRequest.m_ExplainInlining || fileRequest.m_ExplainVectorization) &&
+                fileRequest.m_OptimizationReportPath.empty() && !fileRequest.m_Json)
+            {
+                const Progress::Hold k_Quiet;
+                std::cerr << FormatOptimizationExplainText(payload);
+            }
+        }
+    }
+    fatalScope.reset();
+    crashGuard.reset();
+    return {};
+}
+} // namespace Agni
