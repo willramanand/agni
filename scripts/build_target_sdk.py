@@ -210,24 +210,26 @@ def _sha256_file(path: Path) -> str:
 
 
 def _parse_runtime_recipe(runtime_root: Path) -> tuple[list[str], list[tuple[str, int]]]:
-    cmake_path = runtime_root / "cmake/Runtime.cmake"
-    if not cmake_path.is_file():
-        return list(FALLBACK_INT128_SOURCES), list(FALLBACK_MATH_FUNCTIONS)
-    text = cmake_path.read_text(encoding="utf-8")
-    int_match = re.search(r"set\(AGNI_INT128_SOURCES\s+([^)]+)\)", text, re.DOTALL)
-    math_match = re.search(r"set\(AGNI_MATH_FUNCTIONS\s+([^)]+)\)", text, re.DOTALL)
-    if not int_match or not math_match:
-        raise SdkBuildError(f"failed to parse AGNI_INT128_SOURCES / AGNI_MATH_FUNCTIONS from {cmake_path}")
-    int_sources = [tok for tok in int_match.group(1).split() if not tok.startswith("#")]
-    math_entries: list[tuple[str, int]] = []
-    for tok in math_match.group(1).split():
-        if tok.startswith("#"):
+    for rel in ("cmake/RuntimeRecipe.cmake", "cmake/Runtime.cmake"):
+        cmake_path = runtime_root / rel
+        if not cmake_path.is_file():
             continue
-        name, kind_str = tok.split(":", 1)
-        math_entries.append((name, int(kind_str)))
-    if not int_sources or not math_entries:
-        raise SdkBuildError(f"empty runtime recipe parsed from {cmake_path}")
-    return int_sources, math_entries
+        text = cmake_path.read_text(encoding="utf-8")
+        int_match = re.search(r"set\((?:AGNI_INT128_SOURCES|int128_sources)\s+([^)]+)\)", text, re.DOTALL)
+        math_match = re.search(r"set\((?:AGNI_MATH_FUNCTIONS|math_functions)\s+([^)]+)\)", text, re.DOTALL)
+        if not int_match or not math_match:
+            continue
+        int_sources = [tok for tok in int_match.group(1).split() if not tok.startswith("#")]
+        math_entries: list[tuple[str, int]] = []
+        for tok in math_match.group(1).split():
+            if tok.startswith("#"):
+                continue
+            name, kind_str = tok.split(":", 1)
+            math_entries.append((name, int(kind_str)))
+        if not int_sources or not math_entries:
+            raise SdkBuildError(f"empty runtime recipe parsed from {cmake_path}")
+        return int_sources, math_entries
+    return list(FALLBACK_INT128_SOURCES), list(FALLBACK_MATH_FUNCTIONS)
 
 
 def validate_rel_posix_path(rel_path: str) -> None:
@@ -344,8 +346,9 @@ def _normalize_linker_script(path: Path, source_prefix: str, target_lib_prefix: 
         return val
 
     updated = LINKER_SCRIPT_PATH_RE.sub(repl, text)
-    for marker in HOST_PATH_MARKERS:
-        if marker in updated:
+    src_root_marker = source_prefix.rstrip("/") + "/"
+    for marker in (*HOST_PATH_MARKERS, src_root_marker):
+        if marker != target_lib_prefix and marker != "/" and marker in updated:
             raise SdkBuildError(f"host path {marker!r} remained in linker script {path}: {updated!r}")
     if updated != text:
         path.write_bytes(updated.encode("utf-8"))
@@ -374,6 +377,10 @@ def _stage_sysroot_from_dir(
     for dirpath, dirnames, filenames in os.walk(src_include, followlinks=False):
         dirnames.sort()
         filenames.sort()
+        for dname in dirnames:
+            dir_entry = Path(dirpath) / dname
+            if dir_entry.is_symlink():
+                raise SdkBuildError(f"unexpected directory symlink in include/: {dir_entry}")
         for fname in filenames:
             src_file = Path(dirpath) / fname
             rel_inside = src_file.relative_to(src_root).as_posix()
@@ -487,7 +494,7 @@ def _compile_runtime(
     if not panic_src.is_file():
         raise SdkBuildError(f"runtime source not found: {panic_src}")
 
-    variant_paths: dict[str, str] = {}
+    variant_entries: dict[str, dict[str, Any]] = {}
     for name, opt_level, trace in RUNTIME_VARIANTS:
         obj = out_runtime_dir / f"panic-{name}.o"
         cmd = [
@@ -502,7 +509,11 @@ def _compile_runtime(
         ]
         _run(cmd, env=env)
         os.chmod(obj, 0o644)
-        variant_paths[name] = f"runtime/{obj.name}"
+        variant_entries[name] = {
+            "path": f"runtime/{obj.name}",
+            "sha256": _sha256_file(obj),
+            "pic": True,
+        }
 
     int_sources, math_functions = _parse_runtime_recipe(runtime_root)
     builtins_dir = runtime_root / "third_party/compiler-rt/builtins"
@@ -612,7 +623,12 @@ def _compile_runtime(
         "-ffunction-sections",
         "-fdata-sections",
     ]
-    return variant_paths, member_names, recorded_flags
+    builtins_entry = {
+        "path": "runtime/builtins.a",
+        "sha256": _sha256_file(builtins_archive),
+        "pic": True,
+    }
+    return variant_entries, builtins_entry, member_names, recorded_flags
 
 
 def _version_tuple(label: str) -> tuple[int, ...]:
@@ -727,17 +743,56 @@ def _check_elf_machine(path: Path, expected_machine: int) -> None:
 
 
 def _verify_archive_members_elf(archive_path: Path, expected_machine: int, ar: str, env: dict[str, str]) -> None:
-    with tempfile.TemporaryDirectory(prefix="agni-sdk-ar-") as td:
-        work = Path(td)
-        members = _run([ar, "t", str(archive_path)], env=env).stdout.splitlines()
-        members = [m.strip() for m in members if m.strip()]
-        if not members:
-            raise SdkBuildError(f"empty archive in vendor stage: {archive_path}")
-        _run([ar, "x", str(archive_path)], env=env, cwd=work)
-        for member in members:
-            mpath = work / member
-            if mpath.is_file():
-                _check_elf_machine(mpath, expected_machine)
+    """Parse Unix ar archive strictly in-memory (no extraction to disk, zero traversal risk)."""
+    del ar, env
+    raw = archive_path.read_bytes()
+    if len(raw) < 8 or raw[:8] != b"!<arch>\n":
+        raise SdkBuildError(f"invalid ar archive magic in {archive_path}")
+    pos = 8
+    strtab = b""
+    member_count = 0
+    while pos < len(raw):
+        if pos + 60 > len(raw):
+            raise SdkBuildError(f"truncated ar header in {archive_path}")
+        hdr = raw[pos:pos + 60]
+        if hdr[58:60] != b"`\n":
+            raise SdkBuildError(f"corrupt ar header terminator in {archive_path}")
+        raw_name = hdr[:16].decode("ascii", errors="replace").strip()
+        try:
+            size = int(hdr[48:58].decode("ascii").strip())
+        except ValueError as exc:
+            raise SdkBuildError(f"invalid ar member size in {archive_path}") from exc
+        data_start = pos + 60
+        data_end = data_start + size
+        if data_end > len(raw):
+            raise SdkBuildError(f"truncated ar member {raw_name!r} in {archive_path}")
+        payload = raw[data_start:data_end]
+        pos = data_end + (size & 1)
+        if raw_name in ("/", "/SYM64/", "SYMDEF", "SYMDEF SORTED"):
+            continue
+        if raw_name == "//":
+            strtab = payload
+            continue
+        if raw_name.startswith("/") and raw_name[1:].isdigit():
+            offset = int(raw_name[1:])
+            end = strtab.find(b"/\n", offset)
+            if end < 0:
+                end = strtab.find(b"\n", offset)
+            name = strtab[offset:end if end >= 0 else len(strtab)].decode("utf-8", errors="replace").rstrip("/")
+        else:
+            name = raw_name.rstrip("/")
+        if "/" in name or "\\" in name or name in {"", ".", ".."}:
+            raise SdkBuildError(f"unsafe archive member name {name!r} in {archive_path}")
+        if len(payload) < 20 or payload[:4] != b"\x7fELF" or payload[4] != 2 or payload[5] != 1:
+            raise SdkBuildError(f"invalid ELF64 LSB member {name!r} in {archive_path}")
+        e_machine = struct.unpack_from("<H", payload, 18)[0]
+        if e_machine != expected_machine:
+            raise SdkBuildError(
+                f"ELF machine mismatch in {archive_path}({name}): got {e_machine}, expected {expected_machine}"
+            )
+        member_count += 1
+    if member_count == 0:
+        raise SdkBuildError(f"empty archive in vendor stage: {archive_path}")
 
 
 def _stage_vendor_dir(src_vendor: Path, dst_vendor: Path, expected_machine: int, ar: str, env: dict[str, str]) -> list[str]:
@@ -786,6 +841,7 @@ def _write_inventory(out_dir: Path, epoch: int) -> None:
             mode = "0755" if (info.st_mode & 0o111) else "0644"
             entries.append({
                 "path": rel,
+                "kind": "file",
                 "size": info.st_size,
                 "sha256": _sha256_file(full),
                 "mode": mode,
@@ -825,23 +881,32 @@ def write_deterministic_tar_gz(src_dir: Path, archive_path: Path) -> None:
             files.append((full.relative_to(src_dir).as_posix(), full))
     files.sort(key=lambda pair: pair[0])
 
-    with archive_path.open("wb") as raw_out:
-        with gzip.GzipFile(filename="", mode="wb", fileobj=raw_out, compresslevel=6, mtime=0) as gz:
-            with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf:
-                for rel, full in files:
-                    data = full.read_bytes()
-                    info = tarfile.TarInfo(name=rel)
-                    info.size = len(data)
-                    info.mtime = 0
-                    info.uid = 0
-                    info.gid = 0
-                    info.uname = "root"
-                    info.gname = "root"
-                    if rel in recorded_modes:
-                        info.mode = recorded_modes[rel]
-                    else:
-                        info.mode = 0o755 if (full.stat().st_mode & 0o111) else 0o644
-                    tf.addfile(info, io.BytesIO(data))
+    fd, tmp_name = tempfile.mkstemp(dir=archive_path.parent, prefix=".agni-sdk-tar-", suffix=".tmp")
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        with tmp_path.open("wb") as raw_out:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=raw_out, compresslevel=6, mtime=0) as gz:
+                with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf:
+                    for rel, full in files:
+                        data = full.read_bytes()
+                        info = tarfile.TarInfo(name=rel)
+                        info.size = len(data)
+                        info.mtime = 0
+                        info.uid = 0
+                        info.gid = 0
+                        info.uname = "root"
+                        info.gname = "root"
+                        if rel in recorded_modes:
+                            info.mode = recorded_modes[rel]
+                        else:
+                            info.mode = 0o755 if (full.stat().st_mode & 0o111) else 0o644
+                        tf.addfile(info, io.BytesIO(data))
+        os.replace(tmp_path, archive_path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
 
 
 def _atomic_publish(candidate: Path, target_dir: Path, *, overwrite: bool) -> None:
@@ -924,7 +989,7 @@ def build_sdk(args: argparse.Namespace) -> dict[str, Any]:
         # Verify glibc floor and highest symbol versions before compiling runtime.
         glibc_floor, highest_versions = _probe_symbol_versions(dst_sysroot / "lib", readelf, env)
 
-        variant_paths, builtins_members, compiler_flags = _compile_runtime(
+        variant_entries, builtins_entry, builtins_members, compiler_flags = _compile_runtime(
             runtime_root=runtime_root,
             sysroot_dir=dst_sysroot,
             out_runtime_dir=candidate / "runtime",
@@ -983,8 +1048,8 @@ def build_sdk(args: argparse.Namespace) -> dict[str, Any]:
             "runtimeAbi": RUNTIME_ABI_VERSION,
             "compilerSupportRuntime": args.support_runtime,
             "cxxRuntimePolicy": args.cxx_runtime,
-            "runtimeVariants": dict(sorted(variant_paths.items())),
-            "builtins": "runtime/builtins.a",
+            "runtimeVariants": dict(sorted(variant_entries.items())),
+            "builtins": builtins_entry,
             "builtinsMembers": builtins_members,
             "licenses": licenses,
             "normalizedLinkerScripts": normalized_scripts,
@@ -1039,10 +1104,11 @@ def build_sdk(args: argparse.Namespace) -> dict[str, Any]:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     repo_root = Path(__file__).resolve().parents[1]
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--profile", default="linux-arm64", choices=sorted(PROFILE_DEFAULTS))
     parser.add_argument("--triple", default="", help="Target triple (defaults from profile)")
-    parser.add_argument("--sysroot-source", default="", help="Directory or tarball holding target sysroot")
+    parser.add_argument("--sysroot-source", "--sysroot", dest="sysroot_source", default="",
+                        help="Directory or tarball holding target sysroot")
     parser.add_argument("--sysroot-id", default="", help="Logical identifier recorded in provenance (avoids host paths)")
     parser.add_argument("--sdk-id", default="", help="Logical SDK identifier (default: <profile>-<abi>-<libc>-<glibcFloor>)")
     parser.add_argument("--gcc-lib-dir", default="", help="Directory holding crtbegin*/crtend*/libgcc*")
@@ -1056,7 +1122,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--readelf", default="", help="Path/name of llvm-readelf or llvm-readobj")
     parser.add_argument("--source-date-epoch", type=int,
                         default=int(os.environ.get("SOURCE_DATE_EPOCH", str(DEFAULT_SOURCE_DATE_EPOCH))))
-    parser.add_argument("--out-dir", required=True, help="Output SDK directory (atomically published)")
+    parser.add_argument("--out-dir", "--out", dest="out_dir", required=True,
+                        help="Output SDK directory (atomically published)")
     parser.add_argument("--archive-out", default="", help="Optional deterministic .tar.gz output path")
     parser.add_argument("--overwrite", action="store_true", help="Atomically replace an existing output directory")
     parser.add_argument("--strict-case-collisions", action="store_true",

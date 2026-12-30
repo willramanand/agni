@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+import build_target_sdk as producer  # noqa: E402
 import release_payload as payload  # noqa: E402
 import verify_target_sdk as verifier  # noqa: E402
 
@@ -127,12 +128,27 @@ def _update_inventory_entry(sdk_dir: Path, rel: str) -> None:
     else:
         inv["files"].append({
             "path": rel,
+            "kind": "file",
             "size": full.stat().st_size,
             "sha256": _sha256(full),
             "mode": "0644",
         })
         inv["files"].sort(key=lambda e: e["path"])
     inv_path.write_text(json.dumps(inv, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _update_artifact_sha(sdk_dir: Path, section: str, key: str | None = None) -> None:
+    m_path = sdk_dir / "target-sdk.json"
+    m = json.loads(m_path.read_text(encoding="utf-8"))
+    if key is not None:
+        rel = m[section][key]["path"]
+        m[section][key]["sha256"] = _sha256(sdk_dir / rel)
+    else:
+        rel = m[section]["path"]
+        m[section]["sha256"] = _sha256(sdk_dir / rel)
+    m_path.write_text(json.dumps(m, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    _update_inventory_entry(sdk_dir, rel)
+    _update_inventory_entry(sdk_dir, "target-sdk.json")
 
 
 def _windows_llvm_tool(name: str) -> str | None:
@@ -207,6 +223,36 @@ class PackagingAndMachineTests(unittest.TestCase):
             )
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("mismatch", proc.stderr)
+
+    def test_producer_cli_aliases_recipe_and_security_helpers(self) -> None:
+        # L9 CI CLI aliases: --sysroot and --out
+        parsed = producer.parse_args(["--sysroot", "/opt/sysroot", "--out", "/tmp/sdk-out"])
+        self.assertEqual(parsed.sysroot_source, "/opt/sysroot")
+        self.assertEqual(parsed.out_dir, "/tmp/sdk-out")
+
+        with tempfile.TemporaryDirectory(prefix="agni-recipe-") as td:
+            root = Path(td)
+            (root / "cmake").mkdir()
+            (root / "cmake/RuntimeRecipe.cmake").write_text(
+                "set(int128_sources\n  udivmodti4 divti3)\n"
+                "set(math_functions\n  sinf:1 fma:9)\n",
+                encoding="utf-8",
+            )
+            ints, maths = producer._parse_runtime_recipe(root)
+            self.assertEqual(ints, ["udivmodti4", "divti3"])
+            self.assertEqual(maths, [("sinf", 1), ("fma", 9)])
+
+            # Custom source_prefix leak rejected in linker script normalization.
+            script = root / "libc.so"
+            script.write_text("GROUP ( /opt/custom-cross/lib/libc.so.6 /opt/custom-cross/other/leak.so )\n", encoding="utf-8")
+            with self.assertRaisesRegex(producer.SdkBuildError, "host path"):
+                producer._normalize_linker_script(script, "/opt/custom-cross")
+
+            # Malicious traversal member inside .a rejected strictly in-memory.
+            bad_ar = root / "bad.a"
+            bad_ar.write_bytes(_make_ar([("../escape.o", _make_elf64(183))]))
+            with self.assertRaisesRegex(producer.SdkBuildError, "unsafe archive member"):
+                producer._verify_archive_members_elf(bad_ar, 183, "llvm-ar", {})
 
 
 class TargetSdkIntegrationTests(unittest.TestCase):
@@ -321,6 +367,16 @@ echo "VERIFY_JSON=$(tr -d '\\n' < "$WORK/verify.json")"
         self.assertEqual(manifest["interpreter"], "/lib/ld-linux-aarch64.so.1")
         self.assertEqual(manifest["compilerSupportRuntime"], "libgcc")
         self.assertEqual(manifest["cxxRuntimePolicy"], "none")
+        for var_name in ("O0", "O0_TRACE", "O2", "O2_TRACE"):
+            var_entry = manifest["runtimeVariants"][var_name]
+            self.assertIsInstance(var_entry, dict)
+            self.assertEqual(var_entry["pic"], True)
+            self.assertEqual(var_entry["sha256"], _sha256(self.sdk_dir / var_entry["path"]))
+        self.assertIsInstance(manifest["builtins"], dict)
+        self.assertEqual(manifest["builtins"]["pic"], True)
+        self.assertEqual(manifest["builtins"]["sha256"], _sha256(self.sdk_dir / manifest["builtins"]["path"]))
+        inv = json.loads((self.sdk_dir / "files.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(item.get("kind") == "file" for item in inv["files"]))
         self.assertIn("os_random.o", manifest["builtinsMembers"])
         self.assertGreaterEqual(len(manifest["builtinsMembers"]), 60)
         self.assertTrue(manifest["glibcFloor"].startswith("2."))
@@ -393,7 +449,7 @@ echo "VERIFY_JSON=$(tr -d '\\n' < "$WORK/verify.json")"
             # 4. Truncated file
             trunc = self._clone_sdk(root / "trunc")
             (trunc / "runtime/panic-O2.o").write_bytes(b"\x7fELF\x02")
-            with self.assertRaisesRegex(verifier.SdkVerifyError, "size mismatch|truncated"):
+            with self.assertRaisesRegex(verifier.SdkVerifyError, "sha256 mismatch|size mismatch|truncated"):
                 verifier.verify_sdk(trunc, run_probe=False)
 
             # 5. Tampered digest
@@ -409,6 +465,7 @@ echo "VERIFY_JSON=$(tr -d '\\n' < "$WORK/verify.json")"
             inv = json.loads((case_col / "files.json").read_text(encoding="utf-8"))
             inv["files"].append({
                 "path": "NOTICE.TXT",
+                "kind": "file",
                 "size": (case_col / "NOTICE.txt").stat().st_size,
                 "sha256": _sha256(case_col / "NOTICE.txt"),
                 "mode": "0644",
@@ -420,7 +477,7 @@ echo "VERIFY_JSON=$(tr -d '\\n' < "$WORK/verify.json")"
             # 7. Path traversal (..)
             traversal = self._clone_sdk(root / "traversal")
             inv = json.loads((traversal / "files.json").read_text(encoding="utf-8"))
-            inv["files"].append({"path": "../escape.txt", "size": 1, "sha256": "a" * 64, "mode": "0644"})
+            inv["files"].append({"path": "../escape.txt", "kind": "file", "size": 1, "sha256": "a" * 64, "mode": "0644"})
             (traversal / "files.json").write_text(json.dumps(inv), encoding="utf-8")
             with self.assertRaisesRegex(verifier.SdkVerifyError, "traversal"):
                 verifier.verify_sdk(traversal, run_probe=False)
@@ -428,14 +485,14 @@ echo "VERIFY_JSON=$(tr -d '\\n' < "$WORK/verify.json")"
             # 8. Mixed EM_X86_64 object replacing runtime variant
             mixed_rt = self._clone_sdk(root / "mixed-rt")
             (mixed_rt / "runtime/panic-O2.o").write_bytes(_make_elf64(62))
-            _update_inventory_entry(mixed_rt, "runtime/panic-O2.o")
+            _update_artifact_sha(mixed_rt, "runtimeVariants", "O2")
             with self.assertRaisesRegex(verifier.SdkVerifyError, "wrong ELF machine"):
                 verifier.verify_sdk(mixed_rt, run_probe=False)
 
             # 9. Mixed EM_X86_64 object inside runtime/builtins.a
             mixed_ar = self._clone_sdk(root / "mixed-ar")
             (mixed_ar / "runtime/builtins.a").write_bytes(_make_ar([("bad.o", _make_elf64(62))]))
-            _update_inventory_entry(mixed_ar, "runtime/builtins.a")
+            _update_artifact_sha(mixed_ar, "builtins")
             with self.assertRaisesRegex(verifier.SdkVerifyError, "wrong ELF machine"):
                 verifier.verify_sdk(mixed_ar, run_probe=False)
 
@@ -453,6 +510,39 @@ echo "VERIFY_JSON=$(tr -d '\\n' < "$WORK/verify.json")"
             (extra / "unexpected.bin").write_bytes(b"sneaky")
             with self.assertRaisesRegex(verifier.SdkVerifyError, "uninventoried"):
                 verifier.verify_sdk(extra, run_probe=False)
+
+            # 12. Unknown mandatoryExtensions
+            bad_ext = self._clone_sdk(root / "bad-ext")
+            m = json.loads((bad_ext / "target-sdk.json").read_text(encoding="utf-8"))
+            m["mandatoryExtensions"] = ["future_unrecognized_ext"]
+            (bad_ext / "target-sdk.json").write_text(json.dumps(m), encoding="utf-8")
+            _update_inventory_entry(bad_ext, "target-sdk.json")
+            with self.assertRaisesRegex(verifier.SdkVerifyError, "mandatory SDK extension"):
+                verifier.verify_sdk(bad_ext, run_probe=False)
+
+            # 13. runtimeVariants.<name>.sha256 mismatch
+            bad_var_sha = self._clone_sdk(root / "bad-var-sha")
+            m = json.loads((bad_var_sha / "target-sdk.json").read_text(encoding="utf-8"))
+            m["runtimeVariants"]["O2"]["sha256"] = "f" * 64
+            (bad_var_sha / "target-sdk.json").write_text(json.dumps(m), encoding="utf-8")
+            _update_inventory_entry(bad_var_sha, "target-sdk.json")
+            with self.assertRaisesRegex(verifier.SdkVerifyError, "sha256 mismatch"):
+                verifier.verify_sdk(bad_var_sha, run_probe=False)
+
+            # 14. Missing files.json "kind": "file"
+            bad_kind = self._clone_sdk(root / "bad-kind")
+            inv = json.loads((bad_kind / "files.json").read_text(encoding="utf-8"))
+            inv["files"][0].pop("kind", None)
+            (bad_kind / "files.json").write_text(json.dumps(inv), encoding="utf-8")
+            with self.assertRaisesRegex(verifier.SdkVerifyError, "missing 'kind'"):
+                verifier.verify_sdk(bad_kind, run_probe=False)
+
+            # 15. Unexpected empty archive in sysroot/lib (non-glibc-stub)
+            empty_a = self._clone_sdk(root / "empty-a")
+            (empty_a / "sysroot/lib/libbogus.a").write_bytes(b"!<arch>\n")
+            _update_inventory_entry(empty_a, "sysroot/lib/libbogus.a")
+            with self.assertRaisesRegex(verifier.SdkVerifyError, "empty archive"):
+                verifier.verify_sdk(empty_a, run_probe=False)
 
     def test_xc029_real_symlink_and_fs_case_collision_in_wsl(self) -> None:
         wsl_repo = _to_wsl_path(ROOT)

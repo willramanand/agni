@@ -46,6 +46,15 @@ PROFILE_EXPECTATIONS: dict[str, dict[str, Any]] = {
 }
 
 REQUIRED_RUNTIME_VARIANTS = ("O0", "O0_TRACE", "O2", "O2_TRACE")
+SUPPORTED_MANDATORY_EXTENSIONS: frozenset[str] = frozenset()
+GLIBC_EMPTY_STUB_ARCHIVES: frozenset[str] = frozenset({
+    "libanl.a",
+    "libdl.a",
+    "libpthread.a",
+    "libpthread_nonshared.a",
+    "librt.a",
+    "libutil.a",
+})
 
 REQUIRED_MANIFEST_KEYS = (
     "schema",
@@ -231,6 +240,28 @@ def _scan_sdk_tree(sdk_dir: Path) -> dict[str, Path]:
     return files
 
 
+def _validate_artifact_entry(entry: Any, label: str, files: dict[str, Path]) -> str:
+    if not isinstance(entry, dict):
+        raise SdkVerifyError(f"{label} must be an object {{path, sha256, pic}}")
+    for req in ("path", "sha256", "pic"):
+        if req not in entry:
+            raise SdkVerifyError(f"{label} missing required field {req!r}")
+    rel = entry["path"]
+    sha = entry["sha256"]
+    pic = entry["pic"]
+    _validate_rel_path(rel, f"{label}.path")
+    if not isinstance(pic, bool):
+        raise SdkVerifyError(f"{label}.pic must be a boolean")
+    if not isinstance(sha, str) or len(sha) != 64 or not all(c in "0123456789abcdef" for c in sha):
+        raise SdkVerifyError(f"{label}.sha256 must be a 64-char lowercase hex digest")
+    if rel not in files:
+        raise SdkVerifyError(f"missing {label} file: {rel}")
+    actual_sha = _sha256_file(files[rel])
+    if actual_sha != sha:
+        raise SdkVerifyError(f"{label} sha256 mismatch for {rel}: expected {sha}, got {actual_sha}")
+    return rel
+
+
 def _validate_manifest(manifest: dict[str, Any], sdk_dir: Path, files: dict[str, Path]) -> dict[str, Any]:
     for key in REQUIRED_MANIFEST_KEYS:
         if key not in manifest:
@@ -240,6 +271,18 @@ def _validate_manifest(manifest: dict[str, Any], sdk_dir: Path, files: dict[str,
         raise SdkVerifyError(f"unsupported target-sdk.json schema: {manifest['schema']!r}")
     if manifest["runtimeAbi"] != EXPECTED_RUNTIME_ABI or type(manifest["runtimeAbi"]) is not int:
         raise SdkVerifyError(f"unsupported runtimeAbi: {manifest['runtimeAbi']!r}")
+
+    if "mandatoryExtensions" in manifest:
+        mand_ext = manifest["mandatoryExtensions"]
+        if not isinstance(mand_ext, list):
+            raise SdkVerifyError("target-sdk.json mandatoryExtensions must be a list")
+        for ext in mand_ext:
+            if not isinstance(ext, str):
+                raise SdkVerifyError("target-sdk.json mandatoryExtensions entries must be strings")
+            if ext not in SUPPORTED_MANDATORY_EXTENSIONS:
+                raise SdkVerifyError(f"unsupported mandatory SDK extension: {ext!r}")
+    if "optionalExtensions" in manifest and not isinstance(manifest["optionalExtensions"], list):
+        raise SdkVerifyError("target-sdk.json optionalExtensions must be a list")
 
     if not isinstance(manifest["id"], str) or not manifest["id"].strip():
         raise SdkVerifyError(f"invalid target-sdk.json id: {manifest['id']!r}")
@@ -259,8 +302,9 @@ def _validate_manifest(manifest: dict[str, Any], sdk_dir: Path, files: dict[str,
         raise SdkVerifyError(f"invalid cxxRuntimePolicy: {manifest['cxxRuntimePolicy']!r}")
 
     _validate_rel_path(manifest["sysroot"], "sysroot")
+    if not (sdk_dir / manifest["sysroot"]).is_dir():
+        raise SdkVerifyError(f"missing sysroot directory: {manifest['sysroot']}")
     _validate_rel_path(manifest["inventory"], "inventory")
-    _validate_rel_path(manifest["builtins"], "builtins")
 
     for field in ("includeRoots", "libraryRoots", "licenses"):
         roots = manifest[field]
@@ -280,13 +324,10 @@ def _validate_manifest(manifest: dict[str, Any], sdk_dir: Path, files: dict[str,
     for req in REQUIRED_RUNTIME_VARIANTS:
         if req not in variants:
             raise SdkVerifyError(f"missing required runtime variant: {req}")
-    for var_name, rel in variants.items():
-        _validate_rel_path(rel, f"runtimeVariants.{var_name}")
-        if rel not in files:
-            raise SdkVerifyError(f"missing runtime variant file: {rel}")
+    for var_name, var_entry in variants.items():
+        _validate_artifact_entry(var_entry, f"runtimeVariants.{var_name}", files)
 
-    if manifest["builtins"] not in files:
-        raise SdkVerifyError(f"missing builtins archive: {manifest['builtins']}")
+    _validate_artifact_entry(manifest["builtins"], "builtins", files)
     for lic in manifest["licenses"]:
         if lic not in files:
             raise SdkVerifyError(f"missing license file: {lic}")
@@ -312,9 +353,11 @@ def _verify_inventory(manifest: dict[str, Any], sdk_dir: Path, files: dict[str, 
     for item in entries:
         if not isinstance(item, dict):
             raise SdkVerifyError("inventory entry must be an object")
-        for key in ("path", "size", "sha256"):
+        for key in ("path", "kind", "size", "sha256"):
             if key not in item:
                 raise SdkVerifyError(f"inventory entry missing {key!r}")
+        if item["kind"] != "file":
+            raise SdkVerifyError(f"unsupported inventory entry kind for {item['path']!r}: {item['kind']!r}")
         rel = item["path"]
         _validate_rel_path(rel, "inventory path")
         if rel.lower() in seen_lower:
@@ -350,11 +393,12 @@ def _verify_elf_and_scripts(
 ) -> None:
     machine_id = expected["elfMachineId"]
 
-    for var_name, rel in manifest["runtimeVariants"].items():
+    for var_name, var_entry in manifest["runtimeVariants"].items():
+        rel = var_entry["path"]
         data = files[rel].read_bytes()
         _check_elf64_machine(data, machine_id, f"runtimeVariants.{var_name} ({rel})")
 
-    builtins_rel = manifest["builtins"]
+    builtins_rel = manifest["builtins"]["path"]
     _check_ar_members_elf(files[builtins_rel], machine_id, builtins_rel)
 
     for rel, path in sorted(files.items()):
@@ -366,7 +410,9 @@ def _verify_elf_and_scripts(
             raw = path.read_bytes()
             if raw[:8] == b"!<arch>\n":
                 if len(raw) <= 8:
-                    continue  # glibc empty stub archives (libanl.a, libdl.a, libpthread.a, librt.a)
+                    if Path(rel).name in GLIBC_EMPTY_STUB_ARCHIVES:
+                        continue  # known glibc empty stub archive
+                    raise SdkVerifyError(f"unexpected empty archive in {rel}")
                 _check_ar_members_elf(path, machine_id, rel)
             elif raw[:4] == b"\x7fELF":
                 _check_elf64_machine(raw, machine_id, rel)  # e.g. glibc libmcheck.a
@@ -483,8 +529,8 @@ def _probe_link_and_inspect(
     scrt1 = sysroot / "lib/Scrt1.o"
     crti = sysroot / "lib/crti.o"
     crtn = sysroot / "lib/crtn.o"
-    runtime_o2 = sdk_dir / manifest["runtimeVariants"]["O2"]
-    builtins_a = sdk_dir / manifest["builtins"]
+    runtime_o2 = sdk_dir / manifest["runtimeVariants"]["O2"]["path"]
+    builtins_a = sdk_dir / manifest["builtins"]["path"]
 
     for req in (scrt1, crti, crtn, crt_begin_s, crt_end_s, runtime_o2, builtins_a):
         if not req.is_file():
@@ -585,18 +631,22 @@ def _probe_link_and_inspect(
             env=env,
         )
 
+        machine_re = re.compile(rf"^\s*Machine:\s+{re.escape(expected['readelfMachine'])}\b", re.MULTILINE)
         exe_info = _readelf_output(readelf, exe_out, ["-h", "-l", "-d"], env)
-        if f"Machine:                           {expected['readelfMachine']}" not in exe_info:
-            if expected["readelfMachine"] not in exe_info:
-                raise SdkVerifyError(f"PIE probe missing {expected['readelfMachine']} machine:\n{exe_info}")
+        if not machine_re.search(exe_info):
+            raise SdkVerifyError(f"PIE probe missing {expected['readelfMachine']} machine:\n{exe_info}")
         if f"[Requesting program interpreter: {interpreter}]" not in exe_info:
             raise SdkVerifyError(f"PIE probe missing expected interpreter {interpreter}:\n{exe_info}")
         for forbidden in FORBIDDEN_LINKER_SCRIPT_PREFIXES:
             if forbidden in exe_info:
                 raise SdkVerifyError(f"host path {forbidden!r} leaked into PIE probe:\n{exe_info}")
+        for line in exe_info.splitlines():
+            if any(tag in line for tag in ("NEEDED", "SONAME", "RPATH", "RUNPATH", "program interpreter")):
+                if WINDOWS_DRIVE_RE.search(line):
+                    raise SdkVerifyError(f"Windows drive path leaked into PIE probe line: {line!r}")
 
         dso_info = _readelf_output(readelf, dso_out, ["-h", "-l", "-d"], env)
-        if expected["readelfMachine"] not in dso_info:
+        if not machine_re.search(dso_info):
             raise SdkVerifyError(f"DSO probe missing {expected['readelfMachine']} machine:\n{dso_info}")
         if "INTERP" in dso_info or "program interpreter" in dso_info:
             raise SdkVerifyError(f"DSO probe must not contain PT_INTERP:\n{dso_info}")
@@ -605,6 +655,10 @@ def _probe_link_and_inspect(
         for forbidden in FORBIDDEN_LINKER_SCRIPT_PREFIXES:
             if forbidden in dso_info:
                 raise SdkVerifyError(f"host path {forbidden!r} leaked into DSO probe:\n{dso_info}")
+        for line in dso_info.splitlines():
+            if any(tag in line for tag in ("NEEDED", "SONAME", "RPATH", "RUNPATH", "program interpreter")):
+                if WINDOWS_DRIVE_RE.search(line):
+                    raise SdkVerifyError(f"Windows drive path leaked into DSO probe line: {line!r}")
 
         # Verify raw ELF header machine directly too.
         exe_type, _ = _check_elf64_machine(exe_out.read_bytes(), expected["elfMachineId"], "probe PIE")
