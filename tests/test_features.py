@@ -174,7 +174,7 @@ def validate_report(doc, inventory, target):
         "component": "agni", "compiler": "agni", "host": HOST,
         "formatter": {"command": "agni fmt", "engine": "shared_frontend",
                       "syntax": "implemented_parser_subset", "semantic_checking": False},
-        "cross_target_checking": True, "cross_compilation": "native_builds_unsupported",
+        "cross_target_checking": True, "cross_compilation": "sdk_required",
         "debug_info": ["none", "lines", "full"], "diagnostics_versions": ["1.1", "1.2"],
         "unsafe_checks": {"settings": ["on", "off"], "default": {"O0": "on", "O2": "off"},
                           "checks": ["alignment", "zero_address", "address_overflow", "overlap", "slice_length"]},
@@ -187,6 +187,10 @@ def validate_report(doc, inventory, target):
     keys = expected.keys() | constants.keys() | versions | dynamic
     require(doc.keys() == keys, f"{target}: unexpected or missing fields {doc.keys() ^ keys}")
     for key, value in {**expected, **constants}.items():
+        if key == "cross_compilation":
+            require(doc[key] in ("sdk_required", "available"), f"{target}: invalid cross_compilation {doc[key]}")
+            require(doc[key] != "native_builds_unsupported", f"{target}: legacy cross_compilation value emitted")
+            continue
         require(json.dumps(doc[key], sort_keys=True) == json.dumps(value, sort_keys=True),
                 f"{target}: stale capability field {key}")
     require(all(isinstance(doc[k], str) and doc[k] for k in versions), "missing version")
@@ -205,9 +209,22 @@ def validate_report(doc, inventory, target):
     require(model.keys() == {"name", "os", "arch", "abi", "environment", "llvm_triple", "pointer_bits", "families"}
             and model["name"] == target, model)
     profile = profiles[names.index(target)]
-    require(profile == {**model, "triple": model["llvm_triple"], "standard_library": "source_modules",
-                        "code_generation": "host_only" if target == HOST else "codegen_only",
-                        "native_execution": "available_requires_host_C_toolchain" if target == HOST else "unavailable"},
+    caps = profile.get("capabilities")
+    require(isinstance(caps, dict) and
+            caps.keys() == {"check", "objects", "link", "execution", "sdk_required", "sdk_present", "provider",
+                            "reasons"},
+            profile)
+    require(caps["check"] is True and caps["objects"] is True and
+            caps["link"].keys() == {"executable", "static", "shared"} and
+            caps["execution"].keys() == {"direct", "runner"} and
+            isinstance(caps["reasons"], list),
+            caps)
+    expected_codegen = "host_only" if target == HOST else ("external_sdk" if caps["link"]["executable"] else "codegen_only")
+    expected_exec = ("available_requires_host_C_toolchain" if target == HOST else
+                     ("runner_qemu_user" if caps["execution"]["runner"] == "qemu-user" else "unavailable"))
+    require({k: v for k, v in profile.items() if k != "capabilities"} ==
+            {**model, "triple": model["llvm_triple"], "standard_library": "source_modules",
+             "code_generation": expected_codegen, "native_execution": expected_exec},
             profile)
     annotations = doc["builtin_annotations"]
     require(annotations and all({"name", "argument", "attaches", "effective"} <= a.keys()

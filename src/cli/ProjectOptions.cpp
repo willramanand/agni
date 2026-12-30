@@ -390,6 +390,46 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             }
             opts.m_Build.m_Target = *k_Val;
         }
+        else if (k_Arg == "--target-sdk" || k_Arg.starts_with("--target-sdk="))
+        {
+            if (k_Arg == "--target-sdk")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Build.m_TargetSdk = *k_Val;
+            }
+            else
+            {
+                opts.m_Build.m_TargetSdk = k_Arg.substr(13);
+            }
+            if (opts.m_Build.m_TargetSdk.empty())
+            {
+                return k_Fail("--target-sdk takes a directory path");
+            }
+        }
+        else if (k_Arg == "--runner" || k_Arg.starts_with("--runner="))
+        {
+            if (k_Arg == "--runner")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Build.m_Runner = *k_Val;
+            }
+            else
+            {
+                opts.m_Build.m_Runner = k_Arg.substr(9);
+            }
+            if (opts.m_Build.m_Runner != "qemu-user")
+            {
+                return k_Fail("--runner must be qemu-user");
+            }
+        }
         else if (k_Arg == "--error-limit")
         {
             const auto k_Val = k_Value();
@@ -561,6 +601,10 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
         else if (k_Arg == "--no-cache")
         {
             opts.m_Test.m_NoCache = true;
+        }
+        else if (k_Arg == "--no-run")
+        {
+            opts.m_Test.m_NoRun = true;
         }
         else if (k_Arg == "--shard" || k_Arg.starts_with("--shard="))
         {
@@ -1324,9 +1368,12 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
         (!m_Fix.m_DiagnosticsJsonPath.empty() && !m_Fix.m_HasMigrate) ||
         (report.m_Command == "clean" &&
          (report.m_Locked || report.m_Offline ||
-          (!m_Build.m_Target.empty() && m_Build.m_Target != HostTarget().m_Name) || !m_Build.m_ErrorLimit.empty() ||
-          !m_Build.m_BorrowScale.empty() || !m_Build.m_Jobs.empty() || m_Build.m_NoIncremental ||
-          m_Build.m_VerifyIncremental || !m_Build.m_CacheDir.empty())) ||
+          (!m_Build.m_Target.empty() && m_Build.m_Target != HostTarget().m_Name) || !m_Build.m_TargetSdk.empty() ||
+          !m_Build.m_Runner.empty() || !m_Build.m_ErrorLimit.empty() || !m_Build.m_BorrowScale.empty() ||
+          !m_Build.m_Jobs.empty() || m_Build.m_NoIncremental || m_Build.m_VerifyIncremental ||
+          !m_Build.m_CacheDir.empty())) ||
+        (!m_Build.m_Runner.empty() && report.m_Command != "run" && report.m_Command != "test" && !k_BenchCmd &&
+         !k_Fuzz) ||
         (report.m_Command == "fix" &&
          (m_Build.m_NoIncremental || m_Build.m_VerifyIncremental || !m_Build.m_Jobs.empty())) ||
         // RF2.d.6 (F-043): `agni check --release` / `--profile release` checks as
@@ -1353,7 +1400,7 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
           m_Test.m_SeparateBins || m_Test.m_List || m_Test.m_Affected || m_Test.m_ExplainAffected ||
           !m_Test.m_ImpactReport.empty() || m_Test.m_Seed.has_value() || m_Test.m_Cases.has_value() ||
           !m_Test.m_Replay.empty() || m_Test.m_NoShrink || m_Test.m_Failed || m_Test.m_Watch || m_Test.m_ProfileTests ||
-          m_Test.m_NoCache) &&
+          m_Test.m_NoCache || m_Test.m_NoRun) &&
          report.m_Command != "test") ||
         (m_Build.m_ExplainCache && !k_ExecutableCommand && !k_CheckOrLint && report.m_Command != "test" &&
          !k_BenchCmd && !k_Fuzz))
@@ -1374,6 +1421,11 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
     if (m_Test.m_List && m_Test.m_Watch)
     {
         return std::unexpected(Project::Error("PKG0001", "--list and --watch cannot be used together"));
+    }
+    if (m_Test.m_NoRun && (m_Test.m_Watch || m_Test.m_List || !m_Build.m_Runner.empty()))
+    {
+        return std::unexpected(
+            Project::Error("PKG0001", "--no-run cannot be combined with --watch, --list, or --runner"));
     }
     if (m_Test.m_Watch && !m_Test.m_Shard.empty())
     {

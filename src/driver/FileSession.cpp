@@ -25,6 +25,8 @@
 #include "cache/Manifest.hpp"
 #include "cache/Products.hpp"
 #include "cache/StdlibCache.hpp"
+#include "cli/Runner.hpp"
+#include "cli/TargetDoctor.hpp"
 #include "Daemon.hpp"
 #include "daemon/DaemonCache.hpp"
 #include "diagnostics/Diagnostic.hpp"
@@ -928,6 +930,27 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                     m_FileRequest.m_Version);
     if (m_FileRequest.m_Command == "run")
     {
+        if (!m_FileRequest.m_Runner.empty())
+        {
+            const auto k_Doctor = Cli::InspectTarget(*filePlan.m_Selected, m_FileRequest.m_TargetSdk, false);
+            const Fs::path k_Sysroot =
+                k_Doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
+            const auto k_Exec = Cli::ResolveExecutionPlan(*filePlan.m_Selected, m_FileRequest.m_Runner, k_Sysroot);
+            if (!k_Exec.Runnable())
+            {
+                return k_Fail("E0901", k_Exec.m_Remedy);
+            }
+            const auto k_Run = Cli::ExecuteWithPlan(k_Exec, m_FileRequest.m_Output, {}, 0, SIZE_MAX);
+            std::cout.write(k_Run.m_Out.data(), static_cast<std::streamsize>(k_Run.m_Out.size()));
+            std::cerr.write(k_Run.m_Err.data(), static_cast<std::streamsize>(k_Run.m_Err.size()));
+            std::cout.flush();
+            std::cerr.flush();
+            if (k_Run.m_Kind == Cli::RunOutcomeKind::MissingRunner || k_Run.m_Kind == Cli::RunOutcomeKind::Timeout)
+            {
+                return k_Fail("E9000", k_Run.m_Detail);
+            }
+            return k_Run.m_ExitCode;
+        }
         const auto k_RunRes = TryRunProcess({m_FileRequest.m_Output.string()});
         if (!k_RunRes)
         {

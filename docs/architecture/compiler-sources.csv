@@ -1433,3 +1433,7 @@ src/target/TargetSdkManifest.hpp,src/target/TargetSdkManifest.hpp,target,src/tar
 src/target/TargetSdkManifest.cpp,src/target/TargetSdkManifest.cpp,target,src/target/TargetSdkManifest.cpp,7,all,agni_frontend,pure target SDK manifest and inventory parser
 src/driver/link/ToolchainResolver.hpp,src/driver/link/ToolchainResolver.hpp,driver/link,src/driver/link/ToolchainResolver.hpp,7,all,,filesystem target SDK verifier and toolchain resolver
 src/driver/link/ToolchainResolver.cpp,src/driver/link/ToolchainResolver.cpp,driver/link,src/driver/link/ToolchainResolver.cpp,7,all,agni_compiler,filesystem target SDK verifier and toolchain resolver
+src/cli/TargetDoctor.hpp,src/cli/TargetDoctor.hpp,cli,src/cli/TargetDoctor.hpp,7,all,,target doctor SDK manifest verifier and capabilities probe
+src/cli/TargetDoctor.cpp,src/cli/TargetDoctor.cpp,cli,src/cli/TargetDoctor.cpp,7,all,agni_compiler,target doctor SDK manifest verifier and capabilities probe
+src/cli/Runner.hpp,src/cli/Runner.hpp,cli,src/cli/Runner.hpp,7,all,,explicit qemu-user runner adapter and test transport manifest v1
+src/cli/Runner.cpp,src/cli/Runner.cpp,cli,src/cli/Runner.cpp,7,all,agni_compiler,explicit qemu-user runner adapter and test transport manifest v1

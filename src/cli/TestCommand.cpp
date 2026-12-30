@@ -31,13 +31,16 @@
 #include "cli/ProjectOptions.hpp"
 #include "cli/ProjectReport.hpp"
 #include "cli/Relay.hpp"
+#include "cli/Runner.hpp"
 #include "cli/SymbolizeSupport.hpp"
+#include "cli/TargetDoctor.hpp"
 #include "cli/TestBundle.hpp"
 #include "cli/TestImpact.hpp"
 #include "cli/TestInputs.hpp"
 #include "cli/UnitTestRunner.hpp"
 #include "Daemon.hpp"
 #include "DiagnosticRender.hpp"
+#include "driver/IdentityRecord.hpp"
 #include "package/Features.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
@@ -98,13 +101,16 @@ void PrintProgramOutcome(const ProjectReport& report, const IntegrationOutcome& 
     std::cerr.flush();
 }
 
-auto RunBundledProgram(const Fs::path& executable, size_t slot) -> std::expected<CompileResult, Cp::Error>
+auto RunBundledProgram(const Fs::path& executable, size_t slot, const ExecutionPlan* executionPlan = nullptr)
+    -> std::expected<CompileResult, Cp::Error>
 {
     CompileResult result;
     const auto k_PhaseStart = std::chrono::steady_clock::now();
-    auto proc = Agni::TryCaptureProcess({executable.string(), "--agni-run-prog=" + std::to_string(slot)},
-                                        Agni::Cli::k_ProgramOutputLimit, false, 0, nullptr, nullptr, nullptr, nullptr,
-                                        false, true);
+    const auto k_Argv = executionPlan != nullptr
+                            ? BuildRunnerArgv(*executionPlan, executable, {"--agni-run-prog=" + std::to_string(slot)})
+                            : std::vector<std::string>{executable.string(), "--agni-run-prog=" + std::to_string(slot)};
+    auto proc = Agni::TryCaptureProcess(k_Argv, Agni::Cli::k_ProgramOutputLimit, false, 0, nullptr, nullptr, nullptr,
+                                        nullptr, false, true);
     if (!proc)
     {
         return std::unexpected(Cp::Error("PKG0002", proc.error()));
@@ -754,12 +760,31 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
         Agni::SetFrontendJobs(k_TestWorkers);
     }
 
+    std::optional<ExecutionPlan> executionPlan;
+    if (!options.m_Test.m_NoRun && !options.m_Build.m_Runner.empty())
+    {
+        const auto k_Doctor = InspectTarget(projectBuild.m_Selected, options.m_Build.m_TargetSdk, false);
+        const Fs::path k_Sysroot =
+            k_Doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
+        auto plan = ResolveExecutionPlan(projectBuild.m_Selected, options.m_Build.m_Runner, k_Sysroot);
+        if (!plan.Runnable())
+        {
+            return std::unexpected(Cp::Error("PKG0901", "cannot run tests with --runner " + options.m_Build.m_Runner +
+                                                            " (reason: " + plan.m_Reason + "): " + plan.m_Remedy));
+        }
+        executionPlan.emplace(std::move(plan));
+    }
+
     std::vector<std::string> allDiscoveredUnits;
     std::vector<UnitTestResult> listedUnits;
+    Fs::path builtUnitBinary;
     UnitTestSelectionContext unitSel;
     unitSel.m_AllowedUnitIds = allowedUnitIds ? &*allowedUnitIds : nullptr;
     unitSel.m_AllDiscoveredIds = &allDiscoveredUnits;
     unitSel.m_ListedUnits = options.m_Test.m_List ? &listedUnits : nullptr;
+    unitSel.m_ExecutionPlan = executionPlan ? &*executionPlan : nullptr;
+    unitSel.m_NoRun = options.m_Test.m_NoRun;
+    unitSel.m_BuiltBinary = options.m_Test.m_NoRun ? &builtUnitBinary : nullptr;
 
     // A build failure stops the command. Failed unit tests allow the other
     // programs to run unless --fail-fast was requested.
@@ -947,6 +972,118 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                      "package "
                      "by name\n";
     }
+    if (options.m_Test.m_NoRun)
+    {
+        std::error_code ec;
+        const std::string_view k_TargetExeSuffix =
+            std::string_view(projectBuild.m_Selected.m_Os) == "windows" ? ".exe" : "";
+        const std::string k_ProfileName = options.m_Build.m_Profile.empty()
+                                              ? (options.m_Build.m_Release ? "release" : "dev")
+                                              : options.m_Build.m_Profile;
+        const auto k_TestsDir =
+            Fs::absolute(projectBuild.m_EffectiveBuildRoot / (options.m_Build.m_Release ? "release" : "dev") / "tests",
+                         ec)
+                .lexically_normal();
+        if (ec)
+        {
+            return std::unexpected(Cp::Error("PKG0002", "cannot resolve tests output directory"));
+        }
+        if (!files.empty())
+        {
+            Fs::create_directories(k_TestsDir, ec);
+            if (ec)
+            {
+                return std::unexpected(Cp::Error("PKG0002", "cannot create tests output directory: " + ec.message()));
+            }
+        }
+        const auto k_Doctor = InspectTarget(projectBuild.m_Selected, options.m_Build.m_TargetSdk, false);
+        TestTransportManifest manifest;
+        manifest.m_Schema = 1;
+        manifest.m_Target = projectBuild.m_Selected.m_Name;
+        manifest.m_Triple = projectBuild.m_Selected.m_LlvmTriple;
+        manifest.m_Profile = k_ProfileName;
+        manifest.m_BuildId = Agni::k_CompilerBuildId;
+        manifest.m_RuntimeId =
+            k_Doctor.m_Sdk.m_RuntimeAbi.empty() ? std::string("embedded") : k_Doctor.m_Sdk.m_RuntimeAbi;
+        const auto k_AddBinary = [&](const std::string& id, const std::string& kind, const Fs::path& binPath,
+                                     const std::vector<std::string>& extraArgs) -> std::expected<void, Cp::Error>
+        {
+            const auto k_RelRes = MakeRelativeBundlePath(projectBuild.m_EffectiveBuildRoot, binPath);
+            if (!k_RelRes)
+            {
+                return std::unexpected(Cp::Error("PKG0002", k_RelRes.error()));
+            }
+            const auto k_Bytes = Agni::TryReadWholeFile(binPath);
+            if (!k_Bytes)
+            {
+                return std::unexpected(Cp::Error("PKG0002", "cannot read built test binary: " + k_Bytes.error()));
+            }
+            TestBundleArtifact artifact;
+            artifact.m_Id = id;
+            artifact.m_Kind = kind;
+            artifact.m_Executable = *k_RelRes;
+            artifact.m_Sha256 = Agni::Sha256Hex(*k_Bytes);
+            artifact.m_Mode = "0755";
+            artifact.m_Cwd = ".";
+            artifact.m_Argv.push_back(*k_RelRes);
+            artifact.m_Argv.insert(artifact.m_Argv.end(), extraArgs.begin(), extraArgs.end());
+            artifact.m_TimeoutMs = 120000U;
+            manifest.m_Tests.push_back(std::move(artifact));
+            return {};
+        };
+        if (!builtUnitBinary.empty() && Fs::is_regular_file(builtUnitBinary, ec) && !ec)
+        {
+            if (const auto k_Ok = k_AddBinary("unit::" + k_PackageName, "unit", builtUnitBinary, {"--agni-test-run"});
+                !k_Ok)
+            {
+                return std::unexpected(k_Ok.error());
+            }
+        }
+        Cp::FeatureSets testFeatureSets = featureSets;
+        k_Tests.AddFeatures(testFeatureSets);
+        for (const auto& file : files)
+        {
+            const auto k_Graph = k_Tests.GraphFor(file);
+            const auto k_Dest = k_TestsDir / (file.stem().string() + std::string(k_TargetExeSuffix));
+            auto compiled = projectBuild.Compile(
+                {.m_Graph = k_Graph, .m_ActiveFeatures = testFeatureSets, .m_Destination = k_Dest, .m_SkipRun = true});
+            if (!compiled)
+            {
+                return std::unexpected(compiled.error());
+            }
+            if (compiled->m_ExitCode != 0)
+            {
+                report.Emit(compiled->m_ExitCode, "PKG0010", "test build failed: " + file.filename().string());
+                return compiled->m_ExitCode;
+            }
+            std::error_code relEc;
+            const auto k_Rel = Fs::relative(file, root, relEc);
+            const std::string k_RelSrc = (relEc || k_Rel.empty() ? file : k_Rel).generic_string();
+            if (const auto k_Ok = k_AddBinary("program::" + k_RelSrc, "program", k_Dest, {}); !k_Ok)
+            {
+                return std::unexpected(k_Ok.error());
+            }
+        }
+        const auto k_ManifestJson = EmitTestManifestJson(manifest);
+        if (!k_ManifestJson)
+        {
+            return std::unexpected(Cp::Error("PKG0002", k_ManifestJson.error()));
+        }
+        Agni::Progress::Stop();
+        if (report.m_Json)
+        {
+            std::cout << *k_ManifestJson;
+            std::cout.flush();
+        }
+        else
+        {
+            std::cout << "Built " << manifest.m_Tests.size() << " test binary(ies) for " << manifest.m_Target
+                      << " (--no-run)\n";
+            std::cout.flush();
+        }
+        return 0;
+    }
+
     if (!files.empty())
     {
         report.m_Compiler.reset();
@@ -1039,7 +1176,8 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                           int code = 0;
                           if (bundle.m_Slots[idx].has_value())
                           {
-                              auto runRes = RunBundledProgram(bundle.m_Executable, *bundle.m_Slots[idx]);
+                              auto runRes = RunBundledProgram(bundle.m_Executable, *bundle.m_Slots[idx],
+                                                              executionPlan ? &*executionPlan : nullptr);
                               if (!runRes)
                               {
                                   outcome.m_Error = runRes.error();

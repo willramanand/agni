@@ -9,6 +9,8 @@
 
 #include "backend/llvm/Targets.hpp"
 #include "base/Hash.hpp"
+#include "cli/Runner.hpp"
+#include "cli/TargetDoctor.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/FileRequest.hpp"
@@ -108,6 +110,11 @@ auto FilePlan::ConfigureTarget(FileRequest& request, Source& source) -> BuildCon
     m_LtoKey = m_ThinLto ? std::string("full") : std::string();
     m_DevSharedDepsActive = ResolveDevSharedDeps(request.m_DevSharedDepsFlag, request.m_OptLevel, request.m_LibraryKind,
                                                  request.m_Sanitize, request.m_NoIncremental, false, *m_Selected);
+    if (request.m_Cpu == "native" && !Cli::AllowsHostCpu(*m_Selected))
+    {
+        return k_Fail("E0005", "--cpu=native is unavailable for foreign target '" + request.m_Target +
+                                   "' (reason: " + std::string(Cli::k_ReasonCpuNativeCross) + ")");
+    }
     if (const auto k_Error = TargetConfigError(*m_Selected, request.m_Cpu, request.m_TargetFeatureChanges);
         !k_Error.empty())
     {
@@ -136,13 +143,67 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
         RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0}, source.Locate({0, 0})});
         return false;
     };
+    // Explicit --target-sdk must never silently fall back to host native (even on check/--emit-obj).
+    if (!request.m_TargetSdk.empty())
+    {
+        const auto k_Doctor = Cli::InspectTarget(*m_Selected, request.m_TargetSdk, false);
+        if (k_Doctor.m_Provider != Cli::TargetProvider::ExternalSdk || !k_Doctor.m_Link.m_Executable)
+        {
+            const std::string k_Reason = k_Doctor.FirstReason("link.executable");
+            const auto* detail = k_Doctor.PrimaryReasonFor("link.executable");
+            return k_Fail("E0901", "target SDK for '" + request.m_Target + "' is invalid (reason: " +
+                                       (k_Reason.empty() ? std::string(Cli::k_ReasonSdkMissing) : k_Reason) + ")" +
+                                       (detail && !detail->m_Detail.empty() ? ": " + detail->m_Detail : ""));
+        }
+        if (request.m_Command != "check" && !request.m_EmitObj)
+        {
+            if (request.m_Command == "run")
+            {
+                const std::filesystem::path k_Sysroot = k_Doctor.m_Sdk.m_Sysroot.empty()
+                                                            ? std::filesystem::path()
+                                                            : k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
+                const auto k_Exec = Cli::ResolveExecutionPlan(*m_Selected, request.m_Runner, k_Sysroot);
+                if (!k_Exec.Runnable())
+                {
+                    return k_Fail("E0901", "cannot run target '" + request.m_Target + "' (reason: " + k_Exec.m_Reason +
+                                               "): " + k_Exec.m_Remedy);
+                }
+            }
+            return k_Fail("E0901", "target SDK validated for '" + request.m_Target +
+                                       "', but cross-link execution is pending Wave 2 CrossLinkPlan integration "
+                                       "(reason: " +
+                                       std::string(Cli::k_ReasonUnsupportedMode) +
+                                       "); use --emit-obj for object generation");
+        }
+    }
     // H7.0b: every profile has a code generator (`codegen_only`); only the host
-    // links.
+    // links without a target SDK.
     if (request.m_Command != "check" && !request.m_EmitObj && !NativeTargetAvailable(*m_Selected))
     {
-        return k_Fail("E0901", "native build backend for target '" + request.m_Target +
-                                   "' is unavailable; use check for cross-target analysis or build "
-                                   "--emit-obj for its objects");
+        const auto k_Doctor = Cli::InspectTarget(*m_Selected, request.m_TargetSdk, false);
+        const std::string k_Reason = k_Doctor.FirstReason("link.executable");
+        const auto* detail = k_Doctor.PrimaryReasonFor("link.executable");
+        if (k_Doctor.m_Provider == Cli::TargetProvider::ExternalSdk && k_Doctor.m_Link.m_Executable)
+        {
+            return k_Fail("E0901", "target SDK validated for '" + request.m_Target +
+                                       "', but cross-link execution is pending Wave 2 CrossLinkPlan integration "
+                                       "(reason: " +
+                                       std::string(Cli::k_ReasonUnsupportedMode) +
+                                       "); use --emit-obj for object generation");
+        }
+        return k_Fail("E0901", "native build backend for target '" + request.m_Target + "' is unavailable (reason: " +
+                                   (k_Reason.empty() ? std::string(Cli::k_ReasonSdkMissing) : k_Reason) + ")" +
+                                   (detail && !detail->m_Detail.empty() ? ": " + detail->m_Detail : "") +
+                                   "; use check for cross-target analysis or build --emit-obj for its objects");
+    }
+    if (request.m_Command == "run" && !request.m_Runner.empty())
+    {
+        const auto k_Exec = Cli::ResolveExecutionPlan(*m_Selected, request.m_Runner, {});
+        if (!k_Exec.Runnable())
+        {
+            return k_Fail("E0901", "cannot run with --runner " + request.m_Runner + " (reason: " + k_Exec.m_Reason +
+                                       "): " + k_Exec.m_Remedy);
+        }
     }
     // H1.5 slice 5d (D516): a fuzzer build needs its target; only a fuzzer build
     // takes one.

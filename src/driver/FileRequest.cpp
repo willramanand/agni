@@ -311,9 +311,36 @@ auto FileRequest::ParseLinkOption(const std::string& arg, Source& source) -> boo
     return true;
 }
 
-auto FileRequest::ParseTargetOption(const std::string& arg, Source& source) -> bool
+auto FileRequest::ParseTargetOption(const Argument& option, Source& source) -> bool
 {
-    if (arg.starts_with("--cpu="))
+    const auto& arg = option.m_Spelling;
+    if (arg == "--target-sdk" || arg.starts_with("--target-sdk="))
+    {
+        const auto k_Value = arg == "--target-sdk" ? option.Value(source) : std::optional<std::string>(arg.substr(13));
+        if (!k_Value)
+        {
+            return false;
+        }
+        if (k_Value->empty())
+        {
+            return RecordRequestFailure(source, "E0005", "--target-sdk requires a directory path");
+        }
+        m_TargetSdk = *k_Value;
+    }
+    else if (arg == "--runner" || arg.starts_with("--runner="))
+    {
+        const auto k_Value = arg == "--runner" ? option.Value(source) : std::optional<std::string>(arg.substr(9));
+        if (!k_Value)
+        {
+            return false;
+        }
+        if (*k_Value != "qemu-user")
+        {
+            return RecordRequestFailure(source, "E0005", "--runner must be qemu-user");
+        }
+        m_Runner = *k_Value;
+    }
+    else if (arg.starts_with("--cpu="))
     {
         m_Cpu = arg.substr(6);
     }
@@ -894,14 +921,14 @@ auto FileRequest::ParseOptions(int argc, char* const* argv, Source& source) -> b
             continue;
         }
         if (m_Command == "capabilities" && arg.starts_with('-') && arg != "--format" && arg != "--target" &&
-            arg != "--daemon" && arg != "--no-daemon" && !arg.starts_with("--color=") &&
-            !arg.starts_with("--diagnostic-style="))
+            arg != "--target-sdk" && !arg.starts_with("--target-sdk=") && arg != "--daemon" && arg != "--no-daemon" &&
+            !arg.starts_with("--color=") && !arg.starts_with("--diagnostic-style="))
         {
             return RecordRequestFailure(source, "E0005", "unknown capabilities option '" + arg + "'");
         }
         const bool k_Matched = ParseReportOption(k_Option, source, versionSeen) ||
                                ParseInstrumentationOption(arg, source) || ParseLinkOption(arg, source) ||
-                               ParseTargetOption(arg, source) || ParseBackendOption(arg, source) ||
+                               ParseTargetOption(k_Option, source) || ParseBackendOption(arg, source) ||
                                ParseOutputOption(k_Option, source) || ParsePathOption(k_Option, source) ||
                                ParseLimitOption(k_Option, source) || ParseConsoleOption(arg, source);
         if (!source.m_Diagnostics.empty())
@@ -1201,6 +1228,10 @@ auto FileRequest::ValidateOutputs(Source& source) const -> bool
         return RecordRequestFailure(source, "E0005",
                                     "run has process output; use build --format json followed by "
                                     "the executable");
+    }
+    if (!m_Runner.empty() && m_Command != "run")
+    {
+        return RecordRequestFailure(source, "E0005", "--runner is a run option");
     }
     if (m_Input.empty())
     {

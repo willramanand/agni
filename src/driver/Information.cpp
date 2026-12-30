@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "cli/CliHelp.hpp"
+#include "cli/TargetDoctor.hpp"
 #include "config.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
@@ -22,8 +23,10 @@ namespace Agni
 {
 namespace
 {
-auto TargetCapabilities() -> std::string
+auto TargetCapabilities(const TargetDescription& selected, std::string_view explicitSdkPath, bool& anyCrossSdk)
+    -> std::string
 {
+    anyCrossSdk = false;
     std::string result = "[";
     std::vector<const TargetDescription*> ordered{&HostTarget()};
     for (const auto& target : TargetDescriptions())
@@ -41,18 +44,32 @@ auto TargetCapabilities() -> std::string
         {
             result += ',';
         }
+        const std::string_view k_SdkForTarget =
+            ordered[i]->m_Name == selected.m_Name ? explicitSdkPath : std::string_view();
+        const auto k_Doctor = Cli::InspectTarget(*ordered[i], k_SdkForTarget, false);
+        const bool k_CanLink = k_Doctor.m_Link.m_Executable;
+        if (!Cli::IsHostTarget(*ordered[i]) && k_Doctor.m_Provider == Cli::TargetProvider::ExternalSdk && k_CanLink)
+        {
+            anyCrossSdk = true;
+        }
+        const std::string_view k_CodeGen = k_Doctor.m_Provider == Cli::TargetProvider::HostNative ? "host_only"
+                                           : k_CanLink                                            ? "external_sdk"
+                                                                                                  : "codegen_only";
+        const std::string_view k_NativeExec = k_Doctor.m_Execution.m_Direct ? "available_requires_host_C_toolchain"
+                                              : k_Doctor.m_Execution.m_Runner == "qemu-user" ? "runner_qemu_user"
+                                                                                             : "unavailable";
         result += description + ",\"triple\":" + Agni::Support::JsonString(ordered[i]->m_LlvmTriple) +
-                  ",\"code_generation\":" +
-                  Agni::Support::JsonString(NativeTargetAvailable(*ordered[i]) ? "host_only" : "codegen_only") +
-                  ",\"native_execution\":" +
-                  Agni::Support::JsonString(NativeTargetAvailable(*ordered[i]) ? "available_requires_host_C_toolchain"
-                                                                               : "unavailable") +
-                  ",\"standard_library\":\"source_modules\"}";
+                  ",\"code_generation\":" + Agni::Support::JsonString(k_CodeGen) +
+                  ",\"native_execution\":" + Agni::Support::JsonString(k_NativeExec) +
+                  ",\"standard_library\":\"source_modules\"" +
+                  ",\"capabilities\":" + Cli::TargetCapabilityObjectJson(k_Doctor) + '}';
     }
     return result + ']';
 }
-void PrintCapabilities(const TargetDescription& selected)
+void PrintCapabilities(const TargetDescription& selected, std::string_view explicitSdkPath)
 {
+    bool anyCrossSdk = false;
+    const std::string k_TargetsJson = TargetCapabilities(selected, explicitSdkPath, anyCrossSdk);
     std::cout << '{';
     Inventory::Write(std::cout);
     std::cout << ",\"component\":\"agni\",\"compiler\":\"agni\""
@@ -65,12 +82,11 @@ void PrintCapabilities(const TargetDescription& selected)
                  "fmt\",\"engine\":\"shared_frontend\","
                  "\"syntax\":\"implemented_parser_subset\",\"semantic_checking\":"
                  "false},"
-                 "\"cross_target_checking\":true,\"cross_compilation\":\"native_"
-                 "builds_unsupported\","
-                 "\"target_model\":"
-              << TargetDescriptionJson(selected) << ",\"builtin_annotations\":" << Annotations::CapabilitiesJson()
-              << ",\"targets\":"
-              << TargetCapabilities()
+                 "\"cross_target_checking\":true,\"cross_compilation\":"
+              << Agni::Support::JsonString(anyCrossSdk ? "available" : "sdk_required")
+              << ",\"target_model\":" << TargetDescriptionJson(selected)
+              << ",\"builtin_annotations\":" << Annotations::CapabilitiesJson() << ",\"targets\":"
+              << k_TargetsJson
               // H1.5 slice 5c: the --sanitize= sets this compiler builds for the
               // selected target.
               << ",\"sanitizers\":"
@@ -125,7 +141,7 @@ auto HandleInformationRequest(const FileRequest& request, Source& source) -> boo
                                              source.Locate({0, 0})});
             return true;
         }
-        PrintCapabilities(*selected);
+        PrintCapabilities(*selected, request.m_TargetSdk);
         return true;
     }
     return false;

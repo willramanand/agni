@@ -1,0 +1,1531 @@
+#include "cli/TargetDoctor.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <iostream>
+#include <set>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "DiagnosticRender.hpp"
+#include "platform/Environment.hpp"
+#include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
+#include "protocol/Json.hpp"
+#include "support/json_escape/JsonEscape.hpp"
+#include "Target.hpp"
+
+namespace Agni::Cli
+{
+namespace
+{
+namespace Fs = std::filesystem;
+using Agni::Protocol::Json;
+
+constexpr unsigned k_ToolProbeTimeoutMs = 10000U;
+constexpr std::size_t k_MaxManifestBytes = std::size_t{8} * 1024 * 1024;
+constexpr std::size_t k_MaxProbeObjectBytes = std::size_t{64} * 1024 * 1024;
+
+#ifdef _WIN32
+constexpr bool k_IsWindowsHost = true;
+constexpr char k_PathListSep = ';';
+#else
+constexpr bool k_IsWindowsHost = false;
+constexpr char k_PathListSep = ':';
+#endif
+
+struct TempDirGuard
+{
+    Fs::path m_Path;
+    TempDirGuard() = default;
+    explicit TempDirGuard(Fs::path p) : m_Path(std::move(p))
+    {
+    }
+    TempDirGuard(const TempDirGuard&) = delete;
+    auto operator=(const TempDirGuard&) -> TempDirGuard& = delete;
+    ~TempDirGuard()
+    {
+        if (!m_Path.empty())
+        {
+            std::error_code ec;
+            Fs::remove_all(m_Path, ec);
+        }
+    }
+};
+
+auto MakeTempProbeDir() -> Fs::path
+{
+    std::error_code ec;
+    const auto k_Base = Fs::temp_directory_path(ec);
+    if (ec)
+    {
+        return {};
+    }
+    const auto k_Now = std::chrono::steady_clock::now().time_since_epoch().count();
+    for (int attempt = 0; attempt < 32; ++attempt)
+    {
+        const auto k_Candidate =
+            k_Base / ("agni-target-doctor-" + std::to_string(k_Now) + "-" + std::to_string(attempt));
+        if (Fs::create_directory(k_Candidate, ec) && !ec)
+        {
+            return k_Candidate;
+        }
+    }
+    return {};
+}
+
+auto ToLowerAscii(std::string_view s) -> std::string
+{
+    std::string out;
+    out.reserve(s.size());
+    for (const char k_Ch : s)
+    {
+        out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(k_Ch))));
+    }
+    return out;
+}
+
+auto TrimLine(std::string_view s) -> std::string
+{
+    const auto k_Nl = s.find_first_of("\r\n");
+    if (k_Nl != std::string_view::npos)
+    {
+        s = s.substr(0, k_Nl);
+    }
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t'))
+    {
+        s.remove_prefix(1);
+    }
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t'))
+    {
+        s.remove_suffix(1);
+    }
+    return std::string(s);
+}
+
+auto HasDuplicateKeys(const Json& value, std::string& duplicateKey) -> bool
+{
+    if (value.IsObject())
+    {
+        std::set<std::string_view> seen;
+        for (const auto& [k_Key, k_Child] : value.Members())
+        {
+            if (!seen.insert(k_Key).second)
+            {
+                duplicateKey = k_Key;
+                return true;
+            }
+            if (HasDuplicateKeys(k_Child, duplicateKey))
+            {
+                return true;
+            }
+        }
+    }
+    else if (value.IsArray())
+    {
+        for (const auto& item : value.Items())
+        {
+            if (HasDuplicateKeys(item, duplicateKey))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+auto IsWindowsReservedSegment(std::string_view segment) -> bool
+{
+    if (segment.empty())
+    {
+        return true;
+    }
+    if (segment.back() == ' ' || segment.back() == '.')
+    {
+        return true;
+    }
+    for (const char k_Ch : segment)
+    {
+        const unsigned char k_U = static_cast<unsigned char>(k_Ch);
+        if (k_U < 0x20 || k_Ch == '<' || k_Ch == '>' || k_Ch == ':' || k_Ch == '"' || k_Ch == '|' || k_Ch == '?' ||
+            k_Ch == '*')
+        {
+            return true;
+        }
+    }
+    const auto k_Dot = segment.find('.');
+    const std::string k_Stem = ToLowerAscii(k_Dot == std::string_view::npos ? segment : segment.substr(0, k_Dot));
+    static constexpr std::array<std::string_view, 22> k_Reserved = {
+        "con",  "prn",  "aux",  "nul",  "com1", "com2", "com3", "com4", "com5", "com6", "com7",
+        "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"};
+    return std::find(k_Reserved.begin(), k_Reserved.end(), k_Stem) != k_Reserved.end();
+}
+
+auto IsSafeSdkRelativePath(std::string_view rel) -> bool
+{
+    if (rel.empty())
+    {
+        return false;
+    }
+    if (rel.front() == '/' || rel.front() == '\\')
+    {
+        return false;
+    }
+    if (rel.size() >= 2 && std::isalpha(static_cast<unsigned char>(rel[0])) && rel[1] == ':')
+    {
+        return false;
+    }
+    std::size_t pos = 0;
+    while (pos <= rel.size())
+    {
+        const std::size_t k_Next = rel.find_first_of("/\\", pos);
+        const std::string_view k_Seg =
+            k_Next == std::string_view::npos ? rel.substr(pos) : rel.substr(pos, k_Next - pos);
+        if (k_Seg.empty() || k_Seg == "." || k_Seg == ".." || IsWindowsReservedSegment(k_Seg))
+        {
+            return false;
+        }
+        if (k_Next == std::string_view::npos)
+        {
+            break;
+        }
+        pos = k_Next + 1;
+    }
+    return true;
+}
+
+auto IsConfinedUnderRoot(const Fs::path& rootCanon, const Fs::path& candidate, bool allowSymlinkLeaf) -> bool
+{
+    std::error_code ec;
+    const auto k_Status = Fs::symlink_status(candidate, ec);
+    if (ec)
+    {
+        return false;
+    }
+    if (!allowSymlinkLeaf && Fs::is_symlink(k_Status))
+    {
+        return false;
+    }
+    const auto k_Canon = Fs::weakly_canonical(candidate, ec);
+    if (ec)
+    {
+        return false;
+    }
+    const auto k_Rel = k_Canon.lexically_relative(rootCanon);
+    return !k_Rel.empty() && *k_Rel.begin() != "..";
+}
+
+auto ExpectedElfMachine(const TargetDescription& target) -> std::optional<std::uint16_t>
+{
+    const std::string_view k_Os = target.m_Os;
+    const std::string_view k_Arch = target.m_Arch;
+    if (k_Os != "linux")
+    {
+        return std::nullopt;
+    }
+    if (k_Arch == "aarch64")
+    {
+        return 0xB7U; // EM_AARCH64
+    }
+    if (k_Arch == "x86_64")
+    {
+        return 0x3EU; // EM_X86_64
+    }
+    return std::nullopt;
+}
+
+auto CheckElfMachineFile(const Fs::path& path, const TargetDescription& target, std::string& detail) -> bool
+{
+    const auto k_Expected = ExpectedElfMachine(target);
+    if (!k_Expected)
+    {
+        return true;
+    }
+    const auto k_Read = ReadBounded(path, k_MaxProbeObjectBytes);
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        detail = "cannot read ELF file: " + path.string();
+        return false;
+    }
+    const auto& bytes = k_Read.m_Text;
+    if (bytes.size() < 20 || bytes[0] != '\x7F' || bytes[1] != 'E' || bytes[2] != 'L' || bytes[3] != 'F')
+    {
+        detail = "not an ELF file: " + path.string();
+        return false;
+    }
+    const auto k_Class = static_cast<unsigned char>(bytes[4]);
+    const auto k_Data = static_cast<unsigned char>(bytes[5]);
+    if (k_Class != 2 || k_Data != 1)
+    {
+        detail = "expected ELF64 little-endian: " + path.string();
+        return false;
+    }
+    const auto k_Lo = static_cast<std::uint16_t>(static_cast<unsigned char>(bytes[18]));
+    const auto k_Hi = static_cast<std::uint16_t>(static_cast<unsigned char>(bytes[19]));
+    const auto k_Machine = static_cast<std::uint16_t>(k_Lo | static_cast<std::uint16_t>(k_Hi << 8U));
+    if (k_Machine != *k_Expected)
+    {
+        detail = "ELF e_machine mismatch in " + path.string() + ": got " + std::to_string(k_Machine) + ", expected " +
+                 std::to_string(*k_Expected);
+        return false;
+    }
+    return true;
+}
+
+auto FindInPath(std::span<const std::string_view> names) -> std::string
+{
+    const auto k_PathEnv = TryEnvironmentValue("PATH");
+    if (!k_PathEnv || !*k_PathEnv || (*k_PathEnv)->empty())
+    {
+        return {};
+    }
+    const std::string_view k_PathList(**k_PathEnv);
+    std::size_t pos = 0;
+    while (pos <= k_PathList.size())
+    {
+        const std::size_t k_Next = k_PathList.find(k_PathListSep, pos);
+        const std::string_view k_Dir =
+            k_Next == std::string_view::npos ? k_PathList.substr(pos) : k_PathList.substr(pos, k_Next - pos);
+        if (!k_Dir.empty())
+        {
+            for (const auto k_Name : names)
+            {
+                std::error_code ec;
+                const Fs::path k_Candidate = Fs::path(k_Dir) / std::string(k_Name);
+                if (Fs::is_regular_file(k_Candidate, ec) && !ec)
+                {
+                    return k_Candidate.string();
+                }
+            }
+        }
+        if (k_Next == std::string_view::npos)
+        {
+            break;
+        }
+        pos = k_Next + 1;
+    }
+    return {};
+}
+
+auto ProbeToolVersion(const std::string& toolPath) -> std::string
+{
+    if (toolPath.empty())
+    {
+        return {};
+    }
+    const auto k_Out = TryCaptureProcess({toolPath, "--version"}, 4096, false, k_ToolProbeTimeoutMs);
+    if (!k_Out || k_Out->m_ExitCode != 0)
+    {
+        return {};
+    }
+    const std::string k_Line = TrimLine(k_Out->m_Out.empty() ? k_Out->m_Err : k_Out->m_Out);
+    return k_Line;
+}
+
+auto ResolveTool(const std::string& logicalName, std::span<const std::string_view> candidateNames, const Json* sdkTools,
+                 const Fs::path& sdkRootCanon) -> TargetToolInfo
+{
+    TargetToolInfo info;
+    info.m_Name = logicalName;
+    if (sdkTools && sdkTools->IsObject())
+    {
+        if (const auto* configured = sdkTools->StringAt(logicalName); configured && !configured->empty())
+        {
+            Fs::path p(*configured);
+            std::error_code ec;
+            if (!p.is_absolute())
+            {
+                if (IsSafeSdkRelativePath(*configured) && IsConfinedUnderRoot(sdkRootCanon, sdkRootCanon / p, true))
+                {
+                    p = sdkRootCanon / p;
+                }
+                else
+                {
+                    p.clear();
+                }
+            }
+            if (!p.empty() && Fs::is_regular_file(p, ec) && !ec)
+            {
+                info.m_Path = p.string();
+                info.m_Provenance = "sdk";
+                info.m_Version = ProbeToolVersion(info.m_Path);
+                return info;
+            }
+        }
+    }
+    if (const auto k_Exe = TryExecutablePath(); k_Exe && k_Exe->has_parent_path())
+    {
+        const auto k_ExeDir = k_Exe->parent_path();
+        for (const auto k_Name : candidateNames)
+        {
+            std::error_code ec;
+            const auto k_Candidate = k_ExeDir / std::string(k_Name);
+            if (Fs::is_regular_file(k_Candidate, ec) && !ec)
+            {
+                info.m_Path = k_Candidate.string();
+                info.m_Provenance = "compiler_dir";
+                info.m_Version = ProbeToolVersion(info.m_Path);
+                return info;
+            }
+        }
+    }
+    if (const auto k_Found = FindInPath(candidateNames); !k_Found.empty())
+    {
+        info.m_Path = k_Found;
+        info.m_Provenance = "path";
+        info.m_Version = ProbeToolVersion(info.m_Path);
+        return info;
+    }
+    info.m_Provenance = "missing";
+    return info;
+}
+
+auto FindTool(const std::vector<TargetToolInfo>& tools, std::string_view name) -> const TargetToolInfo*
+{
+    for (const auto& t : tools)
+    {
+        if (t.m_Name == name)
+        {
+            return &t;
+        }
+    }
+    return nullptr;
+}
+
+auto ReadStringArray(const Json& obj, std::string_view key, std::vector<std::string>& out, bool requireSafeRel,
+                     std::string& error) -> bool
+{
+    const auto* arr = obj.Get(key);
+    if (!arr || !arr->IsArray())
+    {
+        error = "missing or non-array field '" + std::string(key) + "'";
+        return false;
+    }
+    std::set<std::string> lowerSeen;
+    for (const auto& item : arr->Items())
+    {
+        if (!item.IsString() || item.Text().empty())
+        {
+            error = "field '" + std::string(key) + "' must contain non-empty strings";
+            return false;
+        }
+        if (requireSafeRel)
+        {
+            if (!IsSafeSdkRelativePath(item.Text()))
+            {
+                error = "unsafe path in '" + std::string(key) + "': " + item.Text();
+                return false;
+            }
+            if (!lowerSeen.insert(ToLowerAscii(item.Text())).second)
+            {
+                error = "case-colliding path in '" + std::string(key) + "': " + item.Text();
+                return false;
+            }
+        }
+        out.push_back(item.Text());
+    }
+    return true;
+}
+
+void AddReason(TargetDoctorReport& report, std::string_view operation, std::string_view reason, std::string detail = {})
+{
+    report.m_Reasons.push_back({std::string(operation), std::string(reason), std::move(detail)});
+}
+
+void VerifyFilesInventory(TargetDoctorReport& report, const Fs::path& sdkRootCanon)
+{
+    const std::string k_InvRel =
+        report.m_Sdk.m_Inventory.empty() ? std::string("files.json") : report.m_Sdk.m_Inventory;
+    if (!IsSafeSdkRelativePath(k_InvRel))
+    {
+        AddReason(report, "verify", k_ReasonSysrootIncomplete, "unsafe inventory path: " + k_InvRel);
+        report.m_Verify.m_FilesVerified = false;
+        return;
+    }
+    const Fs::path k_FilesJsonPath = sdkRootCanon / Fs::path(k_InvRel);
+    std::error_code ec;
+    if (!Fs::exists(Fs::symlink_status(k_FilesJsonPath, ec)) || ec)
+    {
+        AddReason(report, "verify", k_ReasonSdkChanged, k_InvRel + " inventory is missing from SDK root");
+        report.m_Verify.m_FilesVerified = false;
+        return;
+    }
+    if (!IsConfinedUnderRoot(sdkRootCanon, k_FilesJsonPath, false))
+    {
+        AddReason(report, "verify", k_ReasonSysrootIncomplete, k_InvRel + " escapes SDK root or is a symlink");
+        report.m_Verify.m_FilesVerified = false;
+        return;
+    }
+    const auto k_Read = ReadBounded(k_FilesJsonPath, k_MaxManifestBytes);
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        AddReason(report, "verify", k_ReasonSdkChanged, "cannot read files.json inventory");
+        report.m_Verify.m_FilesVerified = false;
+        return;
+    }
+    const auto k_Parsed = Agni::Protocol::TryParseJson(k_Read.m_Text);
+    if (!k_Parsed.m_Value || !k_Parsed.m_Value->IsObject())
+    {
+        AddReason(report, "verify", k_ReasonSdkChanged, "files.json is not a valid JSON object");
+        report.m_Verify.m_FilesVerified = false;
+        return;
+    }
+    std::string dupKey;
+    if (HasDuplicateKeys(*k_Parsed.m_Value, dupKey))
+    {
+        AddReason(report, "verify", k_ReasonSdkChanged, "files.json contains duplicate key '" + dupKey + "'");
+        report.m_Verify.m_FilesVerified = false;
+        return;
+    }
+    const auto k_Schema = k_Parsed.m_Value->IntegerAt("schema");
+    if (!k_Schema || *k_Schema != 1)
+    {
+        AddReason(report, "verify", k_ReasonSdkChanged, "files.json must have schema = 1");
+        report.m_Verify.m_FilesVerified = false;
+        return;
+    }
+    const auto* files = k_Parsed.m_Value->Get("files");
+    if (!files || !files->IsArray() || files->Items().empty())
+    {
+        AddReason(report, "verify", k_ReasonSdkChanged, "files.json must contain a non-empty 'files' array");
+        report.m_Verify.m_FilesVerified = false;
+        return;
+    }
+    std::set<std::string> lowerPaths;
+    bool allOk = true;
+    for (const auto& entry : files->Items())
+    {
+        if (!entry.IsObject())
+        {
+            AddReason(report, "verify", k_ReasonSdkChanged, "files.json entry must be an object");
+            allOk = false;
+            continue;
+        }
+        const auto* relPath = entry.StringAt("path");
+        const auto* expectedSha = entry.StringAt("sha256");
+        const auto* kind = entry.StringAt("kind");
+        if (!relPath || !expectedSha || !kind || *kind != "file" || !IsSafeSdkRelativePath(*relPath))
+        {
+            AddReason(report, "verify", k_ReasonSdkChanged,
+                      "files.json entry has invalid path, sha256, or kind (expected \"file\")");
+            allOk = false;
+            continue;
+        }
+        if (!lowerPaths.insert(ToLowerAscii(*relPath)).second)
+        {
+            AddReason(report, "verify", k_ReasonSysrootIncomplete, "files.json case collision: " + *relPath);
+            allOk = false;
+            continue;
+        }
+        ++report.m_Sdk.m_FilesChecked;
+        const Fs::path k_File = sdkRootCanon / Fs::path(*relPath);
+        if (!IsConfinedUnderRoot(sdkRootCanon, k_File, false))
+        {
+            AddReason(report, "verify", k_ReasonSdkChanged, "file missing or escaped SDK root: " + *relPath);
+            allOk = false;
+            continue;
+        }
+        const auto k_FileBytes = ReadBounded(k_File, k_MaxProbeObjectBytes);
+        if (k_FileBytes.m_Status != BoundedRead::Status::Ok)
+        {
+            AddReason(report, "verify", k_ReasonSdkChanged, "cannot read SDK file: " + *relPath);
+            allOk = false;
+            continue;
+        }
+        if (const auto k_ExpectedSize = entry.IntegerAt("size");
+            k_ExpectedSize && static_cast<std::uint64_t>(*k_ExpectedSize) != k_FileBytes.m_Text.size())
+        {
+            AddReason(report, "verify", k_ReasonSdkChanged, "size mismatch for SDK file: " + *relPath);
+            allOk = false;
+            continue;
+        }
+        const std::string k_ActualSha = Sha256Hex(k_FileBytes.m_Text);
+        if (ToLowerAscii(*expectedSha) != k_ActualSha)
+        {
+            AddReason(report, "verify", k_ReasonSdkChanged, "SHA256 mismatch for SDK file: " + *relPath);
+            allOk = false;
+            continue;
+        }
+        ++report.m_Sdk.m_FilesOk;
+    }
+    report.m_Verify.m_FilesVerified = allOk;
+    report.m_Sdk.m_Verified = allOk;
+}
+
+void RunVerifyLinkProbe(TargetDoctorReport& report, const TargetDescription& target, const Fs::path& sdkRootCanon)
+{
+    const auto* clang = FindTool(report.m_Tools, "clang");
+    const auto* lld = FindTool(report.m_Tools, "ld.lld");
+    const auto* ar = FindTool(report.m_Tools, "llvm-ar");
+    if (!clang || clang->m_Path.empty())
+    {
+        report.m_Verify.m_LinkProbe = "failed";
+        report.m_Verify.m_Detail = "clang unavailable for link probe";
+        AddReason(report, "verify", k_ReasonToolMissing, report.m_Verify.m_Detail);
+        return;
+    }
+    const Fs::path k_ProbeDir = MakeTempProbeDir();
+    if (k_ProbeDir.empty())
+    {
+        report.m_Verify.m_LinkProbe = "failed";
+        report.m_Verify.m_Detail = "failed to create private temp directory for link probe";
+        AddReason(report, "verify", k_ReasonUnsupportedMode, report.m_Verify.m_Detail);
+        return;
+    }
+    const TempDirGuard k_Cleanup(k_ProbeDir);
+    const Fs::path k_Src = k_ProbeDir / "probe.c";
+    const Fs::path k_Obj = k_ProbeDir / "probe.o";
+    const Fs::path k_Exe = k_ProbeDir / "probe_exe";
+    const Fs::path k_Dso = k_ProbeDir / "libprobe.so";
+    const Fs::path k_Lib = k_ProbeDir / "libprobe.a";
+    const std::string k_Source = "int agni_probe(void) { return 42; }\n"
+                                 "int main(void) { return agni_probe() - 42; }\n";
+    if (const auto k_Wr = TryWriteWholeFile(k_Src, k_Source); !k_Wr)
+    {
+        report.m_Verify.m_LinkProbe = "failed";
+        report.m_Verify.m_Detail = "cannot write probe source: " + k_Wr.error();
+        return;
+    }
+    const std::string k_Sysroot = (sdkRootCanon / report.m_Sdk.m_Sysroot).string();
+    const std::vector<std::string> k_CompileArgs = {clang->m_Path,
+                                                    "--no-default-config",
+                                                    "--target=" + std::string(target.m_LlvmTriple),
+                                                    "--sysroot=" + k_Sysroot,
+                                                    "-fPIC",
+                                                    "-c",
+                                                    k_Src.string(),
+                                                    "-o",
+                                                    k_Obj.string()};
+    const auto k_CompileRes = TryCaptureProcess(k_CompileArgs, 65536, false, 30000);
+    if (!k_CompileRes || k_CompileRes->m_ExitCode != 0)
+    {
+        report.m_Objects = false;
+        report.m_Link = {false, false, false};
+        report.m_Verify.m_LinkProbe = "failed";
+        report.m_Verify.m_Detail = k_CompileRes ? TrimLine(k_CompileRes->m_Err) : k_CompileRes.error();
+        AddReason(report, "objects", k_ReasonSysrootIncomplete, "compile probe failed: " + report.m_Verify.m_Detail);
+        return;
+    }
+    std::string machineDetail;
+    if (!CheckElfMachineFile(k_Obj, target, machineDetail))
+    {
+        report.m_Objects = false;
+        report.m_Link = {false, false, false};
+        report.m_Verify.m_LinkProbe = "failed";
+        report.m_Verify.m_Detail = machineDetail;
+        AddReason(report, "objects", k_ReasonWrongMachine, machineDetail);
+        return;
+    }
+    bool allPassed = true;
+    if (ar && !ar->m_Path.empty())
+    {
+        const auto k_ArRes =
+            TryCaptureProcess({ar->m_Path, "rcsD", k_Lib.string(), k_Obj.string()}, 65536, false, 30000);
+        if (!k_ArRes || k_ArRes->m_ExitCode != 0)
+        {
+            report.m_Link.m_Static = false;
+            allPassed = false;
+            AddReason(report, "link.static", k_ReasonToolMissing,
+                      "llvm-ar probe failed: " + (k_ArRes ? TrimLine(k_ArRes->m_Err) : k_ArRes.error()));
+        }
+    }
+    if (lld && !lld->m_Path.empty())
+    {
+        const std::vector<std::string> k_ExeArgs = {clang->m_Path,
+                                                    "--no-default-config",
+                                                    "--target=" + std::string(target.m_LlvmTriple),
+                                                    "--sysroot=" + k_Sysroot,
+                                                    "--ld-path=" + lld->m_Path,
+                                                    "-pie",
+                                                    k_Obj.string(),
+                                                    "-o",
+                                                    k_Exe.string()};
+        const auto k_ExeRes = TryCaptureProcess(k_ExeArgs, 65536, false, 30000);
+        if (!k_ExeRes || k_ExeRes->m_ExitCode != 0)
+        {
+            report.m_Link.m_Executable = false;
+            allPassed = false;
+            AddReason(report, "link.executable", k_ReasonSysrootIncomplete,
+                      "executable link probe failed: " + (k_ExeRes ? TrimLine(k_ExeRes->m_Err) : k_ExeRes.error()));
+        }
+        else if (!CheckElfMachineFile(k_Exe, target, machineDetail))
+        {
+            report.m_Link.m_Executable = false;
+            allPassed = false;
+            AddReason(report, "link.executable", k_ReasonWrongMachine, machineDetail);
+        }
+        const std::vector<std::string> k_DsoArgs = {clang->m_Path,
+                                                    "--no-default-config",
+                                                    "--target=" + std::string(target.m_LlvmTriple),
+                                                    "--sysroot=" + k_Sysroot,
+                                                    "--ld-path=" + lld->m_Path,
+                                                    "-shared",
+                                                    "-Wl,-soname,libprobe.so",
+                                                    k_Obj.string(),
+                                                    "-o",
+                                                    k_Dso.string()};
+        const auto k_DsoRes = TryCaptureProcess(k_DsoArgs, 65536, false, 30000);
+        if (!k_DsoRes || k_DsoRes->m_ExitCode != 0)
+        {
+            report.m_Link.m_Shared = false;
+            allPassed = false;
+            AddReason(report, "link.shared", k_ReasonSysrootIncomplete,
+                      "shared link probe failed: " + (k_DsoRes ? TrimLine(k_DsoRes->m_Err) : k_DsoRes.error()));
+        }
+        else if (!CheckElfMachineFile(k_Dso, target, machineDetail))
+        {
+            report.m_Link.m_Shared = false;
+            allPassed = false;
+            AddReason(report, "link.shared", k_ReasonWrongMachine, machineDetail);
+        }
+    }
+    else
+    {
+        report.m_Link.m_Executable = false;
+        report.m_Link.m_Shared = false;
+        allPassed = false;
+    }
+    report.m_Verify.m_LinkProbe = allPassed ? "passed" : "failed";
+}
+
+auto TargetCapabilitiesSummaryJson(const TargetDoctorReport& r) -> std::string
+{
+    std::string out = "{\"check\":";
+    out += r.m_Check ? "true" : "false";
+    out += ",\"objects\":";
+    out += r.m_Objects ? "true" : "false";
+    out += ",\"link\":{\"executable\":";
+    out += r.m_Link.m_Executable ? "true" : "false";
+    out += ",\"static\":";
+    out += r.m_Link.m_Static ? "true" : "false";
+    out += ",\"shared\":";
+    out += r.m_Link.m_Shared ? "true" : "false";
+    out += "},\"execution\":{\"direct\":";
+    out += r.m_Execution.m_Direct ? "true" : "false";
+    out += ",\"runner\":";
+    out += Agni::Support::JsonString(r.m_Execution.m_Runner);
+    out += "},\"sdk_required\":";
+    out += (r.m_Provider != TargetProvider::HostNative) ? "true" : "false";
+    out += ",\"sdk_present\":";
+    out += !r.m_Sdk.m_Path.empty() && r.m_Sdk.m_Schema.has_value() ? "true" : "false";
+    out += ",\"provider\":";
+    out += Agni::Support::JsonString(TargetProviderName(r.m_Provider));
+    out += ",\"reasons\":[";
+    for (std::size_t i = 0; i < r.m_Reasons.size(); ++i)
+    {
+        if (i > 0)
+        {
+            out += ',';
+        }
+        out += "{\"operation\":" + Agni::Support::JsonString(r.m_Reasons[i].m_Operation) +
+               ",\"reason\":" + Agni::Support::JsonString(r.m_Reasons[i].m_Reason) + '}';
+    }
+    out += "]}";
+    return out;
+}
+
+} // namespace
+
+auto SdkSourceName(SdkSource source) noexcept -> std::string_view
+{
+    switch (source)
+    {
+    case SdkSource::None:
+        return "none";
+    case SdkSource::Cli:
+        return "cli";
+    case SdkSource::Env:
+        return "env";
+    case SdkSource::Conventional:
+        return "conventional";
+    }
+    return "none";
+}
+
+auto TargetProviderName(TargetProvider provider) noexcept -> std::string_view
+{
+    switch (provider)
+    {
+    case TargetProvider::HostNative:
+        return "host_native";
+    case TargetProvider::ExternalSdk:
+        return "external_sdk";
+    case TargetProvider::Unavailable:
+        return "unavailable";
+    }
+    return "unavailable";
+}
+
+auto TargetDoctorReport::HasReason(std::string_view reason) const -> bool
+{
+    return std::any_of(m_Reasons.begin(), m_Reasons.end(),
+                       [reason](const TargetReason& r)
+                       {
+                           return r.m_Reason == reason;
+                       });
+}
+
+auto TargetDoctorReport::PrimaryReasonFor(std::string_view operation) const -> const TargetReason*
+{
+    for (const auto& r : m_Reasons)
+    {
+        if (r.m_Operation == operation)
+        {
+            return &r;
+        }
+    }
+    return nullptr;
+}
+
+auto TargetDoctorReport::FirstReason(std::string_view operation) const -> std::string
+{
+    if (!operation.empty())
+    {
+        if (const auto* r = PrimaryReasonFor(operation))
+        {
+            return r->m_Reason;
+        }
+    }
+    if (!m_Reasons.empty())
+    {
+        return m_Reasons.front().m_Reason;
+    }
+    return {};
+}
+
+auto TargetDoctorReport::Ok(bool requireVerify) const -> bool
+{
+    const bool k_LinkOk = m_Link.m_Executable && m_Link.m_Static && m_Link.m_Shared;
+    if (!m_Check || !m_Objects || !k_LinkOk)
+    {
+        return false;
+    }
+    if (requireVerify && !m_Verify.m_Passed)
+    {
+        return false;
+    }
+    return true;
+}
+
+auto HostOsName() noexcept -> std::string_view
+{
+#ifdef _WIN32
+    return "windows";
+#elif defined(__APPLE__)
+    return "macos";
+#else
+    return "linux";
+#endif
+}
+
+auto IsHostTarget(const TargetDescription& target) noexcept -> bool
+{
+    return std::string_view(target.m_Name) == HostTarget().m_Name;
+}
+
+auto AllowsHostCpu(const TargetDescription& target) noexcept -> bool
+{
+    return IsHostTarget(target);
+}
+
+auto ConventionalTargetSdkPath(std::string_view profile) -> Fs::path
+{
+    const auto k_Exe = TryExecutablePath();
+    if (!k_Exe || !k_Exe->has_parent_path())
+    {
+        return {};
+    }
+    const auto k_ExeDir = k_Exe->parent_path();
+    const auto k_Prefix =
+        (k_ExeDir.filename() == "bin" && k_ExeDir.has_parent_path()) ? k_ExeDir.parent_path() : k_ExeDir;
+    return k_Prefix / "share" / "agni" / "targets" / std::string(profile);
+}
+
+auto ResolveSdkSelection(const TargetDescription& target, std::string_view explicitSdkPath) -> SdkSelectionInfo
+{
+    SdkSelectionInfo info;
+    if (!explicitSdkPath.empty())
+    {
+        // CLI always wins and NEVER falls back to env, conventional, or host native.
+        info.m_Source = SdkSource::Cli;
+        info.m_Path = Fs::path(explicitSdkPath);
+        return info;
+    }
+    if (IsHostTarget(target))
+    {
+        // Never let AGNI_TARGET_SDK implicitly switch or override a host native target.
+        info.m_Source = SdkSource::None;
+        return info;
+    }
+    if (const auto k_Env = TryEnvironmentValue("AGNI_TARGET_SDK"); k_Env && *k_Env && !(*k_Env)->empty())
+    {
+        info.m_Source = SdkSource::Env;
+        info.m_Path = Fs::path(**k_Env);
+        return info;
+    }
+    const Fs::path k_Conv = ConventionalTargetSdkPath(target.m_Name);
+    if (!k_Conv.empty())
+    {
+        std::error_code ec;
+        if (Fs::exists(k_Conv, ec) && !ec)
+        {
+            info.m_Source = SdkSource::Conventional;
+            info.m_Path = k_Conv;
+            return info;
+        }
+    }
+    info.m_Source = SdkSource::None;
+    return info;
+}
+
+auto UnknownTargetDoctorReport(std::string_view targetName, std::string_view explicitSdkPath, bool verify)
+    -> TargetDoctorReport
+{
+    TargetDoctorReport report;
+    report.m_Host = HostTarget().m_Name;
+    report.m_HostOs = std::string(HostOsName());
+    report.m_Target = std::string(targetName);
+    report.m_Provider = TargetProvider::Unavailable;
+    report.m_Verify.m_Requested = verify;
+    if (!explicitSdkPath.empty())
+    {
+        report.m_Sdk.m_Source = SdkSource::Cli;
+        report.m_Sdk.m_Path = Fs::path(explicitSdkPath);
+    }
+    AddReason(report, "check", k_ReasonTargetUnknown, "unknown target profile '" + report.m_Target + "'");
+    AddReason(report, "objects", k_ReasonTargetUnknown);
+    AddReason(report, "link.executable", k_ReasonTargetUnknown);
+    AddReason(report, "link.static", k_ReasonTargetUnknown);
+    AddReason(report, "link.shared", k_ReasonTargetUnknown);
+    AddReason(report, "execution", k_ReasonTargetUnknown);
+    return report;
+}
+
+auto InspectTarget(const TargetDescription& target, std::string_view explicitSdkPath, bool verify) -> TargetDoctorReport
+{
+    TargetDoctorReport report;
+    report.m_Host = HostTarget().m_Name;
+    report.m_HostOs = std::string(HostOsName());
+    report.m_Target = target.m_Name;
+    report.m_Triple = target.m_LlvmTriple;
+    report.m_Verify.m_Requested = verify;
+    report.m_Sdk = ResolveSdkSelection(target, explicitSdkPath);
+
+    // Host native path when no explicit --target-sdk overrides it.
+    if (IsHostTarget(target) && report.m_Sdk.m_Source == SdkSource::None)
+    {
+        const bool k_NativeOk = NativeTargetAvailable(target);
+        report.m_Provider = k_NativeOk ? TargetProvider::HostNative : TargetProvider::Unavailable;
+        report.m_Check = true;
+        report.m_Objects = true;
+        report.m_Link = {k_NativeOk, k_NativeOk, k_NativeOk};
+        report.m_Execution = {k_NativeOk, "none"};
+        report.m_RuntimeVariants = {"O0", "O0_TRACE", "O2", "O2_TRACE"};
+        static constexpr std::array<std::string_view, 1> k_ClangNames = {k_IsWindowsHost ? "clang.exe" : "clang"};
+        static constexpr std::array<std::string_view, 1> k_LldNames = {k_IsWindowsHost ? "lld-link.exe" : "ld.lld"};
+        static constexpr std::array<std::string_view, 1> k_ArNames = {k_IsWindowsHost ? "llvm-ar.exe" : "llvm-ar"};
+        report.m_Tools.push_back(ResolveTool("clang", k_ClangNames, nullptr, {}));
+        report.m_Tools.push_back(ResolveTool("lld", k_LldNames, nullptr, {}));
+        report.m_Tools.push_back(ResolveTool("llvm-ar", k_ArNames, nullptr, {}));
+        if (verify)
+        {
+            report.m_Verify.m_FilesVerified = true;
+            report.m_Verify.m_LinkProbe = "skipped";
+            report.m_Verify.m_Detail = "host native uses embedded runtime";
+            report.m_Verify.m_Passed = k_NativeOk;
+        }
+        return report;
+    }
+
+    // Check and object emission do not require a target SDK (§3.2).
+    report.m_Check = true;
+    report.m_Objects = true;
+    report.m_Provider = TargetProvider::Unavailable;
+
+    if (report.m_Sdk.m_Source == SdkSource::None || report.m_Sdk.m_Path.empty())
+    {
+        AddReason(report, "link.executable", k_ReasonSdkMissing,
+                  "pass --target-sdk PATH or set AGNI_TARGET_SDK for target '" + report.m_Target + "'");
+        AddReason(report, "link.static", k_ReasonSdkMissing);
+        AddReason(report, "link.shared", k_ReasonSdkMissing);
+        AddReason(report, "execution", k_ReasonSdkMissing);
+        return report;
+    }
+
+    std::error_code ec;
+    if (!Fs::exists(report.m_Sdk.m_Path, ec) || ec || !Fs::is_directory(report.m_Sdk.m_Path, ec) || ec)
+    {
+        AddReason(report, "link.executable", k_ReasonSdkMissing,
+                  "target SDK directory does not exist: " + report.m_Sdk.m_Path.string());
+        AddReason(report, "link.static", k_ReasonSdkMissing);
+        AddReason(report, "link.shared", k_ReasonSdkMissing);
+        AddReason(report, "execution", k_ReasonSdkMissing);
+        return report;
+    }
+    const Fs::path k_SdkRootCanon = Fs::weakly_canonical(report.m_Sdk.m_Path, ec);
+    if (ec)
+    {
+        AddReason(report, "link.executable", k_ReasonSdkMissing,
+                  "cannot canonicalize target SDK directory: " + report.m_Sdk.m_Path.string());
+        AddReason(report, "link.static", k_ReasonSdkMissing);
+        AddReason(report, "link.shared", k_ReasonSdkMissing);
+        AddReason(report, "execution", k_ReasonSdkMissing);
+        return report;
+    }
+
+    const Fs::path k_ManifestPath = k_SdkRootCanon / "target-sdk.json";
+    if (!IsConfinedUnderRoot(k_SdkRootCanon, k_ManifestPath, false))
+    {
+        AddReason(report, "link.executable", k_ReasonSdkMissing,
+                  "target-sdk.json missing or symlink outside SDK root: " + k_ManifestPath.string());
+        AddReason(report, "link.static", k_ReasonSdkMissing);
+        AddReason(report, "link.shared", k_ReasonSdkMissing);
+        AddReason(report, "execution", k_ReasonSdkMissing);
+        return report;
+    }
+    const auto k_ManifestRead = ReadBounded(k_ManifestPath, k_MaxManifestBytes);
+    if (k_ManifestRead.m_Status != BoundedRead::Status::Ok)
+    {
+        AddReason(report, "link.executable", k_ReasonSdkMissing, "cannot read target-sdk.json");
+        AddReason(report, "link.static", k_ReasonSdkMissing);
+        AddReason(report, "link.shared", k_ReasonSdkMissing);
+        AddReason(report, "execution", k_ReasonSdkMissing);
+        return report;
+    }
+    const auto k_Parsed = Agni::Protocol::TryParseJson(k_ManifestRead.m_Text);
+    if (!k_Parsed.m_Value || !k_Parsed.m_Value->IsObject())
+    {
+        AddReason(report, "link.executable", k_ReasonSdkMissing, "invalid target-sdk.json: " + k_Parsed.m_Error);
+        AddReason(report, "link.static", k_ReasonSdkMissing);
+        AddReason(report, "link.shared", k_ReasonSdkMissing);
+        AddReason(report, "execution", k_ReasonSdkMissing);
+        return report;
+    }
+    std::string dupKey;
+    if (HasDuplicateKeys(*k_Parsed.m_Value, dupKey))
+    {
+        AddReason(report, "link.executable", k_ReasonSdkMissing,
+                  "target-sdk.json contains duplicate key '" + dupKey + "'");
+        AddReason(report, "link.static", k_ReasonSdkMissing);
+        AddReason(report, "link.shared", k_ReasonSdkMissing);
+        AddReason(report, "execution", k_ReasonSdkMissing);
+        return report;
+    }
+    const auto& doc = *k_Parsed.m_Value;
+    const auto k_Schema = doc.IntegerAt("schema");
+    report.m_Sdk.m_Schema = k_Schema;
+    if (!k_Schema || *k_Schema != 1)
+    {
+        AddReason(report, "link.executable", k_ReasonUnsupportedMode,
+                  "unsupported target-sdk.json schema (expected 1)");
+        AddReason(report, "link.static", k_ReasonUnsupportedMode);
+        AddReason(report, "link.shared", k_ReasonUnsupportedMode);
+        AddReason(report, "execution", k_ReasonUnsupportedMode);
+        return report;
+    }
+
+    const auto k_GetStr = [&](std::string_view key, std::string& dst) -> bool
+    {
+        if (const auto* s = doc.StringAt(key); s && !s->empty())
+        {
+            dst = *s;
+            return true;
+        }
+        return false;
+    };
+    (void)k_GetStr("id", report.m_Sdk.m_Id);
+    (void)k_GetStr("cpu", report.m_Sdk.m_Cpu);
+    (void)k_GetStr("inventory", report.m_Sdk.m_Inventory);
+    const auto k_RuntimeAbi = doc.IntegerAt("runtimeAbi");
+    const bool k_HasCore = k_GetStr("profile", report.m_Sdk.m_Profile) && k_GetStr("triple", report.m_Sdk.m_Triple) &&
+                           k_GetStr("abi", report.m_Sdk.m_Abi) && k_GetStr("libc", report.m_Sdk.m_Libc) &&
+                           k_GetStr("sysroot", report.m_Sdk.m_Sysroot) &&
+                           k_GetStr("interpreter", report.m_Sdk.m_Interpreter) && k_RuntimeAbi.has_value() &&
+                           *k_RuntimeAbi >= 1;
+    if (!k_HasCore)
+    {
+        AddReason(report, "link.executable", k_ReasonSysrootIncomplete,
+                  "target-sdk.json missing/invalid required fields "
+                  "(profile/triple/abi/libc/sysroot/interpreter/runtimeAbi integer >= 1)");
+        AddReason(report, "link.static", k_ReasonSysrootIncomplete);
+        AddReason(report, "link.shared", k_ReasonSysrootIncomplete);
+        AddReason(report, "execution", k_ReasonSysrootIncomplete);
+        return report;
+    }
+    report.m_Sdk.m_RuntimeAbi = std::to_string(*k_RuntimeAbi);
+    if (report.m_Sdk.m_Profile != target.m_Name || report.m_Sdk.m_Triple != target.m_LlvmTriple ||
+        report.m_Sdk.m_Abi != target.m_Abi)
+    {
+        const std::string k_Detail = "SDK target is '" + report.m_Sdk.m_Profile + "' (" + report.m_Sdk.m_Triple +
+                                     ", abi=" + report.m_Sdk.m_Abi + "), requested '" + report.m_Target + "' (" +
+                                     report.m_Triple + ", abi=" + target.m_Abi + ")";
+        AddReason(report, "link.executable", k_ReasonSdkTargetMismatch, k_Detail);
+        AddReason(report, "link.static", k_ReasonSdkTargetMismatch, k_Detail);
+        AddReason(report, "link.shared", k_ReasonSdkTargetMismatch, k_Detail);
+        AddReason(report, "execution", k_ReasonSdkTargetMismatch, k_Detail);
+        return report;
+    }
+    std::string arrErr;
+    if (!ReadStringArray(doc, "includeRoots", report.m_Sdk.m_IncludeRoots, true, arrErr) ||
+        !ReadStringArray(doc, "libraryRoots", report.m_Sdk.m_LibraryRoots, true, arrErr))
+    {
+        AddReason(report, "link.executable", k_ReasonSysrootIncomplete, arrErr);
+        AddReason(report, "link.static", k_ReasonSysrootIncomplete, arrErr);
+        AddReason(report, "link.shared", k_ReasonSysrootIncomplete, arrErr);
+        return report;
+    }
+    const auto k_ValidateArtifactEntry = [&](const Json& obj, std::string_view label, std::string& outPath) -> bool
+    {
+        if (!obj.IsObject())
+        {
+            arrErr = std::string(label) + " must be an object {path,sha256,pic}";
+            return false;
+        }
+        const auto* pathStr = obj.StringAt("path");
+        const auto* shaStr = obj.StringAt("sha256");
+        const auto* picVal = obj.Get("pic");
+        if (!pathStr || !IsSafeSdkRelativePath(*pathStr) || !shaStr || shaStr->size() != 64 || !picVal ||
+            !picVal->IsBoolean())
+        {
+            arrErr = std::string(label) + " requires safe relative path, 64-hex sha256, and boolean pic";
+            return false;
+        }
+        outPath = *pathStr;
+        return true;
+    };
+    const auto* variants = doc.Get("runtimeVariants");
+    if (!variants || !variants->IsObject() || variants->Members().empty())
+    {
+        AddReason(report, "link.executable", k_ReasonRuntimeVariantMissing,
+                  "runtimeVariants must be a non-empty object of {path,sha256,pic}");
+        AddReason(report, "link.static", k_ReasonRuntimeVariantMissing);
+        AddReason(report, "link.shared", k_ReasonRuntimeVariantMissing);
+        return report;
+    }
+    for (const auto& [k_Name, k_Entry] : variants->Members())
+    {
+        std::string varPath;
+        if (!k_ValidateArtifactEntry(k_Entry, "runtimeVariants." + k_Name, varPath))
+        {
+            AddReason(report, "link.executable", k_ReasonRuntimeVariantMissing, arrErr);
+            AddReason(report, "link.static", k_ReasonRuntimeVariantMissing, arrErr);
+            AddReason(report, "link.shared", k_ReasonRuntimeVariantMissing, arrErr);
+            return report;
+        }
+        report.m_Sdk.m_RuntimeVariants.push_back(k_Name);
+    }
+    report.m_RuntimeVariants = report.m_Sdk.m_RuntimeVariants;
+    const auto* builtinsObj = doc.Get("builtins");
+    if (!builtinsObj || !k_ValidateArtifactEntry(*builtinsObj, "builtins", report.m_Sdk.m_Builtins))
+    {
+        AddReason(report, "link.executable", k_ReasonRuntimeVariantMissing,
+                  arrErr.empty() ? "missing or invalid 'builtins' object {path,sha256,pic}" : arrErr);
+        AddReason(report, "link.static", k_ReasonRuntimeVariantMissing,
+                  arrErr.empty() ? "missing or invalid 'builtins' object {path,sha256,pic}" : arrErr);
+        AddReason(report, "link.shared", k_ReasonRuntimeVariantMissing,
+                  arrErr.empty() ? "missing or invalid 'builtins' object {path,sha256,pic}" : arrErr);
+        return report;
+    }
+    if (!IsSafeSdkRelativePath(report.m_Sdk.m_Sysroot))
+    {
+        AddReason(report, "link.executable", k_ReasonSysrootIncomplete, "unsafe sysroot path");
+        AddReason(report, "link.static", k_ReasonSysrootIncomplete, "unsafe sysroot path");
+        AddReason(report, "link.shared", k_ReasonSysrootIncomplete, "unsafe sysroot path");
+        return report;
+    }
+
+    // Validate sysroot and declared roots exist inside SDK root.
+    const Fs::path k_SysrootPath = k_SdkRootCanon / Fs::path(report.m_Sdk.m_Sysroot);
+    bool sysrootOk =
+        IsConfinedUnderRoot(k_SdkRootCanon, k_SysrootPath, false) && Fs::is_directory(k_SysrootPath, ec) && !ec;
+    std::string sysrootDetail;
+    if (!sysrootOk)
+    {
+        sysrootDetail = "sysroot directory missing or escapes SDK root: " + report.m_Sdk.m_Sysroot;
+    }
+    for (const auto& inc : report.m_Sdk.m_IncludeRoots)
+    {
+        const Fs::path k_P = k_SdkRootCanon / Fs::path(inc);
+        if (!IsConfinedUnderRoot(k_SdkRootCanon, k_P, false) || !Fs::is_directory(k_P, ec) || ec)
+        {
+            sysrootOk = false;
+            sysrootDetail = "include root missing or escapes SDK root: " + inc;
+            break;
+        }
+    }
+    for (const auto& lib : report.m_Sdk.m_LibraryRoots)
+    {
+        const Fs::path k_P = k_SdkRootCanon / Fs::path(lib);
+        if (!IsConfinedUnderRoot(k_SdkRootCanon, k_P, false) || !Fs::is_directory(k_P, ec) || ec)
+        {
+            sysrootOk = false;
+            sysrootDetail = "library root missing or escapes SDK root: " + lib;
+            break;
+        }
+    }
+    const Fs::path k_BuiltinsPath = k_SdkRootCanon / Fs::path(report.m_Sdk.m_Builtins);
+    const bool k_BuiltinsOk =
+        IsConfinedUnderRoot(k_SdkRootCanon, k_BuiltinsPath, false) && Fs::is_regular_file(k_BuiltinsPath, ec) && !ec;
+
+    // Resolve host tools (clang, ld.lld, llvm-ar, optional qemu-aarch64).
+    const Json* sdkTools = doc.Get("tools");
+    static constexpr std::array<std::string_view, 2> k_ClangNames = {k_IsWindowsHost ? "clang.exe" : "clang",
+                                                                     "clang-23"};
+    static constexpr std::array<std::string_view, 2> k_LldNames = {k_IsWindowsHost ? "ld.lld.exe" : "ld.lld",
+                                                                   "ld.lld-23"};
+    static constexpr std::array<std::string_view, 2> k_ArNames = {k_IsWindowsHost ? "llvm-ar.exe" : "llvm-ar",
+                                                                  "llvm-ar-23"};
+    static constexpr std::array<std::string_view, 1> k_QemuNames = {"qemu-aarch64"};
+    report.m_Tools.push_back(ResolveTool("clang", k_ClangNames, sdkTools, k_SdkRootCanon));
+    report.m_Tools.push_back(ResolveTool("ld.lld", k_LldNames, sdkTools, k_SdkRootCanon));
+    report.m_Tools.push_back(ResolveTool("llvm-ar", k_ArNames, sdkTools, k_SdkRootCanon));
+    if (!k_IsWindowsHost && std::string_view(target.m_Os) == "linux" && std::string_view(target.m_Arch) == "aarch64")
+    {
+        report.m_Tools.push_back(ResolveTool("qemu-aarch64", k_QemuNames, sdkTools, k_SdkRootCanon));
+    }
+    const auto* clangTool = FindTool(report.m_Tools, "clang");
+    const auto* lldTool = FindTool(report.m_Tools, "ld.lld");
+    const auto* arTool = FindTool(report.m_Tools, "llvm-ar");
+    const bool k_HasClang = clangTool && !clangTool->m_Path.empty();
+    const bool k_HasLld = lldTool && !lldTool->m_Path.empty();
+    const bool k_HasAr = arTool && !arTool->m_Path.empty();
+
+    report.m_Provider = TargetProvider::ExternalSdk;
+    report.m_Link.m_Static = k_HasAr && k_BuiltinsOk && !report.m_RuntimeVariants.empty();
+    report.m_Link.m_Executable =
+        k_HasClang && k_HasLld && sysrootOk && k_BuiltinsOk && !report.m_RuntimeVariants.empty();
+    report.m_Link.m_Shared = k_HasClang && k_HasLld && sysrootOk && k_BuiltinsOk && !report.m_RuntimeVariants.empty();
+
+    if (!k_BuiltinsOk)
+    {
+        AddReason(report, "link.static", k_ReasonRuntimeVariantMissing,
+                  "builtins archive missing or escapes SDK root: " + report.m_Sdk.m_Builtins);
+        AddReason(report, "link.executable", k_ReasonRuntimeVariantMissing,
+                  "builtins archive missing or escapes SDK root: " + report.m_Sdk.m_Builtins);
+        AddReason(report, "link.shared", k_ReasonRuntimeVariantMissing,
+                  "builtins archive missing or escapes SDK root: " + report.m_Sdk.m_Builtins);
+    }
+    else if (report.m_RuntimeVariants.empty())
+    {
+        AddReason(report, "link.static", k_ReasonRuntimeVariantMissing, "no runtime variants listed in manifest");
+        AddReason(report, "link.executable", k_ReasonRuntimeVariantMissing, "no runtime variants listed in manifest");
+        AddReason(report, "link.shared", k_ReasonRuntimeVariantMissing, "no runtime variants listed in manifest");
+    }
+    if (!k_HasAr)
+    {
+        AddReason(report, "link.static", k_ReasonToolMissing, "llvm-ar not found");
+    }
+    if (!k_HasClang)
+    {
+        AddReason(report, "link.executable", k_ReasonToolMissing, "clang not found");
+        AddReason(report, "link.shared", k_ReasonToolMissing, "clang not found");
+    }
+    if (!k_HasLld)
+    {
+        AddReason(report, "link.executable", k_ReasonToolMissing, "ld.lld not found");
+        AddReason(report, "link.shared", k_ReasonToolMissing, "ld.lld not found");
+    }
+    if (!sysrootOk)
+    {
+        AddReason(report, "link.executable", k_ReasonSysrootIncomplete, sysrootDetail);
+        AddReason(report, "link.shared", k_ReasonSysrootIncomplete, sysrootDetail);
+    }
+
+    // Execution: foreign targets never execute directly; qemu-user is Linux-host only & explicit.
+#ifdef __linux__
+    const auto* qemuTool = FindTool(report.m_Tools, "qemu-aarch64");
+    if (std::string_view(target.m_Os) == "linux" && std::string_view(target.m_Arch) == "aarch64" && qemuTool &&
+        !qemuTool->m_Path.empty())
+    {
+        report.m_Execution = {false, "qemu-user"};
+    }
+    else
+    {
+        report.m_Execution = {false, "none"};
+        AddReason(report, "execution", k_ReasonRunnerMissing, "install qemu-aarch64 or use --no-run");
+    }
+#else
+    report.m_Execution = {false, "none"};
+    AddReason(report, "execution", k_ReasonUnsupportedMode,
+              "foreign execution unavailable on this host; use agni test --no-run --format json");
+#endif
+
+    if (verify)
+    {
+        VerifyFilesInventory(report, k_SdkRootCanon);
+        if (k_HasClang && sysrootOk)
+        {
+            RunVerifyLinkProbe(report, target, k_SdkRootCanon);
+        }
+        else
+        {
+            report.m_Verify.m_LinkProbe = "skipped";
+            report.m_Verify.m_Detail = "missing clang or incomplete sysroot";
+        }
+        report.m_Verify.m_Passed = report.m_Verify.m_FilesVerified && report.m_Verify.m_LinkProbe == "passed";
+    }
+    return report;
+}
+
+auto FormatTargetDoctorJson(const TargetDoctorReport& report) -> std::string
+{
+    std::string out =
+        "{\"schema\":" + std::to_string(report.m_Schema) + ",\"host\":" + Agni::Support::JsonString(report.m_Host) +
+        ",\"host_os\":" + Agni::Support::JsonString(report.m_HostOs) +
+        ",\"target\":" + Agni::Support::JsonString(report.m_Target) +
+        ",\"triple\":" + Agni::Support::JsonString(report.m_Triple) +
+        ",\"provider\":" + Agni::Support::JsonString(TargetProviderName(report.m_Provider)) +
+        ",\"check\":" + (report.m_Check ? "true" : "false") + ",\"objects\":" + (report.m_Objects ? "true" : "false") +
+        ",\"link\":{\"executable\":" + (report.m_Link.m_Executable ? "true" : "false") +
+        ",\"static\":" + (report.m_Link.m_Static ? "true" : "false") +
+        ",\"shared\":" + (report.m_Link.m_Shared ? "true" : "false") + "}" +
+        ",\"execution\":{\"direct\":" + (report.m_Execution.m_Direct ? "true" : "false") +
+        ",\"runner\":" + Agni::Support::JsonString(report.m_Execution.m_Runner) + "}" + ",\"reasons\":[";
+    for (std::size_t i = 0; i < report.m_Reasons.size(); ++i)
+    {
+        if (i > 0)
+        {
+            out += ',';
+        }
+        out += "{\"operation\":" + Agni::Support::JsonString(report.m_Reasons[i].m_Operation) +
+               ",\"reason\":" + Agni::Support::JsonString(report.m_Reasons[i].m_Reason);
+        if (!report.m_Reasons[i].m_Detail.empty())
+        {
+            out += ",\"detail\":" + Agni::Support::JsonString(report.m_Reasons[i].m_Detail);
+        }
+        out += '}';
+    }
+    out += "],\"sdk\":{\"source\":" + Agni::Support::JsonString(SdkSourceName(report.m_Sdk.m_Source)) +
+           ",\"path\":" + Agni::Support::JsonString(report.m_Sdk.m_Path.generic_string()) +
+           ",\"schema\":" + (report.m_Sdk.m_Schema ? std::to_string(*report.m_Sdk.m_Schema) : std::string("null")) +
+           ",\"profile\":" + Agni::Support::JsonString(report.m_Sdk.m_Profile) +
+           ",\"triple\":" + Agni::Support::JsonString(report.m_Sdk.m_Triple) +
+           ",\"abi\":" + Agni::Support::JsonString(report.m_Sdk.m_Abi) +
+           ",\"libc\":" + Agni::Support::JsonString(report.m_Sdk.m_Libc) +
+           ",\"runtime_abi\":" + Agni::Support::JsonString(report.m_Sdk.m_RuntimeAbi) +
+           ",\"verified\":" + (report.m_Sdk.m_Verified ? "true" : "false") +
+           ",\"files_checked\":" + std::to_string(report.m_Sdk.m_FilesChecked) +
+           ",\"files_ok\":" + std::to_string(report.m_Sdk.m_FilesOk) + "},\"tools\":[";
+    for (std::size_t i = 0; i < report.m_Tools.size(); ++i)
+    {
+        if (i > 0)
+        {
+            out += ',';
+        }
+        const auto& t = report.m_Tools[i];
+        out += "{\"name\":" + Agni::Support::JsonString(t.m_Name) + ",\"path\":" + Agni::Support::JsonString(t.m_Path) +
+               ",\"version\":" + Agni::Support::JsonString(t.m_Version) +
+               ",\"provenance\":" + Agni::Support::JsonString(t.m_Provenance) + '}';
+    }
+    out += "],\"runtime_variants\":[";
+    for (std::size_t i = 0; i < report.m_RuntimeVariants.size(); ++i)
+    {
+        if (i > 0)
+        {
+            out += ',';
+        }
+        out += Agni::Support::JsonString(report.m_RuntimeVariants[i]);
+    }
+    out += "],\"verify\":{\"requested\":" + std::string(report.m_Verify.m_Requested ? "true" : "false") +
+           ",\"passed\":" + (report.m_Verify.m_Passed ? "true" : "false") +
+           ",\"files_verified\":" + (report.m_Verify.m_FilesVerified ? "true" : "false") +
+           ",\"link_probe\":" + Agni::Support::JsonString(report.m_Verify.m_LinkProbe) +
+           ",\"detail\":" + Agni::Support::JsonString(report.m_Verify.m_Detail) + "}}\n";
+    return out;
+}
+
+auto FormatTargetDoctorHuman(const TargetDoctorReport& report) -> std::string
+{
+    std::string out;
+    out += "target: " + report.m_Target + " (" + report.m_Triple + ")\n";
+    out += "host: " + report.m_Host + " (" + report.m_HostOs + ")\n";
+    out += "provider: " + std::string(TargetProviderName(report.m_Provider)) + "\n";
+    out += "check: " + std::string(report.m_Check ? "yes" : "no") + ", objects: " + (report.m_Objects ? "yes" : "no") +
+           "\n";
+    out += "link: executable=" + std::string(report.m_Link.m_Executable ? "yes" : "no") +
+           ", static=" + (report.m_Link.m_Static ? "yes" : "no") +
+           ", shared=" + (report.m_Link.m_Shared ? "yes" : "no") + "\n";
+    out += "execution: direct=" + std::string(report.m_Execution.m_Direct ? "yes" : "no") +
+           ", runner=" + report.m_Execution.m_Runner + "\n";
+    if (!report.m_Reasons.empty())
+    {
+        out += "reasons:\n";
+        for (const auto& r : report.m_Reasons)
+        {
+            out += "  - " + r.m_Operation + ": " + r.m_Reason;
+            if (!r.m_Detail.empty())
+            {
+                out += " (" + r.m_Detail + ")";
+            }
+            out += '\n';
+        }
+    }
+    if (report.m_Verify.m_Requested)
+    {
+        out += "verify: " + std::string(report.m_Verify.m_Passed ? "passed" : "failed") +
+               " (files=" + (report.m_Verify.m_FilesVerified ? "ok" : "failed") +
+               ", link_probe=" + report.m_Verify.m_LinkProbe + ")\n";
+    }
+    return out;
+}
+
+auto TargetCapabilityObjectJson(const TargetDoctorReport& report) -> std::string
+{
+    return TargetCapabilitiesSummaryJson(report);
+}
+
+auto TargetCapabilityObjectJson(const TargetDescription& target, std::string_view explicitSdkPath) -> std::string
+{
+    const auto k_Report = InspectTarget(target, explicitSdkPath, false);
+    return TargetCapabilitiesSummaryJson(k_Report);
+}
+
+auto CrossCompilationCapability(std::string_view explicitSdkPath) -> std::string
+{
+    for (const auto& target : TargetDescriptions())
+    {
+        if (IsHostTarget(target))
+        {
+            continue;
+        }
+        const auto k_Report = InspectTarget(target, explicitSdkPath, false);
+        if (k_Report.m_Provider == TargetProvider::ExternalSdk && k_Report.m_Link.m_Executable)
+        {
+            return "available";
+        }
+    }
+    return "sdk_required";
+}
+
+auto RunTargetCommand(std::span<const char* const> arguments) -> int
+{
+    bool json = false;
+    bool verify = false;
+    std::string targetName;
+    std::string sdkPath;
+    std::string parseError;
+    const std::string_view k_Sub = arguments.size() > 2 ? std::string_view(arguments[2]) : std::string_view();
+    for (std::size_t i = 3; i < arguments.size(); ++i)
+    {
+        const std::string_view k_Arg = arguments[i];
+        if (k_Arg == "--format" && i + 1 < arguments.size())
+        {
+            const std::string_view k_Val = arguments[++i];
+            if (k_Val == "json")
+            {
+                json = true;
+            }
+            else if (k_Val == "human")
+            {
+                json = false;
+            }
+            else
+            {
+                parseError = "format must be json or human";
+            }
+        }
+        else if (k_Arg == "--json")
+        {
+            json = true;
+        }
+        else if (k_Arg == "--verify")
+        {
+            verify = true;
+        }
+        else if (k_Arg == "--target" && i + 1 < arguments.size())
+        {
+            targetName = arguments[++i];
+        }
+        else if (k_Arg.starts_with("--target="))
+        {
+            targetName = std::string(k_Arg.substr(9));
+        }
+        else if (k_Arg == "--target-sdk" && i + 1 < arguments.size())
+        {
+            sdkPath = arguments[++i];
+        }
+        else if (k_Arg.starts_with("--target-sdk="))
+        {
+            sdkPath = std::string(k_Arg.substr(13));
+        }
+        else if (parseError.empty())
+        {
+            parseError = "unknown target doctor option: " + std::string(k_Arg);
+        }
+    }
+    if (k_Sub != "doctor")
+    {
+        TargetDoctorReport report = UnknownTargetDoctorReport(targetName, sdkPath, verify);
+        report.m_Reasons.clear();
+        AddReason(report, "check", k_ReasonUnsupportedMode,
+                  "expected 'agni target doctor --target <profile> [--target-sdk PATH] [--verify] [--format json]'");
+        if (json)
+        {
+            std::cout << FormatTargetDoctorJson(report);
+            std::cout.flush();
+        }
+        else
+        {
+            std::cerr << "error: expected 'agni target doctor --target <profile>'\n";
+        }
+        return 1;
+    }
+    if (!parseError.empty())
+    {
+        TargetDoctorReport report = UnknownTargetDoctorReport(targetName, sdkPath, verify);
+        report.m_Reasons.clear();
+        AddReason(report, "check", k_ReasonUnsupportedMode, parseError);
+        if (json)
+        {
+            std::cout << FormatTargetDoctorJson(report);
+            std::cout.flush();
+        }
+        else
+        {
+            std::cerr << "error: " << parseError << '\n';
+        }
+        return 1;
+    }
+    if (targetName.empty())
+    {
+        targetName = HostTarget().m_Name;
+    }
+    const auto* selected = FindTarget(targetName);
+    if (!selected)
+    {
+        const auto k_Report = UnknownTargetDoctorReport(targetName, sdkPath, verify);
+        if (json)
+        {
+            std::cout << FormatTargetDoctorJson(k_Report);
+            std::cout.flush();
+        }
+        else
+        {
+            std::cout << FormatTargetDoctorHuman(k_Report);
+            std::cout.flush();
+        }
+        return 1;
+    }
+    const auto k_Report = InspectTarget(*selected, sdkPath, verify);
+    if (json)
+    {
+        std::cout << FormatTargetDoctorJson(k_Report);
+        std::cout.flush();
+    }
+    else
+    {
+        std::cout << FormatTargetDoctorHuman(k_Report);
+        std::cout.flush();
+    }
+    return k_Report.Ok(verify) ? 0 : 1;
+}
+
+} // namespace Agni::Cli
