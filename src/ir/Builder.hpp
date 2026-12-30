@@ -166,6 +166,11 @@ struct IrTypeNode
     // union_members[i] at offset 0 (FunctionBuilder::field, FieldOffset); empty
     // otherwise.
     std::vector<IrType> m_UnionMembers = {};
+    // Tagged union (`Result<T, E>` or native payload `enum`): physical body is
+    // `{ i32 }` (all empty payloads) or `{ i32, payloadUnion }`; logical field
+    // `v + 1` projects to field 1 reinterpreted as `m_VariantPayloads[v]`.
+    std::vector<IrType> m_VariantPayloads = {};
+    bool m_HasTaggedChild = false;
     // Named struct of a `@layout::packed[(N)]` record (H3.2a): source field i has
     // shape packed_members[i].shape (its body member may be a `[S x i8]`
     // stand-in) and the place alignment packed_members[i].align (< its natural
@@ -310,6 +315,8 @@ public:
     // H3.1b3: registers the member shapes of named `c union` struct `named`
     // (after set_body).
     void SetUnion(IrType namedType, std::vector<IrType> members);
+    void SetVariantPayloads(IrType namedType, std::vector<IrType> payloads);
+    auto TaggedResult(IrType okPayload, IrType errPayload, IrType payloadUnion) -> IrType;
     void SetPacked(IrType namedType, std::vector<IrTypeNode::PackedMember> members);
     void SetBits(IrType namedType, std::vector<IrTypeNode::BitMember> members);
     // The member shapes of a `c union` named struct; nullptr for every other
@@ -333,6 +340,8 @@ private:
     auto Intern(IrTypeNode node) -> IrType;
     std::unordered_map<std::string, std::unique_ptr<IrTypeNode>, StringHash, std::equal_to<>> m_Nodes;
     std::unordered_map<std::string, IrType, StringHash, std::equal_to<>> m_NamedCache;
+    std::map<std::pair<IrType, IrType>, IrType> m_ResultCache;
+    std::vector<std::unique_ptr<IrTypeNode>> m_ResultNodes;
     IrType m_Void, m_I1, m_I8, m_I32, m_I64, m_Ptr, m_Float, m_Double, m_Half, m_Bfloat;
     IrType m_SliceType, m_FatPtrType, m_EmptyStruct;
     // integer(bits) for bits <= 128, filled on first use.

@@ -462,4 +462,175 @@ auto CanAssignDirectlyInPlace(const Stmt& assignStmt, const Function& fn) -> boo
     return !ExprReferencesSymbol(*assignStmt.m_Expr, k_TargetSymbol);
 }
 
+namespace
+{
+[[nodiscard]]
+auto IsDirectSymbolName(const Expr& expr, int symbol) noexcept -> bool
+{
+    return expr.m_Kind == Expr::Kind::Name && expr.m_LinkName.Empty() && expr.m_Symbol == symbol;
+}
+
+[[nodiscard]]
+auto IsDirectPlaceOf(const Expr& expr, int symbol) noexcept -> bool
+{
+    const Expr* cur = &expr;
+    while (cur != nullptr)
+    {
+        if (IsDirectSymbolName(*cur, symbol))
+        {
+            return true;
+        }
+        if (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
+            cur->m_Kind == Expr::Kind::Dereference)
+        {
+            cur = cur->m_Args.empty() ? nullptr : cur->m_Args[0].Get();
+            continue;
+        }
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]]
+auto ExprEscapesRefParam(const Expr& expr, int symbol) -> bool;
+
+[[nodiscard]]
+auto StmtEscapesRefParam(const Stmt& stmt, int symbol) -> bool
+{
+    if (stmt.m_Place != nullptr)
+    {
+        if (IsDirectPlaceOf(*stmt.m_Place, symbol))
+        {
+            if (IsDirectSymbolName(*stmt.m_Place, symbol))
+            {
+                return true;
+            }
+            for (size_t i = 1; i < stmt.m_Place->m_Args.size(); ++i)
+            {
+                if (stmt.m_Place->m_Args[i] != nullptr && ExprEscapesRefParam(*stmt.m_Place->m_Args[i], symbol))
+                {
+                    return true;
+                }
+            }
+        }
+        else if (ExprEscapesRefParam(*stmt.m_Place, symbol))
+        {
+            return true;
+        }
+    }
+    if (stmt.m_Expr != nullptr && ExprEscapesRefParam(*stmt.m_Expr, symbol))
+    {
+        return true;
+    }
+    if (stmt.m_Condition != nullptr && ExprEscapesRefParam(*stmt.m_Condition, symbol))
+    {
+        return true;
+    }
+    for (const auto& child : stmt.m_Statements)
+    {
+        if (child != nullptr && StmtEscapesRefParam(*child, symbol))
+        {
+            return true;
+        }
+    }
+    if (stmt.m_Body != nullptr && StmtEscapesRefParam(*stmt.m_Body, symbol))
+    {
+        return true;
+    }
+    if (stmt.m_Otherwise != nullptr && StmtEscapesRefParam(*stmt.m_Otherwise, symbol))
+    {
+        return true;
+    }
+    if (stmt.m_Init != nullptr && StmtEscapesRefParam(*stmt.m_Init, symbol))
+    {
+        return true;
+    }
+    if (stmt.m_Increment != nullptr && StmtEscapesRefParam(*stmt.m_Increment, symbol))
+    {
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]]
+auto ExprEscapesRefParam(const Expr& expr, int symbol) -> bool
+{
+    if (IsDirectSymbolName(expr, symbol))
+    {
+        return true;
+    }
+    if (expr.m_Kind == Expr::Kind::Length)
+    {
+        if (expr.m_Args.size() == 1 && expr.m_Args[0] != nullptr && IsDirectPlaceOf(*expr.m_Args[0], symbol))
+        {
+            return false;
+        }
+    }
+    else if (expr.m_Kind == Expr::Kind::Index || expr.m_Kind == Expr::Kind::Member ||
+             expr.m_Kind == Expr::Kind::Dereference)
+    {
+        if (!expr.m_Args.empty() && expr.m_Args[0] != nullptr && IsDirectPlaceOf(*expr.m_Args[0], symbol))
+        {
+            for (size_t i = 1; i < expr.m_Args.size(); ++i)
+            {
+                if (expr.m_Args[i] != nullptr && ExprEscapesRefParam(*expr.m_Args[i], symbol))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+    else if (expr.m_Kind == Expr::Kind::Borrow || expr.m_Kind == Expr::Kind::RawAddress ||
+             expr.m_Kind == Expr::Kind::Subslice)
+    {
+        return ExprReferencesSymbol(expr, symbol);
+    }
+    for (const auto& arg : expr.m_Args)
+    {
+        if (arg != nullptr && ExprEscapesRefParam(*arg, symbol))
+        {
+            return true;
+        }
+    }
+    if (expr.m_UpdateBase != nullptr && ExprEscapesRefParam(*expr.m_UpdateBase, symbol))
+    {
+        return true;
+    }
+    for (const auto& arm : expr.m_Arms)
+    {
+        if (arm == nullptr)
+        {
+            continue;
+        }
+        if (arm->m_Guard != nullptr && ExprEscapesRefParam(*arm->m_Guard, symbol))
+        {
+            return true;
+        }
+        if (arm->m_Expr != nullptr && ExprEscapesRefParam(*arm->m_Expr, symbol))
+        {
+            return true;
+        }
+        if (arm->m_Body != nullptr && StmtEscapesRefParam(*arm->m_Body, symbol))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+auto IsNonEscapingRefParam(const Function& fn, int symbol) -> bool
+{
+    if (symbol < 0 || fn.m_Body == nullptr || fn.m_AsyncFunction || fn.m_Closure || fn.m_CAbi != Function::CAbi::None)
+    {
+        return false;
+    }
+    if (fn.m_Result.m_Form != Type::Form::Named || (fn.m_Result.m_Name != "void" && fn.m_Result.Bits() == 0))
+    {
+        return false;
+    }
+    return !StmtEscapesRefParam(*fn.m_Body, symbol);
+}
+
 } // namespace Agni::Lowering

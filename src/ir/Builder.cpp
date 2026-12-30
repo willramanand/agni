@@ -106,8 +106,15 @@ auto FunctionBuilder::Expect(const char* op, IrType expected, IrType got) const 
     }
     if (expected != got)
     {
-        Mismatch(op, expected, got);
-        return false;
+        const bool k_TaggedResultEquiv =
+            expected->m_Kind == IrTypeNode::Kind::Struct && got->m_Kind == IrTypeNode::Kind::Struct &&
+            !expected->m_Named && !got->m_Named &&
+            (!expected->m_VariantPayloads.empty() || !got->m_VariantPayloads.empty()) && expected.Text() == got.Text();
+        if (!k_TaggedResultEquiv)
+        {
+            Mismatch(op, expected, got);
+            return false;
+        }
     }
     return true;
 }

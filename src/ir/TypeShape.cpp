@@ -19,6 +19,62 @@
 namespace Agni::Lowering
 {
 
+namespace
+{
+// Builds an overlapped union payload type for tagged unions (`Result<T, E>` and
+// native non-repr `enum`). When the enclosing `{ i32, payload }` fits in 16 bytes
+// (Direct ABI limit), uses scalar integer words so IrTypes::Leaves() stays array-free
+// and enables direct 2-register passing; above 16 bytes uses UnionBody's byte-tail layout.
+auto BuildTaggedPayloadUnion(IrTypes& types, const std::vector<IrType>& payloads) -> std::optional<IrType>
+{
+    std::vector<StorageLayout> sizes;
+    sizes.reserve(payloads.size());
+    for (const auto k_Payload : payloads)
+    {
+        const uint64_t k_Sz = types.AllocSize(k_Payload);
+        const uint64_t k_Al = types.Alignment(k_Payload);
+        if (types.HasError())
+        {
+            return std::nullopt;
+        }
+        sizes.push_back({k_Sz, k_Al});
+    }
+    const auto k_Whole = Layout::UnionOf(sizes);
+    if (k_Whole.m_Size == 0 && k_Whole.m_Align <= 1)
+    {
+        return IrType{};
+    }
+    const uint64_t k_TagEnd = Layout::AlignUp(4, k_Whole.m_Align);
+    const uint64_t k_TotalAlign = std::max<uint64_t>(4, k_Whole.m_Align);
+    const uint64_t k_TotalSize = Layout::AlignUp(k_TagEnd + k_Whole.m_Size, k_TotalAlign);
+    std::vector<IrType> fields;
+    if (k_Whole.m_Size > 0)
+    {
+        if (k_TotalSize <= 32 && k_Whole.m_Align <= 16)
+        {
+            const uint64_t k_Unit = std::max<uint64_t>(1, k_Whole.m_Align);
+            const uint64_t k_Count = k_Whole.m_Size / k_Unit;
+            const auto k_Word = types.Integer(static_cast<unsigned>(k_Unit * 8));
+            fields.assign(static_cast<size_t>(k_Count), k_Word);
+        }
+        else
+        {
+            const uint64_t k_Head = std::min<uint64_t>(k_Whole.m_Align, 16);
+            fields.push_back(types.Integer(static_cast<unsigned>(k_Head * 8)));
+            if (k_Whole.m_Size > k_Head)
+            {
+                fields.push_back(types.Array(k_Whole.m_Size - k_Head, types.I8()));
+            }
+        }
+    }
+    if (k_Whole.m_Align > (fields.empty() ? 1 : 16))
+    {
+        fields.push_back(types.AlignMarker(k_Whole.m_Align));
+    }
+    return types.Literal(fields, false);
+}
+} // namespace
+
 auto IrShape(IrTypes& types, const Type& t, const NamedShape& named, bool sizedOnly) -> std::optional<IrType>
 {
     const auto k_Part = [&](const Type& inner)
@@ -42,7 +98,14 @@ auto IrShape(IrTypes& types, const Type& t, const NamedShape& named, bool sizedO
         {
             return std::nullopt;
         }
-        return types.Literal({types.I32(), types.Literal(value, false), types.Literal({*error}, false)}, true);
+        const IrType k_OkPayload = types.Literal(value, false);
+        const IrType k_ErrPayload = types.Literal({*error}, false);
+        auto payloadUnion = BuildTaggedPayloadUnion(types, {k_OkPayload, k_ErrPayload});
+        if (!payloadUnion)
+        {
+            return std::nullopt;
+        }
+        return types.TaggedResult(k_OkPayload, k_ErrPayload, *payloadUnion);
     }
     if (t.Slice())
     {
@@ -160,7 +223,7 @@ auto UnionBody(IrTypes& types, const Structure& structure, const NamedShape& fie
 }
 } // namespace
 auto NamedBody(IrTypes& types, const Program& program, std::string_view name, const NamedShape& field,
-               std::vector<IrType>* unionMembers) -> std::optional<IrType>
+               std::vector<IrType>* unionMembers, std::vector<IrType>* variantPayloads) -> std::optional<IrType>
 {
     const std::string k_Key(name);
     const auto k_FieldsOf = [&](const auto& list, std::vector<IrType>& out)
@@ -185,7 +248,8 @@ auto NamedBody(IrTypes& types, const Program& program, std::string_view name, co
             {
                 return field(*k_Found->second->m_ReprType);
             }
-            std::vector<IrType> fields{types.I32()};
+            std::vector<IrType> payloads;
+            payloads.reserve(k_Found->second->m_Variants.size());
             for (const auto& variant : k_Found->second->m_Variants)
             {
                 std::vector<IrType> payload;
@@ -193,7 +257,21 @@ auto NamedBody(IrTypes& types, const Program& program, std::string_view name, co
                 {
                     return std::nullopt;
                 }
-                fields.push_back(types.Literal(payload, false));
+                payloads.push_back(types.Literal(payload, false));
+            }
+            auto payloadUnion = BuildTaggedPayloadUnion(types, payloads);
+            if (!payloadUnion)
+            {
+                return std::nullopt;
+            }
+            if (variantPayloads)
+            {
+                *variantPayloads = std::move(payloads);
+            }
+            std::vector<IrType> fields{types.I32()};
+            if (*payloadUnion)
+            {
+                fields.push_back(*payloadUnion);
             }
             return types.Literal(fields, true);
         }
@@ -326,7 +404,23 @@ auto FieldOffset(const IrTypes& types, IrType shape, const std::vector<size_t>& 
             return std::nullopt;
         }
         const auto* body = types.Fields(shape);
-        const size_t k_Index = body ? types.Physical(shape, k_Logical) : k_Logical;
+        const bool k_TaggedVariant = !shape->m_VariantPayloads.empty() && k_Logical >= 1;
+        const size_t k_Index = k_TaggedVariant ? 1 : (body ? types.Physical(shape, k_Logical) : k_Logical);
+        if (k_TaggedVariant)
+        {
+            const size_t k_VarIdx = k_Logical - 1;
+            if (k_VarIdx >= shape->m_VariantPayloads.size())
+            {
+                types.Fail("internal error: IR type mismatch: no variant " + std::to_string(k_VarIdx) + " in " +
+                           shape.Text());
+                return std::nullopt;
+            }
+            if (!body || body->size() < 2)
+            {
+                shape = shape->m_VariantPayloads[k_VarIdx];
+                continue;
+            }
+        }
         if (!body || k_Index >= body->size())
         {
             types.Fail("internal error: IR type mismatch: no field " + std::to_string(k_Index) + " in " + shape.Text());
@@ -352,7 +446,7 @@ auto FieldOffset(const IrTypes& types, IrType shape, const std::vector<size_t>& 
             }
         }
         offset += at;
-        shape = (*body)[k_Index];
+        shape = k_TaggedVariant ? shape->m_VariantPayloads[k_Logical - 1] : (*body)[k_Index];
     }
     return offset;
 }

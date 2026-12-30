@@ -4,6 +4,8 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+option(AGNI_ENABLE_PCH "Enable precompiled headers for compiler C++ targets" OFF)
+option(AGNI_DEV_MINIMAL_RUNTIME "Build only O0/O2 panic runtimes for fast local dev builds" OFF)
 
 function(agni_host_core target)
   get_target_property(_type ${target} TYPE)

@@ -270,7 +270,9 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         .m_UseCpuDetectCall = fileRequest.m_OptLevel <= 1 && std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",
         .m_OptBounds = k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
         .m_OptAggregate = k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
-        .m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION")};
+        .m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION"),
+        .m_OptAttrs = k_ParseOptToggle("AGNI_INTERNAL_OPT_ATTRS"),
+        .m_OptAsync = k_ParseOptToggle("AGNI_INTERNAL_OPT_ASYNC")};
     const auto k_SinkCheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
     const bool k_CheckSinksEnabled = k_SinkCheckEnv && *k_SinkCheckEnv == std::optional<std::string>("1");
     const std::filesystem::path& optIrTarget = fileRequest.m_EmitOptIrPath;

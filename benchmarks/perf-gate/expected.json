@@ -245,7 +245,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 3049985,
+     "link_input_bytes": 3054038,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -345,7 +345,7 @@
      "object_bytes_reused": 2117127,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2117127,
-     "link_input_bytes": 3050121,
+     "link_input_bytes": 3054174,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -395,7 +395,7 @@
      "object_bytes_reused": 2006749,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2006749,
-     "link_input_bytes": 3050481,
+     "link_input_bytes": 3054534,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -433,9 +433,9 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-26T22:21:27+00:00",
-   "reason": "P05 delta CGU key recomputation: reuse verified unchanged CGU base keys (one-body 21->1, public 21->3)",
-   "agni_version": "agni 0.12.1"
+   "recorded_utc": "2026-12-30T05:15:35+00:00",
+   "reason": "R3 TLS sharded allocator counters in runtime/panic.c (Windows O0 runtime object); R1-R4/B1 winners keep all compiler counters identical",
+   "agni_version": "agni 0.18.0"
   }
  },
  "history": [
@@ -883,6 +883,11 @@
    "platform": "linux-x86_64",
    "recorded_utc": "2026-12-27T09:06:00+00:00",
    "reason": "Restore upstream LLVM 23 Linux x86_64 CI link_input_bytes (+1104 B vs WSL apt LLVM); all other counters unchanged"
+  },
+  {
+   "platform": "windows-amd64",
+   "recorded_utc": "2026-12-30T05:15:35+00:00",
+   "reason": "R3 TLS sharded allocator counters in runtime/panic.c (+4053 B Windows O0 runtime object); R1-R4/B1 winners keep all compiler counters identical"
   }
  ]
 }

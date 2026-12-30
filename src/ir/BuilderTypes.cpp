@@ -390,23 +390,63 @@ auto FieldMarkers(const std::vector<IrType>& fields) -> bool
 auto IrTypes::Literal(const std::vector<IrType>& fields, bool spaced) -> IrType
 {
     auto spelling = fields.empty() ? std::string("{}") : spaced ? "{ " + Join(fields) + " }" : "{" + Join(fields) + "}";
-    const auto k_Found = m_Nodes.find(spelling);
-    if (k_Found != m_Nodes.end())
+    bool hasTagged = false;
+    for (const auto k_F : fields)
     {
-        return IrType(k_Found->second.get());
+        if (k_F && k_F->m_HasTaggedChild)
+        {
+            hasTagged = true;
+            break;
+        }
     }
-    return Intern(
-        {IrTypeNode::Kind::Struct, 0, 0, {}, fields, false, false, std::move(spelling), FieldMarkers(fields)});
+    if (!hasTagged)
+    {
+        const auto k_Found = m_Nodes.find(spelling);
+        if (k_Found != m_Nodes.end())
+        {
+            return IrType(k_Found->second.get());
+        }
+        return Intern(
+            {IrTypeNode::Kind::Struct, 0, 0, {}, fields, false, false, std::move(spelling), FieldMarkers(fields)});
+    }
+    std::string key = spelling;
+    for (const auto k_F : fields)
+    {
+        key.push_back('\0');
+        key += std::to_string(std::bit_cast<uintptr_t>(k_F.Raw()));
+    }
+    auto& slot = m_Nodes[key];
+    if (!slot)
+    {
+        slot = std::make_unique<IrTypeNode>(IrTypeNode{
+            IrTypeNode::Kind::Struct, 0, 0, {}, fields, false, false, std::move(spelling), FieldMarkers(fields)});
+        slot->m_HasTaggedChild = true;
+    }
+    return IrType(slot.get());
 }
 auto IrTypes::Array(uint64_t length, IrType element) -> IrType
 {
     auto spelling = "[" + std::to_string(length) + " x " + element.Text() + "]";
-    const auto k_Found = m_Nodes.find(spelling);
-    if (k_Found != m_Nodes.end())
+    if (!element || !element->m_HasTaggedChild)
     {
-        return IrType(k_Found->second.get());
+        const auto k_Found = m_Nodes.find(spelling);
+        if (k_Found != m_Nodes.end())
+        {
+            return IrType(k_Found->second.get());
+        }
+        return Intern({IrTypeNode::Kind::Array, 0, length, element, {}, false, false, std::move(spelling)});
     }
-    return Intern({IrTypeNode::Kind::Array, 0, length, element, {}, false, false, std::move(spelling)});
+    std::string key = spelling;
+    key.push_back('\0');
+    key += std::to_string(std::bit_cast<uintptr_t>(element.Raw()));
+    auto& slot = m_Nodes[key];
+    if (!slot)
+    {
+        slot = std::make_unique<IrTypeNode>(
+            IrTypeNode{IrTypeNode::Kind::Array, 0, length, element, {}, false, false, std::move(spelling)});
+        slot->m_HasTaggedChild = true;
+    }
+    return IrType(slot.get());
 }
 auto IrTypes::Vector(uint64_t lanes, IrType element) -> IrType
 {
@@ -541,6 +581,53 @@ void IrTypes::SetUnion(IrType namedType, std::vector<IrType> members)
         return;
     }
     node.m_UnionMembers = std::move(members);
+}
+void IrTypes::SetVariantPayloads(IrType namedType, std::vector<IrType> payloads)
+{
+    if (!namedType)
+    {
+        FailNullType();
+        return;
+    }
+    const auto k_Found = m_Nodes.find(namedType.Text());
+    if (k_Found == m_Nodes.end())
+    {
+        Fail("internal error: IR type mismatch: variant payloads for " + namedType.Text());
+        return;
+    }
+    auto& node = *k_Found->second;
+    if (!node.m_Named || !node.m_HasBody)
+    {
+        Fail("internal error: IR type mismatch: variant payloads for " + node.m_Spelling);
+        return;
+    }
+    node.m_VariantPayloads = std::move(payloads);
+}
+auto IrTypes::TaggedResult(IrType okPayload, IrType errPayload, IrType payloadUnion) -> IrType
+{
+    const auto k_Key = std::make_pair(okPayload, errPayload);
+    if (const auto k_Found = m_ResultCache.find(k_Key); k_Found != m_ResultCache.end())
+    {
+        return k_Found->second;
+    }
+    auto node = std::make_unique<IrTypeNode>();
+    node->m_Kind = IrTypeNode::Kind::Struct;
+    node->m_Fields.push_back(m_I32);
+    if (payloadUnion)
+    {
+        node->m_Fields.push_back(payloadUnion);
+        node->m_Spelling = "{ i32, " + payloadUnion.Text() + " }";
+    }
+    else
+    {
+        node->m_Spelling = "{ i32 }";
+    }
+    node->m_VariantPayloads = {okPayload, errPayload};
+    node->m_HasTaggedChild = true;
+    const IrType k_Result(node.get());
+    m_ResultNodes.push_back(std::move(node));
+    m_ResultCache.emplace(k_Key, k_Result);
+    return k_Result;
 }
 void IrTypes::SetPacked(IrType namedType, std::vector<IrTypeNode::PackedMember> members)
 {

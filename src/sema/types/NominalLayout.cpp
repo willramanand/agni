@@ -168,21 +168,28 @@ auto MeasureLayout(Program& program, WorkerLayouts* worker, std::set<std::string
         }
         else
         {
-            result = {4, 4};
+            std::vector<StorageLayout> variantLayouts;
+            variantLayouts.reserve(en.m_Variants.size());
             for (const auto& variant : en.m_Variants)
             {
-                Layout::AppendField(result, k_Record(variant.m_Fields, nullptr));
-                if (HasThreadBail())
-                {
-                    return {};
-                }
-                k_Check({result, depth});
+                variantLayouts.push_back(k_Record(variant.m_Fields, nullptr));
                 if (HasThreadBail())
                 {
                     return {};
                 }
             }
+            const auto k_Payload = Layout::UnionOf(variantLayouts);
+            result = {4, 4};
+            if (k_Payload.m_Size > 0 || k_Payload.m_Align > 1)
+            {
+                Layout::AppendField(result, k_Payload);
+            }
             result = Layout::FinishRecord(result);
+            k_Check({result, depth});
+            if (HasThreadBail())
+            {
+                return {};
+            }
         }
     }
     else

@@ -34,7 +34,8 @@ auto IrShape(IrTypes& types, const Type& t, const NamedShape& named, bool sizedO
 // copied by value, LLVM size / align = the engine's. `union_members` (when
 // given) receives the members' shapes for field access.
 auto NamedBody(IrTypes& types, const Program& program, std::string_view name, const NamedShape& field,
-               std::vector<IrType>* unionMembers = nullptr) -> std::optional<IrType>;
+               std::vector<IrType>* unionMembers = nullptr, std::vector<IrType>* variantPayloads = nullptr)
+    -> std::optional<IrType>;
 // The byte offset of the field reached by `indices` (one struct field index per
 // level) inside the laid-out struct `shape` (offset_of, D669); nullopt on an
 // invalid field index (recorded on `types`).

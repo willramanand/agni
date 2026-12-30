@@ -20,4 +20,7 @@ auto FindNrvoCandidate(const Function& fn, bool resultIndirect) -> NrvoCandidate
 [[nodiscard]]
 auto CanAssignDirectlyInPlace(const Stmt& assignStmt, const Function& fn) -> bool;
 
+[[nodiscard]]
+auto IsNonEscapingRefParam(const Function& fn, int symbol) -> bool;
+
 } // namespace Agni::Lowering

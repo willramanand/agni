@@ -183,7 +183,35 @@ void Backend::LowerAsyncConstructor(const Function& f)
     // (0-param `main` produces a zeroed state-0 `main$op`; capturing closures store `$env`).
     const auto& op = *f.m_AsyncOp;
     const auto k_Out = m_ResultSlot ? m_ResultSlot : m_Fn.StackSlot("%opslot", Ir(op.m_Type));
-    m_Fn.Memset0(k_Out); // state 0, every drop flag clear
+    if (m_SafeOpt.m_Async)
+    {
+        // Zero only $state and active drop/control flags; payload slots are initialized
+        // before any read (guarded by state machine + drop flags).
+        m_Fn.Store(m_Fn.Integer(m_Types.I32(), "0"), m_Fn.Field(k_Out, 0));
+        for (const auto& slot : op.m_AsyncSlots)
+        {
+            if (slot.m_Flag != SIZE_MAX)
+            {
+                m_Fn.Store(m_Fn.Boolean(false), m_Fn.Field(k_Out, slot.m_Flag));
+            }
+            else if (slot.m_Symbol == -1)
+            {
+                const auto& fname = op.m_Fields[slot.m_Value].m_Name;
+                if (fname == "$defer_cont")
+                {
+                    m_Fn.Store(m_Fn.Integer(m_Types.I32(), "0"), m_Fn.Field(k_Out, slot.m_Value));
+                }
+                else if (fname.starts_with("$al_state$"))
+                {
+                    m_Fn.Store(m_Fn.Integer(m_Types.I8(), "0"), m_Fn.Field(k_Out, slot.m_Value));
+                }
+            }
+        }
+    }
+    else
+    {
+        m_Fn.Memset0(k_Out); // state 0, every drop flag clear
+    }
     if (!f.m_Parameters.empty())
     {
         for (const auto& slot : op.m_AsyncSlots)

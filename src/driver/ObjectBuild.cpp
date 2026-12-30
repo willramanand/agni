@@ -125,7 +125,9 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
         .m_UseCpuDetectCall = fileRequest.m_OptLevel <= 1 && std::string_view(filePlan.m_Selected->m_Os) == "windows",
         .m_OptBounds = k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
         .m_OptAggregate = k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
-        .m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION")};
+        .m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION"),
+        .m_OptAttrs = k_ParseOptToggle("AGNI_INTERNAL_OPT_ATTRS"),
+        .m_OptAsync = k_ParseOptToggle("AGNI_INTERNAL_OPT_ASYNC")};
     std::error_code dirEc;
     Fs::create_directories(fileRequest.m_Output, dirEc);
     if (dirEc)

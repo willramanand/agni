@@ -163,6 +163,59 @@ auto FunctionBuilder::Field(const Addr& base, size_t logical, std::optional<size
         return {base.m_Ptr, (*members)[logical], base.m_Root,
                 InnerAlign(m_Types, base.m_Align, 0, (*members)[logical])};
     }
+    if (!base.m_Pointee->m_VariantPayloads.empty() && logical >= 1)
+    {
+        const size_t k_VariantIdx = logical - 1;
+        if (k_VariantIdx >= base.m_Pointee->m_VariantPayloads.size())
+        {
+            Mismatch("field " + std::to_string(logical), FieldCount(logical), base.m_Pointee);
+            return {};
+        }
+        const IrType k_VariantType = base.m_Pointee->m_VariantPayloads[k_VariantIdx];
+        const auto* outerFields = m_Types.Fields(base.m_Pointee);
+        if (!outerFields || outerFields->size() < 2)
+        {
+            if (inner)
+            {
+                const auto* variantFields = m_Types.Fields(k_VariantType);
+                if (!variantFields || *inner >= variantFields->size())
+                {
+                    Mismatch("field " + std::to_string(*inner), FieldCount(*inner), k_VariantType);
+                    return {};
+                }
+                return {base.m_Ptr, (*variantFields)[*inner], base.m_Root, 0};
+            }
+            return {base.m_Ptr, k_VariantType, base.m_Root, 0};
+        }
+        static const std::string k_Zero = "0";
+        static const std::string k_One = "1";
+        m_GepIndicesBuf.clear();
+        m_GepIndicesBuf.emplace_back(m_Types.I32(), m_Sink.Integer(m_Types.I32(), k_Zero));
+        m_GepIndicesBuf.emplace_back(m_Types.I32(), m_Sink.Integer(m_Types.I32(), k_One));
+        const Ref k_PayloadPtr = Gep(base.m_Pointee, base.m_Ptr, m_GepIndicesBuf, true);
+        if (!inner)
+        {
+            return {k_PayloadPtr, k_VariantType, base.m_Root, InnerAlign(m_Types, base.m_Align, 0, k_VariantType)};
+        }
+        const auto* variantFields = m_Types.Fields(k_VariantType);
+        if (!variantFields || *inner >= variantFields->size())
+        {
+            Mismatch("field " + std::to_string(*inner), FieldCount(*inner), k_VariantType);
+            return {};
+        }
+        const IrType k_FieldType = (*variantFields)[*inner];
+        if (*inner == 0)
+        {
+            return {k_PayloadPtr, k_FieldType, base.m_Root, InnerAlign(m_Types, base.m_Align, 0, k_FieldType)};
+        }
+        std::string fallbackInner;
+        m_GepIndicesBuf.clear();
+        m_GepIndicesBuf.emplace_back(m_Types.I32(), m_Sink.Integer(m_Types.I32(), k_Zero));
+        m_GepIndicesBuf.emplace_back(m_Types.I32(),
+                                     m_Sink.Integer(m_Types.I32(), SmallIndexStr(*inner, fallbackInner)));
+        return {Gep(k_VariantType, k_PayloadPtr, m_GepIndicesBuf, true), k_FieldType, base.m_Root,
+                InnerAlign(m_Types, base.m_Align, 0, k_FieldType)};
+    }
     if (!base.m_Pointee->m_BitMembers.empty())
     {
         // H3.3a: a bitfield record's field sits at its engine byte (`gep i8`).
