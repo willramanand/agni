@@ -320,16 +320,174 @@ def simd_agni(kind, count, expected):
     return agni
 
 
-def simd_sources(kind, count, clang, work, env):
+def simd_c_neon(kind, scalar):
+    """AArch64 NEON C intrinsics twin (scalar=False) or portable scalar oracle (scalar=True)."""
+    c = "#include <stdint.h>\n#include <string.h>\n#include <stdio.h>\n"
+    if not scalar:
+        c += "#include <arm_neon.h>\n"
+    c += C_MIX + C_ROT
+    if kind == "simd_dot":
+        c += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){float x[4096],y[4096];" + C_FILL
+        c += "uint32_t h=0;for(uint32_t r=0;r<n;r++){"
+        if scalar:
+            c += "float a[4]={0,0,0,0};for(int i=0;i<4096;i+=4)for(int j=0;j<4;j++)a[j]=a[j]+x[i+j]*y[i+j];"
+        else:
+            c += ("float32x4_t acc=vdupq_n_f32(0.0f);for(int i=0;i<4096;i+=4)"
+                  "acc=vaddq_f32(acc,vmulq_f32(vld1q_f32(x+i),vld1q_f32(y+i)));"
+                  "float a[4];vst1q_f32(a,acc);")
+        c += "float d=(a[0]+a[1])+(a[2]+a[3]);h=((h<<5)|(h>>27))^bits(d);x[r&4095]+=1.0f;}return h;}\n"
+    elif kind == "simd_saxpy":
+        c += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){float x[4096],y[4096];" + C_FILL
+        c += "uint32_t h=0;for(uint32_t r=0;r<n;r++){"
+        if scalar:
+            c += "for(int i=0;i<4096;i++)y[i]=0.5f*x[i]+y[i];"
+        else:
+            c += ("float32x4_t va=vdupq_n_f32(0.5f);for(int i=0;i<4096;i+=4)"
+                  "vst1q_f32(y+i,vaddq_f32(vmulq_f32(va,vld1q_f32(x+i)),vld1q_f32(y+i)));")
+        c += "h=((h<<5)|(h>>27))^bits(y[r&4095]);x[r&4095]+=1.0f;}return h;}\n"
+    elif kind == "simd_utf8":
+        c += ("static int valid(const uint8_t*b,size_t len){size_t i=0;while(i<len){"
+              + ("" if scalar else
+                 "if(i+16<=len&&vmaxvq_u8(vld1q_u8(b+i))<0x80){i+=16;continue;}")
+              + "uint8_t b0=b[i];if(b0<0x80){i+=1;}"
+              "else if(b0<0xC2){return 0;}"
+              "else if(b0<0xE0){if(i+1>=len||(b[i+1]&0xC0)!=0x80)return 0;i+=2;}"
+              "else if(b0<0xF0){if(i+2>=len||(b[i+1]&0xC0)!=0x80||(b[i+2]&0xC0)!=0x80)return 0;"
+              "if(b0==0xE0&&b[i+1]<0xA0)return 0;if(b0==0xED&&b[i+1]>0x9F)return 0;i+=3;}"
+              "else if(b0<0xF5){if(i+3>=len||(b[i+1]&0xC0)!=0x80||(b[i+2]&0xC0)!=0x80||(b[i+3]&0xC0)!=0x80)return 0;"
+              "if(b0==0xF0&&b[i+1]<0x90)return 0;if(b0==0xF4&&b[i+1]>0x8F)return 0;i+=4;}"
+              "else{return 0;}}return 1;}\n")
+        c += ("__attribute__((noinline)) static uint32_t kernel(uint32_t n){uint8_t buf[65536];for(size_t i=0;i<65536;i++)"
+              "buf[i]=(uint8_t)('a'+i%26);for(size_t l=0;l<65536;l+=256){buf[l+100]=0xC3;buf[l+101]=0xA9;"
+              "buf[l+200]=0xE2;buf[l+201]=0x82;buf[l+202]=0xAC;buf[l+240]=0xF0;buf[l+241]=0x9F;"
+              "buf[l+242]=0x98;buf[l+243]=0x80;}uint32_t h=0;for(uint32_t r=0;r<n;r++){"
+              "buf[65530]=(r&1)?0xFF:'x';h+=(uint32_t)valid(buf,65536);}return h;}\n")
+    else:
+        c += ("__attribute__((noinline)) static uint32_t kernel(uint32_t n){float a[16],c[16];"
+              "const float b[16]={" + MATMUL_B + "};uint32_t s=0x12345678;"
+              "for(int i=0;i<16;i++){s=mix(s);a[i]=(float)(s>>8)*(1.0f/16777216.0f);}"
+              "uint32_t h=0;for(uint32_t r=0;r<n;r++){")
+        if scalar:
+            c += ("for(int i=0;i<4;i++)for(int j=0;j<4;j++)c[i*4+j]=((a[i*4]*b[j]+a[i*4+1]*b[4+j])"
+                  "+a[i*4+2]*b[8+j])+a[i*4+3]*b[12+j];memcpy(a,c,sizeof a);")
+        else:
+            c += ("float32x4_t b0=vld1q_f32(b),b1=vld1q_f32(b+4),b2=vld1q_f32(b+8),b3=vld1q_f32(b+12);"
+                  "for(int i=0;i<4;i++){float32x4_t row=vld1q_f32(a+i*4);"
+                  "float32x4_t t=vaddq_f32(vmulq_f32(vdupq_laneq_f32(row,0),b0),"
+                  "vmulq_f32(vdupq_laneq_f32(row,1),b1));"
+                  "t=vaddq_f32(t,vmulq_f32(vdupq_laneq_f32(row,2),b2));"
+                  "t=vaddq_f32(t,vmulq_f32(vdupq_laneq_f32(row,3),b3));vst1q_f32(c+i*4,t);}"
+                  "memcpy(a,c,sizeof a);")
+        c += "h=((h<<5)|(h>>27))^bits(a[r&15]);}return h;}\n"
+    return c
+
+
+def simd_agni_neon(kind, count, expected):
+    """Agni AArch64 NEON twin using `std::arch::aarch64`."""
+    agni = "module runtime_bench;\nimport std::arch::aarch64;\nimport std::memory;\n"
+    rot = "h = ((h << 5) | (h >> 27)) ^ "
+    if kind in ("simd_dot", "simd_saxpy"):
+        agni += ("@codegen::noinline fn kernel(n: u32): u32 {\nvar x: f32[4096] = [0.0; 4096];\n"
+                 "var y: f32[4096] = [0.0; 4096];\n" + AGNI_FILL + "var h: u32 = 0;\n"
+                 "for (var r: u32 = 0; r < n; r += 1) {\n")
+        if kind == "simd_dot":
+            agni += ("var acc = aarch64::vdupq_n_f32(0.0);\n"
+                     "for (var i: usize = 0; i < 4096; i += 4) { unsafe {\n"
+                     "acc = aarch64::vaddq_f32(acc, aarch64::vmulq_f32(aarch64::vld1q_f32(&raw x[i]),"
+                     " aarch64::vld1q_f32(&raw y[i])));\n} }\n"
+                     "let a = acc.repr();\nlet d: f32 = (a[0] + a[1]) + (a[2] + a[3]);\n"
+                     + rot + "memory::bitcast<u32>(d);\n")
+        else:
+            agni += ("let va = aarch64::vdupq_n_f32(0.5);\n"
+                     "for (var i: usize = 0; i < 4096; i += 4) { unsafe {\n"
+                     "aarch64::vst1q_f32(&raw mut y[i], aarch64::vaddq_f32(aarch64::vmulq_f32(va,"
+                     " aarch64::vld1q_f32(&raw x[i])), aarch64::vld1q_f32(&raw y[i])));\n} }\n"
+                     + rot + "memory::bitcast<u32>(y[(r & 4095) as usize]);\n")
+        agni += "x[(r & 4095) as usize] += 1.0;\n}\nreturn h;\n}\n"
+    elif kind == "simd_utf8":
+        fail = "{ ok = false; break; }"
+        agni += ("fn cont(b: u8): bool { return (b & 0xC0) == 0x80; }\n"
+                 "@codegen::noinline fn kernel(n: u32): u32 {\nvar buf: u8[65536] = [0; 65536];\n"
+                 "for (var i: usize = 0; i < 65536; i += 1) { buf[i] = (0x61 + i % 26) as u8; }\n"
+                 "for (var l: usize = 0; l < 65536; l += 256) {\n"
+                 "buf[l + 100] = 0xC3; buf[l + 101] = 0xA9; buf[l + 200] = 0xE2; buf[l + 201] = 0x82;\n"
+                 "buf[l + 202] = 0xAC; buf[l + 240] = 0xF0; buf[l + 241] = 0x9F; buf[l + 242] = 0x98;\n"
+                 "buf[l + 243] = 0x80;\n}\nlet len: usize = 65536;\nvar h: u32 = 0;\n"
+                 "for (var r: u32 = 0; r < n; r += 1) {\n"
+                 "if ((r & 1) == 1) { buf[65530] = 0xFF; } else { buf[65530] = 0x78; }\n"
+                 "var ok = true;\nvar i: usize = 0;\nwhile (i < len) {\n"
+                 "if (i + 16 <= len) {\nvar m: u8 = 0;\n"
+                 "unsafe { m = aarch64::vmaxvq_u8(aarch64::vld1q_u8(&raw buf[i])); }\n"
+                 "if (m < 0x80) { i += 16; continue; }\n}\n"
+                 "let b0 = buf[i];\n"
+                 "if (b0 < 0x80) { i += 1; }\n"
+                 "else if (b0 < 0xC2) " + fail + "\n"
+                 "else if (b0 < 0xE0) { if (i + 1 >= len || !cont(buf[i + 1])) " + fail + " i += 2; }\n"
+                 "else if (b0 < 0xF0) {\nif (i + 2 >= len || !cont(buf[i + 1]) || !cont(buf[i + 2])) " + fail + "\n"
+                 "if (b0 == 0xE0 && buf[i + 1] < 0xA0) " + fail + "\n"
+                 "if (b0 == 0xED && buf[i + 1] > 0x9F) " + fail + "\ni += 3;\n}\n"
+                 "else if (b0 < 0xF5) {\nif (i + 3 >= len || !cont(buf[i + 1]) || !cont(buf[i + 2]) || !cont(buf[i + 3])) " + fail + "\n"
+                 "if (b0 == 0xF0 && buf[i + 1] < 0x90) " + fail + "\n"
+                 "if (b0 == 0xF4 && buf[i + 1] > 0x8F) " + fail + "\ni += 4;\n}\n"
+                 "else " + fail + "\n}\nif (ok) { h += 1; }\n}\nreturn h;\n}\n")
+    else:
+        agni += ("@codegen::noinline fn kernel(n: u32): u32 {\nvar a: f32[16] = [0.0; 16];\nvar c: f32[16] = [0.0; 16];\n"
+                 "let b: f32[16] = [" + ", ".join(
+                     x.strip() if "." in x else x.strip() + ".0" for x in MATMUL_B.split(",")) + "];\n"
+                 "var s: u32 = 0x12345678;\n"
+                 "for (var i: usize = 0; i < 16; i += 1) { s ^= s << 13; s ^= s >> 17; s ^= s << 5;"
+                 " a[i] = (s >> 8) as f32 * 0.000000059604644775390625; }\n"
+                 "var h: u32 = 0;\nfor (var r: u32 = 0; r < n; r += 1) { unsafe {\n"
+                 "let b0 = aarch64::vld1q_f32(&raw b[0]); let b1 = aarch64::vld1q_f32(&raw b[4]);\n"
+                 "let b2 = aarch64::vld1q_f32(&raw b[8]); let b3 = aarch64::vld1q_f32(&raw b[12]);\n"
+                 "for (var i: usize = 0; i < 16; i += 4) {\n"
+                 "let row = aarch64::vld1q_f32(&raw a[i]);\n"
+                 "var t = aarch64::vaddq_f32(aarch64::vmulq_f32(aarch64::vdupq_laneq_f32(row, 0), b0),"
+                 " aarch64::vmulq_f32(aarch64::vdupq_laneq_f32(row, 1), b1));\n"
+                 "t = aarch64::vaddq_f32(t, aarch64::vmulq_f32(aarch64::vdupq_laneq_f32(row, 2), b2));\n"
+                 "t = aarch64::vaddq_f32(t, aarch64::vmulq_f32(aarch64::vdupq_laneq_f32(row, 3), b3));\n"
+                 "aarch64::vst1q_f32(&raw mut c[i], t);\n}\n} a = c;\n"
+                 + rot + "memory::bitcast<u32>(a[(r & 15) as usize]);\n}\nreturn h;\n}\n")
+    agni += f"fn main(): i32 {{ if (kernel({count}) == {expected}) {{ return 0; }} return 1; }}\n"
+    return agni
+
+
+def _target_exec_prefix(runner=None, target_sysroot=None):
+    if runner == "qemu-user":
+        if os.name == "nt":
+            raise RuntimeError("qemu-user runner is supported on Linux hosts only")
+        if not target_sysroot:
+            raise RuntimeError("--runner qemu-user requires --target-sysroot")
+        return ["qemu-aarch64", "-L", str(target_sysroot)]
+    return []
+
+
+def simd_sources(kind, count, clang, work, env, *, target_arch="x64", target_triple=None,
+                 target_sysroot=None, runner=None):
     """Texts + the scalar oracle's checksum (built -O0, no contraction, run once)."""
     folder = work / kind / "oracle"
     folder.mkdir(parents=True, exist_ok=True)
-    source, binary = folder / "oracle.c", folder / ("oracle.exe" if os.name == "nt" else "oracle")
-    source.write_text(simd_c(kind, True) + f'int main(void){{printf("%u\\n",kernel({count}u));return 0;}}\n')
-    execute([clang, "-O0", "-ffp-contract=off", source, "-o", binary], folder, env)
-    expected = int(execute([binary], folder, env).strip())
+    is_arm = target_arch == "arm64"
+    exe_suffix = "" if (target_triple and "linux" in target_triple) else (".exe" if os.name == "nt" else "")
+    source, binary = folder / "oracle.c", folder / ("oracle" + exe_suffix)
+    oracle_body = simd_c_neon(kind, True) if is_arm else simd_c(kind, True)
+    source.write_text(oracle_body + f'int main(void){{printf("%u\\n",kernel({count}u));return 0;}}\n')
+    cc_cmd = [clang, "-O0", "-ffp-contract=off"]
+    if target_triple:
+        cc_cmd += [f"--target={target_triple}"]
+    if target_sysroot:
+        cc_cmd += [f"--sysroot={target_sysroot}"]
+    cc_cmd += [source, "-o", binary]
+    execute(cc_cmd, folder, env)
+    exec_prefix = _target_exec_prefix(runner=runner, target_sysroot=target_sysroot)
+    expected = int(execute([*exec_prefix, binary], folder, env).strip())
+    if is_arm:
+        c = simd_c_neon(kind, False) + f"int main(void){{return kernel({count}u)=={expected}u ? 0 : 1;}}\n"
+        c_scalar = simd_c_neon(kind, True) + f"int main(void){{return kernel({count}u)=={expected}u ? 0 : 1;}}\n"
+        return {"agni": simd_agni_neon(kind, count, expected), "c": c, "c_scalar": c_scalar, "cpp": None, "rust": None}, expected
     c = simd_c(kind, False) + f"int main(void){{return kernel({count}u)=={expected}u ? 0 : 1;}}\n"
-    return {"agni": simd_agni(kind, count, expected), "c": c, "cpp": None, "rust": None}, expected
+    c_scalar = simd_c(kind, True) + f"int main(void){{return kernel({count}u)=={expected}u ? 0 : 1;}}\n"
+    return {"agni": simd_agni(kind, count, expected), "c": c, "c_scalar": c_scalar, "cpp": None, "rust": None}, expected
 
 
 def sources(kind, count):
@@ -363,9 +521,14 @@ def retained_kernel(objdump, obj, folder, env):
         raise RuntimeError(f"no inspectable kernel symbol: {obj}")
     backedges = []
     for block in kernels:
-        for match in re.finditer(r"(?m)^\s*([0-9a-f]+):\s+j\w+\s+(?:0x)?([0-9a-f]+)\b", block):
-            if int(match[2], 16) < int(match[1], 16):
-                backedges.append(match[0].strip())
+        for line in block.splitlines():
+            m = re.match(r"^\s*([0-9a-f]+):\s+(j\w+|b(?:\.\w+)?|cbn?z|tbn?z)\s+(.+)$", line)
+            if not m:
+                continue
+            target_part = m[3].rsplit(",", 1)[-1].strip()
+            tm = re.match(r"^(?:0x)?([0-9a-f]+)\b", target_part)
+            if tm and int(tm[1], 16) < int(m[1], 16):
+                backedges.append(line.strip())
     if not backedges:
         raise RuntimeError(f"kernel contains no retained native loop: {obj}")
     sections=execute([objdump,"-h",obj],folder,env)
@@ -375,9 +538,11 @@ def retained_kernel(objdump, obj, folder, env):
 
 
 FUNCTION = re.compile(r"^[0-9a-f]+ <(.+)>:$")
-RELOCATION = re.compile(r"^\s*[0-9a-f]+:\s+(?:IMAGE_REL_\w+|R_X86_64_\w+)\s+(\S+)")
+RELOCATION = re.compile(r"^\s*[0-9a-f]+:\s+(?:IMAGE_REL_\w+|R_X86_64_\w+|R_AARCH64_\w+)\s+(\S+)")
 INSTRUCTION = re.compile(r"^\s*([0-9a-f]+):\s+([a-z][\w.]*)\s*(.*)$")
-SHIFT = re.compile(r"^(?:sh[lr]|sa[lr])[bwlqx]?$")
+SHIFT = re.compile(r"^(?:(?:sh[lr]|sa[lr])[bwlqx]?|lsl|lsr|asr|ubfm|sbfm)$")
+BRANCH_MNEMONIC = re.compile(r"^(?:j\w+|b(?:\.\w+)?|cbn?z|tbn?z)$")
+CALL_MNEMONIC = re.compile(r"^(?:call\w*|bl|blr)$")
 
 
 def functions(assembly):
@@ -410,8 +575,9 @@ def backedges(body):
     addresses = {item[0] for item in body}
     found = []
     for address, mnemonic, operands, _ in body:
-        target = re.match(r"(?:0x)?([0-9a-f]+)\b", operands)
-        if mnemonic.startswith("j") and target and int(target[1], 16) < address and int(target[1], 16) in addresses:
+        target_part = operands.rsplit(",", 1)[-1].strip()
+        target = re.match(r"^(?:0x)?([0-9a-f]+)\b", target_part)
+        if BRANCH_MNEMONIC.match(mnemonic) and target and int(target[1], 16) < address and int(target[1], 16) in addresses:
             found.append((int(target[1], 16), address))
     return found
 
@@ -438,7 +604,7 @@ def call_site_evidence(assembly, iterations):
     loops = []
     for start, end in backedges(kernel):
         body = [item for item in kernel if start <= item[0] <= end]
-        calls = [item for item in body if item[1].startswith("call") and is_step(callee(item))]
+        calls = [item for item in body if CALL_MNEMONIC.match(item[1]) and is_step(callee(item))]
         if calls:
             loops.append((start, end, body, calls))
     if len(loops) != 1 or len(loops[0][3]) != 1:
@@ -505,12 +671,12 @@ def memory_bytes(process):
     return counters.peak if function(int(process._handle), ctypes.byref(counters), counters.cb) else 0
 
 
-def trial(binary, env):
+def trial(binary, env, *, exec_prefix=()):
     if os.name!="nt":
         import resource
         cpu_before=resource.getrusage(resource.RUSAGE_CHILDREN)
     start = time.perf_counter_ns()
-    process = subprocess.Popen([str(binary)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    process = subprocess.Popen([*exec_prefix, str(binary)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     stop, peaks = threading.Event(), []
     def sample():
         while not stop.is_set():
@@ -591,7 +757,33 @@ def main():
                         help="P2 a6: one more agni variant `agni_checked_NAME`, built with these extra agni "
                              "arguments, timed interleaved; a last `env:K=V` item (V may hold commas: LLVM "
                              "pipelines) sets K for that build only")
+    parser.add_argument("--target", help="explicit target profile (e.g. linux-x64, linux-arm64)")
+    parser.add_argument("--target-sdk", type=Path, help="explicit target SDK root directory")
+    parser.add_argument("--runner", choices=("qemu-user",), help="explicit runner for foreign-target binaries")
+    parser.add_argument("--target-sysroot", type=Path, help="target sysroot path for cross-compiled C twins / qemu-user")
     args = parser.parse_args()
+    target_sdk = args.target_sdk.resolve() if args.target_sdk else None
+    if target_sdk is not None and not target_sdk.is_dir():
+        parser.error(f"--target-sdk directory not found: {target_sdk}")
+    target_sysroot = args.target_sysroot.resolve() if args.target_sysroot else None
+    if target_sysroot is None and target_sdk is not None and (target_sdk / "sysroot").is_dir():
+        target_sysroot = target_sdk / "sysroot"
+    if args.runner == "qemu-user" and (target_sysroot is None or not target_sysroot.is_dir()):
+        parser.error("--runner qemu-user requires an existing --target-sysroot directory")
+    host_machine = platform.machine().lower()
+    if args.target:
+        target_arch = "arm64" if args.target.endswith("arm64") else "x64"
+        is_linux_target = args.target.startswith("linux-")
+        target_triple = (
+            "aarch64-unknown-linux-gnu" if args.target == "linux-arm64"
+            else "x86_64-unknown-linux-gnu" if args.target == "linux-x64"
+            else None
+        )
+    else:
+        target_arch = "arm64" if host_machine in ("aarch64", "arm64") else "x64"
+        is_linux_target = os.name != "nt"
+        target_triple = None
+    exec_prefix = _target_exec_prefix(runner=args.runner, target_sysroot=target_sysroot)
     agni_variants = []
     for text in args.agni_variant:
         variant_name, _, items = text.partition("=")
@@ -612,7 +804,7 @@ def main():
         kernel.SetProcessAffinityMask.argtypes=[ctypes.c_void_p,ctypes.c_size_t]
         if args.cpu < 0 or not kernel.SetProcessAffinityMask(kernel.GetCurrentProcess(),1 << args.cpu):
             raise RuntimeError("requested benchmark CPU is unavailable")
-    else:
+    elif hasattr(os, "sched_setaffinity"):
         os.sched_setaffinity(0,{args.cpu})
     work.mkdir(parents=True, exist_ok=True)
     cache = cache_values(compiler.parent)
@@ -638,7 +830,11 @@ def main():
               "started_utc": datetime.now(timezone.utc).isoformat(),
               "compiler_sha256": hashlib.sha256(compiler.read_bytes()).hexdigest(),
               "host": platform.platform(), "processor": platform.processor(), "logical_cpus": os.cpu_count(),
-              "tools": tools, "cpu_isa": "generic x86-64/SSE2", "optimization": "O2; LTO off; no fast-math/FMA contraction",
+              "target": args.target, "target_sdk": str(target_sdk) if target_sdk else None,
+              "target_triple": target_triple, "runner": args.runner,
+              "tools": tools,
+              "cpu_isa": "generic aarch64/NEON" if target_arch == "arm64" else "generic x86-64/SSE2",
+              "optimization": "O2; LTO off; no fast-math/FMA contraction",
               "toolchain_environment": {key:env.get(key) for key in ("INCLUDE","LIB")},
               "method": "fixed inputs, full output oracle, object disassembly must retain kernel backedge; process-inclusive wall time; randomized paired order",
               "memory_method": "5ms sampling of process peak working set (Windows) / VmHWM (Linux); sampled lower bound",
@@ -653,7 +849,8 @@ def main():
             result["cpu_model"] = winreg.QueryValueEx(cpu, "ProcessorNameString")[0].strip()
     else:
         cpuinfo=Path("/proc/cpuinfo").read_text()
-        result["cpu_model"]=re.search(r"(?m)^model name\s*:\s*(.+)",cpuinfo)[1]
+        model_match = re.search(r"(?m)^model name\s*:\s*(.+)", cpuinfo) or re.search(r"(?m)^Hardware\s*:\s*(.+)", cpuinfo)
+        result["cpu_model"] = model_match[1].strip() if model_match else (platform.processor() or platform.machine())
         result["load_average_start"]=os.getloadavg()
     result["affinity"] = [args.cpu]
     rng = random.Random(1729)
@@ -666,11 +863,15 @@ def main():
         if args.workload not in (group,kind):continue
         print(f"Preparing {kind} ({count} iterations)", flush=True)
         if kind in SIMD_KINDS:
-            texts, expected = simd_sources(kind, count, clang, work, env)
+            texts, expected = simd_sources(
+                kind, count, clang, work, env,
+                target_arch=target_arch, target_triple=target_triple,
+                target_sysroot=target_sysroot, runner=args.runner,
+            )
         else:
             texts, expected = aggregate_sources(kind, count) if kind in AGGREGATE_KINDS else sources(kind, count)
         data = {"iterations": count, "expected": expected, "variants": {}}
-        for language in ("agni", "c", "c_byptr", "c_x64", "cpp", "rust"):
+        for language in ("agni", "c", "c_scalar", "c_byptr", "c_x64", "cpp", "rust"):
             base = "c" if language.startswith("c_") else language
             if texts.get(language) is None or (language == "rust" and not rust):
                 continue
@@ -683,22 +884,35 @@ def main():
                 folder.mkdir(parents=True, exist_ok=True)
                 source = folder / ("main." + {"agni": "agni", "c": "c", "cpp": "cpp", "rust": "rs"}[base])
                 source.write_text(texts[language], encoding="utf-8")
-                binary = folder / ("program.exe" if os.name == "nt" else "program")
+                binary = folder / ("program" + ("" if is_linux_target else (".exe" if os.name == "nt" else "")))
                 obj = folder / "kernel.o"
                 commands = []
                 variant_env = dict(env, **variant[2]) if variant else env
                 if language == "agni":
-                    commands.append([compiler, "build", source, "-o", binary, "--release", "--format", "json", *(variant[1] if variant else [])])
+                    agni_cmd = [compiler, "build", source, "-o", binary, "--release", "--format", "json"]
+                    if args.target:
+                        agni_cmd += ["--target", args.target]
+                    if target_sdk:
+                        agni_cmd += ["--target-sdk", target_sdk]
+                    agni_cmd += (variant[1] if variant else [])
+                    commands.append(agni_cmd)
                 elif base in ("c", "cpp"):
                     driver = clang if base == "c" else cpp
-                    commands += [[driver, "-O2", "-march=x86-64", "-ffp-contract=off", "-fno-lto", "-ffunction-sections", "-fdata-sections", *(["-DCHECKED"] if checked else []), "-c", source, "-o", obj],
-                                 [driver, obj, "-o", binary, *(["-fuse-ld=lld","-Wl,/OPT:REF"] if os.name == "nt" else ["-Wl,--gc-sections",*(["--ld-path="+selected_lld] if selected_lld else [])])]]
+                    c_arch_flags = ["-march=armv8-a+simd"] if target_arch == "arm64" else ["-march=x86-64"]
+                    c_target_flags = ([f"--target={target_triple}"] if target_triple else []) + ([f"--sysroot={target_sysroot}"] if target_sysroot else [])
+                    link_flags = (["-fuse-ld=lld","-Wl,/OPT:REF"] if (os.name == "nt" and not is_linux_target)
+                                  else ["-Wl,--gc-sections",*(["--ld-path="+selected_lld] if selected_lld else [])])
+                    commands += [[driver, "-O2", *c_target_flags, *c_arch_flags, "-ffp-contract=off", "-fno-lto", "-ffunction-sections", "-fdata-sections", *(["-DCHECKED"] if checked else []), "-c", source, "-o", obj],
+                                 [driver, *c_target_flags, obj, "-o", binary, *link_flags]]
                 else:
+                    rust_cpu = "generic" if target_arch == "arm64" else "x86-64"
+                    rust_target_flags = ["--target", target_triple] if target_triple else []
                     commands.append([rust, source, "--crate-name", "runtime_bench", "--edition", "2024", "--emit", f"obj={obj},link={binary}",
-                                     "-C", "opt-level=2", "-C", "target-cpu=x86-64", "-C", "codegen-units=1", "-C", "lto=off", "-C", "panic=abort",
+                                     *rust_target_flags,
+                                     "-C", "opt-level=2", "-C", f"target-cpu={rust_cpu}", "-C", "codegen-units=1", "-C", "lto=off", "-C", "panic=abort",
                                      "-C", "overflow-checks=" + ("on" if checked else "off"), *(["--cfg", "checked"] if checked else []),
                                      *(["-C", "target-feature=+crt-static"] if static_crt else []),
-                                     *(["-C", "linker=" + str(clang.with_name("lld-link.exe"))] if os.name == "nt" else (["-C","linker="+str(clang),"-C","link-arg=--ld-path="+selected_lld] if selected_lld else []))])
+                                     *(["-C", "linker=" + str(clang.with_name("lld-link.exe"))] if (os.name == "nt" and not is_linux_target) else (["-C","linker="+str(clang),"-C","link-arg=--ld-path="+selected_lld] if selected_lld else []))])
                 logs = [execute(command, work, variant_env) for command in commands]
                 if language == "agni":
                     metadata = next(path for path in (work / ".agni/compiler/cache").glob("*/metadata.json") if json.loads(path.read_text())["output"] == str(binary))
@@ -712,7 +926,7 @@ def main():
                 evidence = retained_kernel(objdump, obj, folder, env)
                 if kind == "struct_step":
                     evidence["call_site"] = call_site_evidence((folder / "assembly.txt").read_text(encoding="utf-8"), count)
-                execute([binary], work, env)
+                execute([*exec_prefix, binary], work, env)
                 if args.callgrind and kind == "struct_step":
                     evidence["callgrind"] = callgrind_counts(args.callgrind, binary, folder, env, count)
                 data["variants"][name] = {"commands": [list(map(str, command)) for command in commands], "build_stdout": logs,
@@ -734,7 +948,7 @@ def main():
                 import benchmark_builds
                 load = benchmark_builds.gate(args)
             for name in order:
-                measured = trial(Path(data["variants"][name]["binary"]), env)
+                measured = trial(Path(data["variants"][name]["binary"]), env, exec_prefix=exec_prefix)
                 if load is not None:
                     measured["host_load"] = load
                 if round_index >= args.warmup:

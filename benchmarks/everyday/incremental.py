@@ -64,15 +64,49 @@ def environment(root):
                 AGNI_STD_CACHE=str(root / "std"), AGNI_PARTITION_CACHE=str(root / "partition"))
 
 
-def sequence(root, exe, opt, daemon, kind, log):
+def is_linux_target(target):
+    if target:
+        return target.startswith("linux-")
+    return os.name != "nt"
+
+
+def is_foreign_target(target):
+    if not target:
+        return False
+    import platform
+    machine = platform.machine().lower()
+    host_arch = "arm64" if machine in ("aarch64", "arm64") else "x64"
+    host_os = "windows" if os.name == "nt" else ("macos" if sys.platform == "darwin" else "linux")
+    return target != f"{host_os}-{host_arch}"
+
+
+def run_target_command(output, *, runner=None, target_sysroot=None):
+    if runner == "qemu-user":
+        if os.name == "nt":
+            raise RuntimeError("qemu-user runner is supported on Linux hosts only")
+        if not target_sysroot:
+            raise RuntimeError("--runner qemu-user requires --target-sysroot")
+        return ["qemu-aarch64", "-L", str(target_sysroot), str(output)]
+    return [str(output)]
+
+
+def sequence(root, exe, opt, daemon, kind, log, *, target=None, target_sdk=None,
+             runner=None, target_sysroot=None):
     src = root / "src"
     src.mkdir(parents=True)
     (root / "agni.toml").write_text('[package]\nname = "inc_ab"\nversion = "0.1.0"\n')
-    output = root / ("app.exe" if os.name == "nt" else "app")
+    exe_suffix = "" if is_linux_target(target) else (".exe" if os.name == "nt" else "")
+    output = root / ("app" + exe_suffix)
+    foreign = is_foreign_target(target)
+    can_exec = (not foreign) or (runner == "qemu-user")
     env = environment(root)
     verify = kind == "verify"
     base = [str(exe), str(src / "main.agni"), "--module-root", str(src), f"--opt-level={opt}",
             "-j", "1", "--daemon" if daemon else "--no-daemon"]
+    if target:
+        base += ["--target", target]
+    if target_sdk:
+        base += ["--target-sdk", str(target_sdk)]
     try:
         for step, want in (("check", None), ("clean", 30), ("warm", 30), ("private", 40),
                            ("public", 45), ("instance", 52)):
@@ -97,15 +131,23 @@ def sequence(root, exe, opt, daemon, kind, log):
                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE if verify else None)
             elapsed = (time.perf_counter_ns() - start) / 1e6 if start is not None else None
             obs = dict(run=root.name, step=step, kind=kind, command=cmd,
-                       sources={n: sha(src/n) for n in files}, output=want)
+                       target=target, target_sdk=str(target_sdk) if target_sdk else None,
+                       runner=runner, sources={n: sha(src/n) for n in files}, output=want)
             if kind == "counters":
                 obs["timings"] = str(timings)
                 obs["objects"] = {str(p.relative_to(root)): p.stat().st_size
                                   for p in (root / "cache").rglob("*") if p.suffix in (".obj", ".o")}
             if want is not None:
-                actual = subprocess.run([output], cwd=root, timeout=10).returncode
-                if actual != want:
-                    raise RuntimeError(f"{root} {step} returned {actual}, expected {want}")
+                if can_exec:
+                    actual = subprocess.run(
+                        run_target_command(output, runner=runner, target_sysroot=target_sysroot),
+                        cwd=root, timeout=10,
+                    ).returncode
+                    if actual != want:
+                        raise RuntimeError(f"{root} {step} returned {actual}, expected {want}")
+                else:
+                    actual = None
+                    obs["run_skipped"] = "cross-target-no-runner"
                 if verify and daemon:
                     clean = root / ("clean-" + output.name)
                     shadow = root / ("shadow-" + step)
@@ -113,8 +155,13 @@ def sequence(root, exe, opt, daemon, kind, log):
                                  "--cache-root", str(shadow / "cache"), "-o", str(clean)]
                     rerun = subprocess.run(clean_cmd, cwd=root, env=environment(shadow), check=True,
                                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
-                    if subprocess.run([clean], cwd=root, timeout=10).returncode != actual:
-                        raise RuntimeError(f"{root} {step} clean output mismatch")
+                    if can_exec:
+                        clean_rc = subprocess.run(
+                            run_target_command(clean, runner=runner, target_sysroot=target_sysroot),
+                            cwd=root, timeout=10,
+                        ).returncode
+                        if clean_rc != actual:
+                            raise RuntimeError(f"{root} {step} clean output mismatch")
                     if result.stderr != rerun.stderr:
                         raise RuntimeError(f"{root} {step} clean diagnostics mismatch: "
                                            f"{result.stderr!r} vs {rerun.stderr!r}")
@@ -152,7 +199,17 @@ def main():
     ap.add_argument("--wait-idle", type=int, help="wait for CPU use at or below this percentage")
     ap.add_argument("--max-wait", type=int, default=90, help="seconds to wait for a quiet host")
     ap.add_argument("--quiet-cpu", type=int, default=25, help="reject load above this percentage")
+    ap.add_argument("--target", help="explicit target profile (e.g. linux-x64, linux-arm64)")
+    ap.add_argument("--target-sdk", type=Path, help="explicit target SDK root directory")
+    ap.add_argument("--runner", choices=("qemu-user",), help="explicit runner for foreign-target verification")
+    ap.add_argument("--target-sysroot", type=Path, help="target sysroot path for --runner qemu-user")
     args = ap.parse_args()
+    target_sdk = args.target_sdk.resolve() if args.target_sdk else None
+    if target_sdk is not None and not target_sdk.is_dir():
+        ap.error(f"--target-sdk directory not found: {target_sdk}")
+    target_sysroot = args.target_sysroot.resolve() if args.target_sysroot else None
+    if args.runner == "qemu-user" and (target_sysroot is None or not target_sysroot.is_dir()):
+        ap.error("--runner qemu-user requires an existing --target-sysroot directory")
     if args.wait_idle is not None:
         if not 0 <= args.wait_idle <= args.quiet_cpu <= 100 or args.max_wait < 0:
             ap.error("require 0 <= wait-idle <= quiet-cpu <= 100 and nonnegative max-wait")
@@ -177,7 +234,8 @@ def main():
     (out / "inputs.json").write_text(json.dumps({k: [str(v), sha(v)] for k, v in compilers.items()}, indent=2))
     (out / "plan.json").write_text(json.dumps(dict(kind=args.kind, reference=args.reference,
         compilers=list(compilers), jobs=1, reps=1 if args.kind == "verify" else args.reps,
-        o2_direct=args.o2_direct, wait_idle=args.wait_idle, max_wait=args.max_wait,
+        target=args.target, target_sdk=str(target_sdk) if target_sdk else None,
+        runner=args.runner, o2_direct=args.o2_direct, wait_idle=args.wait_idle, max_wait=args.max_wait,
         quiet_cpu=args.quiet_cpu, bootstrap_seed=620, harness_sha256=sha(Path(__file__))), indent=2))
     rng = random.Random(620)
     summary = {}
@@ -201,7 +259,11 @@ def main():
                             print(json.dumps(dict(run=path.name, time_ns=time.time_ns(), **load)), file=samples)
                         if load["contended"] or load.get("cpu_percent") is None:
                             raise RuntimeError(f"no quiet load reading for {path.name}: {load}")
-                    for step, ms in sequence(path, compilers[name], opt, daemon, args.kind, log):
+                    for step, ms in sequence(
+                        path, compilers[name], opt, daemon, args.kind, log,
+                        target=args.target, target_sdk=target_sdk,
+                        runner=args.runner, target_sysroot=target_sysroot,
+                    ):
                         if rep >= 0 and ms is not None:
                             rows.setdefault(step, {}).setdefault(name, []).append(ms)
             if args.kind != "wall":

@@ -60,20 +60,20 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/toolchain-cache
-          key: llvm-23-fast-${{ matrix.shard }}-${{ hashFiles('cmake/HostToolchains.json', 'scripts/host_toolchain.py', 'scripts/ci-linux.sh') }}
+          key: llvm-23-${{ runner.arch }}-fast-${{ matrix.shard }}-${{ hashFiles('cmake/HostToolchains.json', 'scripts/host_toolchain.py', 'scripts/ci-linux.sh') }}
       - name: Cache vendor-stage and vendor-cache
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/vendor-stage-cache
-          key: vendor-stage-v2-linux-${{ hashFiles('cmake/HostToolchains.json', 'scripts/vendor_c.py', 'scripts/stage_vendors.py', 'third_party/vendor/**') }}
+          key: vendor-stage-v2-linux-${{ runner.arch }}-${{ hashFiles('cmake/HostToolchains.json', 'scripts/vendor_c.py', 'scripts/stage_vendors.py', 'third_party/vendor/**') }}
       - name: Cache ccache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
-          key: ccache-linux-${{ matrix.shard }}-${{ github.sha }}
+          key: ccache-linux-${{ runner.arch }}-${{ matrix.shard }}-${{ github.sha }}
           restore-keys: |
-            ccache-linux-${{ matrix.shard }}-
-            ccache-linux-
+            ccache-linux-${{ runner.arch }}-${{ matrix.shard }}-
+            ccache-linux-${{ runner.arch }}-
       - name: Build, stage and run Fast shard
         env:
           AGNI_CI_TOOLCHAIN_CACHE: ${{ runner.temp }}/toolchain-cache

@@ -12,17 +12,34 @@ on:
         description: Full agni-packages commit
         required: true
         type: string
+      mode:
+        description: Validation mode (native-x64, native-arm64, or split-sdk)
+        required: false
+        default: native-x64
+        type: choice
+        options:
+          - native-x64
+          - native-arm64
+          - split-sdk
+      target:
+        description: Target profile for split-sdk mode
+        required: false
+        default: linux-arm64
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   validate:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.mode == 'native-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
       AGNI_SHA: ${{ inputs.agni_sha }}
       PACKAGES_SHA: ${{ inputs.packages_sha }}
+      PAIR_MODE: ${{ inputs.mode || 'native-x64' }}
+      PAIR_TARGET: ${{ inputs.target || 'linux-arm64' }}
+      AGNI_LLVM_ARM64_SHA256: ${{ vars.AGNI_LLVM_ARM64_SHA256 }}
     steps:
       - name: Require immutable revisions
         shell: bash
@@ -45,11 +62,25 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
-          bundle=LLVM-23.1.6-Linux-X64
+          if [[ "$PAIR_MODE" == "native-arm64" ]]; then
+            bundle=LLVM-23.1.6-Linux-ARM64
+            if [[ ! "${AGNI_LLVM_ARM64_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "Missing pinned AGNI_LLVM_ARM64_SHA256 repository variable" >&2
+              exit 1
+            fi
+            sha="$AGNI_LLVM_ARM64_SHA256"
+          else
+            bundle=LLVM-23.1.6-Linux-X64
+            sha='59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a'
+          fi
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
             --retry 2 --max-time 600 --output llvm.tar.zst \
             "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/$bundle.tar.zst"
-          echo '59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a  llvm.tar.zst' | sha256sum --check -
+          if [[ "$PAIR_MODE" == "native-arm64" ]]; then
+            echo "$sha  llvm.tar.zst" | sha256sum --check -
+          else
+            echo '59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a  llvm.tar.zst' | sha256sum --check -
+          fi
           zstd -dc --long=30 llvm.tar.zst | tar -xf - --wildcards \
             "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld} \
             "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer,dwarfdump,objdump,objcopy,readobj} \
@@ -62,6 +93,7 @@ jobs:
           "$bin/clang++" -fuse-ld=lld -shared -Wl,-z,defs \
             -Wl,--whole-archive "${libraries[@]/#/$lib/}" -Wl,--no-whole-archive \
             -lrt -ldl -lm -l:libz.so.1 -l:libzstd.so.1 -l:libxml2.so.2 -o "$lib/libLLVM-23.so"
+          echo "PAIR_LLVM_ROOT=$PWD/$bundle" >> "$GITHUB_ENV"
       - name: Build and validate both revisions
         shell: bash
         run: |
@@ -69,8 +101,14 @@ jobs:
           test "$(git -C agni rev-parse HEAD)" = "$AGNI_SHA"
           test "$(git -C agni-packages rev-parse HEAD)" = "$PACKAGES_SHA"
           python3 -I -B agni/tests/test_validate_pair.py
+          extra_args=()
+          if [[ "$PAIR_MODE" == "native-arm64" ]]; then
+            extra_args+=(--mode native-arm64)
+          elif [[ "$PAIR_MODE" == "split-sdk" ]]; then
+            extra_args+=(--mode split-sdk --target "$PAIR_TARGET" --cycles 100)
+          fi
           python3 -I -B agni/scripts/validate_pair.py \
             --agni agni --agni-sha "$AGNI_SHA" \
             --packages agni-packages --packages-sha "$PACKAGES_SHA" \
-            --llvm-root "$RUNNER_TEMP/LLVM-23.1.6-Linux-X64" --llvm-version 23.1.6 \
-            --work "$RUNNER_TEMP/pair" --fetch-vendors --jobs 2
+            --llvm-root "${PAIR_LLVM_ROOT:-$RUNNER_TEMP/LLVM-23.1.6-Linux-X64}" --llvm-version 23.1.6 \
+            --work "$RUNNER_TEMP/pair" --fetch-vendors --jobs 2 "${extra_args[@]}"
