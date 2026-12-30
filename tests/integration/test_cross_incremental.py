@@ -115,7 +115,7 @@ def _write_fake_sdk(sdk_dir: Path, profile: str, triple: str, generation_tag: st
         "profile": profile,
         "triple": triple,
         "abi": "aapcs64" if "aarch64" in triple else "sysv",
-        "libc": "gnu",
+        "libc": "glibc",
         "runtimeAbi": 1,
         "generation": generation_tag,
         "inventory": "files.json",
@@ -324,6 +324,18 @@ class CrossIncrementalTests(unittest.TestCase):
         self.assertEqual(p_dbg.returncode, 0, p_dbg.stderr)
         self.assertFalse(t_dbg.get("cache_hit", True), "debug toggle must miss cache")
 
+        # Debug path remap toggle
+        p_remap, t_remap = self._build_with_timings(
+            root,
+            src,
+            cache,
+            out,
+            extra=["--backend=llvm", "--cpu=x86-64", "--debug=lines", f"--remap-path-prefix={root}=/src"],
+            timings_name="remap.json",
+        )
+        self.assertEqual(p_remap.returncode, 0, p_remap.stderr)
+        self.assertIn("parse", t_remap.get("milliseconds", {}), "remap toggle must miss noop cache")
+
         # Backend toggle (fast vs llvm)
         p_fast, t_fast = self._build_with_timings(
             root, src, cache, out, extra=["--backend=fast", "--cpu=x86-64"], timings_name="fast.json"
@@ -426,23 +438,90 @@ class CrossIncrementalTests(unittest.TestCase):
         self.assertNotEqual(bad_proc.returncode, 0, "mismatched SDK profile must be rejected by daemon")
         self.assertIn("sdk_target_mismatch", bad_proc.stderr + bad_proc.stdout)
 
-        # Valid SDK succeeds.
-        p1 = _run_agni(
+        # Empty {} target-sdk.json must be rejected cleanly.
+        empty_sdk = root / "sdk-empty"
+        empty_sdk.mkdir(parents=True, exist_ok=True)
+        (empty_sdk / "target-sdk.json").write_text("{}", encoding="utf-8")
+        empty_proc = _run_agni(
             ["check", str(src), "--target", ARM64_TARGET, "--cache-root", str(cache), "--daemon"],
+            cwd=root,
+            env={"AGNI_TARGET_SDK": str(empty_sdk)},
+        )
+        self.assertNotEqual(empty_proc.returncode, 0, "empty target-sdk.json must be rejected")
+        self.assertIn("sdk_target_mismatch", empty_proc.stderr + empty_proc.stdout)
+
+        # Env AGNI_TARGET_SDK for foreign target must NOT break native host check.
+        native_proc = _run_agni(
+            ["check", str(src), "--target", HOST_TARGET, "--cache-root", str(cache), "--daemon"],
+            cwd=root,
+            env={"AGNI_TARGET_SDK": str(sdk_dir)},
+        )
+        self.assertEqual(native_proc.returncode, 0, f"env AGNI_TARGET_SDK broke native host check: {native_proc.stderr}")
+
+        # Relative SDK path must resolve against request cwd (not daemon startup cwd).
+        rel_timings = root / "sdk_rel.json"
+        rel_proc = _run_agni(
+            [
+                "check",
+                str(src),
+                "--target",
+                ARM64_TARGET,
+                "--cache-root",
+                str(cache),
+                "--timings",
+                str(rel_timings),
+                "--daemon",
+            ],
+            cwd=root,
+            env={"AGNI_TARGET_SDK": "sdk-linux-arm64"},
+        )
+        self.assertEqual(rel_proc.returncode, 0, f"relative AGNI_TARGET_SDK failed: {rel_proc.stderr}")
+        t_rel = _read_timings(rel_timings)
+        self.assertFalse(t_rel.get("cache_hit", True), f"initial relative SDK check should miss: {t_rel}")
+
+        # Same SDK via absolute path MUST hit cleanly (canonical root + identical generation/stat stamp).
+        t1_path = root / "sdk_t1.json"
+        t2_path = root / "sdk_t2.json"
+        p1 = _run_agni(
+            [
+                "check",
+                str(src),
+                "--target",
+                ARM64_TARGET,
+                "--cache-root",
+                str(cache),
+                "--timings",
+                str(t1_path),
+                "--daemon",
+            ],
             cwd=root,
             env={"AGNI_TARGET_SDK": str(sdk_dir)},
         )
         self.assertEqual(p1.returncode, 0, p1.stderr)
+        t1 = _read_timings(t1_path)
+        self.assertTrue(t1.get("cache_hit", False), f"matching absolute SDK check must hit cache: {t1}")
 
         # Replace SDK contents under the exact same directory name.
-        _write_fake_sdk(sdk_dir, ARM64_TARGET, "aarch64-unknown-linux-gnu", "gen-2")
+        _write_fake_sdk(sdk_dir, ARM64_TARGET, "aarch64-unknown-linux-gnu", "gen-2-replaced")
         time.sleep(0.02)
         p2 = _run_agni(
-            ["check", str(src), "--target", ARM64_TARGET, "--cache-root", str(cache), "--daemon"],
+            [
+                "check",
+                str(src),
+                "--target",
+                ARM64_TARGET,
+                "--cache-root",
+                str(cache),
+                "--timings",
+                str(t2_path),
+                "--daemon",
+            ],
             cwd=root,
             env={"AGNI_TARGET_SDK": str(sdk_dir)},
         )
         self.assertEqual(p2.returncode, 0, p2.stderr)
+        t2 = _read_timings(t2_path)
+        self.assertFalse(t2.get("cache_hit", True), f"same-name SDK replacement must miss check cache: {t2}")
 
         # Replacing same-name SDK with a mismatched triple must be caught immediately (no stale reuse!).
         _write_fake_sdk(sdk_dir, "linux-x64", "x86_64-unknown-linux-gnu", "gen-3-mismatch")
@@ -453,6 +532,62 @@ class CrossIncrementalTests(unittest.TestCase):
         )
         self.assertNotEqual(p3.returncode, 0, "same-name replaced mismatched SDK must be rejected")
         self.assertIn("sdk_target_mismatch", p3.stderr + p3.stdout)
+
+    def test_link_archive_swap_relinks_without_rebuilding_cgus(self) -> None:
+        root = self._case_dir("archive_swap")
+        src = self._write_basic_program(root, 0)
+        cache = root / "cache"
+        out = root / f"app{EXE_EXT}"
+        clang_tool = "clang"
+        ar_tool = "llvm-ar"
+        if os.name == "nt":
+            llvm_bin = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "LLVM" / "bin"
+            if (llvm_bin / "clang.exe").is_file():
+                clang_tool = str(llvm_bin / "clang.exe")
+            if (llvm_bin / "llvm-ar.exe").is_file():
+                ar_tool = str(llvm_bin / "llvm-ar.exe")
+        helper_c = root / "helper.c"
+        helper_obj = root / "helper.o"
+        archive = root / "libhelper.a"
+        helper_c.write_text("int agni_test_aux(void) { return 7; }\n", encoding="utf-8")
+        cc1 = subprocess.run([clang_tool, "-c", str(helper_c), "-o", str(helper_obj)], capture_output=True, text=True, check=False)
+        if cc1.returncode != 0:
+            self.skipTest(f"clang unavailable: {cc1.stderr}")
+        ar1 = subprocess.run([ar_tool, "rcs", str(archive), str(helper_obj)], capture_output=True, text=True, check=False)
+        if ar1.returncode != 0:
+            self.skipTest(f"llvm-ar unavailable: {ar1.stderr}")
+
+        p1, t1 = self._build_with_timings(
+            root, src, cache, out, extra=[f"--link-archive={archive}"], timings_name="a1.json"
+        )
+        self.assertEqual(p1.returncode, 0, p1.stderr)
+        self.assertFalse(t1.get("cache_hit", True))
+
+        p2, t2 = self._build_with_timings(
+            root, src, cache, out, extra=[f"--link-archive={archive}"], timings_name="a2.json"
+        )
+        self.assertEqual(p2.returncode, 0, p2.stderr)
+        self.assertTrue(t2.get("cache_hit", False))
+        self.assertNotIn("parse", t2.get("milliseconds", {}))
+
+        # Rebuild helper archive with changed symbol bytes: must miss noop & relink while reusing pure Agni CGU.
+        helper_c.write_text("int agni_test_aux(void) { return 9; }\n", encoding="utf-8")
+        self.assertEqual(
+            subprocess.run([clang_tool, "-c", str(helper_c), "-o", str(helper_obj)], capture_output=True, check=False).returncode,
+            0,
+        )
+        archive.unlink()
+        self.assertEqual(
+            subprocess.run([ar_tool, "rcs", str(archive), str(helper_obj)], capture_output=True, check=False).returncode,
+            0,
+        )
+        p3, t3 = self._build_with_timings(
+            root, src, cache, out, extra=[f"--link-archive={archive}"], timings_name="a3.json"
+        )
+        self.assertEqual(p3.returncode, 0, p3.stderr)
+        self.assertFalse(t3.get("cache_hit", True), "changed link-archive must force relink")
+        self.assertEqual(t3.get("counters", {}).get("cgus_built", -1), 0, "link-archive swap must reuse pure Agni CGUs")
+        self.assertGreaterEqual(t3.get("counters", {}).get("cgus_reused", 0), 1)
 
     def test_truncated_and_corrupted_cache_recovery(self) -> None:
         root = self._case_dir("truncated_cache")

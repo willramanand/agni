@@ -912,18 +912,9 @@ auto StatMetadataStamp(const Fs::path& path, StatIndex* statIndex) -> std::strin
     }
     if (statIndex)
     {
-        if (const auto k_Fp = statIndex->RawFingerprintOf(path))
-        {
-            return *k_Fp;
-        }
+        return statIndex->RawFingerprintOf(path).value_or("unreadable");
     }
-    const auto k_Size = Fs::file_size(path, ec);
-    const auto k_Mtime = ec ? Fs::file_time_type{} : Fs::last_write_time(path, ec);
-    if (ec)
-    {
-        return "unreadable";
-    }
-    return std::to_string(k_Size) + ":" + std::to_string(k_Mtime.time_since_epoch().count());
+    return TryFileFingerprint(path).value_or("unreadable");
 }
 } // namespace
 
@@ -1132,11 +1123,12 @@ auto BuildNoopContextFields(const NoopRequest& request, StatIndex* statIndex, st
         request.m_SdkGeneration.empty() ? ReadTargetSdkCacheStamp(*request.m_Target, request.m_SdkRoot, statIndex)
                                         : TargetSdkCacheStamp{request.m_SdkRoot, request.m_SdkGeneration,
                                                               request.m_SdkUsedFilesStamp, request.m_RuntimeAbi, true};
+    const std::string_view k_SanitizeSet =
+        std::string_view(request.m_Sanitize).substr(0, std::string_view(request.m_Sanitize).find(' '));
     const std::string k_EffectiveBackend =
         request.m_Backend.empty()
             ? ResolveBackendKey(BackendFromEnvironment(), request.m_Option, request.m_Debug,
-                                !request.m_Sanitize.empty() && request.m_Sanitize.find("address") != std::string::npos,
-                                request.m_Library, *request.m_Target, false)
+                                SanitizerSet(k_SanitizeSet).has_value(), request.m_Library, *request.m_Target, false)
             : request.m_Backend;
     const std::string_view k_DataLayout =
         request.m_Target->m_LlvmDatalayout ? std::string_view(request.m_Target->m_LlvmDatalayout) : std::string_view{};

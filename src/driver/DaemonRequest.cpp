@@ -207,29 +207,36 @@ auto ValidateDaemonTargetSelection(const DaemonTargetSelection& selection, std::
     {
         return {};
     }
+    const TargetDescription* const k_Target =
+        selection.m_Target.empty() ? &HostTarget() : FindTarget(selection.m_Target);
+    // Env AGNI_TARGET_SDK applies only to foreign targets; never fail native host builds.
+    if (!selection.m_SdkFromCli && k_Target && std::string_view(k_Target->m_Name) == HostTarget().m_Name)
+    {
+        return {};
+    }
     const Fs::path k_ManifestPath = Fs::path(selection.m_TargetSdk) / "target-sdk.json";
     const auto k_Read = ReadBounded(k_ManifestPath, 1U << 20U);
     if (k_Read.m_Status != BoundedRead::Status::Ok)
     {
         return "sdk_missing: cannot read target-sdk.json under '" + selection.m_TargetSdk + "'";
     }
-    if (!selection.m_Target.empty())
+    const std::string k_SdkProfile = ExtractJsonString(k_Read.m_Text, "profile");
+    const std::string k_SdkTriple = ExtractJsonString(k_Read.m_Text, "triple");
+    if (k_SdkProfile.empty() || k_SdkTriple.empty())
     {
-        const TargetDescription* const k_Target = FindTarget(selection.m_Target);
-        if (k_Target)
+        return "sdk_target_mismatch: target-sdk.json missing required 'profile' or 'triple' field";
+    }
+    if (k_Target)
+    {
+        if (k_SdkProfile != k_Target->m_Name)
         {
-            const std::string k_SdkProfile = ExtractJsonString(k_Read.m_Text, "profile");
-            const std::string k_SdkTriple = ExtractJsonString(k_Read.m_Text, "triple");
-            if (!k_SdkProfile.empty() && k_SdkProfile != k_Target->m_Name)
-            {
-                return "sdk_target_mismatch: target SDK profile '" + k_SdkProfile +
-                       "' does not match requested target '" + k_Target->m_Name + "'";
-            }
-            if (!k_SdkTriple.empty() && k_SdkTriple != k_Target->m_LlvmTriple)
-            {
-                return "sdk_target_mismatch: target SDK triple '" + k_SdkTriple +
-                       "' does not match requested triple '" + k_Target->m_LlvmTriple + "'";
-            }
+            return "sdk_target_mismatch: target SDK profile '" + k_SdkProfile + "' does not match requested target '" +
+                   k_Target->m_Name + "'";
+        }
+        if (k_SdkTriple != k_Target->m_LlvmTriple)
+        {
+            return "sdk_target_mismatch: target SDK triple '" + k_SdkTriple + "' does not match requested triple '" +
+                   k_Target->m_LlvmTriple + "'";
         }
     }
     return {};
@@ -350,8 +357,6 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
                 }
             }
             const DaemonTargetSelection k_TargetSel = ExtractDaemonTargetSelection(req.m_Argv, req.m_Env);
-            const std::string k_TargetError =
-                ValidateDaemonTargetSelection(k_TargetSel, Agni::k_CompilerBuildId, req.m_BuildId);
             if (k_TargetSel.m_SdkFromCli && !k_TargetSel.m_TargetSdk.empty())
             {
                 // Propagate CLI --target-sdk strictly within this RequestScope so it is cleared
@@ -365,15 +370,17 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
             auto envResult = scope.ApplyEnvironment(baselineEnv, forwarded);
             DaemonRequestGuard guard(k_DaemonPriority);
             guard.Begin(req.m_StderrTty);
-            if (!k_TargetError.empty())
-            {
-                std::cerr << k_ToolName << ": error: " << k_TargetError << '\n';
-                resp.m_ExitCode = 1;
-            }
-            else if (k_CwdError)
+            if (k_CwdError)
             {
                 std::cerr << k_ToolName << ": error: cannot change working directory to '" << req.m_Cwd
                           << "': " << k_CwdError.message() << '\n';
+                resp.m_ExitCode = 1;
+            }
+            else if (const std::string k_TargetError =
+                         ValidateDaemonTargetSelection(k_TargetSel, Agni::k_CompilerBuildId, req.m_BuildId);
+                     !k_TargetError.empty())
+            {
+                std::cerr << k_ToolName << ": error: " << k_TargetError << '\n';
                 resp.m_ExitCode = 1;
             }
             else if (!envResult)
