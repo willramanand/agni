@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.19.0
+
+- fix(stdlib,tests): satisfy docs, hygiene, rationale, and perf-bucket gates ([bba89013c](https://github.com/willramanand/agni/commit/bba89013c5d7b1fdf21481af6d5beeb79210b7de))
+- fix(cmake): move src/cache/BuildDemand.cpp from agni\_partition to agni\_codegen for compiler-graph ([abe28bea5](https://github.com/willramanand/agni/commit/abe28bea5fd31eb1d490bd4abeb9491dcc538fdd))
+- chore(ci): register I01-I09 CTests, pass std-policy/audit/std-index, and resolve clang-tidy/host-standard findings ([6c6dc3086](https://github.com/willramanand/agni/commit/6c6dc30865868f32d819edc2676c610e92ab2617))
+- fix(test-impact): fall back conservatively on unmapped non-source content edits ([9db6992ae](https://github.com/willramanand/agni/commit/9db6992aec2150ecc74533305cd7a2096548126e))
+- fix(cache): disambiguate std::vector&lt;std::string\_view&gt; ctor for libstdc++ ([9b9070b68](https://github.com/willramanand/agni/commit/9b9070b685b4ea3ce13f8370ecc67f5e3eaf595b))
+- feat(benchmarks): add public demos, sanitized data export, and SSR benchmark pages (I09) ([f3ace3fdd](https://github.com/willramanand/agni/commit/f3ace3fdd2a2f95cb1dbb88e761f4be54795188d))
+- feat(verify): add lightweight contracts and bounded BFS model explorer (I08) ([02e8a4f12](https://github.com/willramanand/agni/commit/02e8a4f127bf76e38144445278253268847c6004))
+- feat(package): implement I07 dependency access reporting, diffing, and enforceable agni-access.toml policy ([6e4a11b93](https://github.com/willramanand/agni/commit/6e4a11b931fba407a25f9e18ed22a7f2ce2a5e34))
+- feat(lowering): implement I06 opt-in safe numeric range proof and O2 SIMD vectorization ([a0dfe91cd](https://github.com/willramanand/agni/commit/a0dfe91cd8d161d9de535beceab3090320e3df99))
+- feat(test): implement I05 deterministic simulation harness, fault plan, and crash-recovery pilots ([830d53e3e](https://github.com/willramanand/agni/commit/830d53e3e45dec772c17ff4de0fbf2e70200853a))
+- feat(test): implement I04 property testing, structural shrinking, and agni-replay/1 CLI ([68d9de038](https://github.com/willramanand/agni/commit/68d9de03857ace0bab9d1df0b31fccf6ca1344f6))
+- feat(cli): implement I03 native affected-test impact graph, --explain-affected, and --impact-report ([e54baebb1](https://github.com/willramanand/agni/commit/e54baebb1b5c16d289a3d80d2a566deba1e0660b))
+- feat(cache): add opt-in I02 build demand record and O0 leaf reuse ([16bd8a441](https://github.com/willramanand/agni/commit/16bd8a4417583b53a906aa83059d2db155d06029))
+- feat(perf): add I01 cross-language benchmark harness, 5 adapters, stats/redaction, and resident-private-edit scenario ([142fabcea](https://github.com/willramanand/agni/commit/142fabcea11552cdbc6fec67aa2371dec9d1d31c))
+
 ## 0.18.0
 
 - chore(ci): refresh agent bundle and fix pass-reporting and Linux fr930 test assertions ([a5d18088d](https://github.com/willramanand/agni/commit/a5d18088dbaf9d13d3edd9a11afea00ce79e8f16))
