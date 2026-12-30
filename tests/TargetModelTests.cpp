@@ -130,19 +130,29 @@ void Run()
         }
     }
     {
-        auto nativeBuild = MakeBuildConfig(HostTarget(), "", false, {}, {}, false, "native", {});
-        Require(TargetConfigKey(nativeBuild) == "build=cpu:native;target-features:",
+        auto x64Native = MakeBuildConfig(*FindTarget("linux-x64"), "", false, {}, {}, false, "native", {});
+        Require(TargetConfigKey(x64Native) == "build=cpu:native;target-features:",
                 "target_config_key must keep cpu:native before LLVM resolution");
-        nativeBuild.m_ResolvedCpu = "skylake";
-        nativeBuild.m_ResolvedFeatures = "+sse2,+avx,+avx2";
-        Require(TargetConfigKey(nativeBuild) == "build=cpu:native;target-features:",
+        x64Native.m_ResolvedCpu = "skylake";
+        x64Native.m_ResolvedFeatures = "+sse2,+avx,+avx2";
+        Require(TargetConfigKey(x64Native) == "build=cpu:native;target-features:",
                 "target_config_key must keep cpu:native even after host resolution");
-        Require(LlvmTargetCpu(nativeBuild) == "skylake", "llvm_target_cpu must prefer resolved_cpu when set");
-        Require(nativeBuild.TargetFeature("avx2") && !nativeBuild.TargetFeature("avx512f"),
+        Require(LlvmTargetCpu(x64Native) == "skylake", "llvm_target_cpu must prefer resolved_cpu when set");
+        Require(x64Native.TargetFeature("avx2") && !x64Native.TargetFeature("avx512f"),
                 "target_feature must evaluate against resolved host features");
-        const auto k_FnFeats = LlvmFunctionFeatures(nativeBuild, {"fma"});
+        const auto k_FnFeats = LlvmFunctionFeatures(x64Native, {"fma"});
         Require(k_FnFeats.find("+avx2") != std::string::npos && k_FnFeats.find("+fma") != std::string::npos,
                 "llvm_function_features must preserve host features and append added ones");
+
+        auto arm64Native = MakeBuildConfig(*FindTarget("linux-arm64"), "", false, {}, {}, false, "native", {});
+        arm64Native.m_ResolvedCpu = "neoverse-n1";
+        arm64Native.m_ResolvedFeatures = "+neon,+crc,+dotprod";
+        Require(LlvmTargetCpu(arm64Native) == "neoverse-n1", "llvm_target_cpu must prefer resolved_cpu on arm64");
+        Require(arm64Native.TargetFeature("dotprod") && !arm64Native.TargetFeature("sha2"),
+                "target_feature must evaluate against resolved arm64 host features");
+        const auto k_ArmFnFeats = LlvmFunctionFeatures(arm64Native, {"aes"});
+        Require(k_ArmFnFeats.find("+dotprod") != std::string::npos && k_ArmFnFeats.find("+aes") != std::string::npos,
+                "llvm_function_features must preserve arm64 host features and append added ones");
     }
     Require(OptOption(3) == "-O3", "opt_option(3) must spell -O3");
     Require(Timings::NestedStage("llvm_passes") && Timings::NestedStage("llvm_mc_emit"),
