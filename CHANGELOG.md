@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.2
+
+- fix(stdlib,docs): add posix doc comments, fix awslc binding order, and mark manual erased::boxed example &#64;task::local ([ccc63c307](https://github.com/willramanand/agni/commit/ccc63c30730e5f84e7ead2b71208ad984a35706c))
+- fix(stdlib): remediate stdlib audit findings across core, io, sync, task, os, crypto, http, data, and sql ([585ebdfbd](https://github.com/willramanand/agni/commit/585ebdfbdf19ad6a89525d4969260aa98d23f52d))
+
 ## 0.19.1
 
 - fix(ir,perf-gate): preserve enum variant payloads in ShapeOf, update aggregate IR test and Linux link\_input\_bytes ([afe925133](https://github.com/willramanand/agni/commit/afe92513381793099ea8a8465b6118913f3438a0))
