@@ -11,6 +11,7 @@
 #include "diagnostics/Recovery.hpp"
 #include "driver/FilePlan.hpp"
 #include "driver/FileRequest.hpp"
+#include "driver/IdentityRecord.hpp"
 #include "link/LinkOptions.hpp"
 #include "model/LanguageMode.hpp"
 #include "Noop.hpp"
@@ -94,6 +95,15 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
     m_Request.m_DevSharedDeps = filePlan.m_DevSharedDepsActive;
     m_Request.m_SharedDepPackages = fileRequest.m_SharedDepPackages;
     m_Request.m_TestFilter = fileRequest.m_TestFilter;
+    m_Request.m_Cpu = fileRequest.m_Cpu;
+    m_Request.m_TargetFeatures = fileRequest.m_TargetFeatureChanges;
+    m_Request.m_RelocationModel = "pic";
+    m_Request.m_CodeModel = "default";
+    m_Request.m_Pic = true;
+    m_Request.m_RuntimeAbi = "1";
+    m_Request.m_RuntimeVariant =
+        ResolveRuntimeVariantKey(filePlan.m_Option, fileRequest.m_TraceResources, filePlan.m_SanitizeKey);
+    m_Request.m_LinkFlags = fileRequest.m_LinkLibraries;
 }
 
 auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const FilePlan& filePlan, Source& source) -> bool
@@ -114,59 +124,88 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
         m_Request.m_Toolchain.m_Llvm += "\npgo=" + filePlan.m_PgoKey;
     }
     // D41: the code generator's identity keys every CGU object; the link-side
-    // toolchain below (environment, linker, runtime) only the executable record.
+    // toolchain below (environment, linker, runtime, SDK, link flags) keys only
+    // the executable record so linker-only changes never invalidate pure Agni CGUs.
     m_LlvmIdentity = m_Request.m_Toolchain.m_Llvm;
-    std::string toolchain = m_LlvmIdentity + "\n" + m_CompilerIdentity;
-    toolchain += "\nenvironment=" + m_Request.m_Toolchain.m_Environment;
+    std::string toolchain;
+    AppendTaggedKeyField(toolchain, "llvm", m_LlvmIdentity);
+    AppendTaggedKeyField(toolchain, "compiler", m_CompilerIdentity);
+    AppendTaggedKeyField(toolchain, "environment", m_Request.m_Toolchain.m_Environment);
     if (!m_LinkerMissing)
     {
-        toolchain += "\nlinker=" + m_Request.m_Toolchain.m_Linker;
+        AppendTaggedKeyField(toolchain, "linker", m_Request.m_Toolchain.m_Linker);
     }
-    // The panic runtime is precompiled into this compiler (runtime_embed.hpp);
-    // its bytes are keyed by content, so no runtime cache slot exists
-    // (agni-runtime-3 slots are ignored). agni-runtime-5 (H1.7): the H1.5 variant
-    // set (ASan runtimes) + the H1.6 trace printer. agni-runtime-6 (R1d step 2,
-    // D531): + the int128 helper archive. agni-runtime-7 (H7.2): that archive
-    // (builtins.a) gains the f16 / bf16 helpers. agni-runtime-8 (H7.7, D920): +
-    // the agni_math_* functions (vendored LLVM libc).
     m_RuntimeFp = Fingerprint(filePlan.m_RuntimeBytes);
     m_Int128Fp = Fingerprint(filePlan.m_Int128Bytes);
-    const std::string k_RuntimeContext = "agni-runtime-8\n" + m_RuntimeFp + "\n" + m_Int128Fp;
-    // What the executable is linked with besides the CGU objects (D40 executable
-    // record). H1.1 (D76): the debug level shapes the link (Windows /DEBUG +
-    // PDB). agni-link-3: H1.6b /PDBSOURCEPATH (D523) changes the PDB. agni-link-4
-    // (VG G3a/G3b): + [c-source] archives and C++ runtime flag. agni-link-6
-    // (Phase 4B): fast dev link tuning (O0 NOICF, Windows lldignoreenv +
-    // winsysroot, and pre-archived stdlib bundles).
-    // agni-link-7 (Phase 5A): fast_x64 vs LLVM backend isolation.
-    m_LinkIdentity = "agni-link-7\n" + toolchain + "\n" + filePlan.m_Triple + "\n" + filePlan.m_Option + "\n" +
-                     k_RuntimeContext + "\ndebug=" + filePlan.m_DebugName + "\nbackend=" + filePlan.m_BackendKey;
+    const std::string k_RuntimeVariant =
+        ResolveRuntimeVariantKey(filePlan.m_Option, fileRequest.m_TraceResources, filePlan.m_SanitizeKey);
+    const TargetSdkCacheStamp k_SdkStamp =
+        filePlan.m_Selected ? ReadTargetSdkCacheStamp(*filePlan.m_Selected, {}, nullptr) : TargetSdkCacheStamp{};
+    const std::string k_RuntimeAbi =
+        k_SdkStamp.m_Available && !k_SdkStamp.m_RuntimeAbi.empty() ? k_SdkStamp.m_RuntimeAbi : std::string("1");
+    std::string runtimeContext = "agni-runtime-9\n";
+    AppendTaggedKeyField(runtimeContext, "runtime_abi", k_RuntimeAbi);
+    AppendTaggedKeyField(runtimeContext, "runtime_variant", k_RuntimeVariant);
+    AppendTaggedKeyField(runtimeContext, "runtime_fp", m_RuntimeFp);
+    AppendTaggedKeyField(runtimeContext, "builtins_fp", m_Int128Fp);
+    const auto [k_EffectiveCpu, k_EffectiveFeatures] =
+        filePlan.m_Selected ? ResolveEffectiveCpuAndFeatures(*filePlan.m_Selected, fileRequest.m_Cpu,
+                                                             fileRequest.m_TargetFeatureChanges, filePlan.m_SanitizeKey)
+                            : std::pair<std::string, std::string>{};
+    const std::string_view k_DataLayout = (filePlan.m_Selected && filePlan.m_Selected->m_LlvmDatalayout)
+                                              ? std::string_view(filePlan.m_Selected->m_LlvmDatalayout)
+                                              : std::string_view{};
+    // agni-link-8: canonical length-delimited tagged link identity.
+    // Includes triple, data layout, effective CPU & feature closure, backend, reloc,
+    // code model, PIC, runtime ABI/variant/bytes, SDK generation & used-file stamp,
+    // ordered link flags/archives, and excludes runner & runner environment strictly.
+    m_LinkIdentity = "agni-link-8\n";
+    AppendTaggedKeyField(m_LinkIdentity, "identity_version", BuildIdentityRecordTag());
+    AppendTaggedKeyField(m_LinkIdentity, "toolchain", toolchain);
+    AppendTaggedKeyField(m_LinkIdentity, "triple",
+                         filePlan.m_Triple ? std::string_view(filePlan.m_Triple) : std::string_view{});
+    AppendTaggedKeyField(m_LinkIdentity, "data_layout", k_DataLayout);
+    AppendTaggedKeyField(m_LinkIdentity, "cpu_effective", k_EffectiveCpu);
+    AppendTaggedKeyField(m_LinkIdentity, "features_effective", k_EffectiveFeatures);
+    AppendTaggedKeyField(m_LinkIdentity, "option", filePlan.m_Option);
+    AppendTaggedKeyField(m_LinkIdentity, "runtime", runtimeContext);
+    AppendTaggedKeyField(m_LinkIdentity, "debug", filePlan.m_DebugName);
+    AppendTaggedKeyField(m_LinkIdentity, "remap", filePlan.m_RemapText);
+    AppendTaggedKeyField(m_LinkIdentity, "backend", filePlan.m_BackendKey);
+    AppendTaggedKeyField(m_LinkIdentity, "reloc", "pic");
+    AppendTaggedKeyField(m_LinkIdentity, "code_model", "default");
+    AppendTaggedKeyField(m_LinkIdentity, "pic", "1");
+    if (!k_SdkStamp.m_SdkRoot.empty() || !k_SdkStamp.m_Generation.empty())
+    {
+        AppendTaggedKeyField(m_LinkIdentity, "sdk_root", k_SdkStamp.m_SdkRoot);
+        AppendTaggedKeyField(m_LinkIdentity, "sdk_generation", k_SdkStamp.m_Generation);
+        AppendTaggedKeyField(m_LinkIdentity, "sdk_used_stamp", k_SdkStamp.m_UsedFilesStamp);
+    }
     if (const auto k_StdBundle = TryEnvironmentValue("AGNI_INTERNAL_STD_BUNDLE");
         k_StdBundle && *k_StdBundle == std::optional<std::string>("off"))
     {
-        m_LinkIdentity += "\nstd_bundle=off";
+        AppendTaggedKeyField(m_LinkIdentity, "std_bundle", "off");
     }
     if (filePlan.m_Library)
     {
-        m_LinkIdentity += "\nlibrary=" + fileRequest.m_LibraryKind; // RF2.a1: another link line
+        AppendTaggedKeyField(m_LinkIdentity, "library", fileRequest.m_LibraryKind);
     }
-    // D-C37: the test-only vendored metadata / root overrides change what is
-    // linked.
+    // D-C37: the test-only vendored metadata / root overrides change what is linked.
     for (const char* name : {"AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT"})
     {
         if (const auto k_ValueEnv = TryEnvironmentValue(name); k_ValueEnv && *k_ValueEnv && !(*k_ValueEnv)->empty())
         {
-            m_LinkIdentity += std::string("\n") + name + "=" + **k_ValueEnv;
+            AppendTaggedKeyField(m_LinkIdentity, name, **k_ValueEnv);
         }
     }
     if (!fileRequest.m_Sanitize.empty())
     {
-        // H1.5 (D509): the ASan link arguments + runtime DLL shape the executable.
-        m_LinkIdentity += "\nsanitize=" + filePlan.m_SanitizeKey + "\n" + AsanRuntimeDll().string();
+        AppendTaggedKeyField(m_LinkIdentity, "sanitize", filePlan.m_SanitizeKey);
+        AppendTaggedKeyField(m_LinkIdentity, "asan_dll", AsanRuntimeDll().string());
     }
     if (!fileRequest.m_LinkLibraries.empty())
     {
-        m_LinkIdentity += "\n" + LinkLibrariesKey(fileRequest.m_LinkLibraries); // R6a.8
+        AppendTaggedKeyField(m_LinkIdentity, "link_libs", LinkLibrariesKey(fileRequest.m_LinkLibraries));
     }
     for (const auto& archive : fileRequest.m_LinkArchives)
     {
@@ -187,36 +226,35 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
                                              source.Locate({0, 0})});
             return false;
         }
-        m_LinkIdentity += "\narchive=" + archive + ":" + *k_Fp;
+        AppendTaggedKeyField(m_LinkIdentity, "archive", archive + ":" + *k_Fp);
     }
     if (fileRequest.m_LinkCpp)
     {
-        m_LinkIdentity += "\ncpp=1";
+        AppendTaggedKeyField(m_LinkIdentity, "cpp", "1");
     }
     if (!filePlan.m_LtoKey.empty())
     {
-        m_LinkIdentity += "\nlto=" + filePlan.m_LtoKey;
+        AppendTaggedKeyField(m_LinkIdentity, "lto", filePlan.m_LtoKey);
     }
     if (filePlan.m_DevSharedDepsActive)
     {
-        m_LinkIdentity += "\ndev_shared_deps=1";
+        AppendTaggedKeyField(m_LinkIdentity, "dev_shared_deps", "1");
         for (const auto& pkg : fileRequest.m_SharedDepPackages)
         {
-            m_LinkIdentity += "\nshared_dep_pkg=" + pkg;
+            AppendTaggedKeyField(m_LinkIdentity, "shared_dep_pkg", pkg);
         }
     }
     if (!fileRequest.m_TestFilter.empty())
     {
-        m_LinkIdentity += "\ntest_filter=" + fileRequest.m_TestFilter;
+        AppendTaggedKeyField(m_LinkIdentity, "test_filter", fileRequest.m_TestFilter);
     }
     if (fileRequest.m_LanguageMode != LanguageMode::Legacy)
     {
-        m_LinkIdentity += "\nlanguage=";
-        m_LinkIdentity += LanguageModeName(fileRequest.m_LanguageMode);
+        AppendTaggedKeyField(m_LinkIdentity, "language", LanguageModeName(fileRequest.m_LanguageMode));
     }
     if (!filePlan.m_PgoKey.empty())
     {
-        m_LinkIdentity += "\npgo=" + filePlan.m_PgoKey;
+        AppendTaggedKeyField(m_LinkIdentity, "pgo", filePlan.m_PgoKey);
     }
     return true;
 }

@@ -675,21 +675,25 @@ auto MakeNoopToolchain(const Fs::path& compiler, std::string_view buildId) -> No
                              // lld-link reads extra options from these, like cl.exe from CL / _CL_.
                              "LINK", "_LINK_"})
     {
+        if (IsRunnerEnvKey(name))
+        {
+            continue;
+        }
         auto value = TryEnvironmentValue(name).value_or(std::nullopt);
-        environment += std::string(name) + '=' + (value ? Fingerprint(*value) : "unset") + '\n';
+        AppendTaggedKeyField(environment, name, value ? Fingerprint(*value) : std::string_view("unset"));
     }
     const auto k_Linker = NativeTools::Linker();
     const auto k_Clang = NativeTools::Clang();
     const auto k_Archive = NativeTools::Archiver();
-    environment += "clang=" + NativeTools::Identity(k_Clang) + "\n";
-    environment += "archive=" + NativeTools::Identity(k_Archive) + "\n";
-    environment += NativeTools::UseCapturedSdk() ? "sdk=captured\n" : "sdk=host\n";
+    AppendTaggedKeyField(environment, "clang", NativeTools::Identity(k_Clang));
+    AppendTaggedKeyField(environment, "archive", NativeTools::Identity(k_Archive));
+    AppendTaggedKeyField(environment, "sdk", NativeTools::UseCapturedSdk() ? "captured" : "host");
 #ifdef _WIN32
     if (!NativeTools::UseCapturedSdk() && TryEnvironmentValue("LIB").value_or(std::nullopt).value_or("").empty())
     {
         for (const auto& path : NativeTools::InstalledWindowsSdk().m_Libraries)
         {
-            environment += "host-lib=" + path.string() + "\n";
+            AppendTaggedKeyField(environment, "host-lib", path.string());
         }
     }
 #endif
@@ -720,10 +724,289 @@ auto MakeNoopToolchain(const Fs::path& compiler, std::string_view buildId) -> No
     return result;
 }
 
+void AppendTaggedKeyField(std::string& out, std::string_view tag, std::string_view value)
+{
+    out += std::to_string(tag.size());
+    out.push_back(':');
+    out += tag;
+    out.push_back('=');
+    out += std::to_string(value.size());
+    out.push_back(':');
+    out += value;
+    out.push_back('\n');
+}
+
+auto IsRunnerEnvKey(std::string_view key) noexcept -> bool
+{
+    auto const k_StartsNoCase = [](std::string_view text, std::string_view prefix) noexcept -> bool
+    {
+        if (text.size() < prefix.size())
+        {
+            return false;
+        }
+        for (size_t i = 0; i < prefix.size(); ++i)
+        {
+            unsigned char lhs = static_cast<unsigned char>(text[i]);
+            unsigned char rhs = static_cast<unsigned char>(prefix[i]);
+            if (lhs >= 'a' && lhs <= 'z')
+            {
+                lhs = static_cast<unsigned char>(lhs - 'a' + 'A');
+            }
+            if (rhs >= 'a' && rhs <= 'z')
+            {
+                rhs = static_cast<unsigned char>(rhs - 'a' + 'A');
+            }
+            if (lhs != rhs)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    auto const k_EqualsNoCase = [&](std::string_view lhs, std::string_view rhs) noexcept -> bool
+    {
+        return lhs.size() == rhs.size() && k_StartsNoCase(lhs, rhs);
+    };
+    return k_EqualsNoCase(key, "AGNI_RUNNER") || k_StartsNoCase(key, "AGNI_RUNNER_") || k_StartsNoCase(key, "QEMU_");
+}
+
+auto ResolveRuntimeVariantKey(std::string_view option, bool trace, std::string_view sanitize) -> std::string
+{
+    if (SanitizeKeyHasAddress(sanitize))
+    {
+        return "ASAN";
+    }
+    const std::string_view k_First = sanitize.substr(0, sanitize.find(' '));
+    if (k_First == "thread")
+    {
+        return "TSAN";
+    }
+    const bool k_Optimized = !option.starts_with("-O0");
+    if (k_Optimized)
+    {
+        return trace ? "O2_TRACE" : "O2";
+    }
+    return trace ? "O0_TRACE" : "O0";
+}
+
+auto ResolveEffectiveCpuAndFeatures(const TargetDescription& target, std::string_view cpu,
+                                    const std::vector<std::string>& featureChanges, std::string_view sanitizeFallback)
+    -> std::pair<std::string, std::string>
+{
+    std::string effectiveCpu(cpu);
+    std::vector<std::string> changes = featureChanges;
+    // Legacy callers encode CPU/feature overrides inside m_Sanitize as
+    // `build=cpu:<name>;target-features:+a,-b`.
+    if (effectiveCpu.empty() && changes.empty() && !sanitizeFallback.empty())
+    {
+        const size_t k_BuildPos = sanitizeFallback.find("build=");
+        if (k_BuildPos != std::string_view::npos)
+        {
+            const size_t k_End = sanitizeFallback.find(' ', k_BuildPos);
+            std::string_view spec = k_End == std::string_view::npos
+                                        ? sanitizeFallback.substr(k_BuildPos + 6)
+                                        : sanitizeFallback.substr(k_BuildPos + 6, k_End - (k_BuildPos + 6));
+            while (!spec.empty())
+            {
+                const size_t k_Semi = spec.find(';');
+                const std::string_view k_Part = k_Semi == std::string_view::npos ? spec : spec.substr(0, k_Semi);
+                if (k_Part.starts_with("cpu:"))
+                {
+                    effectiveCpu = std::string(k_Part.substr(4));
+                }
+                else if (k_Part.starts_with("target-features:"))
+                {
+                    std::string_view list = k_Part.substr(16);
+                    while (!list.empty())
+                    {
+                        const size_t k_Comma = list.find(',');
+                        const std::string_view k_Item =
+                            k_Comma == std::string_view::npos ? list : list.substr(0, k_Comma);
+                        if (!k_Item.empty())
+                        {
+                            changes.emplace_back(k_Item);
+                        }
+                        if (k_Comma == std::string_view::npos)
+                        {
+                            break;
+                        }
+                        list.remove_prefix(k_Comma + 1);
+                    }
+                }
+                if (k_Semi == std::string_view::npos)
+                {
+                    break;
+                }
+                spec.remove_prefix(k_Semi + 1);
+            }
+        }
+    }
+    if (effectiveCpu.empty())
+    {
+        effectiveCpu = DefaultTargetCpu(target);
+    }
+    // Always compute sorted feature closure so omitted defaults never collapse across triples.
+    const std::vector<std::string> k_Closed =
+        effectiveCpu == "native" ? changes : StaticTargetFeatures(target, effectiveCpu, changes);
+    std::string joined;
+    for (size_t i = 0; i < k_Closed.size(); ++i)
+    {
+        if (i > 0)
+        {
+            joined.push_back(',');
+        }
+        joined += k_Closed[i];
+    }
+    return {std::move(effectiveCpu), std::move(joined)};
+}
+
+namespace
+{
+auto ExtractJsonStringField(std::string_view json, std::string_view key) -> std::string
+{
+    const std::string k_Needle = "\"" + std::string(key) + "\"";
+    size_t pos = json.find(k_Needle);
+    if (pos == std::string_view::npos)
+    {
+        return {};
+    }
+    pos = json.find(':', pos + k_Needle.size());
+    if (pos == std::string_view::npos)
+    {
+        return {};
+    }
+    pos = json.find_first_not_of(" \t\r\n", pos + 1);
+    if (pos == std::string_view::npos)
+    {
+        return {};
+    }
+    if (json[pos] == '"')
+    {
+        std::string out;
+        for (size_t i = pos + 1; i < json.size(); ++i)
+        {
+            const char k_C = json[i];
+            if (k_C == '\\' && i + 1 < json.size())
+            {
+                out.push_back(json[++i]);
+                continue;
+            }
+            if (k_C == '"')
+            {
+                return out;
+            }
+            out.push_back(k_C);
+        }
+        return {};
+    }
+    const size_t k_End = json.find_first_of(",}\r\n \t", pos);
+    return std::string(json.substr(pos, k_End == std::string_view::npos ? std::string_view::npos : k_End - pos));
+}
+
+auto StatMetadataStamp(const Fs::path& path, StatIndex* statIndex) -> std::string
+{
+    std::error_code ec;
+    if (!Fs::is_regular_file(path, ec) || ec)
+    {
+        return "missing";
+    }
+    if (statIndex)
+    {
+        if (const auto k_Fp = statIndex->RawFingerprintOf(path))
+        {
+            return *k_Fp;
+        }
+    }
+    const auto k_Size = Fs::file_size(path, ec);
+    const auto k_Mtime = ec ? Fs::file_time_type{} : Fs::last_write_time(path, ec);
+    if (ec)
+    {
+        return "unreadable";
+    }
+    return std::to_string(k_Size) + ":" + std::to_string(k_Mtime.time_since_epoch().count());
+}
+} // namespace
+
+auto ReadTargetSdkCacheStamp(const TargetDescription& target, std::string_view explicitSdkPath, StatIndex* statIndex)
+    -> TargetSdkCacheStamp
+{
+    TargetSdkCacheStamp result;
+    std::string sdkPath(explicitSdkPath);
+    if (sdkPath.empty() && !NativeTargetAvailable(target))
+    {
+        if (const auto k_Env = TryEnvironmentValue("AGNI_TARGET_SDK").value_or(std::nullopt); k_Env && !k_Env->empty())
+        {
+            sdkPath = *k_Env;
+        }
+    }
+    if (sdkPath.empty())
+    {
+        return result;
+    }
+    std::error_code ec;
+    const Fs::path k_Abs = Fs::absolute(Fs::path(sdkPath), ec);
+    const Fs::path k_Root = (ec ? Fs::path(sdkPath) : k_Abs).lexically_normal();
+    result.m_SdkRoot = k_Root.generic_string();
+    const Fs::path k_ManifestPath = k_Root / "target-sdk.json";
+    // Read ONLY target-sdk.json + stat metadata of declared files (NO recursive sysroot walk!).
+    const auto k_ManifestRead = ReadBounded(k_ManifestPath, 1U << 20U);
+    if (k_ManifestRead.m_Status != BoundedRead::Status::Ok)
+    {
+        result.m_Generation = "missing";
+        result.m_UsedFilesStamp = "manifest_missing";
+        return result;
+    }
+    result.m_Available = true;
+    result.m_Generation = Fingerprint(k_ManifestRead.m_Text);
+    result.m_RuntimeAbi = ExtractJsonStringField(k_ManifestRead.m_Text, "runtimeAbi");
+    if (result.m_RuntimeAbi.empty())
+    {
+        result.m_RuntimeAbi = "1";
+    }
+    std::string used;
+    AppendTaggedKeyField(used, "manifest_meta", StatMetadataStamp(k_ManifestPath, statIndex));
+    const std::string k_InventoryRel = ExtractJsonStringField(k_ManifestRead.m_Text, "inventory");
+    auto const k_SafeRel = [](std::string_view rel) -> bool
+    {
+        if (rel.empty())
+        {
+            return false;
+        }
+        const Fs::path k_P(rel);
+        if (k_P.is_absolute() || k_P.has_root_name() || k_P.has_root_directory())
+        {
+            return false;
+        }
+        for (const auto& part : k_P)
+        {
+            if (part == "..")
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    const Fs::path k_InventoryPath = k_SafeRel(k_InventoryRel) ? (k_Root / k_InventoryRel) : (k_Root / "files.json");
+    // Do not walk sysroot; only stat the declared inventory file itself.
+    AppendTaggedKeyField(used, "inventory_meta", StatMetadataStamp(k_InventoryPath, statIndex));
+    const std::string k_BuiltinsRel = ExtractJsonStringField(k_ManifestRead.m_Text, "builtins");
+    if (k_SafeRel(k_BuiltinsRel))
+    {
+        AppendTaggedKeyField(used, "builtins_meta", StatMetadataStamp(k_Root / k_BuiltinsRel, statIndex));
+    }
+    result.m_UsedFilesStamp = Fingerprint(used);
+    return result;
+}
+
 auto NoopToolchain::Identity() const -> std::string
 {
-    return "agni-noop-toolchain-2\nbuild_id=" + m_BuildId + "\nllvm=" + m_Llvm + "\ncompiler=" + m_Compiler +
-           "\nenvironment=" + m_Environment + "\nlinker=" + m_Linker;
+    std::string out = "agni-noop-toolchain-3\n";
+    AppendTaggedKeyField(out, "build_id", m_BuildId);
+    AppendTaggedKeyField(out, "llvm", m_Llvm);
+    AppendTaggedKeyField(out, "compiler", m_Compiler);
+    AppendTaggedKeyField(out, "environment", m_Environment);
+    AppendTaggedKeyField(out, "linker", m_Linker);
+    return out;
 }
 
 auto OptOption(int level) -> std::string
@@ -746,10 +1029,22 @@ auto CacheSlot(const std::string& sourcePath, const Fs::path& destination, const
 {
     // H1.5 (D509): a sanitizer set gets its own slot; off keeps the slot name it always had.
     // R10.3: `--lto=thin` gets its own slot and ThinLTO cache dir.
-    return Fs::path("cache") / Fingerprint("agni-cache-5\n" + sourcePath + '\n' + destination.string() + '\n' + option +
-                                           "\ntrace=" + (trace ? "1" : "0") +
-                                           (sanitize.empty() ? std::string() : "\nsanitize=" + sanitize) +
-                                           (lto.empty() ? std::string() : "\nlto=" + lto));
+    // agni-cache-6: canonical length-delimited tagged encoding prevents delimiter collisions
+    // and misses old incompatible agni-cache-5 slots cleanly.
+    std::string key = "agni-cache-6\n";
+    AppendTaggedKeyField(key, "source", sourcePath);
+    AppendTaggedKeyField(key, "dest", destination.string());
+    AppendTaggedKeyField(key, "opt", option);
+    AppendTaggedKeyField(key, "trace", trace ? "1" : "0");
+    if (!sanitize.empty())
+    {
+        AppendTaggedKeyField(key, "sanitize", sanitize);
+    }
+    if (!lto.empty())
+    {
+        AppendTaggedKeyField(key, "lto", lto);
+    }
+    return Fs::path("cache") / Fingerprint(key);
 }
 
 // The default cache root is relative to the working directory, possibly an untrusted checkout
@@ -798,6 +1093,10 @@ namespace
 auto BuildNoopContextFields(const NoopRequest& request, StatIndex* statIndex, std::error_code* outEc)
     -> std::optional<std::vector<std::string>>
 {
+    if (!request.m_Target || !request.m_Target->m_LlvmTriple)
+    {
+        return std::nullopt;
+    }
     const auto& output = request.m_RequestedOutput;
     auto const k_AbsPath = [&](const Fs::path& p)
     {
@@ -818,49 +1117,103 @@ auto BuildNoopContextFields(const NoopRequest& request, StatIndex* statIndex, st
     {
         return std::nullopt;
     }
-    // agni-input-3 (H1.3a): + debug level + remap pairs, so a build of one level never takes
-    // the executable another level recorded. agni-input-4 (H5.3a slice 2): + `conditions=`
-    // (CGU keys stopped carrying the profile / feature key; the plan identity carries it).
-    // agni-input-5 (VG G3a): + link_archives + link_cpp.
-    std::vector<std::string> fields{"agni-input-5",
-                                    "conditions=" + request.m_Conditions,
-                                    "debug=" + request.m_Debug,
-                                    request.m_Remap,
-                                    request.m_Toolchain.Identity(),
-                                    request.m_Target->m_LlvmTriple,
-                                    TargetDescriptionJson(*request.m_Target),
-                                    request.m_Option,
-                                    request.m_Trace ? "trace" : "",
-                                    "borrow-work-scale=" + std::to_string(request.m_BorrowWorkScale),
-                                    request.m_SourcePath,
-                                    k_ModuleRootAbs.lexically_normal().string(),
-                                    output.string(),
-                                    output.empty() ? k_Cwd.string() : std::string(),
-                                    k_CacheRootAbs.lexically_normal().string()};
+    // agni-input-6: canonical length-delimited tagged context fields.
+    // Includes triple, data layout, effective CPU & feature closure (defaults never collapse across
+    // triples), backend, reloc, code model, PIC, runtime ABI/variant, SDK generation & used-file
+    // stat stamp (no recursive sysroot walk), search roots, link flags, and header closure.
+    // Runner & runner environment variables are STRICTLY excluded from codegen/link identity.
+    const auto [k_EffectiveCpu, k_EffectiveFeatures] =
+        ResolveEffectiveCpuAndFeatures(*request.m_Target, request.m_Cpu, request.m_TargetFeatures, request.m_Sanitize);
+    const std::string k_RuntimeVariant =
+        request.m_RuntimeVariant.empty()
+            ? ResolveRuntimeVariantKey(request.m_Option, request.m_Trace, request.m_Sanitize)
+            : request.m_RuntimeVariant;
+    const TargetSdkCacheStamp k_SdkStamp =
+        request.m_SdkGeneration.empty() ? ReadTargetSdkCacheStamp(*request.m_Target, request.m_SdkRoot, statIndex)
+                                        : TargetSdkCacheStamp{request.m_SdkRoot, request.m_SdkGeneration,
+                                                              request.m_SdkUsedFilesStamp, request.m_RuntimeAbi, true};
+    const std::string k_EffectiveBackend =
+        request.m_Backend.empty()
+            ? ResolveBackendKey(BackendFromEnvironment(), request.m_Option, request.m_Debug,
+                                !request.m_Sanitize.empty() && request.m_Sanitize.find("address") != std::string::npos,
+                                request.m_Library, *request.m_Target, false)
+            : request.m_Backend;
+    const std::string_view k_DataLayout =
+        request.m_Target->m_LlvmDatalayout ? std::string_view(request.m_Target->m_LlvmDatalayout) : std::string_view{};
+    std::vector<std::string> fields;
+    fields.reserve(48 + request.m_LinkArchives.size() + request.m_SearchRoots.size() + request.m_LinkFlags.size());
+    auto const k_Push = [&](std::string_view tag, std::string_view value)
+    {
+        std::string entry;
+        AppendTaggedKeyField(entry, tag, value);
+        fields.push_back(std::move(entry));
+    };
+    fields.emplace_back("agni-input-6");
+    k_Push("conditions", request.m_Conditions);
+    k_Push("debug", request.m_Debug);
+    k_Push("remap", request.m_Remap);
+    k_Push("toolchain", request.m_Toolchain.Identity());
+    k_Push("target_name", request.m_Target->m_Name ? request.m_Target->m_Name : "");
+    k_Push("target_triple", request.m_Target->m_LlvmTriple);
+    k_Push("data_layout", k_DataLayout);
+    k_Push("target_json", TargetDescriptionJson(*request.m_Target));
+    k_Push("cpu_effective", k_EffectiveCpu);
+    k_Push("features_effective", k_EffectiveFeatures);
+    k_Push("option", request.m_Option);
+    k_Push("trace", request.m_Trace ? "1" : "0");
+    k_Push("backend", k_EffectiveBackend);
+    k_Push("reloc", request.m_RelocationModel);
+    k_Push("code_model", request.m_CodeModel);
+    k_Push("pic", request.m_Pic ? "1" : "0");
+    k_Push("runtime_abi",
+           k_SdkStamp.m_Available && !k_SdkStamp.m_RuntimeAbi.empty() ? k_SdkStamp.m_RuntimeAbi : request.m_RuntimeAbi);
+    k_Push("runtime_variant", k_RuntimeVariant);
+    if (!k_SdkStamp.m_SdkRoot.empty() || !k_SdkStamp.m_Generation.empty())
+    {
+        k_Push("sdk_root", k_SdkStamp.m_SdkRoot);
+        k_Push("sdk_generation", k_SdkStamp.m_Generation);
+        k_Push("sdk_used_stamp", k_SdkStamp.m_UsedFilesStamp);
+    }
+    if (!request.m_HeaderClosureStamp.empty())
+    {
+        k_Push("header_closure", request.m_HeaderClosureStamp);
+    }
+    for (const auto& root : request.m_SearchRoots)
+    {
+        k_Push("search_root", root);
+    }
+    for (const auto& flag : request.m_LinkFlags)
+    {
+        k_Push("link_flag", flag);
+    }
+    k_Push("borrow_work_scale", std::to_string(request.m_BorrowWorkScale));
+    k_Push("source", request.m_SourcePath);
+    k_Push("module_root", k_ModuleRootAbs.lexically_normal().string());
+    k_Push("output", output.string());
+    k_Push("cwd", output.empty() ? k_Cwd.string() : std::string());
+    k_Push("cache_root", k_CacheRootAbs.lexically_normal().string());
     for (const auto* name : {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT", "AGNI_INTERNAL_EMBED_LIMIT",
                              "AGNI_INTERNAL_LINK_RSP_THRESHOLD", "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT",
                              // The frontend stack (stack.hpp): a smaller one may fail a build that passed.
                              "AGNI_INTERNAL_STACK_SIZE", "AGNI_INTERNAL_STACK_THREAD"})
     {
-        fields.push_back(TryEnvironmentValue(name).value_or(std::nullopt).value_or("\x01unset"));
+        k_Push(name, TryEnvironmentValue(name).value_or(std::nullopt).value_or("\x01unset"));
     }
     if (!request.m_Sanitize.empty())
     {
-        // H1.5 (D509): appended only when set, so sanitize-off manifests stay valid.
-        fields.push_back("sanitize=" + request.m_Sanitize);
+        k_Push("sanitize", request.m_Sanitize);
     }
     if (!request.m_UnsafeChecks.empty())
     {
-        // H2.4a (D581): appended only when not the default, so existing manifests stay valid.
-        fields.push_back("unsafe-checks=" + request.m_UnsafeChecks);
+        k_Push("unsafe_checks", request.m_UnsafeChecks);
     }
     // D-C37: the test-only vendored metadata / root overrides change the link; appended only
-    // when set, so manifests written without them stay valid.
+    // when set.
     for (const char* name : {"AGNI_INTERNAL_VENDOR_LINKS", "AGNI_INTERNAL_VENDOR_ROOT"})
     {
         if (const auto k_Value = TryEnvironmentValue(name).value_or(std::nullopt); k_Value && !k_Value->empty())
         {
-            fields.push_back(std::string(name) + "=" + *k_Value);
+            k_Push(name, *k_Value);
         }
     }
     for (const auto& archive : request.m_LinkArchives)
@@ -879,49 +1232,48 @@ auto BuildNoopContextFields(const NoopRequest& request, StatIndex* statIndex, st
                 digest = TryFileFingerprint(k_Abs).value_or("missing");
             }
         }
-        fields.push_back(std::string("archive=").append(archive).append(":").append(digest));
+        std::string archiveEntry = archive;
+        archiveEntry.push_back(':');
+        archiveEntry += digest;
+        k_Push("archive", archiveEntry);
     }
     if (request.m_LinkCpp)
     {
-        fields.emplace_back("cpp=1");
+        k_Push("cpp", "1");
     }
     if (!request.m_Lto.empty())
     {
-        fields.push_back("lto=" + request.m_Lto);
-    }
-    if (!request.m_Backend.empty())
-    {
-        fields.push_back("backend=" + request.m_Backend);
+        k_Push("lto", request.m_Lto);
     }
     if (request.m_DevSharedDeps)
     {
-        fields.emplace_back("dev-shared-deps=1");
+        k_Push("dev_shared_deps", "1");
         for (const auto& pkg : request.m_SharedDepPackages)
         {
-            fields.push_back("shared-dep-pkg=" + pkg);
+            k_Push("shared_dep_pkg", pkg);
         }
     }
     if (!request.m_TestFilter.empty())
     {
-        fields.push_back("test-filter=" + request.m_TestFilter);
+        k_Push("test_filter", request.m_TestFilter);
     }
     if (const auto* plan = request.m_SourcePlan)
     {
-        fields.push_back(plan->m_Identity);
-        fields.push_back(plan->m_EntryPackage);
+        k_Push("plan_identity", plan->m_Identity);
+        k_Push("plan_entry", plan->m_EntryPackage);
         for (const auto& [k_Id, k_Package] : plan->m_Packages)
         {
-            fields.push_back(k_Id);
-            fields.push_back(k_Package.m_Root.string());
-            fields.push_back(k_Package.m_SourceRoot.string());
-            fields.push_back(k_Package.m_Entry.string());
-            fields.push_back(k_Package.m_Label);
+            k_Push("pkg_id", k_Id);
+            k_Push("pkg_root", k_Package.m_Root.string());
+            k_Push("pkg_src", k_Package.m_SourceRoot.string());
+            k_Push("pkg_entry", k_Package.m_Entry.string());
+            k_Push("pkg_label", k_Package.m_Label);
             for (const auto& [k_Alias, k_TargetId] : k_Package.m_Dependencies)
             {
-                std::string dependency = k_Alias;
-                dependency += '=';
-                dependency += k_TargetId;
-                fields.push_back(std::move(dependency));
+                std::string depEntry = k_Alias;
+                depEntry.push_back('=');
+                depEntry += k_TargetId;
+                k_Push("pkg_dep", depEntry);
             }
             fields.emplace_back("\x01end");
         }

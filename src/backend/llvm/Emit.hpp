@@ -18,6 +18,15 @@ enum class PgoMode : std::uint8_t
     Use,
 };
 
+enum class TargetCodeModel : std::uint8_t
+{
+    Default = 0,
+    Small = 1,
+    Kernel = 2,
+    Medium = 3,
+    Large = 4,
+};
+
 struct EmitOptions
 {
     std::string m_Triple;    // set on the module, with the target machine's data layout
@@ -37,9 +46,8 @@ struct EmitOptions
     // R8.2 (D-R8.11): append `tsan-module,function(tsan)` (clang's
     // ThreadSanitizer passes).
     bool m_ThreadSanitizer = false;
-    // H5.2: the target machine's CPU and features (llvm_target_cpu /
-    // llvm_target_features).
-    std::string m_Cpu = "x86-64";
+    // H5.2: the target machine's CPU and features (empty CPU resolves to the triple's default).
+    std::string m_Cpu = {};
     std::string m_Features = {};
     // P2 a6 (D-P2.35): the level `optimize` runs, 1 (fast-dev recipe,
     // SelectOptRecipe), 2 (O2), or 3 (O3).
@@ -58,6 +66,9 @@ struct EmitOptions
     // .profdata file for Use).
     PgoMode m_PgoMode = PgoMode::Off;
     std::string m_PgoPath = {};
+    // Optional expected Clang data layout override; empty uses ExpectedDataLayoutForTriple(m_Triple).
+    std::string m_ExpectedDataLayout = {};
+    TargetCodeModel m_CodeModel = TargetCodeModel::Default;
 };
 struct EmitResult
 {

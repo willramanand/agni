@@ -200,6 +200,7 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
     }
     if (!m_Build.m_Checking)
     {
+        const std::string_view k_TargetExeSuffix = k_WindowsTarget ? ".exe" : "";
         if (m_Task.m_Destination.empty() && !m_LibraryKind.empty())
         {
             const auto& stem = m_Entry.m_LibName.empty() ? m_Entry.m_Name : m_Entry.m_LibName;
@@ -214,7 +215,7 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
         {
             m_Task.m_Destination = m_Build.m_EffectiveBuildRoot /
                                    (m_Options.m_Build.m_Release ? "fuzz-release" : "fuzz-dev") /
-                                   (m_Build.m_FuzzDirectory + k_ExecutableSuffix);
+                                   (m_Build.m_FuzzDirectory + std::string(k_TargetExeSuffix));
         }
         else if (m_Task.m_Destination.empty())
         {
@@ -222,7 +223,7 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
             m_Task.m_Destination = m_Build.m_EffectiveBuildRoot /
                                    (m_Build.m_ProfileChain.empty() ? (m_Options.m_Build.m_Release ? "release" : "dev")
                                                                    : m_Build.m_ProfileChain.front()) /
-                                   (m_Entry.m_Name + k_ExecutableSuffix);
+                                   (m_Entry.m_Name + std::string(k_TargetExeSuffix));
         }
         const auto k_AbsDest = Fs::absolute(m_Task.m_Destination, ec);
         if (ec)
@@ -500,6 +501,14 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     request.m_DevSharedDeps = m_EffectiveDevSharedDeps;
     request.m_SharedDepPackages = m_SharedDepPackages;
     request.m_TestFilter = m_Task.m_TestFilter;
+    request.m_Cpu = m_Cpu;
+    request.m_TargetFeatures = m_TargetFeatures;
+    request.m_RelocationModel = "pic";
+    request.m_CodeModel = "default";
+    request.m_Pic = true;
+    request.m_RuntimeAbi = "1";
+    request.m_RuntimeVariant = Agni::ResolveRuntimeVariantKey(option, false, m_SanitizeKey);
+    request.m_LinkFlags = m_LinkLibraries;
     const auto& jobs = m_Options.m_Build.m_Jobs;
     const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
     request.m_Jobs = jobs.empty() ? 0 : Agni::ParseCount(jobs).value_or(0);
@@ -615,6 +624,13 @@ auto BuildPlan::CheckCachedCheck(const std::string& option, const std::string& b
     request.m_Noop.m_Backend = backendKey;
     request.m_Noop.m_DevSharedDeps = false;
     request.m_Noop.m_Jobs = 0;
+    request.m_Noop.m_Cpu = m_Cpu;
+    request.m_Noop.m_TargetFeatures = m_TargetFeatures;
+    request.m_Noop.m_RelocationModel = "pic";
+    request.m_Noop.m_CodeModel = "default";
+    request.m_Noop.m_Pic = true;
+    request.m_Noop.m_RuntimeAbi = "1";
+    request.m_Noop.m_RuntimeVariant = Agni::ResolveRuntimeVariantKey(option, false, m_SanitizeKey);
     const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
     if (!borrowScale.empty())
     {

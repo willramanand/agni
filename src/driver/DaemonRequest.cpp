@@ -24,6 +24,7 @@
 #include "driver/SummaryRetry.hpp"
 #include "NativeTools.hpp"
 #include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 #include "platform/ProcessTuning.hpp"
 #include "Progress.hpp"
 #include "source/PackageSpelling.hpp"
@@ -31,6 +32,7 @@
 #include "Stack.hpp"
 #include "support/count/ParseCount.hpp"
 #include "support/ToolName.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {
@@ -97,7 +99,141 @@ private:
     ProcessPriority m_Priority;
 };
 
+auto ExtractJsonString(std::string_view json, std::string_view key) -> std::string
+{
+    const std::string k_Needle = "\"" + std::string(key) + "\"";
+    size_t pos = json.find(k_Needle);
+    if (pos == std::string_view::npos)
+    {
+        return {};
+    }
+    pos = json.find(':', pos + k_Needle.size());
+    if (pos == std::string_view::npos)
+    {
+        return {};
+    }
+    pos = json.find_first_not_of(" \t\r\n", pos + 1);
+    if (pos == std::string_view::npos || json[pos] != '"')
+    {
+        return {};
+    }
+    std::string out;
+    for (size_t i = pos + 1; i < json.size(); ++i)
+    {
+        const char k_C = json[i];
+        if (k_C == '\\' && i + 1 < json.size())
+        {
+            out.push_back(json[++i]);
+            continue;
+        }
+        if (k_C == '"')
+        {
+            return out;
+        }
+        out.push_back(k_C);
+    }
+    return {};
+}
+
 } // namespace
+
+auto ExtractDaemonTargetSelection(const std::vector<std::string>& argv,
+                                  const std::vector<std::pair<std::string, std::string>>& env) -> DaemonTargetSelection
+{
+    DaemonTargetSelection sel;
+    for (size_t i = 0; i < argv.size(); ++i)
+    {
+        const std::string_view k_Arg(argv[i]);
+        if (k_Arg == "--target")
+        {
+            if (i + 1 < argv.size())
+            {
+                sel.m_Target = argv[++i];
+            }
+        }
+        else if (k_Arg.starts_with("--target="))
+        {
+            sel.m_Target = std::string(k_Arg.substr(9));
+        }
+        else if (k_Arg == "--target-sdk")
+        {
+            if (i + 1 >= argv.size() || argv[i + 1].empty())
+            {
+                sel.m_Error = "missing value for --target-sdk";
+                return sel;
+            }
+            sel.m_TargetSdk = argv[++i];
+            sel.m_SdkFromCli = true;
+        }
+        else if (k_Arg.starts_with("--target-sdk="))
+        {
+            const std::string_view k_Val = k_Arg.substr(13);
+            if (k_Val.empty())
+            {
+                sel.m_Error = "empty value for --target-sdk";
+                return sel;
+            }
+            sel.m_TargetSdk = std::string(k_Val);
+            sel.m_SdkFromCli = true;
+        }
+    }
+    // CLI > env > unset: only read AGNI_TARGET_SDK when --target-sdk was omitted.
+    if (!sel.m_SdkFromCli)
+    {
+        for (const auto& [k_Key, k_Val] : env)
+        {
+            if (CanonicalEnvKey(k_Key) == CanonicalEnvKey("AGNI_TARGET_SDK") && !k_Val.empty())
+            {
+                sel.m_TargetSdk = k_Val;
+                break;
+            }
+        }
+    }
+    return sel;
+}
+
+auto ValidateDaemonTargetSelection(const DaemonTargetSelection& selection, std::string_view expectedBuildId,
+                                   std::string_view requestBuildId) -> std::string
+{
+    if (!requestBuildId.empty() && !expectedBuildId.empty() && requestBuildId != expectedBuildId)
+    {
+        return "daemon protocol/build identity mismatch; retry directly or restart daemon";
+    }
+    if (!selection.m_Error.empty())
+    {
+        return selection.m_Error;
+    }
+    if (selection.m_TargetSdk.empty())
+    {
+        return {};
+    }
+    const Fs::path k_ManifestPath = Fs::path(selection.m_TargetSdk) / "target-sdk.json";
+    const auto k_Read = ReadBounded(k_ManifestPath, 1U << 20U);
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        return "sdk_missing: cannot read target-sdk.json under '" + selection.m_TargetSdk + "'";
+    }
+    if (!selection.m_Target.empty())
+    {
+        const TargetDescription* const k_Target = FindTarget(selection.m_Target);
+        if (k_Target)
+        {
+            const std::string k_SdkProfile = ExtractJsonString(k_Read.m_Text, "profile");
+            const std::string k_SdkTriple = ExtractJsonString(k_Read.m_Text, "triple");
+            if (!k_SdkProfile.empty() && k_SdkProfile != k_Target->m_Name)
+            {
+                return "sdk_target_mismatch: target SDK profile '" + k_SdkProfile +
+                       "' does not match requested target '" + k_Target->m_Name + "'";
+            }
+            if (!k_SdkTriple.empty() && k_SdkTriple != k_Target->m_LlvmTriple)
+            {
+                return "sdk_target_mismatch: target SDK triple '" + k_SdkTriple +
+                       "' does not match requested triple '" + k_Target->m_LlvmTriple + "'";
+            }
+        }
+    }
+    return {};
+}
 
 auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) -> int
 {
@@ -205,13 +341,22 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
         }
         {
             ForwardedEnvironment forwarded;
-            forwarded.reserve(req.m_Env.size());
+            forwarded.reserve(req.m_Env.size() + 1);
             for (const auto& [k_Key, k_Value] : req.m_Env)
             {
                 if (IsDaemonForwardedEnvKey(k_Key))
                 {
                     forwarded[CanonicalEnvKey(k_Key)] = {k_Key, k_Value};
                 }
+            }
+            const DaemonTargetSelection k_TargetSel = ExtractDaemonTargetSelection(req.m_Argv, req.m_Env);
+            const std::string k_TargetError =
+                ValidateDaemonTargetSelection(k_TargetSel, Agni::k_CompilerBuildId, req.m_BuildId);
+            if (k_TargetSel.m_SdkFromCli && !k_TargetSel.m_TargetSdk.empty())
+            {
+                // Propagate CLI --target-sdk strictly within this RequestScope so it is cleared
+                // when the request ends and never leaks to subsequent requests for another target.
+                forwarded[CanonicalEnvKey("AGNI_TARGET_SDK")] = {"AGNI_TARGET_SDK", k_TargetSel.m_TargetSdk};
             }
 
             RequestScope scope(reusable);
@@ -220,7 +365,12 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
             auto envResult = scope.ApplyEnvironment(baselineEnv, forwarded);
             DaemonRequestGuard guard(k_DaemonPriority);
             guard.Begin(req.m_StderrTty);
-            if (k_CwdError)
+            if (!k_TargetError.empty())
+            {
+                std::cerr << k_ToolName << ": error: " << k_TargetError << '\n';
+                resp.m_ExitCode = 1;
+            }
+            else if (k_CwdError)
             {
                 std::cerr << k_ToolName << ": error: cannot change working directory to '" << req.m_Cwd
                           << "': " << k_CwdError.message() << '\n';
