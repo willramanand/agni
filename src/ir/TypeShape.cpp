@@ -267,13 +267,14 @@ auto NamedBody(IrTypes& types, const Program& program, std::string_view name, co
             if (variantPayloads)
             {
                 *variantPayloads = std::move(payloads);
+                std::vector<IrType> fields{types.I32()};
+                if (*payloadUnion)
+                {
+                    fields.push_back(*payloadUnion);
+                }
+                return types.Literal(fields, true);
             }
-            std::vector<IrType> fields{types.I32()};
-            if (*payloadUnion)
-            {
-                fields.push_back(*payloadUnion);
-            }
-            return types.Literal(fields, true);
+            return types.TaggedEnum(*payloadUnion, std::move(payloads));
         }
     }
     if (program.m_Structures)
