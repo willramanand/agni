@@ -437,30 +437,35 @@ fn open_flags(): OpenFlags {
     return OpenFlags { creat: 0, excl: 0, trunc: 0, append: 0, cloexec: 0 };
 }
 
+/// Target-specific `O_DIRECTORY` open flag.
 @target::os("linux")
 @target::arch("x86_64")
 pub(pkg) fn o_directory(): c_int {
     return 65536; // O_DIRECTORY (0200000)
 }
 
+/// Target-specific `O_DIRECTORY` open flag.
 @target::os("linux")
 @target::arch("aarch64")
 pub(pkg) fn o_directory(): c_int {
     return 16384; // O_DIRECTORY (040000)
 }
 
+/// Target-specific `O_DIRECTORY` open flag.
 @target::os("macos")
 @target::arch("aarch64")
 pub(pkg) fn o_directory(): c_int {
     return 1048576; // O_DIRECTORY (0x100000)
 }
 
+/// Target-specific `O_DIRECTORY` open flag.
 @target::os("macos")
 @target::arch("x86_64")
 pub(pkg) fn o_directory(): c_int {
     return 1048576; // O_DIRECTORY (0x100000)
 }
 
+/// Target-specific `O_DIRECTORY` open flag (unused on Windows).
 @target::os("windows")
 pub(pkg) fn o_directory(): c_int {
     return 0;
@@ -2054,6 +2059,7 @@ fn env_search_path_safe(name_z: const u8*): bool {
     return true;
 }
 
+/// Returns true when dynamic-loader library search path environment variables contain no relative entries.
 pub(pkg) fn dylib_search_path_safe(): bool {
     @target::os("macos") {
         if (!env_search_path_safe("DYLD_LIBRARY_PATH\0".bytes().as_ptr())) {
@@ -2265,15 +2271,18 @@ const EFD_NONBLOCK: c_int = 2048;
 const TFD_CLOEXEC: c_int = 524288;
 const CLOCK_MONOTONIC: c_int = 1;
 
-/// The u32 words of one `struct epoll_event` (x86_64 packed: 3 words / 12 bytes; aarch64: 4 words / 16 bytes align 8).
+/// The u32 words of one `struct epoll_event` (aarch64: 4 words / 16 bytes align 8).
 @target::os("linux")
 @target::arch("aarch64")
 pub(pkg) const EPOLL_EVENT_WORDS: usize = 4;
+/// The u32 words of one `struct epoll_event` (x86_64 packed: 3 words / 12 bytes).
 @target::os("linux")
 @target::arch("x86_64")
 pub(pkg) const EPOLL_EVENT_WORDS: usize = 3;
+/// The u32 words of one `struct epoll_event` placeholder on macOS.
 @target::os("macos")
 pub(pkg) const EPOLL_EVENT_WORDS: usize = 3;
+/// The u32 words of one `struct epoll_event` placeholder on Windows.
 @target::os("windows")
 pub(pkg) const EPOLL_EVENT_WORDS: usize = 3;
 

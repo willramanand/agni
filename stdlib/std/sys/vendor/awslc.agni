@@ -2616,17 +2616,17 @@ pub extern C fn X509_STORE_add_cert(store: X509_STORE*?, x509: X509*?): c_int;
 @link::vendor
 pub extern C fn X509_STORE_add_crl(store: X509_STORE*?, crl: X509_CRL*?): c_int;
 
-/// Binding of the C function `X509_STORE_set_flags`.
-@link::name("crux_aws_lc_5_12_X509_STORE_set_flags")
-@link::library("aws-lc")
-@link::vendor
-pub extern C fn X509_STORE_set_flags(store: X509_STORE*?, flags: c_ulong): c_int;
-
 /// Binding of the C function `X509_STORE_get0_param`.
 @link::name("crux_aws_lc_5_12_X509_STORE_get0_param")
 @link::library("aws-lc")
 @link::vendor
 pub extern C fn X509_STORE_get0_param(store: X509_STORE*?): X509_VERIFY_PARAM*?;
+
+/// Binding of the C function `X509_STORE_set_flags`.
+@link::name("crux_aws_lc_5_12_X509_STORE_set_flags")
+@link::library("aws-lc")
+@link::vendor
+pub extern C fn X509_STORE_set_flags(store: X509_STORE*?, flags: c_ulong): c_int;
 
 /// Binding of the C function `X509_STORE_CTX_new`.
 @link::name("crux_aws_lc_5_12_X509_STORE_CTX_new")
