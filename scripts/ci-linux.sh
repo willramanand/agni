@@ -374,7 +374,7 @@ fi
 python3 -IB "$repo/scripts/test_site_examples.py" "$work/build/agni"
 python3 -IB "$repo/scripts/test_release_plan.py"
 if [[ "$mode" == extended ]]; then
-  ctest --test-dir "$work/build" -C Release -L '^fast$' --no-tests=error --output-on-failure \
+  ctest --test-dir "$work/build" -C Release -L '^fast$' -j "$(nproc)" --no-tests=error --output-on-failure \
     2>&1 | tee "$work/ctest-extended.log"
   check_unapproved_skips "$work/ctest-extended.log"
   ctest --test-dir "$work/build" -R '^(std-policy|perf-gate)$' --no-tests=error --output-on-failure \

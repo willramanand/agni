@@ -145,7 +145,8 @@ public:
                        const Lowering::DebugSignature& signature) override;
     void DebugArtificial(const std::string& linkName) override;
     void DebugVariable(const std::string& name, size_t line, size_t column, const Lowering::DebugType& type,
-                       Lowering::Ref storage, unsigned argument) override;
+                       Lowering::Ref storage, unsigned argument,
+                       std::optional<uint64_t> derefOffset = std::nullopt) override;
     void Location(size_t line, size_t column) override;
     void ScopeOpen(size_t line, size_t column) override;
     void ScopeClose() override;

@@ -624,6 +624,22 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
     }
     api.m_LlvmSetTarget(module, options.m_Triple.c_str());
     api.m_LlvmSetModuleDataLayout(module, machine.m_Pm.m_DataLayout);
+    if (options.m_Triple.starts_with("aarch64") || options.m_Triple.starts_with("arm64"))
+    {
+        const unsigned k_UwKind = api.m_LlvmGetEnumAttributeKindForName("uwtable", 7);
+        if (k_UwKind != 0)
+        {
+            auto* uwAttr =
+                api.m_LlvmCreateEnumAttribute(api.m_LlvmGetModuleContext(module), k_UwKind, 2); // Async unwind tables
+            for (LLVMValueRef fn = api.m_LlvmGetFirstFunction(module); fn; fn = api.m_LlvmGetNextFunction(fn))
+            {
+                if (!api.m_LlvmIsDeclaration(fn))
+                {
+                    api.m_LlvmAddAttributeAtIndex(fn, static_cast<unsigned>(LLVMAttributeFunctionIndex), uwAttr);
+                }
+            }
+        }
+    }
     // PipelineTuningOptions per recipe (clang's O2: loop + SLP vectorization,
     // interleaving, unrolling), pooled per worker across CGUs.
     const LlvmInternal::PassOptionsLease k_PassOptions(api, k_Recipe, pool.m_Resident);

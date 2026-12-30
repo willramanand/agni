@@ -552,6 +552,9 @@ class Backend
         const Function* m_Body = nullptr;
         Addr m_State, m_PollSlot;
         Value m_Cx;
+        Ref m_SelfSlot;
+        Type m_OpType;
+        std::unordered_map<const void*, size_t> m_SlotFieldIndices;
         Passing m_Passing = Passing::Scalar;
         std::map<int, Local> m_Slots;
         std::vector<std::string> m_Resumes;
@@ -562,6 +565,7 @@ class Backend
             size_t m_At = 0;
             Type m_Type;
             Ref m_Storage;
+            std::optional<uint64_t> m_DerefOffset;
         };
         std::vector<Declared> m_Declared;
         std::unordered_map<const Stmt*, Addr> m_DeferFlags;

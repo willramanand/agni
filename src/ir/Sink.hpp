@@ -246,7 +246,8 @@ public:
     // whole scope. Called only at debug = full, at the point the variable comes
     // into scope, with the instruction position in an open block.
     virtual void DebugVariable(const std::string& /*name*/, size_t /*line*/, size_t /*column*/,
-                               const DebugType& /*type*/, Ref /*storage*/, unsigned /*argument*/)
+                               const DebugType& /*type*/, Ref /*storage*/, unsigned /*argument*/,
+                               std::optional<uint64_t> /*derefOffset*/ = std::nullopt)
     {
     }
     // The source position the instructions that follow come from (1-based line

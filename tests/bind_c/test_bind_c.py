@@ -27,7 +27,7 @@ FIXTURE = HERE / "fixture"
 GOLDENS = {"windows-x64": FIXTURE / "shapes.windows-x64.agni.golden",
            "linux-x64": FIXTURE / "shapes.linux-x64.agni.golden"}
 TARGETS = ("windows-x64", "linux-x64")
-HOST = "windows-x64" if os.name == "nt" else "linux-x64"
+HOST = "windows-x64" if os.name == "nt" else ("linux-arm64" if __import__("platform").machine().lower() in ("aarch64", "arm64") else "linux-x64")
 
 C_SOURCE = r"""
 #include "shapes.h"
@@ -411,19 +411,36 @@ def malformed_manifest_cases(agni, work):
 def run_case(agni, work):
     app = work / "app"
     app.mkdir()
-    golden = GOLDENS[HOST].read_text(encoding="utf-8")
+    inc_dir = FIXTURE
+    if HOST in GOLDENS:
+        golden = GOLDENS[HOST].read_text(encoding="utf-8")
+        shutil.copy(GOLDENS[HOST], app / "shapes.agni")
+        foreign_abi = "sysv64" if HOST == "windows-x64" else "win64"
+    else:
+        # Non-x86_64 host (e.g. linux-arm64): strip x86-64-only ms_abi/sysv_abi attrs in a work copy.
+        inc_dir = work / "fixture-host"
+        shutil.copytree(FIXTURE, inc_dir)
+        hdr = inc_dir / "shapes.h"
+        hdr.write_text(
+            hdr.read_text(encoding="utf-8")
+            .replace("__attribute__((ms_abi))", "")
+            .replace("__attribute__((sysv_abi))", ""),
+            encoding="utf-8",
+        )
+        gen = bind(agni, hdr, app / "shapes.agni", "--target", HOST)
+        expect(f"bind-c {HOST} exits 0 for host run", gen.returncode == 0, gen.stdout + gen.stderr)
+        golden = (app / "shapes.agni").read_text(encoding="utf-8")
+        foreign_abi = "C"
     records = golden_records(golden)
     expect("golden record set == layout table keys",
            sorted(name for name, _ in records) == sorted(C_RECORDS), str(records))
     layout_c, layout_checks = layout_sources(records)
-    shutil.copy(GOLDENS[HOST], app / "shapes.agni")
-    foreign_abi = "sysv64" if HOST == "windows-x64" else "win64"
     main = MAIN_SOURCE.replace("LAYOUT_CHECKS", layout_checks).replace("FOREIGN_ABI", foreign_abi)
     (app / "main.agni").write_text(main, encoding="utf-8")
     clang = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "shapes.c").write_text(C_SOURCE + layout_c, encoding="utf-8")
-    subprocess.run([clang, "-O2", "-c", "-I", str(FIXTURE), str(work / "shapes.c"), "-o",
+    subprocess.run([clang, "-O2", "-c", "-I", str(inc_dir), str(work / "shapes.c"), "-o",
                     str(work / "shapes.o")], check=True)
     lib = work / "vendor" / "cshapes"
     lib.mkdir(parents=True)

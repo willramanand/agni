@@ -2328,8 +2328,9 @@ fn main(): i32 {
             asm_text = opt_asm.read_text(encoding="utf-8", errors="replace")
             add_slices_asm = _extract_asm_function(asm_text, "add_slices")
             has_vec_asm = bool(
-                re.search(r"\b(vpaddd|paddd)\b", add_slices_asm)
-                and re.search(r"%?(xmm|ymm|zmm)\d+", add_slices_asm)
+                (re.search(r"\b(vpaddd|paddd)\b", add_slices_asm)
+                 and re.search(r"%?(xmm|ymm|zmm)\d+", add_slices_asm))
+                or re.search(r"\badd\s+v\d+\.(?:4s|2d)\b", add_slices_asm)
             )
             self.assertTrue(
                 bool(vec_remarks) or has_vec_asm,
@@ -6430,12 +6431,17 @@ fn main(): i32 {
             return timings, run.stdout
 
         def test_backend_selection_and_runtime_parity(self):
-            # 1. Default -O0 uses fast-x64 with zero LLVM fallback and never loads LLVM-C.
+            is_x64 = __import__("platform").machine().lower() in ("x86_64", "amd64")
+            # 1. Default -O0 uses fast-x64 on x86_64 (LLVM on non-x86_64).
             t_default, out_default = self.build_and_run("default_o0", [])
             c_def = t_default["counters"]
-            self.assertGreater(c_def["fast_cgus"], 0, f"default -O0 did not use fast_x64: {c_def}")
-            self.assertEqual(c_def["llvm_cgus"], 0, f"default -O0 fell back to LLVM: {c_def}")
-            self.assertFalse(t_default["llvm_loaded"], "default -O0 loaded LLVM unexpectedly")
+            if is_x64:
+                self.assertGreater(c_def["fast_cgus"], 0, f"default -O0 did not use fast_x64: {c_def}")
+                self.assertEqual(c_def["llvm_cgus"], 0, f"default -O0 fell back to LLVM: {c_def}")
+                self.assertFalse(t_default["llvm_loaded"], "default -O0 loaded LLVM unexpectedly")
+            else:
+                self.assertEqual(c_def["fast_cgus"], 0, f"non-x64 used fast_x64: {c_def}")
+                self.assertGreater(c_def["llvm_cgus"], 0, f"non-x64 did not use LLVM: {c_def}")
 
             # 2. Explicit --backend=llvm forces LLVM.
             t_llvm_flag, out_llvm_flag = self.build_and_run("flag_llvm", ["--backend=llvm"])
@@ -6465,10 +6471,15 @@ fn main(): i32 {
             self.assertEqual(out_release, expected)
 
         def test_cache_isolation_fast_vs_llvm(self):
+            is_x64 = __import__("platform").machine().lower() in ("x86_64", "amd64")
             shared_cache = self.root / "shared-cache"
             t_fast, out_fast = self.build_and_run("iso_fast", [], cache_dir=shared_cache, incremental=True)
-            self.assertGreater(t_fast["counters"]["fast_cgus"], 0)
-            self.assertEqual(t_fast["counters"]["llvm_cgus"], 0)
+            if is_x64:
+                self.assertGreater(t_fast["counters"]["fast_cgus"], 0)
+                self.assertEqual(t_fast["counters"]["llvm_cgus"], 0)
+            else:
+                self.assertEqual(t_fast["counters"]["fast_cgus"], 0)
+                self.assertGreater(t_fast["counters"]["llvm_cgus"], 0)
 
             t_llvm, out_llvm = self.build_and_run(
                 "iso_llvm", ["--backend=llvm"], cache_dir=shared_cache, incremental=True
@@ -7641,11 +7652,13 @@ extern C fn getenv(name: const u8*): (const u8*)?;
             return subprocess.run([str(exe)], env=run_env, capture_output=True, text=True, timeout=30)
 
         def test_n12_backend_safety_and_cleanup_matrix(self):
+            is_x64 = __import__("platform").machine().lower() in ("x86_64", "amd64")
             backends = [
-                ("fast_x64", ["--backend=fast", "--opt-level=0"], True),
                 ("llvm_debug", ["--backend=llvm", "--opt-level=0"], False),
                 ("llvm_opt", ["--backend=llvm", "--release"], False),
             ]
+            if is_x64:
+                backends.insert(0, ("fast_x64", ["--backend=fast", "--opt-level=0"], True))
             matrix_report = []
 
             # 1. Safe-language checks MUST trigger in all 3 backends (N12: no checks lost in -O2).

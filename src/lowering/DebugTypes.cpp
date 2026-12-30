@@ -359,12 +359,27 @@ void Backend::DebugVariable(const std::string& name, size_t at, const Type& type
     {
         return;
     }
+    Ref targetStorage = storage;
+    std::optional<uint64_t> derefOffset;
+    if (m_AsyncFrame && m_AsyncFrame->m_SelfSlot)
+    {
+        if (const auto k_It = m_AsyncFrame->m_SlotFieldIndices.find(storage.m_P);
+            k_It != m_AsyncFrame->m_SlotFieldIndices.end())
+        {
+            const auto k_OpDebug = DebugType(m_AsyncFrame->m_OpType);
+            if (k_OpDebug && k_It->second < k_OpDebug->m_Members.size())
+            {
+                targetStorage = m_AsyncFrame->m_SelfSlot;
+                derefOffset = k_OpDebug->m_Members[k_It->second].m_OffsetBits / 8;
+            }
+        }
+    }
     const auto [k_Line, k_Column] = m_Source->Position(at);
-    m_Sink.DebugVariable(name, k_Line, k_Column, *DebugType(type), storage, argument);
+    m_Sink.DebugVariable(name, k_Line, k_Column, *DebugType(type), targetStorage, argument, derefOffset);
     if (m_AsyncFrame)
     {
         // R9 step 4: a resume enters past the declaration; await_binding declares it again.
-        m_AsyncFrame->m_Declared.push_back({name, at, type, storage});
+        m_AsyncFrame->m_Declared.push_back({name, at, type, targetStorage, derefOffset});
     }
 }
 } // namespace Agni::Lowering

@@ -2455,7 +2455,7 @@ toolchain. See [the report format](architecture/feature-inventory.md).
 | M1 | `target_conditions`, `conditional_imports`, `cross_target_checking` | stable | All profiles | Target conditions and imports |
 | M1 | `scalar_functions`, `integer_types`, `floating_types`, `pointer_width_integers`, `bool`, `locals`, `scalar_constants`, `checked_arithmetic`, `checked_numeric_casts`, `int128`, `wrapping_operators`, `inline_hints` | stable | All profiles | Scalar arithmetic and numeric conversions |
 | M1 | `if`, `while`, `for`, `break_continue`, `never` | stable | All profiles | Control flow and labeled loops |
-| M1 | `native_linking`, `module_incremental_cache`, `configurable_compiler_cache`, `resource_tracing` | stable | windows-x64, linux-x64 | Native executable linking, incremental builds and allocation traces |
+| M1 | `native_linking`, `module_incremental_cache`, `configurable_compiler_cache`, `resource_tracing` | stable | windows-x64, linux-x64, linux-arm64 | Native executable linking, incremental builds and allocation traces |
 | M1 | `parallel_codegen`, `inprocess_llvm`, `object_generation` | stable | All profiles | Parallel LLVM object generation |
 | M1 | `cross_compilation` | limited | All profiles | Cross-target object output. Nonhost targets accept object emission but cannot link a native executable. (E0901) |
 | M2 | `value_structs`, `contextual_initializers`, `copyable_aggregates` | stable | All profiles | Struct initialization and value copies |
@@ -2478,7 +2478,7 @@ toolchain. See [the report format](architecture/feature-inventory.md).
 | M3 | `owned_text` | stable | All profiles | Owned strings |
 | M3 | `allocators`, `collections` | stable | All profiles | Allocation and collections |
 | M3 | `c_abi`, `foreign_storage`, `c_callbacks` | stable | All profiles | C declarations, callbacks and foreign storage |
-| M3 | `C_ABI_execution` | stable | windows-x64, linux-x64 | Calls to the host C runtime |
+| M3 | `C_ABI_execution` | stable | windows-x64, linux-x64, linux-arm64 | Calls to the host C runtime |
 | M3 | `binding_generation` | stable | All profiles | C header bindings for the target's default C calling convention with libclang |
 | M3 | `raw_pointers`, `layout_queries` | stable | All profiles | Raw pointers and memory layout |
 | M3 | `embed_files` | stable | All profiles | Embedded files |
@@ -2491,7 +2491,7 @@ toolchain. See [the report format](architecture/feature-inventory.md).
 | M4 | `packages` | stable | All profiles | Local packages, source plans and project checks |
 | M4 | `queries`, `reflection` | stable | All profiles | Metadata queries |
 | M5 | `atomics` | stable | All profiles | Atomics and shared globals |
-| M5 | `threads`, `thread_scopes` | stable | windows-x64, linux-x64 | Native threads and scopes |
+| M5 | `threads`, `thread_scopes` | stable | windows-x64, linux-x64, linux-arm64 | Native threads and scopes |
 | M6 | `async_functions`, `async_await` | limited | All profiles | Async functions and local tasks. Values marked @task::not_across_await (such as lock guards) cannot be held across await. (E0923) Pinned values and active task slots cannot be moved or overwritten. (E0211) |
 | M6 | `generators` | removed | All profiles | Generators using gen fn and yield. Generators (`gen fn` / `yield`) were removed; implement `std::iter::Iterator` with `type Item = ...;` instead. (E0901) |
 | M7 | `simd` | stable | All profiles | SIMD operations |

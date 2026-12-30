@@ -24,7 +24,7 @@
 #endif
 #include <windows.h> // IWYU pragma: keep
 #else
-extern char** environ;
+#include <unistd.h>
 #endif
 
 namespace Agni
@@ -222,7 +222,7 @@ auto CollectAmbientCrossEnvNames() -> std::vector<std::string>
 #else
     if (environ != nullptr)
     {
-        for (char** env = environ; *env != nullptr; ++env)
+        for (char* const* env = environ; *env != nullptr; ++env)
         {
             const std::string_view k_Entry(*env);
             const std::size_t k_Eq = k_Entry.find('=');

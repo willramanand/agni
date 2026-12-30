@@ -206,7 +206,14 @@ class RangeProofSimdTests(unittest.TestCase):
             if end < 0:
                 end = text.find("\n.Lfunc_end", idx)
             body = text[idx : end if end > idx else idx + 4000]
-            return [ln.strip() for ln in body.splitlines() if re.search(r"\b(v?pmul|v?pmadd|v?paddd|v?punpck|v?pmovzx)", ln)]
+            return [
+                ln.strip()
+                for ln in body.splitlines()
+                if re.search(
+                    r"\b(v?pmul|v?pmadd|v?paddd|v?punpck|v?pmovzx)\b|\b(add|mla|umull2?|umlal2?|uaddl2?|saddw2?|addv|uaddlv|udot|sdot)\s+v\d+\.",
+                    ln,
+                )
+            ]
 
         off_vecs = fn_vec_ops(asm_off)
         on_vecs = fn_vec_ops(asm_on)

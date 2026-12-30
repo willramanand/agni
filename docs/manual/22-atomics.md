@@ -224,7 +224,7 @@ Only lock-free atomics exist. A `T` outside the list above is E0860, and so is a
 x86-64 today: it needs the `cx16` instruction, which the default CPU baseline does not assume yet.
 The message names the target and the missing feature.
 
-```agni expect-error=E0860
+```agni expect-error=E0860 arch=x86_64
 module manual::wide;
 
 import std::atomic::Atomic;

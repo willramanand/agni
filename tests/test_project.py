@@ -4292,7 +4292,7 @@ fn main(): i32 {
         """CI.2: a dependency's `library-dirs` resolve against its own root; the application
         names none and links the dependency's archive."""
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         dep=self.new('proj-dep',True)
         (dep/'src/lib.agni').write_text('module lib;\nextern C fn dep_native(): c_int;\n'
                                       'pub fn value(): i32 { var r: c_int = 0; unsafe { r = dep_native(); } return r as i32; }\n')
@@ -4312,7 +4312,7 @@ fn main(): i32 {
         file, or a file in one and a system library in the other, is PKG0001 naming both uses
         (package + index), never the library name. The same system name in both links."""
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         dep=self.new('proj-conf-dep',True)
         (dep/'src/lib.agni').write_text('module lib;\nextern C fn thoth_value(): c_int;\n'
                                       'pub fn value(): i32 { var r: c_int = 0; unsafe { r = thoth_value(); } return r as i32; }\n')

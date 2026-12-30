@@ -274,7 +274,7 @@ auto LlvmSink::BuildDebugType(const Lowering::DebugType& type) -> LLVMMetadataRe
     return made;
 }
 void LlvmSink::DebugVariable(const std::string& name, size_t line, size_t column, const Lowering::DebugType& type,
-                             Lowering::Ref storage, unsigned argument)
+                             Lowering::Ref storage, unsigned argument, std::optional<uint64_t> derefOffset)
 {
     if (!m_Resources.m_Di || m_DiScopes.empty() || m_DiKind != LLVMDWARFEmissionFull)
     {
@@ -307,9 +307,27 @@ void LlvmSink::DebugVariable(const std::string& name, size_t line, size_t column
                                                            k_At, described, 1, LLVMDIFlagZero, 0);
     auto* location =
         m_Api.m_LlvmdiBuilderCreateDebugLocation(m_Context, k_At, static_cast<unsigned>(column), scope, nullptr);
-    m_Api.m_LlvmdiBuilderInsertDeclareRecordAtEnd(m_Resources.m_Di, ValueOf(storage), variable,
-                                                  m_Api.m_LlvmdiBuilderCreateExpression(m_Resources.m_Di, nullptr, 0),
-                                                  location, block);
+    LLVMMetadataRef expr = nullptr;
+    if (derefOffset)
+    {
+        constexpr uint64_t k_DwOpDeref = 0x06;
+        constexpr uint64_t k_DwOpPlusUconst = 0x23;
+        if (*derefOffset == 0)
+        {
+            uint64_t ops[1] = {k_DwOpDeref};
+            expr = m_Api.m_LlvmdiBuilderCreateExpression(m_Resources.m_Di, ops, 1);
+        }
+        else
+        {
+            uint64_t ops[3] = {k_DwOpDeref, k_DwOpPlusUconst, *derefOffset};
+            expr = m_Api.m_LlvmdiBuilderCreateExpression(m_Resources.m_Di, ops, 3);
+        }
+    }
+    else
+    {
+        expr = m_Api.m_LlvmdiBuilderCreateExpression(m_Resources.m_Di, nullptr, 0);
+    }
+    m_Api.m_LlvmdiBuilderInsertDeclareRecordAtEnd(m_Resources.m_Di, ValueOf(storage), variable, expr, location, block);
 }
 void LlvmSink::ApplyLocation()
 {

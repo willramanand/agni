@@ -3,6 +3,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import subprocess
 import sys
@@ -17,8 +18,8 @@ import test_lsp
 import test_manual
 from work_dir import work_dir
 
-HOST = "windows-x64" if os.name == "nt" else "linux-x64"
-CROSS = "linux-arm64"
+HOST = "windows-x64" if os.name == "nt" else ("linux-arm64" if platform.machine().lower() in ("aarch64", "arm64") else "linux-x64")
+CROSS = "linux-x64" if HOST == "linux-arm64" else "linux-arm64"
 CLI_OUTCOMES = {name: code for key in gen_features.CLI_PAIRS
                 for name, code in gen_features.cli_contracts(key).items()}
 
@@ -198,7 +199,7 @@ def validate_report(doc, inventory, target):
     require(doc["features"]["generators"]["status"] == "removed", "generator policy")
     for feature in ("parallel_codegen", "inprocess_llvm", "object_generation", "binding_generation"):
         require(doc["features"][feature]["targets"] == ["*"], f"{feature}: portable target scope")
-    require(doc["features"]["native_linking"]["targets"] == ["windows-x64", "linux-x64"],
+    require(doc["features"]["native_linking"]["targets"] == ["windows-x64", "linux-x64", "linux-arm64"],
             "linking requires a matching native toolchain")
     profiles = doc["targets"]
     names = [p["name"] for p in profiles]
@@ -229,7 +230,7 @@ def validate_report(doc, inventory, target):
     annotations = doc["builtin_annotations"]
     require(annotations and all({"name", "argument", "attaches", "effective"} <= a.keys()
                                 and type(a["effective"]) is bool for a in annotations), "builtin annotations")
-    choices = ["address", "fuzzer", "address,fuzzer"] + (["thread"] if HOST == "linux-x64" else [])
+    choices = ["address", "fuzzer", "address,fuzzer"] + (["thread"] if HOST in ("linux-x64", "linux-arm64") else [])
     if target != HOST:
         choices = []
     require(doc["sanitizers"] == [s for s in choices if s in doc["sanitizers"]], "sanitizer profile")

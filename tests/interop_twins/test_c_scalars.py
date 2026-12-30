@@ -27,12 +27,14 @@ import vendor_c  # noqa: E402
 
 EXE = ".exe" if os.name == "nt" else ""
 WINDOWS = os.name == "nt"
+ARM64 = __import__("platform").machine().lower() in ("aarch64", "arm64")
 failures = []
 
 # (suffix, Crux type, C type, values, widen?) - values as Crux / C literals.
 def scalars(windows):
+    char_values = ["0", "127", "255"] if (ARM64 and not windows) else ["-128", "127", "0"]
     return [
-        ("char", "c_char", "char", ["-128", "127", "0"], True),
+        ("char", "c_char", "char", char_values, True),
         ("schar", "c_schar", "signed char", ["-128", "127"], True),
         ("uchar", "c_uchar", "unsigned char", ["255", "0"], True),
         ("short", "c_short", "short", ["-32768", "32767"], True),

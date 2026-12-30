@@ -176,7 +176,7 @@ Vectors wider than 16 bytes (such as `f32x8` or `f32x16`) cross Agni call bounda
 by pointer, so callers and callees with different `@codegen::target_feature` sets share a single
 register-independent ABI.
 
-```agni
+```agni arch=x86_64
 module manual::wide_parameter;
 
 @codegen::target_feature("avx2")
@@ -187,7 +187,7 @@ fn sum(v: f32x8): f32 {
 
 Passing a slice also works and keeps wide vector loads inside the target-feature function.
 
-```agni run expect-exit=0
+```agni run expect-exit=0 arch=x86_64
 module main;
 import std::arch;
 
@@ -230,7 +230,7 @@ naming one on another target is E0802. An intrinsic that takes an immediate (`_m
 constant expression (a literal or a `const`) of a value clang accepts; anything else is E0852,
 and the message lists the accepted values (`0..255`, `0..3`).
 
-```agni run expect-exit=0
+```agni run expect-exit=0 arch=x86_64
 module main;
 import std::arch;
 import std::arch::x86_64;
@@ -256,7 +256,7 @@ fn main(): i32 {
 }
 ```
 
-```agni expect-error=E0852
+```agni expect-error=E0852 arch=x86_64
 module main;
 import std::arch::x86_64;
 import std::arch::x86_64::M128;
@@ -279,7 +279,7 @@ its own. Feature tags (`neon`, `aes`, `sha2`, `crc`, `rdm`, `dotprod`, ..) follo
 guard rules as x86; an intrinsic whose tags cannot be detected at run time is not generated.
 Naming one on an x86-64 target is E0802:
 
-```agni expect-error=E0802
+```agni expect-error=E0802 arch=x86_64
 module main;
 import std::arch::aarch64;
 
@@ -420,7 +420,7 @@ fn main() {}
    early-exit guards, `@codegen::target_feature` functions, profile features, or `unsafe { }`
    satisfy `E0851`.
 
-```agni expect-error=E0851
+```agni expect-error=E0851 arch=x86_64
 module simd::unguarded_avx;
 
 import std::arch::x86_64;

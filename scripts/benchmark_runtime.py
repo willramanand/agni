@@ -594,12 +594,15 @@ def call_site_evidence(assembly, iterations):
     if len(kernels) != 1:
         raise RuntimeError(f"struct_step: expected one kernel symbol, found {kernels}")
     kernel = table[kernels[0]]
-    if any(SHIFT.match(item[1]) for item in kernel):
+    def is_shift(item):
+        return bool(SHIFT.match(item[1]) or (item[1] == "eor" and re.search(r"\b(lsl|lsr)\b", item[2])))
+
+    if any(is_shift(item) for item in kernel):
         raise RuntimeError("struct_step: kernel shifts itself (step inlined or its work moved into the loop)")
     if len(steps) != 1:
         raise RuntimeError(f"struct_step: expected one out-of-line step symbol, found {steps}")
     step = table[steps[0]]
-    if backedges(step) or sum(1 for item in step if SHIFT.match(item[1])) != 3:
+    if backedges(step) or sum(1 for item in step if is_shift(item)) != 3:
         raise RuntimeError("struct_step: step is not one straight-line xorshift round")
     loops = []
     for start, end in backedges(kernel):

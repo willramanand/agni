@@ -94,9 +94,9 @@ def parse_attrs(info: str) -> dict[str, str | None]:
     for token in shlex.split(info):
         key, sep, value = token.partition("=")
         if key not in ("compile", "run", "ignore", "expect-output", "expect-exit", "expect-error", "expect-panic",
-                       "file", "vendor"):
+                       "file", "vendor", "arch"):
             raise ValueError(f"unknown attribute {key!r}")
-        needs = key in ("expect-exit", "expect-error", "expect-panic", "file", "vendor")
+        needs = key in ("expect-exit", "expect-error", "expect-panic", "file", "vendor", "arch")
         if needs and not sep:
             raise ValueError(f"attribute {key} needs =VALUE")
         if not needs and sep:
@@ -458,6 +458,15 @@ def run_group(group: list[Block], agni: list[str], work: Path, cache: Path, repo
         extra = ["--module-root", str(chapter_dir)]
     elif module_root is not None:
         extra = ["--module-root", str(module_root)]
+    if "arch" in last.attrs:
+        want_arch = last.attrs["arch"] or ""
+        host_machine = __import__("platform").machine().lower()
+        host_arch = "x86_64" if host_machine in ("x86_64", "amd64") else ("aarch64" if host_machine in ("aarch64", "arm64") else host_machine)
+        if want_arch != host_arch:
+            cross_target = "linux-x64" if want_arch == "x86_64" else ("linux-arm64" if want_arch == "aarch64" else want_arch)
+            extra = [*extra, "--target", cross_target]
+            if mode == "run":
+                mode = "check"
     return check_block(agni, mode, last, str(chapter_dir / entry), extra, chapter_dir, cache)
 
 

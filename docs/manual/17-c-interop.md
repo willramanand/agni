@@ -473,7 +473,7 @@ host, for declarations, `export` definitions and pointer types alike:
 | `efiapi` | UEFI: `win64` on x86-64, `C` on aarch64 |
 | `vectorcall` | Microsoft `__vectorcall`, windows-x64 only; HFA / HVA records (1-4 members of one float / vector type) go in free XMM registers, other records and `i128` follow `win64` |
 
-```agni
+```agni arch=x86_64
 module app;
 extern win64 fn ms_entry(a: c_int): c_int;          // a Windows-convention symbol on Linux
 export sysv64 fn sysv_entry(a: c_int): c_int { return a + 1; }
