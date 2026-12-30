@@ -133,7 +133,7 @@ void CompositeConstantText(const Expr& e, std::string& out)
     if (e.m_Constant)
     {
         const Wide k_Value = *e.m_Constant;
-        using Bits = unsigned _BitInt(256);
+        using Bits = Agni::UnsignedWide;
         const auto k_Bits = static_cast<Bits>(k_Value);
         for (unsigned word = 0; word < 4U; ++word)
         {
@@ -274,7 +274,7 @@ void ConstFnSpeller::SpellExpr(const Expr& e)
     if (e.m_Constant)
     {
         const Wide k_Value = *e.m_Constant;
-        using Bits = unsigned _BitInt(256);
+        using Bits = Agni::UnsignedWide;
         const auto k_Bits = static_cast<Bits>(k_Value);
         for (unsigned word = 0; word < 4U; ++word)
         {

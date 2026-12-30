@@ -31,7 +31,7 @@ inline auto LowOf(const Type& t) -> Wide
     {
         return 0;
     }
-    using Bits = unsigned _BitInt(256);
+    using Bits = Agni::UnsignedWide;
     const auto k_Bits = static_cast<unsigned>(t.Bits());
     return -static_cast<Wide>(Bits{1} << (k_Bits - 1U));
 }
@@ -42,7 +42,7 @@ inline auto HighOf(const Type& t) -> Wide
     {
         return 1;
     }
-    using Bits = unsigned _BitInt(256);
+    using Bits = Agni::UnsignedWide;
     const auto k_Bits = static_cast<unsigned>(t.Bits());
     return t.SignedInt() ? static_cast<Wide>((Bits{1} << (k_Bits - 1U)) - 1)
                          : static_cast<Wide>((Bits{1} << k_Bits) - 1);
@@ -51,7 +51,7 @@ inline auto HighOf(const Type& t) -> Wide
 // Two's complement truncation to t's width (wrapping operators, `<<`, `~`).
 inline auto Wrap(Wide v, const Type& t) -> Wide
 {
-    using Bits = unsigned _BitInt(256);
+    using Bits = Agni::UnsignedWide;
     const auto k_Bits = static_cast<unsigned>(t.Bits());
     const Bits k_Mask = (Bits{1} << k_Bits) - 1;
     const Bits k_R = static_cast<Bits>(v) & k_Mask;

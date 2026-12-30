@@ -120,7 +120,7 @@ auto MakeLengthBinary(std::string op, E lhs, E rhs, Span span) -> E
 template <typename FailFn>
 auto EvalLengthBinary(Wide a, Wide b, std::string_view op, const FailFn& invalid) -> Wide
 {
-    using Bits = unsigned _BitInt(256);
+    using Bits = Agni::UnsignedWide;
     const Wide k_Limit = static_cast<Wide>((Bits{1} << 64U) - 1);
     if (op == "+")
     {
@@ -427,7 +427,7 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
     {
         RecordThreadStop(source, "E0501", "invalid array length arithmetic: " + what, e.m_Span);
     };
-    using Bits = unsigned _BitInt(256);
+    using Bits = Agni::UnsignedWide;
     const Wide k_Limit = static_cast<Wide>((Bits{1} << 64U) - 1);
     switch (e.m_Kind)
     {

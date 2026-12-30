@@ -75,7 +75,6 @@ void HashU8(Hasher& hasher, uint8_t value)
 
 void HashWide(Hasher& hasher, Wide value)
 {
-    using UnsignedWide = unsigned _BitInt(256);
     const auto k_Unsigned = static_cast<UnsignedWide>(value);
     std::array<char, 32> bytes{};
     for (size_t i = 0; i < 32; ++i)

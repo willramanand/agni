@@ -76,7 +76,7 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
         // is inf anyway, bf16 may round twice: history.md#hardening-debt), floats fptrunc directly.
         if (from.Integer())
         {
-            using UWide = unsigned _BitInt(256);
+            using UWide = Agni::UnsignedWide;
             const Wide k_Overflow =
                 to.m_Name == "f16" ? Wide{65520} : static_cast<Wide>((UWide{1} << 128U) - (UWide{1} << 119U));
             if (Maximum(from) >= k_Overflow)

@@ -19,7 +19,7 @@ namespace Agni
 auto FoldIntegerMethod(const Program& program, Source& source, std::string_view op, Wide v, Wide n, const Type& t,
                        Span span) -> std::optional<Wide>
 {
-    using Bits = unsigned _BitInt(256);
+    using Bits = Agni::UnsignedWide;
     const int k_W = t.Bits();
     if (k_W <= 0)
     {
@@ -114,7 +114,7 @@ auto FoldIntegerMethod(const Program& program, Source& source, std::string_view 
 
 auto FoldIntegerBytes(std::string_view op, const Expr& bytes, const Type& t) -> std::optional<Wide>
 {
-    using Bits = unsigned _BitInt(256);
+    using Bits = Agni::UnsignedWide;
     const int k_W = t.Bits();
     if (k_W <= 0 || bytes.m_Args.size() != static_cast<size_t>(k_W / 8))
     {

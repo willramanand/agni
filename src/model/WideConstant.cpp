@@ -34,7 +34,6 @@ auto Minimum(const Type& type) -> Wide
     {
         FailNonIntegerRange();
     }
-    using UnsignedWide = unsigned _BitInt(256);
     const auto k_Shift = static_cast<unsigned>(k_Bits - 1);
     return type.SignedInt() ? -static_cast<Wide>(UnsignedWide{1} << k_Shift) : Wide{0};
 }
@@ -45,7 +44,6 @@ auto Maximum(const Type& type) -> Wide
     {
         FailNonIntegerRange();
     }
-    using UnsignedWide = unsigned _BitInt(256);
     const auto k_Shift = static_cast<unsigned>(k_Bits - (type.SignedInt() ? 1 : 0));
     return static_cast<Wide>(UnsignedWide{1} << k_Shift) - 1;
 }
@@ -54,7 +52,6 @@ auto Maximum(const Type& type) -> Wide
 // (checker, D51).
 auto F32OverflowInteger() -> const Wide&
 {
-    using UnsignedWide = unsigned _BitInt(256);
     static const Wide k_Threshold = static_cast<Wide>((UnsignedWide{1} << 128u) - (UnsignedWide{1} << 103u));
     return k_Threshold;
 }
@@ -141,7 +138,6 @@ auto IntegerToFloating(Wide value, const Type& type) -> double
     {
         // D900: round to odd at 53 bits (sticky bit), exact as a double, then one
         // RNE rounding: 53 >= 8 + 2, so no double rounding even for 128-bit values.
-        using UnsignedWide = unsigned _BitInt(256);
         UnsignedWide magnitude =
             value < 0 ? (UnsignedWide{0} - static_cast<UnsignedWide>(value)) : static_cast<UnsignedWide>(value);
         int shift = 0;

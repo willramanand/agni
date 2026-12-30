@@ -226,7 +226,7 @@ static auto KnownBound(const Expr& e) -> std::optional<Wide>
     if (e.m_Text == ">>" && !e.m_Type.SignedInt() && right.m_Constant && *right.m_Constant >= 0 &&
         *right.m_Constant < e.m_Type.Bits())
     {
-        return static_cast<Wide>(static_cast<unsigned _BitInt(256)>(KnownBound(left).value_or(Maximum(left.m_Type))) >>
+        return static_cast<Wide>(static_cast<Agni::UnsignedWide>(KnownBound(left).value_or(Maximum(left.m_Type))) >>
                                  static_cast<unsigned>(*right.m_Constant));
     }
     return std::nullopt;

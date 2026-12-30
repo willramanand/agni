@@ -280,7 +280,7 @@ public:
         else
         {
             WriteU8(1);
-            using UWide = unsigned _BitInt(256);
+            using UWide = Agni::UnsignedWide;
             const UWide k_Uw = static_cast<UWide>(w);
             for (unsigned k = 0; k < 4; ++k)
             {
@@ -577,7 +577,7 @@ public:
         }
         if (k_Tag == 1)
         {
-            using UWide = unsigned _BitInt(256);
+            using UWide = Agni::UnsignedWide;
             UWide uw = 0;
             for (unsigned k = 0; k < 4; ++k)
             {

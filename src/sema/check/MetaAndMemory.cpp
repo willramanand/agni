@@ -1348,7 +1348,7 @@ void Checker::RawAllocation(E& e, const std::string& name)
     if (const auto& align = e->m_Args[alignAt]->m_Constant)
     {
         const Wide k_Value = *align;
-        using UWide = unsigned _BitInt(256);
+        using UWide = Agni::UnsignedWide;
         const auto k_Bits = static_cast<UWide>(k_Value);
         if (k_Value <= 0 || (k_Bits & (k_Bits - 1U)) != 0)
         {

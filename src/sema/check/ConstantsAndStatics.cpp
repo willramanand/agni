@@ -953,7 +953,7 @@ auto Checker::StaticAggregate(E& init, const Type& type, uint64_t offset, Global
                                                                          : static_cast<Wide>(k_Vi);
                 for (uint64_t b = 0; b < k_Width && b < 32; ++b)
                 {
-                    using UWide = unsigned _BitInt(256);
+                    using UWide = Agni::UnsignedWide;
                     g.m_Image[offset + b] =
                         static_cast<char>(static_cast<unsigned>(static_cast<UWide>(k_Val) >> (8U * b)) & 0xFFU);
                 }
@@ -1453,7 +1453,7 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
     {
         for (uint64_t b = 0; b < k_Width && b < 32; ++b)
         {
-            using UWide = unsigned _BitInt(256);
+            using UWide = Agni::UnsignedWide;
             g.m_Image[offset + b] =
                 static_cast<char>(static_cast<unsigned>(static_cast<UWide>(v.m_Bits) >> (8U * b)) & 0xFFU);
         }
@@ -1522,7 +1522,7 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
                                                                          : static_cast<Wide>(k_Vi);
                 for (uint64_t b = 0; b < k_Width && b < 32; ++b)
                 {
-                    using UWide = unsigned _BitInt(256);
+                    using UWide = Agni::UnsignedWide;
                     g.m_Image[offset + b] =
                         static_cast<char>(static_cast<unsigned>(static_cast<UWide>(k_Val) >> (8U * b)) & 0xFFU);
                 }
@@ -1663,7 +1663,7 @@ void Checker::StaticImage(E& init, const Type& type, uint64_t offset, GlobalDecl
         const Wide k_Value = *init->m_Constant;
         for (uint64_t i = 0; i < k_Width && i < 32; ++i)
         {
-            using UWide = unsigned _BitInt(256);
+            using UWide = Agni::UnsignedWide;
             g.m_Image[offset + i] =
                 static_cast<char>(static_cast<unsigned>(static_cast<UWide>(k_Value) >> (8U * i)) & 0xFFU);
         }

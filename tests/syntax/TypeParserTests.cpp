@@ -298,7 +298,7 @@ void CheckTypeParser()
     static_assert(offsetof(PaddedConstant, m_Constant) % 16 == 0);
     static_assert(sizeof(PaddedConstant) % 16 == 0);
     std::vector<PaddedConstant> constants(32);
-    using UnsignedWide = unsigned _BitInt(256);
+    using UnsignedWide = Agni::UnsignedWide;
     const auto k_Large = static_cast<Agni::Wide>(UnsignedWide{1} << 100U);
     for (size_t i = 0; i < constants.size(); ++i)
     {
