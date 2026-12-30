@@ -131,22 +131,29 @@ static int agni_image(struct dl_phdr_info* info, size_t size, void* data)
         {
             const unsigned char* note = (const unsigned char*)(info->dlpi_addr + header->p_vaddr);
             const unsigned char* limit = note + header->p_memsz;
-            while (note + sizeof(ElfW(Nhdr)) <= limit)
+            while ((size_t)(limit - note) >= sizeof(ElfW(Nhdr)))
             {
                 const ElfW(Nhdr)* nh = (const ElfW(Nhdr)*)note;
-                const unsigned char* name = note + sizeof(*nh);
-                const unsigned char* desc = name + ((nh->n_namesz + 3) & ~3u);
-                if (desc + nh->n_descsz > limit)
+                const size_t name_bytes = ((size_t)nh->n_namesz + 3u) & ~(size_t)3u;
+                const size_t desc_bytes = ((size_t)nh->n_descsz + 3u) & ~(size_t)3u;
+                const size_t rem = (size_t)(limit - note) - sizeof(*nh);
+                if (name_bytes > rem || (size_t)nh->n_descsz > rem - name_bytes)
                 {
                     break;
                 }
+                const unsigned char* name = note + sizeof(*nh);
+                const unsigned char* desc = name + name_bytes;
                 if (nh->n_type == NT_GNU_BUILD_ID && nh->n_namesz == 4 && !memcmp(name, "GNU", 4))
                 {
                     image->id = desc;
                     image->id_size = nh->n_descsz;
                     break;
                 }
-                note = desc + ((nh->n_descsz + 3) & ~3u);
+                if (desc_bytes > rem - name_bytes)
+                {
+                    break;
+                }
+                note = desc + desc_bytes;
             }
         }
     }
