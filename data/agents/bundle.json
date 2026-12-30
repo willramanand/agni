@@ -2,7 +2,7 @@
   "files": {
     "examples.json": {
       "bytes": 85980,
-      "sha256": "b202b3a76d12bf792a462ecebfb525f1bf57e3b0cf5b1a5a79386395c8449f7e"
+      "sha256": "3784eaef8ce65868b883ca48f9af91cea9b155413647274c82153dbf793b31a3"
     },
     "explain_links.json": {
       "bytes": 6621,
@@ -11,6 +11,14 @@
     "guide.json": {
       "bytes": 21416,
       "sha256": "1672ca0aa223216b6e2a4567ad727e8b5444019f8e63df7315472a01991a05aa"
+    },
+    "std-coverage.json": {
+      "bytes": 34105,
+      "sha256": "276d2ce27555dfe6d409af46d9818ceccb5d52d85a8ba62d38b1d461aa574dbc"
+    },
+    "std-index.json": {
+      "bytes": 14420106,
+      "sha256": "d6582cb87f13e4ea394ba7764859622e8d64f5acd76cd1c48a9e9d21054222cc"
     }
   },
   "generator_version": 1,
