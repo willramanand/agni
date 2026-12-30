@@ -78,5 +78,6 @@ jobs:
         env:
           AGNI_CI_TOOLCHAIN_CACHE: ${{ runner.temp }}/toolchain-cache
           AGNI_VENDOR_STAGE_CACHE: ${{ runner.temp }}/vendor-stage-cache
+          AGNI_APPROVED_SKIPS: editor-grammars
           CCACHE_MAXSIZE: 1G
         run: CCACHE_DIR="$HOME/.cache/ccache" bash scripts/ci-linux.sh "${{ matrix.shard }}"

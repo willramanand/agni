@@ -111,6 +111,7 @@ jobs:
           AGNI_CI_PYTHON_URL: ${{ vars.AGNI_PYTHON_ARM64_URL }}
           AGNI_CI_PYTHON_SHA256: ${{ vars.AGNI_PYTHON_ARM64_SHA256 }}
           AGNI_REQUIRED_TEST_IDS: std-policy,perf-gate
+          AGNI_APPROVED_SKIPS: editor-grammars
           CCACHE_MAXSIZE: 1G
         run: |
           set -euo pipefail

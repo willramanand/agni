@@ -518,6 +518,10 @@ CXX_SYMBOL = re.compile(r"^(_Z|\?|__cxa_|__gxx_personality|_Unwind_Resume$|_CxxT
 SANITIZER_SYMBOL = re.compile(
     r"^(___?asan_|__sanitizer_|__sancov_|_asan_|__odr_asan_gen_|__(?:start|stop)___sancov_|__(?:start|stop)_asan_)"
 )
+# AArch64 LSE outline-atomic helpers emitted by Clang/GCC (-moutline-atomics) and provided by libgcc / compiler-rt.
+AARCH64_OUTLINE_ATOMIC = re.compile(
+    r"^__aarch64_(?:cas|ldadd|ldclr|ldeor|ldset|swp)(?:1|2|4|8|16)_(?:relax|acq|rel|acq_rel)$"
+)
 # Undefined references every vendored archive may make: C runtime + OS libraries the final link
 # already provides (libc / msvcrt-ucrt / kernel32 / ws2_32 names; zlib-ng + AWS-LC need no more).
 # A library needing more names lists them in its recipe `allowed_undefined` (D-C31 review carry):
@@ -538,7 +542,7 @@ GetProcAddress LoadLibraryW WideCharToMultiByte
 WSAGetLastError closesocket connect freeaddrinfo getaddrinfo getsockopt ioctlsocket recv recvfrom send
 sendto setsockopt shutdown socket
 __assert_fail __isoc23_strtol __isoc23_sscanf __sysv_signal __udivti3 __umodti3 close fcntl fileno fopen64 gai_strerror
-getentropy lseek madvise mmap munmap open read sigaction stat stdin sysconf tcgetattr tcsetattr write
+getauxval getentropy lseek madvise mmap munmap open read sigaction stat stdin sysconf tcgetattr tcsetattr write
 pthread_getspecific pthread_key_create pthread_key_delete pthread_mutex_lock pthread_mutex_unlock
 pthread_once pthread_rwlock_destroy pthread_rwlock_init pthread_rwlock_rdlock pthread_rwlock_tryrdlock
 pthread_rwlock_unlock pthread_rwlock_wrlock pthread_setspecific
@@ -804,6 +808,7 @@ def check_symbols(archive, prefix, nm=None, cxx_namespace=None, allowed_prefixes
         if name not in allowed and name.removeprefix(IMPORT_PREFIX) not in allowed \
                 and not name.startswith(prefix) and not CXX_SYMBOL.match(name) \
                 and not COMDAT_CONSTANT.match(name) \
+                and not AARCH64_OUTLINE_ATOMIC.match(name) \
                 and not (sanitize and SANITIZER_SYMBOL.match(name.removeprefix(IMPORT_PREFIX))) \
                 and not (allowed_prefixes and name.removeprefix(IMPORT_PREFIX).startswith(allowed_prefixes)):
             problems.append(f"undefined reference outside the allow-list {name}")
