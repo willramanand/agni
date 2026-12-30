@@ -496,10 +496,10 @@ auto PlanCrossLink(const CrossLinkOptions& options) -> std::expected<CrossLinkIn
             }
             ec.clear();
         }
-        const Fs::path k_Fallback = options.m_Sdk.m_Sysroot / "lib" / fileName;
-        if (Fs::is_regular_file(k_Fallback, ec) && !ec)
+        Fs::path fallback = options.m_Sdk.m_Sysroot / "lib" / fileName;
+        if (Fs::is_regular_file(fallback, ec) && !ec)
         {
-            return k_Fallback;
+            return fallback;
         }
         return {};
     };

@@ -98,7 +98,7 @@ auto ProgramRun::Execute(CompileResult& out) const -> std::expected<int, Project
                 return std::unexpected(Project::Error("PKG0901", k_Exec.m_Remedy));
             }
             const auto k_RunRes = ExecuteWithPlan(k_Exec, m_Destination, m_Arguments, 0, k_ProgramOutputLimit);
-            Agni::ProcessOutput captured;
+            Agni::ProcessOutput captured{};
             captured.m_Out = k_RunRes.m_Out;
             captured.m_Err = k_RunRes.m_Err;
             captured.m_ExitCode = k_RunRes.m_ExitCode;

@@ -7,6 +7,8 @@
 #include <system_error>
 
 #include "backend/IrFailure.hpp"
+#include "cli/Runner.hpp"
+#include "cli/TargetDoctor.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/Dependencies.hpp"
@@ -132,6 +134,31 @@ auto ReuseOutput(FileSession& session, const NoopRequest& request, const NoopHit
     std::cerr << k_Err;
     if (fileRequest.m_Command == "run")
     {
+        if (!fileRequest.m_Runner.empty() && request.m_Target != nullptr)
+        {
+            const auto k_Doctor = Cli::InspectTarget(*request.m_Target, fileRequest.m_TargetSdk, false);
+            const Fs::path k_Sysroot =
+                k_Doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
+            const auto k_Exec = Cli::ResolveExecutionPlan(*request.m_Target, fileRequest.m_Runner, k_Sysroot);
+            if (!k_Exec.Runnable())
+            {
+                RecordFailure(session.m_Source,
+                              Diagnostic{"E0901", k_Exec.m_Remedy, {0, 0}, session.m_Source.Locate({0, 0})});
+                return 1;
+            }
+            const auto k_Run = Cli::ExecuteWithPlan(k_Exec, hit.m_Output, {}, 0, SIZE_MAX);
+            std::cout.write(k_Run.m_Out.data(), static_cast<std::streamsize>(k_Run.m_Out.size()));
+            std::cerr.write(k_Run.m_Err.data(), static_cast<std::streamsize>(k_Run.m_Err.size()));
+            std::cout.flush();
+            std::cerr.flush();
+            if (k_Run.m_Kind == Cli::RunOutcomeKind::MissingRunner || k_Run.m_Kind == Cli::RunOutcomeKind::Timeout)
+            {
+                RecordFailure(session.m_Source,
+                              Diagnostic{"E9000", k_Run.m_Detail, {0, 0}, session.m_Source.Locate({0, 0})});
+                return 1;
+            }
+            return k_Run.m_ExitCode;
+        }
         const auto k_RunRes = TryRunProcess({hit.m_Output.string()});
         if (!k_RunRes)
         {

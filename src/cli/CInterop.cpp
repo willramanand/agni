@@ -501,6 +501,10 @@ auto PackageBindings::Arguments(const BindingJob& job, const Cp::CImport& synth,
     {
         args.insert(args.end(), {"--system-include", sinc.string()});
     }
+    if (!m_Request.m_Sysroot.empty())
+    {
+        args.insert(args.end(), {"--sysroot", m_Request.m_Sysroot.string()});
+    }
     if (synth.m_ClangBuiltins)
     {
         args.emplace_back("--clang-builtins");
@@ -823,7 +827,10 @@ auto PackageBindings::ResolveLinks(const Cp::CInteropConfig& cfg, const std::vec
     if (!cfg.m_PkgConfig.empty())
     {
         std::string perr;
-        const auto k_PkgCfg = Agni::BindC::ResolvePkgConfig(cfg.m_PkgConfig, m_IsRoot, "", 30000, perr);
+        const std::optional<Fs::path> k_SysrootOpt =
+            m_Request.m_Sysroot.empty() ? std::nullopt : std::optional<Fs::path>(m_Request.m_Sysroot);
+        const auto k_PkgCfg = Agni::BindC::ResolvePkgConfigForTarget(
+            cfg.m_PkgConfig, m_IsRoot, "", 30000, m_Request.m_Target.m_LlvmTriple, k_SysrootOpt, perr);
         if (!k_PkgCfg)
         {
             return std::unexpected(Cp::Error("PKG0001", "package " + m_Pkg.m_Name + " [c-interop]: " + perr));

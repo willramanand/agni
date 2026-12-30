@@ -197,7 +197,8 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
             }
         }
     }
-    if (k_NeedsExec && !options.m_Build.m_Runner.empty())
+    if (k_NeedsExec && !options.m_Build.m_Runner.empty() && Agni::IsHostTarget(*selected) &&
+        options.m_Build.m_TargetSdk.empty())
     {
         const auto k_Exec = ResolveExecutionPlan(*selected, options.m_Build.m_Runner, {});
         if (!k_Exec.Runnable())

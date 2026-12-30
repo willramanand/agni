@@ -16,6 +16,7 @@
 #include "cli/ManifestBindings.hpp"
 #include "cli/ProjectOptions.hpp"
 #include "cli/ProjectReport.hpp"
+#include "cli/TargetDoctor.hpp"
 #include "cli/TestInputs.hpp"
 #include "GitSource.hpp"
 #include "integrations/veyl/ProjectBuild.hpp"
@@ -210,14 +211,32 @@ auto ProjectPlan::PrepareSources(const ProjectOptions& options, const ProjectRep
                                 : !csManifestDbg.empty()         ? csManifestDbg
                                 : options.m_Build.m_Release      ? "none"
                                                                  : "full";
-    auto csRes = Cp::PrepareCSources(*report.m_Graph, m_FeatureSets, *report.m_Target,
-                                     m_ProfileChain.empty() ? (options.m_Build.m_Release ? "release" : "dev")
-                                                            : m_ProfileChain.front(),
-                                     k_CsOpt, k_CsDbg,
-                                     !prepare           ? Cp::GitFetch::Unprepared
-                                     : report.m_Offline ? Cp::GitFetch::Offline
-                                                        : Cp::GitFetch::Allowed,
-                                     prepare, customCacheRoot.empty() ? nullptr : &customCacheRoot);
+    const auto k_ResolveSdkSysroot = [&]() -> Fs::path
+    {
+        if (!report.m_Target)
+        {
+            return {};
+        }
+        if (options.m_Build.m_TargetSdk.empty() && Agni::IsHostTarget(*report.m_Target))
+        {
+            return {};
+        }
+        const auto k_Doctor = InspectTarget(*report.m_Target, options.m_Build.m_TargetSdk, false);
+        if (k_Doctor.m_Provider != TargetProvider::ExternalSdk || k_Doctor.m_Sdk.m_Sysroot.empty())
+        {
+            return {};
+        }
+        return k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
+    };
+    const Fs::path k_SdkSysroot = k_ResolveSdkSysroot();
+    auto csRes = Cp::PrepareCSources(
+        *report.m_Graph, m_FeatureSets, *report.m_Target,
+        m_ProfileChain.empty() ? (options.m_Build.m_Release ? "release" : "dev") : m_ProfileChain.front(), k_CsOpt,
+        k_CsDbg,
+        !prepare           ? Cp::GitFetch::Unprepared
+        : report.m_Offline ? Cp::GitFetch::Offline
+                           : Cp::GitFetch::Allowed,
+        prepare, customCacheRoot.empty() ? nullptr : &customCacheRoot, k_SdkSysroot.empty() ? nullptr : &k_SdkSysroot);
     if (!csRes)
     {
         return std::unexpected(csRes.error());
@@ -259,6 +278,14 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
     {
         return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
     }
+    const auto k_SdkDoctor =
+        (!options.m_Build.m_TargetSdk.empty() || !Agni::IsHostTarget(*report.m_Target))
+            ? std::optional<TargetDoctorReport>(InspectTarget(*report.m_Target, options.m_Build.m_TargetSdk, false))
+            : std::nullopt;
+    const Fs::path k_BindSysroot =
+        (k_SdkDoctor && k_SdkDoctor->m_Provider == TargetProvider::ExternalSdk && !k_SdkDoctor->m_Sdk.m_Sysroot.empty())
+            ? (k_SdkDoctor->m_Sdk.m_Path / k_SdkDoctor->m_Sdk.m_Sysroot)
+            : Fs::path{};
     const CInteropRequest k_Interop{
         .m_Graph = *report.m_Graph,
         .m_Target = *report.m_Target,
@@ -271,6 +298,7 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
         .m_Locked = report.m_Locked,
         .m_Vendor = options.m_Vendor,
         .m_TestCommand = report.m_Command == "test",
+        .m_Sysroot = k_BindSysroot,
     };
     auto interopBuild = k_Interop.Prepare();
     if (!interopBuild)
@@ -287,6 +315,7 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
         .m_Package = report.m_Graph->m_Packages.at(report.m_Graph->m_Entry),
         .m_Target = *report.m_Target,
         .m_ExtraKnownNames = interopBuild->m_LockNames,
+        .m_Sysroot = k_BindSysroot,
     };
     if (prepare)
     {

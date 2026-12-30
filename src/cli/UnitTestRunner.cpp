@@ -196,8 +196,11 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         k_FilteredUnitBuild
             ? (entry.m_Name + "-tests-" + Agni::HashHex(filter).substr(0, 8) + std::string(k_TargetExeSuffix))
             : (entry.m_Name + "-tests" + std::string(k_TargetExeSuffix));
+    const bool k_IsForeignTarget = std::string_view(build.m_Selected.m_Name) != Agni::HostTarget().m_Name;
+    const Fs::path k_TargetBuildRoot =
+        k_IsForeignTarget ? (build.m_EffectiveBuildRoot / build.m_Selected.m_Name) : build.m_EffectiveBuildRoot;
     const auto k_Binary =
-        build.m_EffectiveBuildRoot / (build.m_Options.m_Build.m_Release ? "release" : "dev") / "tests" / k_BinName;
+        k_TargetBuildRoot / (build.m_Options.m_Build.m_Release ? "release" : "dev") / "tests" / k_BinName;
     const auto k_BuiltRes =
         build.CompilePrimary(report, features, k_Binary, CompileKind::UnitTests, k_FilteredUnitBuild ? filter : "");
     if (!k_BuiltRes)

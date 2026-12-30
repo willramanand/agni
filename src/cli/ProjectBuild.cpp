@@ -201,11 +201,15 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
     if (!m_Build.m_Checking)
     {
         const std::string_view k_TargetExeSuffix = k_WindowsTarget ? ".exe" : "";
+        const bool k_IsForeignTarget = std::string_view(m_Build.m_Selected.m_Name) != Agni::HostTarget().m_Name;
+        const Fs::path k_TargetBuildRoot = k_IsForeignTarget
+                                               ? (m_Build.m_EffectiveBuildRoot / m_Build.m_Selected.m_Name)
+                                               : m_Build.m_EffectiveBuildRoot;
         if (m_Task.m_Destination.empty() && !m_LibraryKind.empty())
         {
             const auto& stem = m_Entry.m_LibName.empty() ? m_Entry.m_Name : m_Entry.m_LibName;
             const bool k_Shared = m_LibraryKind == "shared" || m_LibraryKind == "reloadable";
-            m_Task.m_Destination = m_Build.m_EffectiveBuildRoot /
+            m_Task.m_Destination = k_TargetBuildRoot /
                                    (m_Build.m_ProfileChain.empty() ? (m_Options.m_Build.m_Release ? "release" : "dev")
                                                                    : m_Build.m_ProfileChain.front()) /
                                    ((k_WindowsTarget ? "" : "lib") + stem +
@@ -213,14 +217,13 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
         }
         else if (m_Task.m_Destination.empty() && m_Fuzz)
         {
-            m_Task.m_Destination = m_Build.m_EffectiveBuildRoot /
-                                   (m_Options.m_Build.m_Release ? "fuzz-release" : "fuzz-dev") /
+            m_Task.m_Destination = k_TargetBuildRoot / (m_Options.m_Build.m_Release ? "fuzz-release" : "fuzz-dev") /
                                    (m_Build.m_FuzzDirectory + std::string(k_TargetExeSuffix));
         }
         else if (m_Task.m_Destination.empty())
         {
             // H5.3a slice 2: a custom profile builds into its own directory.
-            m_Task.m_Destination = m_Build.m_EffectiveBuildRoot /
+            m_Task.m_Destination = k_TargetBuildRoot /
                                    (m_Build.m_ProfileChain.empty() ? (m_Options.m_Build.m_Release ? "release" : "dev")
                                                                    : m_Build.m_ProfileChain.front()) /
                                    (m_Entry.m_Name + std::string(k_TargetExeSuffix));

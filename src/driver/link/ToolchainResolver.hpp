@@ -33,7 +33,8 @@ auto MakeHostContext(const TargetDescription& host = HostTarget()) -> HostContex
 [[nodiscard]]
 auto LoadAndVerifyTargetSdk(const std::filesystem::path& sdkRoot, const TargetDescription& target,
                             std::optional<RuntimeVariantKind> requiredVariant = std::nullopt,
-                            std::string_view expectedRuntimeAbi = "1") -> std::expected<VerifiedTargetSdk, TargetError>;
+                            std::string_view expectedRuntimeAbi = "1", bool verifyAllFiles = true)
+    -> std::expected<VerifiedTargetSdk, TargetError>;
 
 // Computes a deterministic provenance stamp over a verified manifest + inventory.
 [[nodiscard]]

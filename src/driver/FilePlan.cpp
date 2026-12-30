@@ -203,7 +203,7 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
                 return k_Fail("E0901", k_Variant.error().m_Message +
                                            " (reason: " + std::string(k_Variant.error().ReasonCode()) + ")");
             }
-            auto verified = LoadAndVerifyTargetSdk(k_Doctor.m_Sdk.m_Path, *m_Selected, *k_Variant, "1");
+            auto verified = LoadAndVerifyTargetSdk(k_Doctor.m_Sdk.m_Path, *m_Selected, *k_Variant, "1", false);
             if (!verified)
             {
                 return k_Fail("E0901", verified.error().m_Message +

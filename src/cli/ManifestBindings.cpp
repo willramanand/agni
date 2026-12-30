@@ -47,7 +47,7 @@ namespace Cp = Agni::Project;
 // "bind-c"): what Generate runs, and what a vendored table's options digest is
 // recomputed from (CI.1).
 auto CImportArguments(const Cp::Package& package, const Cp::CImport& import, const Agni::TargetDescription& target,
-                      const Fs::path& output) -> std::vector<std::string>
+                      const Fs::path& output, const Fs::path& sysroot = {}) -> std::vector<std::string>
 {
     std::vector<std::string> arguments{"bind-c",
                                        "--header",
@@ -58,6 +58,10 @@ auto CImportArguments(const Cp::Package& package, const Cp::CImport& import, con
                                        target.m_Name,
                                        "--out",
                                        output.string()};
+    if (!sysroot.empty())
+    {
+        arguments.insert(arguments.end(), {"--sysroot", sysroot.string()});
+    }
     for (const auto& include : import.m_Includes)
     {
         arguments.insert(arguments.end(), {"--include", include.string()});
@@ -319,7 +323,7 @@ auto ManifestBindings::Generate(bool locked, bool vendor, std::span<const Projec
         {
             return std::unexpected(Cp::Error("PKG0002", "cannot create c-import cache directory: " + ec.message()));
         }
-        auto arguments = CImportArguments(m_Package, import, m_Target, k_Output);
+        auto arguments = CImportArguments(m_Package, import, m_Target, k_Output, m_Sysroot);
         Agni::InternalRaceHook("AGNI_INTERNAL_C_IMPORT_RACE");
         const int k_Code = RunProjectBinding(arguments);
         if (k_Code != 0)

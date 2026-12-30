@@ -908,7 +908,9 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             return k_Fail("E9000", pubBuild.error());
         }
     }
-    const InputPublication k_Publication{m_FileRequest, buildIdentity, program, cacheState, m_Timings};
+    const InputPublication k_Publication{
+        m_FileRequest, buildIdentity, program,
+        cacheState,    m_Timings,     filePlan.m_VerifiedSdk ? &filePlan.m_VerifiedSdk->m_Root : nullptr};
     auto recordedInputs =
         k_Publication.Write(k_InputManifestFile, requestSlot, k_Slot, vendorNeeded, warm, linkedProduct, k_CguCount);
     if (!recordedInputs)

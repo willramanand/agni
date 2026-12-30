@@ -36,6 +36,7 @@ struct InputPublication
     const Program& m_Program;
     CacheState& m_CacheState;
     Timings& m_Timings;
+    const std::filesystem::path* m_SdkRoot = nullptr;
     [[nodiscard]]
     auto Write(const std::filesystem::path& inputManifestFile, const std::filesystem::path& requestSlot,
                const std::filesystem::path& slot, const std::vector<std::string>& vendorNeeded, const WarmRecheck& warm,

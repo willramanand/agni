@@ -223,8 +223,8 @@ auto CheckSdkStamp(const VerifiedTargetSdk& sdk, std::string_view recordedStamp)
 }
 
 auto LoadAndVerifyTargetSdk(const std::filesystem::path& sdkRoot, const TargetDescription& target,
-                            std::optional<RuntimeVariantKind> requiredVariant, std::string_view expectedRuntimeAbi)
-    -> std::expected<VerifiedTargetSdk, TargetError>
+                            std::optional<RuntimeVariantKind> requiredVariant, std::string_view expectedRuntimeAbi,
+                            bool verifyAllFiles) -> std::expected<VerifiedTargetSdk, TargetError>
 {
     const std::string_view k_TargetName = target.m_Name != nullptr ? target.m_Name : "";
     if (sdkRoot.empty())
@@ -317,10 +317,34 @@ auto LoadAndVerifyTargetSdk(const std::filesystem::path& sdkRoot, const TargetDe
         }
     }
 
+    const auto k_CheckSelectedFile = [&](std::string_view relPath) -> bool
+    {
+        if (verifyAllFiles)
+        {
+            return true;
+        }
+        if (relPath == manifest->m_Builtins.m_Path)
+        {
+            return true;
+        }
+        if (requiredVariant)
+        {
+            if (const auto* rv = FindManifestRuntimeVariant(*manifest, *requiredVariant);
+                rv != nullptr && relPath == rv->m_Path)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
     for (const auto& entry : inventory->m_Entries)
     {
         if (entry.m_Kind == "file")
         {
+            if (!k_CheckSelectedFile(entry.m_Path))
+            {
+                continue;
+            }
             const auto k_Bytes =
                 ReadSdkFile(k_CanonicalRoot, entry.m_Path, k_MaxSdkFileBytes, "SDK inventory file", k_TargetName);
             if (!k_Bytes)

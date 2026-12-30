@@ -980,9 +980,12 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
         const std::string k_ProfileName = options.m_Build.m_Profile.empty()
                                               ? (options.m_Build.m_Release ? "release" : "dev")
                                               : options.m_Build.m_Profile;
+        const bool k_IsForeignTarget = std::string_view(projectBuild.m_Selected.m_Name) != Agni::HostTarget().m_Name;
+        const Fs::path k_TargetBuildRoot = k_IsForeignTarget
+                                               ? (projectBuild.m_EffectiveBuildRoot / projectBuild.m_Selected.m_Name)
+                                               : projectBuild.m_EffectiveBuildRoot;
         const auto k_TestsDir =
-            Fs::absolute(projectBuild.m_EffectiveBuildRoot / (options.m_Build.m_Release ? "release" : "dev") / "tests",
-                         ec)
+            Fs::absolute(k_TargetBuildRoot / (options.m_Build.m_Release ? "release" : "dev") / "tests", ec)
                 .lexically_normal();
         if (ec)
         {

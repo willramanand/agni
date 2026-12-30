@@ -46,6 +46,7 @@ struct CInteropRequest
     bool m_Locked;
     bool m_Vendor;
     bool m_TestCommand;
+    std::filesystem::path m_Sysroot{};
 
     [[nodiscard]]
     auto Prepare() const -> std::expected<CInteropPrepared, Project::Error>;
