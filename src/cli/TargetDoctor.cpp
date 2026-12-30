@@ -1294,12 +1294,15 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
 
     // Resolve host tools (clang, ld.lld, llvm-ar, optional qemu-aarch64).
     const Json* sdkTools = doc.Get("tools");
-    static constexpr std::array<std::string_view, 2> k_ClangNames = {k_IsWindowsHost ? "clang.exe" : "clang",
-                                                                     "clang-23"};
-    static constexpr std::array<std::string_view, 2> k_LldNames = {k_IsWindowsHost ? "ld.lld.exe" : "ld.lld",
-                                                                   "ld.lld-23"};
-    static constexpr std::array<std::string_view, 2> k_ArNames = {k_IsWindowsHost ? "llvm-ar.exe" : "llvm-ar",
-                                                                  "llvm-ar-23"};
+#ifdef _WIN32
+    static constexpr std::array<std::string_view, 1> k_ClangNames = {"clang.exe"};
+    static constexpr std::array<std::string_view, 1> k_LldNames = {"ld.lld.exe"};
+    static constexpr std::array<std::string_view, 1> k_ArNames = {"llvm-ar.exe"};
+#else
+    static constexpr std::array<std::string_view, 2> k_ClangNames = {"clang", "clang-23"};
+    static constexpr std::array<std::string_view, 2> k_LldNames = {"ld.lld", "ld.lld-23"};
+    static constexpr std::array<std::string_view, 2> k_ArNames = {"llvm-ar", "llvm-ar-23"};
+#endif
     static constexpr std::array<std::string_view, 1> k_QemuNames = {"qemu-aarch64"};
     report.m_Tools.push_back(ResolveTool("clang", k_ClangNames, sdkTools, k_SdkRootCanon, probeVersions));
     report.m_Tools.push_back(ResolveTool("ld.lld", k_LldNames, sdkTools, k_SdkRootCanon, probeVersions));

@@ -213,6 +213,10 @@ auto ProjectPlan::PrepareSources(const ProjectOptions& options, const ProjectRep
                                                                  : "full";
     const auto k_ResolveSdkSysroot = [&]() -> Fs::path
     {
+        if (!report.m_TargetSdkSysroot.empty())
+        {
+            return report.m_TargetSdkSysroot;
+        }
         if (!report.m_Target)
         {
             return {};
@@ -278,14 +282,15 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
     {
         return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
     }
-    const auto k_SdkDoctor = (!options.m_Build.m_TargetSdk.empty() || !Agni::IsHostTarget(*report.m_Target))
-                                 ? std::optional<TargetDoctorReport>(
-                                       InspectTarget(*report.m_Target, options.m_Build.m_TargetSdk, false, false))
-                                 : std::nullopt;
-    const Fs::path k_BindSysroot =
-        (k_SdkDoctor && k_SdkDoctor->m_Provider == TargetProvider::ExternalSdk && !k_SdkDoctor->m_Sdk.m_Sysroot.empty())
-            ? (k_SdkDoctor->m_Sdk.m_Path / k_SdkDoctor->m_Sdk.m_Sysroot)
-            : Fs::path{};
+    Fs::path bindSysroot = report.m_TargetSdkSysroot;
+    if (bindSysroot.empty() && (!options.m_Build.m_TargetSdk.empty() || !Agni::IsHostTarget(*report.m_Target)))
+    {
+        const auto k_SdkDoctor = InspectTarget(*report.m_Target, options.m_Build.m_TargetSdk, false, false);
+        if (k_SdkDoctor.m_Provider == TargetProvider::ExternalSdk && !k_SdkDoctor.m_Sdk.m_Sysroot.empty())
+        {
+            bindSysroot = k_SdkDoctor.m_Sdk.m_Path / k_SdkDoctor.m_Sdk.m_Sysroot;
+        }
+    }
     const CInteropRequest k_Interop{
         .m_Graph = *report.m_Graph,
         .m_Target = *report.m_Target,
@@ -298,7 +303,7 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
         .m_Locked = report.m_Locked,
         .m_Vendor = options.m_Vendor,
         .m_TestCommand = report.m_Command == "test",
-        .m_Sysroot = k_BindSysroot,
+        .m_Sysroot = bindSysroot,
     };
     auto interopBuild = k_Interop.Prepare();
     if (!interopBuild)
@@ -315,7 +320,7 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
         .m_Package = report.m_Graph->m_Packages.at(report.m_Graph->m_Entry),
         .m_Target = *report.m_Target,
         .m_ExtraKnownNames = interopBuild->m_LockNames,
-        .m_Sysroot = k_BindSysroot,
+        .m_Sysroot = bindSysroot,
     };
     if (prepare)
     {

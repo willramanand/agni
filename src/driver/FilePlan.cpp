@@ -463,6 +463,8 @@ auto FilePlan::SelectRuntime(const FileRequest& request, Source& source) -> bool
             m_OwnedInt128Bytes = std::move(*biBytes);
             m_RuntimeBytes = m_OwnedRuntimeBytes;
             m_Int128Bytes = m_OwnedInt128Bytes;
+            m_ExternalRuntimePath = k_Resolved->m_RuntimePath;
+            m_ExternalBuiltinsPath = k_Resolved->m_BuiltinsPath;
             return true;
         }
         m_RuntimeBytes = EmbeddedRuntime(m_Selected->m_LlvmTriple, m_Optimize, request.m_TraceResources,

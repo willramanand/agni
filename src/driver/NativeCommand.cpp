@@ -501,7 +501,13 @@ auto NativeCommand::Execute(Source& source, Timings& timings) const -> bool
             "link",
             [&]
             {
-                if (!m_UnsetEnvironment.empty())
+                const bool k_HasActiveUnset = std::any_of(m_UnsetEnvironment.begin(), m_UnsetEnvironment.end(),
+                                                          [](const std::string& name)
+                                                          {
+                                                              const auto k_Val = TryEnvironmentValue(name.c_str());
+                                                              return k_Val && k_Val->has_value();
+                                                          });
+                if (k_HasActiveUnset)
                 {
                     auto cap = TryCaptureProcess(m_Arguments, SIZE_MAX, false, 0, nullptr, &m_UnsetEnvironment, nullptr,
                                                  nullptr, true, false);

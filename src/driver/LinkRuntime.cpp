@@ -117,9 +117,11 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
 {
     const auto& vendorNeeded = linkDemands.m_VendorNeeded;
     StageScope runtimeStage("runtime_stage");
-    m_LinkedRuntime = Materialize(fileRequest.m_CacheRoot, cacheState.m_StatIndex, usePersistentLinkCache,
-                                  stagedRuntime, "rt-" + buildIdentity.m_RuntimeFp + ".o", filePlan.m_RuntimeBytes,
-                                  buildIdentity.m_RuntimeFp, source);
+    m_LinkedRuntime = !filePlan.m_ExternalRuntimePath.empty()
+                          ? filePlan.m_ExternalRuntimePath
+                          : Materialize(fileRequest.m_CacheRoot, cacheState.m_StatIndex, usePersistentLinkCache,
+                                        stagedRuntime, "rt-" + buildIdentity.m_RuntimeFp + ".o",
+                                        filePlan.m_RuntimeBytes, buildIdentity.m_RuntimeFp, source);
     if (m_LinkedRuntime.empty())
     {
         m_Ok = false;
@@ -164,9 +166,11 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
     // R1d step 2 (D531): the 128-bit helpers, after every object that may call
     // them (an archive resolves only earlier references) and before the
     // toolchain's own libraries, so ours win over libgcc / clang_rt.
-    m_LinkedInt128 = Materialize(fileRequest.m_CacheRoot, cacheState.m_StatIndex, usePersistentLinkCache, stagedInt128,
-                                 "builtins-" + buildIdentity.m_Int128Fp + ".a", filePlan.m_Int128Bytes,
-                                 buildIdentity.m_Int128Fp, source);
+    m_LinkedInt128 = !filePlan.m_ExternalBuiltinsPath.empty()
+                         ? filePlan.m_ExternalBuiltinsPath
+                         : Materialize(fileRequest.m_CacheRoot, cacheState.m_StatIndex, usePersistentLinkCache,
+                                       stagedInt128, "builtins-" + buildIdentity.m_Int128Fp + ".a",
+                                       filePlan.m_Int128Bytes, buildIdentity.m_Int128Fp, source);
     if (m_LinkedInt128.empty())
     {
         m_Ok = false;

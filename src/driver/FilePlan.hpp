@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -46,6 +47,8 @@ struct FilePlan
     std::string_view m_Int128Bytes;
     std::string m_OwnedRuntimeBytes;
     std::string m_OwnedInt128Bytes;
+    std::filesystem::path m_ExternalRuntimePath;
+    std::filesystem::path m_ExternalBuiltinsPath;
     bool m_HasExternalSdk = false;
     std::optional<VerifiedTargetSdk> m_VerifiedSdk;
     std::optional<CrossLinkSdk> m_CrossSdk;

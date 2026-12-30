@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
@@ -87,6 +88,7 @@ struct ProjectReport : ProjectReportOptions
     bool m_Color = false, m_Quiet = false;
     std::optional<Agni::DiagnosticStyle> m_Style;
     const Agni::TargetDescription* m_Target = &Agni::HostTarget();
+    std::filesystem::path m_TargetSdkSysroot;
     std::vector<ProjectPhase> m_Phases;
     std::optional<Project::Graph> m_Graph;
     std::optional<Agni::ProcessOutput> m_Compiler, m_Program;
