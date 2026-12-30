@@ -2576,15 +2576,21 @@ fn os_sync_dir_handle(handle: usize) fails io_error::IoError {
 }
 
 @target::family("posix")
+@layout::align(8)
+struct PosixStatBuf {
+    bytes: u8[256];
+}
+
+@target::family("posix")
 fn p_fstatat_nofollow(
     parent_fd: c_int,
     c_leaf: Slice<u8>
 ): Metadata fails io_error::IoError {
-    var buf: u8[256] = [0; 256];
+    var buf = PosixStatBuf { bytes: [0; 256] };
     var rc: c_int = 0;
     {
-        let into: SliceMut<u8> = &mut buf;
-        /// SAFETY(ffi): `c_leaf` is NUL-terminated and `into` holds 256 bytes (`>= sizeof(struct stat)`).
+        let into: SliceMut<u8> = &mut buf.bytes;
+        /// SAFETY(ffi): `c_leaf` is NUL-terminated and `into` holds 256 8-aligned bytes (`>= sizeof(struct stat)`).
         unsafe {
             rc = sys::fstatat(
                 parent_fd,
@@ -2597,7 +2603,7 @@ fn p_fstatat_nofollow(
     if (rc != 0) {
         return err(root_fail_of(posix_errno()));
     }
-    return ok(p_meta_from_stat_buf(&buf));
+    return ok(p_meta_from_stat_buf(&buf.bytes));
 }
 
 fn os_open_file_at_parent(
@@ -3089,11 +3095,11 @@ fn os_read_dir_handle(dir_handle: usize): ArrayList<DirEntry> fails io_error::Io
                             break;
                         },
                     }
-                    var sbuf: u8[256] = [0; 256];
+                    var sbuf = PosixStatBuf { bytes: [0; 256] };
                     var src: c_int = 0;
                     {
-                        let into: SliceMut<u8> = &mut sbuf;
-                        /// SAFETY(ffi): `c_leaf` is NUL-terminated and `into` holds `struct stat`.
+                        let into: SliceMut<u8> = &mut sbuf.bytes;
+                        /// SAFETY(ffi): `c_leaf` is NUL-terminated and `into` holds 256 8-aligned bytes (`>= sizeof(struct stat)`).
                         unsafe {
                             src = sys::fstatat(
                                 dir_handle as c_int, // ffi: open fd
@@ -3104,7 +3110,7 @@ fn os_read_dir_handle(dir_handle: usize): ArrayList<DirEntry> fails io_error::Io
                         }
                     }
                     if (src == 0) {
-                        kind = p_meta_from_stat_buf(&sbuf).kind;
+                        kind = p_meta_from_stat_buf(&sbuf.bytes).kind;
                     }
                 }
                 match out.try_push(

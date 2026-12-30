@@ -1008,7 +1008,7 @@ fn fd_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
         let into: SliceMut<u8> = &mut buf;
         /// SAFETY(ffi): `into` holds `MAXPATHLEN` (1024) writable bytes for `fcntl(F_GETPATH)` on open `handle`.
         unsafe {
-            status = fcntl(handle as c_int, 50 as c_int, into.as_mut_ptr()); // ffi: range checked for C ABI / wire boundary
+            status = fcntl(handle as c_int, 50, into.as_mut_ptr()); // ffi: range checked for C ABI / wire boundary
         }
     }
     if (status == -1) {
@@ -3427,8 +3427,8 @@ fn fill_sockaddr_un(path: Slice<u8>, sa: &mut PosixSockAddrUn): u32 fails i32 {
     zero_sockaddr_un(sa);
     let salen = 2 + path.len() + 1;
     @target::os("macos") {
-        sa.data[0] = salen as u8;
-        sa.data[1] = AF_UNIX as u8;
+        sa.data[0] = salen as u8; // bounded: salen <= 110
+        sa.data[1] = AF_UNIX as u8; // bounded: AF_UNIX == 1
     }
     @target::os("linux") {
         // Linux sockaddr_un begins with 2-byte native little-endian sun_family (x64/arm64).
@@ -3513,7 +3513,7 @@ pub(pkg) fn unix_set_timeout(fd: i32, is_recv: bool, timeout: Duration?) fails i
     }
     let opt = if (is_recv) { sock_so_rcvtimeo() } else { sock_so_sndtimeo() };
     @target::os("macos") {
-        var tv = SockTimeval { tv_sec: tv_sec, tv_usec: tv_usec as i32, _pad: 0 };
+        var tv = SockTimeval { tv_sec: tv_sec, tv_usec: tv_usec as i32, _pad: 0 }; // bounded: subsec_nanos / 1000 < 1_000_000
         /// SAFETY(ffi): `tv` is a live 16-byte `SockTimeval` readable by `setsockopt` on `fd`.
         unsafe {
             if (setsockopt(

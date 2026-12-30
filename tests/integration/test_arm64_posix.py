@@ -250,7 +250,7 @@ static int test_fs_stat_openat(void) {
     const uint64_t target_size = (5ULL << 30) + 12345ULL;
     CHECK(ftruncate(fd, (off_t)target_size) == 0, "ftruncate >4GiB");
 
-    uint8_t sbuf[256];
+    _Alignas(struct stat) uint8_t sbuf[256];
     memset(sbuf, 0, sizeof(sbuf));
     CHECK(fstatat(dirfd, "sparse.bin", (struct stat*)sbuf, AT_SYMLINK_NOFOLLOW) == 0, "fstatat sparse.bin");
     uint32_t mode = read_le32(sbuf + AGNI_STAT_MODE_OFF);
@@ -614,26 +614,61 @@ def main() -> int:
     for arch in [a.strip() for a in args.arch.split(",") if a.strip()]:
         run_harness(arch, args.use_wsl, args.sysroot)
 
-    # 3. Optional Agni frontend/check verification across targets when supplied.
+    # 3. Optional Agni compiler verification across all 4 targets when supplied.
     if args.agni:
         repo_root = Path(__file__).resolve().parents[2]
-        files = [
-            "stdlib/std/sys/posix.agni",
-            "stdlib/std/fs/root.agni",
-            "stdlib/std/task/reactor.agni",
+        std_root = str(repo_root / "stdlib")
+        rel_files = [
+            str(repo_root / "stdlib/std/sys/posix.agni"),
+            str(repo_root / "stdlib/std/fs/root.agni"),
+            str(repo_root / "stdlib/std/task/reactor.agni"),
         ]
-        for target in ("linux-arm64", "linux-x64", "windows-x64", "macos-arm64"):
-            for f in files:
+        # Format check first
+        fp = subprocess.run(
+            [args.agni, "fmt", "--check", *rel_files],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if fp.returncode != 0:
+            sys.stderr.write("agni fmt --check failed:\n" + fp.stdout + fp.stderr)
+            return fp.returncode
+        # Stage a temp consumer importing std::fs::root & std::task::reactor (which pulls
+        # in std::sys::posix) so we avoid E0116 on out-of-tree `module std::` operands.
+        with tempfile.TemporaryDirectory(prefix="agni_stdlib_chk_") as tmp:
+            probe = Path(tmp) / "probe.agni"
+            probe.write_text(
+                "module probe;\n"
+                "import std::fs::root;\n"
+                "import std::task::reactor;\n"
+                "pub fn main() {\n"
+                "    root::FileKind::file;\n"
+                "    discard reactor::OsReactor::new();\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            for target in ("linux-arm64", "linux-x64", "windows-x64", "macos-arm64"):
                 p = subprocess.run(
-                    [args.agni, "check", "--target", target, str(repo_root / f)],
+                    [
+                        args.agni,
+                        "check",
+                        "--target",
+                        target,
+                        "--std-root",
+                        std_root,
+                        "--lint",
+                        "--deny-warnings",
+                        "--no-daemon",
+                        str(probe),
+                    ],
                     capture_output=True,
                     text=True,
                     check=False,
                 )
                 if p.returncode != 0:
-                    sys.stderr.write(p.stdout + p.stderr)
+                    sys.stderr.write(f"[{target}] agni check failed:\n" + p.stdout + p.stderr)
                     return p.returncode
-        print("AGNI CHECK OK: linux-arm64, linux-x64, windows-x64, macos-arm64")
+        print("AGNI CHECK+LINT+FMT OK: linux-arm64, linux-x64, windows-x64, macos-arm64")
 
     return 0
 
