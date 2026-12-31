@@ -165,13 +165,14 @@ auto Overlays::Text(const Fs::path& path) const -> const std::string*
     std::error_code error;
     if (!Fs::exists(path, error) && !error)
     {
-        auto name = FromU8(path.filename().generic_u8string());
 #ifdef _WIN32
-        name = LowerAscii(std::move(name));
+        const auto k_Name = LowerAscii(FromU8(path.filename().generic_u8string()));
+#else
+        const auto k_Name = FromU8(path.filename().generic_u8string());
 #endif
-        if (!name.empty() && name != "." && name != "..")
+        if (!k_Name.empty() && k_Name != "." && k_Name != "..")
         {
-            const auto k_Suffix = "/" + name;
+            const auto k_Suffix = '/' + k_Name;
             if (std::none_of(m_Texts.begin(), m_Texts.end(),
                              [&](const auto& item)
                              {
