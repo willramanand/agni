@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -752,16 +753,51 @@ void NoStore(const std::filesystem::path&, const FileStatMeta&, const Source&, c
 {
 }
 constexpr ModuleReuse k_NoReuse{NoLookup, NoDecode, NoStore};
+
+// A module load asks for the same import candidates many times (including
+// missing ones). Overlay lookup canonicalizes the path on disk. Remember both
+// hits and misses only for this synchronous discovery and its frozen provider.
+class DiscoveryOverlays final : public SourceProvider
+{
+    const SourceProvider& m_Base;
+    mutable std::unordered_map<Fs::path::string_type, const std::string*> m_Texts;
+    // Bound both node count and copied path storage. Over-budget candidates
+    // still use the ordinary lookup, without evicting the common imports.
+    mutable size_t m_RemainingBytes = size_t{4} * 1024 * 1024;
+
+public:
+    explicit DiscoveryOverlays(const SourceProvider& base) : m_Base(base)
+    {
+    }
+    [[nodiscard]]
+    auto Text(const Fs::path& path) const -> const std::string* override
+    {
+        const auto& key = path.native();
+        if (const auto k_At = m_Texts.find(key); k_At != m_Texts.end())
+        {
+            return k_At->second;
+        }
+        const auto* text = m_Base.Text(path);
+        const size_t k_Bytes = key.size() * sizeof(Fs::path::value_type);
+        if (m_Texts.size() < 16384 && k_Bytes <= m_RemainingBytes)
+        {
+            m_Texts.emplace(key, text);
+            m_RemainingBytes -= k_Bytes;
+        }
+        return text;
+    }
+};
 } // namespace
 
 auto LoadProgramWithMode(Source& entry, Module module, const std::filesystem::path& root, const SourcePlan* sourcePlan,
                          const BuildConfig& build, const SourceProvider& sources, LanguageMode languageMode,
                          bool keepPartial) -> Program
 {
+    const DiscoveryOverlays k_Overlays(sources);
     NoObserver observer;
     NoSnapshots snapshots;
     return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_NoReuse, observer, snapshots,
-                           {.m_Sources = &sources, .m_KeepPartial = keepPartial, .m_LanguageMode = languageMode});
+                           {.m_Sources = &k_Overlays, .m_KeepPartial = keepPartial, .m_LanguageMode = languageMode});
 }
 
 auto Analyze(const Fs::path& path, const std::string& text, int64_t version, const SourceProvider& overlays,

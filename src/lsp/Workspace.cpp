@@ -436,17 +436,18 @@ private:
         }
         struct Entry final : SourceProvider
         {
-            const SourceProvider& m_Base;
+            const Overlays& m_Base;
             std::string m_Key;
             const std::string& m_EntryText;
-            Entry(const SourceProvider& overlays, std::string entryKey, const std::string& body)
+            Entry(const Overlays& overlays, std::string entryKey, const std::string& body)
                 : m_Base(overlays), m_Key(std::move(entryKey)), m_EntryText(body)
             {
             }
             [[nodiscard]]
             auto Text(const Fs::path& path) const -> const std::string* override
             {
-                return PathKey(path) == m_Key ? &m_EntryText : m_Base.Text(path);
+                const auto k_Key = PathKey(path);
+                return k_Key == m_Key ? &m_EntryText : m_Base.TextByKey(k_Key);
             }
         };
         Source entry{k_EntryPath.string(), text, {}};
