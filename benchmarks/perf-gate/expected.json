@@ -33,7 +33,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 2815938,
+     "link_input_bytes": 2837618,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -133,7 +133,7 @@
      "object_bytes_reused": 2088504,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2088504,
-     "link_input_bytes": 2816106,
+     "link_input_bytes": 2837786,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -183,7 +183,7 @@
      "object_bytes_reused": 1977064,
      "object_digest_hits": 0,
      "object_bytes_streamed": 1977064,
-     "link_input_bytes": 2816506,
+     "link_input_bytes": 2838186,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -222,7 +222,7 @@
     }
    },
    "recorded_utc": "2026-12-31T02:04:00+00:00",
-   "reason": "Initial native linux-aarch64 perf-gate baseline on ubuntu-24.04-arm (upstream LLVM 23.1.6 CI, 318/318 fast + std-policy pass)",
+   "reason": "Pillar 5b AGNI_FLIGHT_RECORDER dev -O0 runtime (+21680 B Linux ARM64 O0 runtime object on upstream LLVM 23.1.6 CI); all compiler work counters unchanged",
    "agni_version": "agni 0.18.0"
   },
   "linux-x86_64": {
@@ -245,7 +245,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 3470932,
+     "link_input_bytes": 3490964,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -345,7 +345,7 @@
      "object_bytes_reused": 2537528,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2537528,
-     "link_input_bytes": 3471100,
+     "link_input_bytes": 3491132,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -395,7 +395,7 @@
      "object_bytes_reused": 2404712,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2404712,
-     "link_input_bytes": 3471524,
+     "link_input_bytes": 3491556,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -434,7 +434,7 @@
     }
    },
    "recorded_utc": "2026-12-30T22:32:00+00:00",
-   "reason": "Linux ARM64 runtime/cpu/sys additions (+64 B Linux x86_64 O0 runtime object on upstream LLVM 23.1.6 CI); all compiler work counters unchanged",
+   "reason": "Pillar 5b AGNI_FLIGHT_RECORDER dev -O0 runtime (+20032 B Linux x86_64 O0 runtime object on upstream LLVM 23.1.6 CI); all compiler work counters unchanged",
    "agni_version": "agni 0.18.0"
   },
   "windows-amd64": {
@@ -1120,6 +1120,16 @@
    "platform": "windows-amd64",
    "recorded_utc": "2026-12-31T16:32:10+00:00",
    "reason": "Pillar 5b AGNI_FLIGHT_RECORDER dev -O0 runtime (~24.7 KB)"
+  },
+  {
+   "platform": "linux-x86_64",
+   "recorded_utc": "2026-12-31T18:25:00+00:00",
+   "reason": "Pillar 5b AGNI_FLIGHT_RECORDER dev -O0 runtime (+20032 B Linux x86_64 O0 runtime object on upstream LLVM 23.1.6 CI); all compiler work counters unchanged"
+  },
+  {
+   "platform": "linux-aarch64",
+   "recorded_utc": "2026-12-31T18:25:00+00:00",
+   "reason": "Pillar 5b AGNI_FLIGHT_RECORDER dev -O0 runtime (+21680 B Linux ARM64 O0 runtime object on upstream LLVM 23.1.6 CI); all compiler work counters unchanged"
   }
  ]
 }
