@@ -26,9 +26,9 @@ TIMEOUT=30*SCALE # hang guard; shared-host load scales it (host_timing.py)
 
 def bound(name):
     """A `constexpr size_t name = N;` from src/lsp/Bounds.hpp, so tests track the real cap."""
-    text=(Path(__file__).resolve().parent.parent/'src'/'lsp'/'bounds.h').read_text(encoding='utf-8')
+    text=(Path(__file__).resolve().parent.parent/'src'/'lsp'/'Bounds.hpp').read_text(encoding='utf-8')
     found=re.search(r'constexpr\s+size_t\s+'+name+r"\s*=\s*([0-9']+)\s*;",text)
-    assert found,f'{name} not in bounds.h'
+    assert found,f'{name} not in Bounds.hpp'
     return int(found.group(1).replace("'",''))
 
 def uri(path):
@@ -53,6 +53,7 @@ def frame(message):
 
 class Client:
     def __init__(self,cwd,env=None,*,tool=None):
+        env={'AGNI_LSP_INDEX_DIR':'off',**(env or {})}
         self.log=open(Path(cwd)/'server-stderr.txt','ab')
         self.process=subprocess.Popen([str(tool or TOOL),'lsp','--stdio'],stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE,stderr=self.log,cwd=cwd,
@@ -2148,6 +2149,27 @@ class LspTests(unittest.TestCase):
         self.assertGreaterEqual(after['probe_rechecks']-before['probe_rechecks'],1)
         self.assertEqual(client.stop(),0)
 
+    def test_completion_resolved_module_call_reuses_checker_and_matches_probe(self):
+        self.write('api.agni','module api;\npub fn visible() {}\nfn hidden() {}\npub fn other() {}\n')
+        text='module main;\nimport api as lib;\nfn main() { lib::visible(); }\n'
+        path=self.write('main.agni',text)
+        client=self.client(options={'agni':{'testing':True,'prewarm':False}})
+        client.open(path,text)
+        def complete(source):
+            return client.result('textDocument/completion',
+                {'textDocument':{'uri':uri(path)},'position':position(source,source.index('lib::')+5,False)})
+        resolved=complete(text)
+        self.assertEqual(client.result('agni/stats',{})['probe_analyses'],0)
+        labels={item['label'] for item in resolved['items']}
+        self.assertIn('visible',labels)
+        self.assertIn('other',labels)
+        self.assertNotIn('hidden',labels)
+        unresolved=text.replace('visible','unknown')
+        self.change(client,path,2,unresolved)
+        self.assertEqual(complete(unresolved),resolved)
+        self.assertGreater(client.result('agni/stats',{})['probe_analyses'],0)
+        self.assertEqual(client.stop(),0)
+
     def test_completion_at_the_module_name_runs_no_probe(self):
         # D339 (C bench 5): the module declaration's name answers top-level keywords from the current
         # analysis, as the probe did; no probe analysis, and the next probe still finds a base it rechecks.
@@ -4016,6 +4038,456 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         for path,text in files.items(): path.write_text(text)
         return app,library,files
 
+    def index_client(self,folders=None,cache=None,**options):
+        env={'AGNI_LSP_INDEX_DIR':str(cache or self.root/'.index'),
+             'AGNI_INTERNAL_CACHE_SECRET_FILE':str(self.root/'.private'/'key')}
+        return self.client(env=env,folders=folders or [self.root],options={'agni':{'testing':True,**options}})
+
+    def indexed(self,client,query='',*,rebuilt=None,disk=None,memory=None,writes=None):
+        symbols=client.result('workspace/symbol',{'query':query})
+        stats=client.result('agni/stats',{})
+        self.assertTrue(stats['workspace_fresh'],stats)
+        for key,want in [('rebuilt',rebuilt),('disk_hits',disk),('memory_hits',memory),('writes',writes)]:
+            if want is not None: self.assertEqual(stats['workspace_'+key],want,stats)
+        return symbols
+
+    def test_index_body_edits_match_clean_build_and_preserve_incoming_calls(self):
+        original=('module api;\npub fn left() {}\npub fn right() {}\n'
+                  'pub fn first() { left(); }\npub fn later() { left(); }\n'
+                  'pub fn bump(): i32 { var t = 0; var step = fn() { t += 1; }; step(); return t; }\n')
+        path=self.write('api.agni',original)
+        caller='module caller;\nimport api;\npub fn run() { api::later(); }\n'
+        other=self.write('caller.agni',caller)
+        seed=self.index_client()
+        baseline=self.indexed(seed,rebuilt=1,writes=1)
+        self.assertEqual(seed.stop(),0)
+        record,=(self.root/'.index').glob('*.index')
+        saved=record.read_bytes()
+        live=self.index_client()
+        live.open(path,original)
+        self.assertEqual(live.diagnostics(path,1)['diagnostics'],[])
+        self.assertEqual(self.indexed(live,rebuilt=0,disk=1),baseline)
+        for version,body in enumerate(('right();\n    right();','', 'left(); right();'),2):
+            changed=original.replace('left();',body,1)
+            self.change(live,path,version,changed)
+            self.assertEqual(live.diagnostics(path,version)['diagnostics'],[])
+            fresh=self.client(folders=[self.root])
+            fresh.open(path,changed,version)
+            self.assertEqual(fresh.diagnostics(path,version)['diagnostics'],[])
+            self.assertEqual(self.indexed(live,rebuilt=0,writes=0),
+                             fresh.result('workspace/symbol',{'query':''}))
+            self.assertEqual(live.result('agni/stats',{})['workspace_patched'],1)
+            for name in ('left','right','later'):
+                self.assertEqual(self.references(live,path,changed,name),self.references(fresh,path,changed,name))
+            self.assertEqual(self.sites(self.references(live,path,changed,'later')),
+                             {self.at(path,changed,'later'),self.at(other,caller,'later')})
+            self.assertEqual(self.rename(live,path,changed,'later','after')['result'],
+                             self.rename(fresh,path,changed,'later','after')['result'])
+            self.assertEqual(fresh.stop(),0)
+            self.assertEqual(record.read_bytes(),saved)
+        live.notify('textDocument/didClose',{'textDocument':{'uri':uri(path)}})
+        self.assertEqual(self.indexed(live,rebuilt=0,disk=1),baseline)
+        self.assertEqual(live.stop(),0)
+
+    def test_index_saved_body_patch_survives_restart(self):
+        original='module m;\npub fn f() {}\npub fn g() { f(); }\npub fn later() {}\n'
+        path=self.write('m.agni',original)
+        live=self.index_client()
+        live.open(path,original)
+        self.assertEqual(live.diagnostics(path,1)['diagnostics'],[])
+        self.indexed(live,rebuilt=1,writes=1)
+        changed=original.replace('{ f(); }','{ f(); f(); }')
+        self.change(live,path,2,changed)
+        self.assertEqual(live.diagnostics(path,2)['diagnostics'],[])
+        expected=self.indexed(live,rebuilt=0,writes=0)
+        path.write_bytes(changed.encode())
+        live.notify('textDocument/didSave',{'textDocument':{'uri':uri(path)}})
+        self.assertEqual(self.indexed(live,rebuilt=0,writes=1),expected)
+        self.assertEqual(live.stop(),0)
+        fresh=self.index_client()
+        self.assertEqual(self.indexed(fresh,rebuilt=0,disk=1),expected)
+        fresh.open(path,changed)
+        self.assertEqual(self.sites(self.references(fresh,path,changed,'f(')),
+                         {self.at(path,changed,'f(',i) for i in (0,1,2)})
+        self.assertEqual(fresh.stop(),0)
+
+    def test_index_body_edit_requires_a_clean_check_and_unchanged_dependencies(self):
+        dep=self.write('dep.agni','module dep;\npub fn call() {}\n')
+        original='module app;\nimport dep;\npub fn run() { dep::call(); }\n'
+        path=self.write('app.agni',original)
+        client=self.index_client()
+        self.indexed(client,rebuilt=1)
+        client.open(path,original)
+        self.assertEqual(client.diagnostics(path,1)['diagnostics'],[])
+        changed=original.replace('dep::call();','dep::call(); dep::call();')
+        self.change(client,path,2,changed)
+        self.assertEqual(client.diagnostics(path,2)['diagnostics'],[])
+        dep.write_text('module dep;\n\npub fn call() {}\n')
+        self.indexed(client,rebuilt=1)
+        self.assertEqual(client.result('agni/stats',{})['workspace_patched'],0)
+        for version,text in enumerate((changed.replace('run','start'),changed.replace('dep::call','missing')),3):
+            self.change(client,path,version,text)
+            client.diagnostics(path,version)
+            self.indexed(client,rebuilt=1)
+            self.assertEqual(client.result('agni/stats',{})['workspace_patched'],0)
+        self.assertEqual(client.stop(),0)
+
+    def checked_open(self,path,text,**options):
+        client=self.index_client(**options)
+        client.open(path,text)
+        self.assertEqual(errors(client.diagnostics(path,1)),[])
+        stats=client.result('agni/stats',{})
+        return client,(stats['dependencies_reused'],stats['dependencies_stored'])
+
+    def test_index_checked_imports_across_callers_and_versions(self):
+        app,library,files=self.packages()
+        main=app/'src/main.agni'; lib=library/'src/lib.agni'
+        text=files[main]
+        cold,counts=self.checked_open(main,text)
+        self.assertEqual(counts,(0,2))
+        expected=self.references(cold,main,text,'answer')
+        edits=self.rename(cold,main,text,'answer','reckon')['result']
+        self.assertTrue(edits)
+        self.assertEqual(cold.stop(),0)
+        warm,counts=self.checked_open(main,text)
+        self.assertEqual(counts,(2,0))
+        self.assertEqual(self.references(warm,main,text,'answer'),expected)
+        self.assertEqual(self.rename(warm,main,text,'answer','reckon')['result'],edits)
+        self.change(warm,main,2,text.replace('twice()', 'twice(42)'))
+        self.assertTrue(errors(warm.diagnostics(main,2)))
+        self.assertEqual(warm.stop(),0)
+        caller,counts=self.checked_open(app/'src/helper.agni',files[app/'src/helper.agni'])
+        self.assertEqual(counts,(1,0))
+        self.assertEqual(caller.stop(),0)
+        # Preserve mtime and size. A transitive change invalidates both records.
+        stamp=lib.stat()
+        lib.write_text(files[lib].replace('42','43'))
+        os.utime(lib,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        changed,counts=self.checked_open(main,text)
+        self.assertEqual(counts,(0,2))
+        self.assertEqual(changed.stop(),0)
+
+    def test_index_checked_standalone_corruption_target_and_overlay(self):
+        text='module m;\nimport api;\nfn main(): i32 { return api::answer(); }\n'
+        main=self.write('m.agni',text)
+        source='module api;\npub fn answer(): i32 { return 42; }\n'
+        api=self.write('api.agni',source)
+        for counts in [(0,1),(1,0)]:
+            client,actual=self.checked_open(main,text,target='windows-x64')
+            self.assertEqual(actual,counts)
+            self.assertEqual(client.stop(),0)
+        directory=self.root/'.index'/'checked'
+        record,=directory.glob('*.index')
+        record.write_bytes(record.read_bytes()[:70])
+        repaired,counts=self.checked_open(main,text,target='windows-x64')
+        self.assertEqual(counts,(0,1))
+        self.assertEqual(repaired.stop(),0)
+        other,counts=self.checked_open(main,text,target='linux-x64')
+        self.assertEqual(counts,(0,1))
+        self.assertEqual(other.stop(),0)
+        before={p:p.read_bytes() for p in directory.glob('*.index')}
+        dirty=self.index_client(target='windows-x64')
+        dirty.open(api,source.replace('42','73'))
+        dirty.open(main,text)
+        self.assertEqual(errors(dirty.diagnostics(main,1)),[])
+        self.assertEqual(dirty.result('agni/stats',{})['dependencies_reused'],0)
+        self.assertEqual(dirty.stop(),0)
+        self.assertEqual({p:p.read_bytes() for p in directory.glob('*.index')},before)
+
+    def test_index_workspace_consumes_checked_dependencies(self):
+        app,library,files=self.packages()
+        main=app/'src/main.agni'; lib=library/'src/lib.agni'
+        prime,counts=self.checked_open(main,files[main])
+        self.assertEqual(counts,(0,2))
+        self.assertEqual(prime.stop(),0)
+        # Only the document snapshots exist. A synthetic root imports all
+        # members, so the entry group differs but the library still matches.
+        fresh=self.index_client(cache=self.root/'.fresh')
+        expected=self.indexed(fresh,rebuilt=2)
+        self.assertEqual(fresh.stop(),0)
+        warm=self.index_client()
+        self.assertEqual(self.indexed(warm,rebuilt=2),expected)
+        self.assertEqual(warm.result('agni/stats',{})['workspace_dependencies_reused'],1)
+        self.assertEqual(warm.stop(),0)
+        # Preserve file size and timestamp while removing a public name.
+        stamp=lib.stat()
+        lib.write_text(files[lib].replace('answer','absent'))
+        os.utime(lib,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        broken=self.index_client()
+        broken.open(main,files[main])
+        self.assertTrue(errors(broken.diagnostics(main,1)))
+        self.assertEqual(broken.result('agni/stats',{})['dependencies_reused'],0)
+        self.assertEqual(broken.stop(),0)
+
+    def test_index_parallel_discovery_is_deterministic(self):
+        for i in range(9):
+            self.write(f'parent/p{i}/m.agni',f'module m;\npub fn item{i}() {{}}\n')
+        self.write('.hidden/m.agni','module m;\npub fn skip() {}\n')
+        expected=None
+        for workers,fault in [(1,False),(4,False),(2,False),(4,True)]:
+            env={'AGNI_FRONTEND_THREADS':str(workers),'AGNI_LSP_INDEX_DIR':'off'}
+            if fault: env['AGNI_INTERNAL_STACK_THREAD']='fail'
+            client=self.client(env=env,
+                               folders=[self.root,self.root/'parent'],options={'agni':{'testing':True}})
+            result=self.indexed(client,rebuilt=9)
+            self.assertEqual(len(result),9)
+            if expected is None: expected=result
+            self.assertEqual(result,expected)
+            stats=client.result('agni/stats',{})
+            for key in ('workspace_discovery_workers','workspace_root_workers'):
+                self.assertEqual(stats[key],1 if fault else workers,stats)
+            self.assertEqual(client.stop(),0)
+
+    def test_index_cold_catalog_is_target_aware_and_never_serves_references(self):
+        for i in range(35):
+            self.write(f'file{i}.agni',f'module file{i};\npub fn value{i}() {{}}\n')
+        api=self.write('api.agni','module api;\npub fn answer(): i32 { return 7; }\n'
+                       '@target::os("linux") pub fn linux_name() {}\n')
+        text='module m;\nimport api;\nfn main(): i32 { return api::answer(); }\n'
+        main=self.write('m.agni',text)
+        self.write('bad.agni','module bad;\nfn value_bad( {\n')
+        client=self.index_client(target='windows-x64')
+        def query(name):
+            return [s['name'] for s in client.result('workspace/symbol',{'query':name})]
+        self.assertEqual(len(query('value')),35)
+        self.assertEqual(query('linux_name'),[])
+        stats=client.result('agni/stats',{})
+        self.assertTrue(stats['catalog_fresh'],stats)
+        self.assertFalse(stats['workspace_fresh'],stats)
+        self.assertEqual(stats['workspace_rebuilt'],0)
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni':{'target':'linux-x64'}}})
+        self.assertEqual(query('linux_name'),['linux_name'])
+        client.open(api,api.read_text()+'pub fn unsaved() {}\n')
+        self.assertEqual(query('unsaved'),['unsaved'])
+        client.open(main,text)
+        self.assertEqual(len(self.references(client,main,text,'answer')),2)
+        self.assertEqual(client.stop(),0)
+
+    def test_index_cold_qualified_rename_reexport_and_invalidation(self):
+        app,library,files=self.packages()
+        main=app/'src/main.agni'; facade=library/'src/lib.agni'
+        leaf=self.write('shared/src/leaf.agni','module leaf;\npub fn answer(): i32 { return 42; }\n')
+        facade.write_text('module lib;\npub import leaf::answer;\n')
+        (app/'src/helper.agni').write_text('module helper;\n')
+        text='module main;\nimport shared;\nfn main(): i32 { return shared::answer() + shared::answer(); }\n'
+        main.write_text(text)
+        client=self.index_client()
+        client.open(main,text)
+        def request(name):
+            return self.rename(client,main,text,'answer',name)
+        got=self.edits(request('renamed'))
+        self.assertEqual(set(got),{uri_key(uri(p)) for p in (main,facade,leaf)})
+        self.assertEqual(len(got[uri_key(uri(main))][1]),2)
+        self.assertEqual(got[uri_key(uri(main))][0],1)
+        self.assertTrue(client.result('agni/stats',{})['qualified_rename'])
+        self.assertEqual(self.edits(request('renamed')),got)
+        self.assertEqual(len(self.references(client,main,text,'answer')),4)
+        extra=self.write('app/src/extra.agni','module extra;\nimport shared;\n'
+                         'pub fn more(): i32 { return shared::answer(); }\n')
+        client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(extra),'type':1}]})
+        multiple=self.edits(request('renamed'))
+        self.assertEqual(set(multiple),{uri_key(uri(p)) for p in (main,facade,leaf,extra)})
+        self.assertTrue(client.result('agni/stats',{})['qualified_rename'])
+        client.open(leaf,leaf.read_text())
+        decl=self.edits(self.rename(client,leaf,leaf.read_text(),'answer','renamed'))
+        self.assertEqual({k:v[1] for k,v in decl.items()},{k:v[1] for k,v in multiple.items()})
+        self.assertTrue(client.result('agni/stats',{})['qualified_rename'])
+        self.refused(request('main'),'already names')
+        broken=self.write('app/src/broken.agni','module broken;\nfn bad( { shared::answer(); }\n')
+        client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(broken),'type':1}]})
+        self.refused(request('renamed'),'hide its uses')
+        self.assertEqual(client.stop(),0)
+
+    def test_index_qualified_rename_sees_interpolation_and_unsaved_uses(self):
+        app,library,files=self.packages()
+        main=app/'src/main.agni'; helper=app/'src/helper.agni'; lib=library/'src/lib.agni'
+        helper.write_text('module helper;\npub fn twice(): i32 { return 2; }\n')
+        client=self.index_client()
+        client.open(main,files[main])
+        def edits():
+            return self.edits(self.rename(client,main,files[main],'answer','result_value'))
+        self.assertEqual(set(edits()),{uri_key(uri(p)) for p in (main,lib)})
+        self.assertTrue(client.result('agni/stats',{})['qualified_rename'])
+        client.open(helper,'module helper;\nimport shared;\n'
+                           'pub fn twice(): i32 { let s = $"value {shared::answer()}"; return 2; }\n')
+        got=edits()
+        self.assertEqual(set(got),{uri_key(uri(p)) for p in (main,helper,lib)})
+        self.assertEqual(len(got[uri_key(uri(helper))][1]),1)
+        self.assertFalse(client.result('agni/stats',{})['qualified_rename'])
+        self.assertEqual(client.stop(),0)
+
+    def test_index_qualified_rename_falls_back_for_other_callers(self):
+        app,library,files=self.packages()
+        main=app/'src/main.agni'; helper=app/'src/helper.agni'; lib=library/'src/lib.agni'
+        client=self.index_client()
+        client.open(main,files[main])
+        got=self.edits(self.rename(client,main,files[main],'answer','result_value'))
+        self.assertEqual(set(got),{uri_key(uri(p)) for p in (main,helper,lib)})
+        self.assertFalse(client.result('agni/stats',{})['qualified_rename'])
+        self.assertEqual(client.stop(),0)
+
+    def test_index_restarts_and_rebuilds_only_changed_programs(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'; main=app/'src/main.agni'
+        self.write('extra/separate.agni','module separate;\npub fn independent() {}\n')
+        cold=self.index_client()
+        original=self.indexed(cold,rebuilt=3,disk=0,writes=3)
+        cold.open(lib,files[lib])
+        expected=self.references(cold,lib,files[lib],'answer')
+        edits=self.rename(cold,lib,files[lib],'answer','reckon')['result']
+        self.assertEqual(cold.stop(),0)
+        warm=self.index_client()
+        self.assertEqual(self.indexed(warm,rebuilt=0,disk=3),original)
+        warm.open(lib,files[lib])
+        self.assertEqual(self.references(warm,lib,files[lib],'answer'),expected)
+        self.assertEqual(self.rename(warm,lib,files[lib],'answer','reckon')['result'],edits)
+        # Preserve length and mtime. An edit in app cannot invalidate its library.
+        stamp=main.stat()
+        main.write_text(files[main].replace('main()', 'mine()'))
+        os.utime(main,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        warm.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(main),'type':2}]})
+        self.assertTrue(self.indexed(warm,'mine',rebuilt=1,memory=2))
+        self.assertEqual(warm.stop(),0)
+        # The library and consumer both depend on these bytes, even after restart.
+        lib.write_text(files[lib].replace('helper','worker'))
+        changed=self.index_client()
+        self.assertTrue(self.indexed(changed,'worker',rebuilt=2,disk=1))
+        self.assertEqual(changed.stop(),0)
+
+    def test_index_overlay_is_private_and_close_recovers_disk(self):
+        text='module m;\npub fn visible() {}\n'
+        path=self.write('m.agni',text)
+        client=self.index_client()
+        original=self.indexed(client,rebuilt=1,writes=1)
+        record,=(self.root/'.index').glob('*.index')
+        saved=record.read_bytes()
+        self.assertNotIn(text.encode(),saved)
+        private=text.replace('visible','private_unsaved_name')
+        client.open(path,private)
+        self.assertTrue(self.indexed(client,'private_unsaved_name',rebuilt=1,writes=0))
+        self.assertEqual(record.read_bytes(),saved)
+        self.change(client,path,2,private)
+        self.assertTrue(self.indexed(client,'private_unsaved_name',rebuilt=0,memory=1))
+        client.notify('textDocument/didClose',{'textDocument':{'uri':uri(path)}})
+        self.assertEqual(self.indexed(client,rebuilt=0,disk=1),original)
+        self.assertEqual(client.stop(),0)
+
+    def test_index_promotes_a_buffer_only_after_the_bytes_are_saved(self):
+        path=self.write('m.agni','module m;\npub fn old_name() {}\n')
+        updated='module m;\npub fn new_name() {}\n'
+        client=self.index_client()
+        client.open(path,updated)
+        self.assertTrue(self.indexed(client,'new_name',rebuilt=1,writes=0))
+        client.notify('textDocument/didSave',{'textDocument':{'uri':uri(path)}})
+        self.indexed(client,memory=1,writes=0)
+        path.write_bytes(updated.encode())
+        client.notify('textDocument/didSave',{'textDocument':{'uri':uri(path)}})
+        self.indexed(client,memory=1,writes=1)
+        self.assertEqual(client.stop(),0)
+        fresh=self.index_client()
+        self.assertTrue(self.indexed(fresh,'new_name',rebuilt=0,disk=1))
+        self.assertEqual(fresh.stop(),0)
+
+    def test_index_corruption_and_unavailable_storage_are_cache_misses(self):
+        self.write('m.agni','module m;\npub fn visible() {}\n')
+        client=self.index_client()
+        original=self.indexed(client,rebuilt=1,writes=1)
+        self.assertEqual(client.stop(),0)
+        record,=(self.root/'.index').glob('*.index')
+        saved=record.read_bytes()
+        for bad in (saved[:20],saved[:-1]+bytes([saved[-1]^1])):
+            record.write_bytes(bad)
+            client=self.index_client()
+            self.assertEqual(self.indexed(client,rebuilt=1,disk=0,writes=1),original)
+            self.assertEqual(client.stop(),0)
+        blocked=self.write('file-instead-of-directory','no writes')
+        for cache in (blocked,'off'):
+            client=self.index_client(cache=cache)
+            self.assertEqual(self.indexed(client,rebuilt=1,disk=0,writes=0),original)
+            self.assertEqual(client.stop(),0)
+        self.assertEqual(blocked.read_text(),'no writes')
+
+    def test_index_membership_target_and_folder_changes(self):
+        path=self.write('one/a.agni','module a;\n@target::os("linux") pub fn linux_name() {}\n')
+        self.write('two/b.agni','module b;\npub fn another() {}\n')
+        client=self.index_client(target='windows-x64')
+        self.assertEqual(self.indexed(client,'linux_name',rebuilt=2),[])
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni':{'target':'linux-x64'}}})
+        self.assertTrue(self.indexed(client,'linux_name',rebuilt=2))
+        added=self.write('one/new_file.agni','module new_file;\npub fn added() {}\n')
+        client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(added),'type':1}]})
+        self.assertTrue(self.indexed(client,'added',rebuilt=1,memory=1))
+        added.unlink()
+        client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(added),'type':3}]})
+        self.assertEqual(self.indexed(client,'added',rebuilt=1,memory=1),[])
+        self.assertEqual(client.stop(),0)
+        # Same root, different set of folders. Recompute the visibility boundary.
+        narrow=self.index_client(folders=[path.parent],target='linux-x64')
+        self.assertEqual(self.indexed(narrow,'another',rebuilt=1,disk=0),[])
+        self.assertEqual(narrow.stop(),0)
+
+    def test_index_external_dependency_and_missing_import_candidate(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'
+        client=self.index_client(folders=[app])
+        self.assertTrue(self.indexed(client,'twice',rebuilt=1,writes=1))
+        self.assertEqual(client.stop(),0)
+        # The library is outside the watched folders. Its content still matters.
+        lib.write_text(files[lib].replace('return 42','return 41'))
+        client=self.index_client(folders=[app])
+        self.assertTrue(self.indexed(client,'twice',rebuilt=1,disk=0))
+        self.assertEqual(client.stop(),0)
+        # A local candidate shadowing the shipped std changes the result of
+        # a previously negative import probe, without changing app membership.
+        lib.write_text(files[lib].replace('module lib;','module lib;\nimport std::string;'))
+        client=self.index_client(folders=[app])
+        self.indexed(client,rebuilt=1,writes=1)
+        self.assertEqual(client.stop(),0)
+        self.write('shared/src/std/string.agni','module std::string;\n')
+        client=self.index_client(folders=[app])
+        self.indexed(client,rebuilt=1,disk=0)
+        self.assertEqual(client.stop(),0)
+
+    def test_index_warm_rename_refuses_broken_caller_and_recovers(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'; main=app/'src/main.agni'
+        files[lib]=lib.read_bytes().decode('utf-8')
+        client=self.index_client()
+        client.open(lib,files[lib])
+        self.indexed(client,rebuilt=2,writes=2)
+        original=self.edits(self.rename(client,lib,files[lib],'answer','reckon'))
+        self.assertEqual(client.stop(),0)
+        client=self.index_client()
+        client.open(lib,files[lib],version=9)
+        client.open(main,files[main].replace('import shared;','fn bad() {}\nimport shared;'))
+        self.indexed(client,rebuilt=1,disk=1,writes=0)
+        self.refused(self.rename(client,lib,files[lib],'answer','reckon'),'has errors that hide its uses')
+        client.notify('textDocument/didClose',{'textDocument':{'uri':uri(main)}})
+        # The background scan can already have restored the original disk
+        # record before the broken overlay arrives. Either tier is a hit.
+        self.indexed(client,rebuilt=0,writes=0)
+        stats=client.result('agni/stats',{})
+        self.assertEqual(stats['workspace_memory_hits']+stats['workspace_disk_hits'],2,stats)
+        restored=self.edits(self.rename(client,lib,files[lib],'answer','reckon'))
+        key=uri_key(uri(lib))
+        original[key]=(9,*original[key][1:])
+        self.assertEqual(restored,original)
+        self.assertEqual(client.stop(),0)
+
+    def test_index_does_not_trust_swapped_records(self):
+        self.write('one/a.agni','module a;\npub fn alpha() {}\n')
+        self.write('two/b.agni','module b;\npub fn beta() {}\n')
+        first=self.index_client()
+        expected=self.indexed(first,rebuilt=2,writes=2)
+        self.assertEqual(first.stop(),0)
+        a,b=(self.root/'.index').glob('*.index')
+        left,right=a.read_bytes(),b.read_bytes()
+        a.write_bytes(right)
+        b.write_bytes(left)
+        second=self.index_client()
+        self.assertEqual(self.indexed(second,rebuilt=2,disk=0,writes=2),expected)
+        self.assertEqual(second.stop(),0)
+
     def test_references_cross_packages_with_alias_identities(self):
         app,library,files=self.packages()
         lib=library/'src/lib.agni'; helper=app/'src/helper.agni'; main=app/'src/main.agni'
@@ -4415,6 +4887,76 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertNotIn('error',got)
         self.assertEqual(client.stop(),0)
 
+    def test_rename_scope_keeps_transitive_callers_and_isolates_workspace_queries(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'
+        # A facade re-exports the declaration. The consumer's only edge is
+        # to the facade. A separate package has no path to the declaration.
+        consumer=self.root/'consumer'
+        unrelated=self.root/'unrelated'
+        for path in (consumer,unrelated):
+            subprocess.run([str(TOOL),'new',str(path)],check=True,capture_output=True,timeout=60*SCALE)
+        subprocess.run([str(TOOL),'add','app','--path',str(app),'--manifest-path',
+                        str(consumer/'agni.toml'),'--offline'],check=True,capture_output=True,timeout=60*SCALE)
+        facade=app/'src/main.agni'
+        facade.write_text('module main;\npub import shared::answer;\nfn main(): i32 { return answer(); }\n')
+        caller=consumer/'src/main.agni'
+        caller.write_text('module main;\nimport app;\nfn main(): i32 { return app::answer(); }\n')
+        other=unrelated/'src/main.agni'
+        other.write_text('module main;\nfn unrelated_value() {}\nfn main() {}\n')
+        # Hold the automatic full refresh long enough to observe the scoped result.
+        client=self.client(env={'AGNI_INTERNAL_ANALYSIS_STALL':'__agni_workspace__.agni:750'},
+                           folders=[self.root],options={'agni':{'testing':True}})
+        client.open(lib,files[lib])
+        self.assertEqual(client.diagnostics(lib)['diagnostics'],[])
+        self.wait_stats(client,lambda s: s['analyzing'] and not s['workspace_fresh'])
+        got=self.edits(self.rename(client,lib,files[lib],'answer','reckon'))
+        self.assertEqual(set(got),{uri_key(uri(p)) for p in (lib,app/'src/helper.agni',facade,caller)})
+        stats=client.result('agni/stats',{})
+        self.assertGreaterEqual(stats['cancelled_workspace_builds'],1,stats)
+        self.assertEqual(stats['workspace_programs'],3,stats)
+        self.assertFalse(stats['workspace_fresh'],stats)
+        refs=self.sites(self.references(client,lib,files[lib],'answer'))
+        self.assertEqual({site[0] for site in refs},set(got))
+        self.assertEqual(client.result('agni/stats',{})['workspace_builds'],stats['workspace_builds'])
+        symbols=client.result('workspace/symbol',{'query':'unrelated_value'})
+        self.assertEqual([uri_key(s['location']['uri']) for s in symbols],[uri_key(uri(other))])
+        self.assertTrue(client.result('agni/stats',{})['workspace_fresh'])
+        self.assertEqual(client.stop(),0)
+
+    def test_rename_scope_checks_unrelated_broken_overlay_for_each_spelling(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'
+        other=self.root/'other'
+        subprocess.run([str(TOOL),'new',str(other)],check=True,capture_output=True,timeout=60*SCALE)
+        broken=other/'src/main.agni'
+        broken.write_text('module main;\nfn main() {}\n')
+        client=self.client(folders=[self.root])
+        client.open(lib,files[lib])
+        client.open(broken,'module main;\nfn main() {}\nimport shared::answer;\n')
+        self.assertIn('E0003',[d['code'] for d in errors(client.diagnostics(broken))])
+        # Same target file, different spelling. The second request must see
+        # the unsaved error even when the first could skip the whole package.
+        self.assertTrue(self.edits(self.rename(client,lib,files[lib],'helper','assist')))
+        self.refused(self.rename(client,lib,files[lib],'answer','reckon'),'has errors that hide its uses')
+        self.assertEqual(client.stop(),0)
+
+    def test_references_and_rename_complete_local_need_no_workspace_build(self):
+        text='module main;\nfn main(): i32 { let value = 1; return value; }\n'
+        path=self.write('main.agni',text)
+        client=self.client(env={'AGNI_INTERNAL_ANALYSIS_STALL':'__agni_workspace__.agni:1500'},
+                           folders=[self.root],options={'agni':{'testing':True}})
+        client.open(path,text)
+        self.assertEqual(client.diagnostics(path)['diagnostics'],[])
+        self.assertEqual(self.sites(self.references(client,path,text,'value')),
+                         {self.at(path,text,'value',i) for i in (0,1)})
+        self.assertEqual(self.sites(self.references(client,path,text,'value',declaration=False)),
+                         {self.at(path,text,'value',1)})
+        got=self.edits(self.rename(client,path,text,'value','amount'))
+        self.assertEqual(got,{uri_key(uri(path)):(1,{self.at(path,text,'value',i)[1:] for i in (0,1)},{'amount'})})
+        self.assertEqual(client.result('agni/stats',{})['workspace_builds'],0)
+        self.assertEqual(client.stop(),0)
+
     def test_rename_refuses_only_for_files_the_index_lost(self):
         # c-fmt-newline fix round 1 (D-C111): only a file whose load failed (E0003 misplaced
         # import) drops its uses from the workspace index. An unrelated checking error keeps the
@@ -4603,9 +5145,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     @unittest.skipUnless(os.environ.get("AGNI_SLOW_TESTS"),"slow: its own ctest (lsp-rename-cap)")
     def test_rename_over_the_edit_cap_is_refused_whole(self):
-        # bounds.h kMaxRenameEdits (100000): the declaration + cap uses = cap + 1 sites
+        # Bounds.hpp k_MaxRenameEdits (100000): the declaration + cap uses = cap + 1 sites
         # (~8 s Debug, ~1.1 MiB doc -> full tier).
-        cap=bound('kMaxRenameEdits')
+        cap=bound('k_MaxRenameEdits')
         per_line=10; lines_per_fn=100
         fns=-(-cap//(per_line*lines_per_fn))
         line='    x = '+' + '.join(['f()']*per_line)+';\n'
@@ -4843,7 +5385,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def semantic_cap_case(self,functions,cap):
         # ~310 identifier references per generated fn -> the first `cap` in document order,
-        # counted + announced once per response; None = the real bounds.h cap.
+        # counted + announced once per response; None = the real Bounds.hpp cap.
         body='    var x = a;\n'+'    x = x + a;\n'*100+'    return x;\n'
         text='module main;\n\n'+''.join(f'fn g{i}(a: i32): i32 {{\n{body}}}\n' for i in range(functions))
         main=self.write('main.agni',text)
@@ -4851,7 +5393,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         client=self.client(options={'agni':agni})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
-        expected=bound('kMaxSemanticTokens') if cap is None else cap
+        expected=bound('k_MaxSemanticTokens') if cap is None else cap
         full=client.result('textDocument/semanticTokens/full',{'textDocument':{'uri':uri(main)}})
         self.assertEqual(len(full['data']),5*expected)
         last_line=sum(full['data'][0::5])
@@ -4871,7 +5413,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_semantic_tokens_cut_at_the_cap(self):
-        # bounds.h kMaxSemanticTokens (200000), lowered to 2000 by the test-only
+        # Bounds.hpp k_MaxSemanticTokens (200000), lowered to 2000 by the test-only
         # agni.semanticTokenCap (D343: the 1 MiB doc took ~10 s Debug); the real cap runs in
         # test_semantic_tokens_cut_at_the_real_cap (full tier).
         self.semantic_cap_case(14,2000)

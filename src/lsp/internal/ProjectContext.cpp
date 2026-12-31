@@ -323,24 +323,39 @@ auto WorkspacePackages(const Fs::path& manifestRoot, const std::string& entryNam
         return result;
     }
     const auto& graph = (*cached)->m_Graph;
+    if (graph.m_Packages.empty())
+    {
+        return result;
+    }
+    // Only the selected entry changes across views of this graph. Resolve
+    // real paths, render the plan and assign labels once per manifest.
+    const auto& first = graph.m_Packages.begin()->second;
+    auto base = PlanFor(graph, first, NormalizeProjectPath(first.m_Entry));
+    if (!base)
+    {
+        const auto& error = base.error();
+        const std::string k_Detail =
+            error.m_Code.empty() ? std::string(error.what()) : error.m_Code + ": " + error.what();
+        note = DisplayPath(manifestRoot) + ": project context unavailable (" + k_Detail + ")";
+        return result;
+    }
     for (const auto& [k_Id, k_Package] : graph.m_Packages)
     {
         WorkspacePackage found;
         found.m_Id = k_Id;
-        found.m_SourceRoot = NormalizeProjectPath(k_Package.m_SourceRoot);
-        auto plan = PlanFor(graph, k_Package, found.m_SourceRoot / entryName);
-        if (!plan)
-        {
-            const auto& error = plan.error();
-            const std::string k_Detail =
-                error.m_Code.empty() ? std::string(error.what()) : error.m_Code + ": " + error.what();
-            note = DisplayPath(manifestRoot) + ": project context unavailable (" + k_Detail + ")";
-            result.clear();
-            return result;
-        }
-        found.m_Plan = std::move(*plan);
-        found.m_Entry = k_Package.m_Entry.empty() ? Fs::path{} : NormalizeProjectPath(k_Package.m_Entry);
+        const auto& package = (*base)->m_Packages.at(k_Id);
+        found.m_SourceRoot = package.m_SourceRoot;
+        found.m_Entry = k_Package.m_Entry.empty() ? Fs::path{} : package.m_Entry;
         found.m_LanguageMode = k_Package.m_LanguageMode;
+        if (!entryName.empty())
+        {
+            found.m_Plan = std::make_unique<SourcePlan>();
+            found.m_Plan->m_Identity = (*base)->m_Identity;
+            found.m_Plan->m_Profiles = (*base)->m_Profiles;
+            found.m_Plan->m_EntryPackage = k_Id;
+            found.m_Plan->m_Packages = (*base)->m_Packages;
+            found.m_Plan->m_Packages.at(k_Id).m_Entry = found.m_SourceRoot / entryName;
+        }
         result.push_back(std::move(found));
     }
     return result;

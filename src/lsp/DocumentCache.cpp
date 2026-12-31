@@ -343,11 +343,26 @@ auto Server::Collect() -> std::optional<AnalysisDone>
         {
             ++m_Stats.m_WorkspaceBuilds;
             m_WorkspaceBackoff = std::chrono::milliseconds{0};
+            m_Stats.m_WorkspaceRebuilt = static_cast<int64_t>(done->m_Workspace->m_Rebuilt);
+            m_Stats.m_WorkspaceDiscoveryWorkers = static_cast<int64_t>(done->m_Workspace->m_DiscoveryWorkers);
+            m_Stats.m_WorkspaceRootWorkers = static_cast<int64_t>(done->m_Workspace->m_RootWorkers);
+            m_Stats.m_WorkspaceDependenciesReused = static_cast<int64_t>(done->m_Workspace->m_DependenciesReused);
+            m_Stats.m_WorkspaceMemoryHits = static_cast<int64_t>(done->m_Workspace->m_MemoryHits);
+            m_Stats.m_WorkspaceDiskHits = static_cast<int64_t>(done->m_Workspace->m_DiskHits);
+            m_Stats.m_WorkspacePatched = static_cast<int64_t>(done->m_Workspace->m_Patched);
+            m_Stats.m_WorkspaceWrites = static_cast<int64_t>(done->m_Workspace->m_Writes);
             m_Stats.m_WorkspacePrograms = static_cast<int64_t>(done->m_Workspace->m_Programs);
             m_Stats.m_WorkspaceFiles = static_cast<int64_t>(done->m_Workspace->m_Files.size());
             if (k_Flight->m_Generation == m_WorkspaceGeneration)
             {
-                m_Workspace = done->m_Workspace;
+                if (done->m_Workspace->m_Catalog)
+                {
+                    m_Catalog = done->m_Workspace;
+                }
+                else
+                {
+                    m_Workspace = done->m_Workspace;
+                }
             }
         }
         else
@@ -422,6 +437,8 @@ auto Server::Collect() -> std::optional<AnalysisDone>
     if (const auto& analysis = done->m_Analysis)
     {
         analysis->m_Generation = k_Flight->m_Generation;
+        m_Stats.m_DependenciesReused += static_cast<int64_t>(analysis->m_DependenciesReused);
+        m_Stats.m_DependenciesStored += static_cast<int64_t>(analysis->m_DependenciesStored);
         m_Stats.m_InternedTypeNameBytes = static_cast<int64_t>(analysis->m_InternedTypeNameBytes);
         if (analysis->m_Incremental)
         {

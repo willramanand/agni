@@ -38,6 +38,7 @@ void ForgetProjectContexts();
 // Workspace index (R3c.3, D245): every package of the graph resolved at
 // `manifest_root`, each with a plan whose entry package is that package,
 // entered at `source_root / entry_name` (the synthetic all-modules entry).
+// An empty entryName requests roots and language modes only (no plans).
 // Empty with `note` set when the project cannot be resolved.
 struct WorkspacePackage
 {

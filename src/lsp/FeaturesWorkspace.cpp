@@ -106,6 +106,7 @@ public:
 } // namespace
 void Server::WorkspaceChanged()
 {
+    m_Catalog.reset();
     ++m_WorkspaceGeneration;
     // Never earlier than a backoff make_room set (D345): a change only debounces.
     m_WorkspaceReadyAt = std::max(m_WorkspaceReadyAt, std::chrono::steady_clock::now() + k_WorkspaceDebounce);
@@ -117,26 +118,35 @@ void Server::WorkspaceChanged()
 // D246: a build serves only the generation it was submitted at, and only while
 // every open document is at the version it read (a second guard: every version
 // change bumps the generation).
-auto Server::WorkspaceFresh() const -> bool
+auto Server::WorkspaceFresh(const std::optional<RenameScope>& rename) const -> bool
 {
-    if (!m_Workspace || m_Workspace->m_Generation != m_WorkspaceGeneration ||
-        m_Workspace->m_Versions.size() != m_Documents.size())
+    return m_Workspace && (!m_Workspace->m_Rename || m_Workspace->m_Rename == rename) && CurrentVersions(*m_Workspace);
+}
+auto Server::CatalogFresh() const -> bool
+{
+    return m_Catalog && CurrentVersions(*m_Catalog);
+}
+auto Server::CurrentVersions(const WorkspaceIndex& index) const -> bool
+{
+    if (index.m_Generation != m_WorkspaceGeneration || index.m_Versions.size() != m_Documents.size())
     {
         return false;
     }
     for (const auto& [k_Key, k_Document] : m_Documents)
     {
-        const auto k_Found = m_Workspace->m_Versions.find(k_Key);
-        if (k_Found == m_Workspace->m_Versions.end() || k_Found->second != k_Document.m_Version)
+        const auto k_Found = index.m_Versions.find(k_Key);
+        if (k_Found == index.m_Versions.end() || k_Found->second != k_Document.m_Version)
         {
             return false;
         }
     }
     return true;
 }
-void Server::SubmitWorkspace(bool background)
+void Server::SubmitWorkspace(bool background, const std::optional<RenameScope>& rename, bool catalog)
 {
     auto job = std::make_shared<WorkspaceJob>();
+    job->m_Rename = rename;
+    job->m_Catalog = background || catalog;
     job->m_Folders = m_Folders;
     CollectOverlays(*job->m_Overlays);
     job->m_Target = m_Target;
@@ -146,9 +156,17 @@ void Server::SubmitWorkspace(bool background)
     for (const auto& [k_Key, k_Document] : m_Documents)
     {
         job->m_Versions.emplace(k_Key, k_Document.m_Version);
+        const auto& live = k_Document.m_Analysis;
+        if (!k_Document.m_Stale && live && live->m_Version == k_Document.m_Version &&
+            live->m_Generation == k_Document.m_Generation && live->m_Complete && !live->m_SyntaxFailed &&
+            live->m_Program && !live->m_Program->m_Units.empty() && live->m_Source && !live->m_OutsideRoots)
+        {
+            job->m_Live.emplace(k_Key, live);
+        }
     }
     AnalysisJob work;
     work.m_Ticket = ++m_Tickets;
+    job->m_Cancel = work.m_Cancel;
     work.m_Workspace = std::move(job);
     m_InFlight = InFlight{work.m_Ticket, "", m_WorkspaceGeneration, false, background, work.m_Cancel, true};
     m_Worker.Submit(work);
@@ -156,7 +174,8 @@ void Server::SubmitWorkspace(bool background)
 // The index for the current generation, built now when needed; the wait can be
 // cancelled by the served request (D212). Null without folders or when this
 // generation's build failed.
-auto Server::CurrentWorkspace() -> std::shared_ptr<const WorkspaceIndex>
+auto Server::CurrentWorkspace(const std::optional<RenameScope>& rename, bool catalog)
+    -> std::shared_ptr<const WorkspaceIndex>
 {
     if (m_Folders.empty() || m_Interrupted)
     {
@@ -164,15 +183,21 @@ auto Server::CurrentWorkspace() -> std::shared_ptr<const WorkspaceIndex>
     }
     for (;;)
     {
-        if (WorkspaceFresh())
+        if (WorkspaceFresh(rename))
         {
             return m_Workspace;
+        }
+        if (catalog && CatalogFresh())
+        {
+            return m_Catalog;
         }
         if (m_WorkspaceFailed == m_WorkspaceGeneration)
         {
             return nullptr;
         }
-        if (m_InFlight && (!m_InFlight->m_Workspace || m_InFlight->m_Generation != m_WorkspaceGeneration))
+        // A cold rename must not queue behind an unrelated full background scan.
+        if (m_InFlight && (!m_InFlight->m_Workspace || m_InFlight->m_Generation != m_WorkspaceGeneration ||
+                           (rename && m_InFlight->m_Background)))
         {
             // Another job: a document analysis reruns later, an outdated build is
             // dropped.
@@ -193,7 +218,7 @@ auto Server::CurrentWorkspace() -> std::shared_ptr<const WorkspaceIndex>
         }
         if (!m_InFlight)
         {
-            SubmitWorkspace(false);
+            SubmitWorkspace(false, rename, catalog);
         }
         if (!m_InFlight)
         {
@@ -212,7 +237,7 @@ auto Server::CurrentWorkspace() -> std::shared_ptr<const WorkspaceIndex>
 auto Server::WorkspaceDue(std::chrono::steady_clock::time_point now,
                           std::optional<std::chrono::steady_clock::time_point>& deadline) const -> bool
 {
-    if (m_Folders.empty() || WorkspaceFresh() || m_WorkspaceFailed == m_WorkspaceGeneration)
+    if (m_Folders.empty() || WorkspaceFresh() || CatalogFresh() || m_WorkspaceFailed == m_WorkspaceGeneration)
     {
         return false;
     }
@@ -439,7 +464,41 @@ auto Server::References(Document& document, const Json& params) -> Json
     const auto* context = params.Get("context");
     const auto* flag = context && context->IsObject() ? context->Get("includeDeclaration") : nullptr;
     const bool k_IncludeDeclaration = flag && flag->AsBoolean();
-    const auto k_Index = CurrentWorkspace();
+    // As in rename, a local cannot have uses outside its defining item.
+    const bool k_LocalOnly = k_Requirement.empty() && k_Found && k_Found->m_Kind == SymbolReference::Kind::Local &&
+                             k_Analysis->m_Program && !k_Analysis->m_SyntaxFailed && k_Analysis->m_Complete &&
+                             PathKey(Fs::path(k_Found->m_Target)) == document.m_Key;
+    // A function query can share rename's dependency-closed index. Use
+    // the defining spelling, not a caller's import alias. Requirements and
+    // unresolved or incomplete programs still use the entire workspace.
+    std::optional<RenameScope> scope;
+    if (k_Requirement.empty() && k_Found && k_Found->m_Kind == SymbolReference::Kind::Function &&
+        k_Analysis->m_Complete && !k_Analysis->m_SyntaxFailed)
+    {
+        const auto* text = UnitText(*k_Analysis, k_Found->m_Target);
+        const auto k_Name = k_Found->m_Declaration;
+        if (text && k_Name.m_Start < k_Name.m_End && k_Name.m_End <= text->size())
+        {
+            scope = RenameScope{PathKey(Fs::path(k_Found->m_Target)),
+                                text->substr(k_Name.m_Start, k_Name.m_End - k_Name.m_Start)};
+        }
+    }
+    // A direct-call rename accounts for every spelling and rejects aliases.
+    // Reuse only after the checker has confirmed the exact same identity.
+    std::shared_ptr<const WorkspaceIndex> index;
+    if (scope && k_Found && !WorkspaceFresh(scope))
+    {
+        const auto k_Identity = DeclarationIdentity(scope->m_TargetKey, k_Found->m_Declaration);
+        if (m_Workspace && m_Workspace->m_CallIdentity == k_Identity && WorkspaceFresh(m_Workspace->m_Rename))
+        {
+            index = m_Workspace;
+        }
+        else if (auto projected = CallIndex(document, params); projected && projected->m_CallIdentity == k_Identity)
+        {
+            index = std::move(projected);
+        }
+    }
+    const auto k_Index = k_LocalOnly ? nullptr : index ? index : CurrentWorkspace(scope);
     if (m_Interrupted)
     {
         return {};
@@ -627,7 +686,7 @@ auto Server::DocumentHighlight(Document& document, const Json& params) -> Json
 auto Server::WorkspaceSymbols(const Json& params) -> Json
 {
     const auto k_Query = Lowered(*params.StringAt("query"));
-    const auto k_Index = CurrentWorkspace();
+    const auto k_Index = CurrentWorkspace(std::nullopt, true);
     if (m_Interrupted)
     {
         return {};

@@ -87,6 +87,16 @@ class Server
         // Run-loop turns a due workspace build waited for a backed-off prewarm
         // (D345).
         int64_t m_WorkspaceHolds = 0;
+        int64_t m_WorkspaceRebuilt = 0;
+        int64_t m_WorkspaceDiscoveryWorkers = 0;
+        int64_t m_WorkspaceRootWorkers = 0;
+        int64_t m_WorkspaceDependenciesReused = 0;
+        int64_t m_DependenciesReused = 0;
+        int64_t m_DependenciesStored = 0;
+        int64_t m_WorkspaceMemoryHits = 0;
+        int64_t m_WorkspaceDiskHits = 0;
+        int64_t m_WorkspacePatched = 0;
+        int64_t m_WorkspaceWrites = 0;
         int64_t m_WorkspacePrograms = 0, m_WorkspaceFiles = 0;
         std::map<std::string, int64_t> m_Requests; // served by method (table methods only)
     } m_Stats;
@@ -175,7 +185,8 @@ class Server
     auto SubmitPrewarm(std::chrono::steady_clock::time_point now,
                        std::optional<std::chrono::steady_clock::time_point>& deadline, bool& backedOff) -> bool;
     // ----- workspace index (R3c.3, D245-D249) -----
-    std::vector<Fs::path> m_Folders;                   // normalized workspace folders, at most max_workspace_folders
+    std::vector<Fs::path> m_Folders; // normalized workspace folders, at most max_workspace_folders
+    std::shared_ptr<const WorkspaceIndex> m_Catalog;
     std::shared_ptr<const WorkspaceIndex> m_Workspace; // latest finished build
     // Bumped by every change a build reads (document text, disk events, target,
     // folders); a build serves only its own generation with the open versions it
@@ -188,9 +199,13 @@ class Server
     // stream does not restart it.
     std::chrono::milliseconds m_WorkspaceBackoff{0};
     void WorkspaceChanged();
-    auto WorkspaceFresh() const -> bool;
-    void SubmitWorkspace(bool background);
-    auto CurrentWorkspace() -> std::shared_ptr<const WorkspaceIndex>;
+    auto CatalogFresh() const -> bool;
+    auto CurrentVersions(const WorkspaceIndex& index) const -> bool;
+    auto WorkspaceFresh(const std::optional<RenameScope>& rename = std::nullopt) const -> bool;
+    void SubmitWorkspace(bool background, const std::optional<RenameScope>& rename = std::nullopt,
+                         bool catalog = false);
+    auto CurrentWorkspace(const std::optional<RenameScope>& rename = std::nullopt, bool catalog = false)
+        -> std::shared_ptr<const WorkspaceIndex>;
     auto WorkspaceDue(std::chrono::steady_clock::time_point now,
                       std::optional<std::chrono::steady_clock::time_point>& deadline) const -> bool;
     void SetFolders(const Agni::Protocol::Json& params);
@@ -228,6 +243,11 @@ class Server
     };
     auto FindRenameTarget(Document& document, const Agni::Protocol::Json& params) -> std::optional<RenameTarget>;
     auto Editable(const std::string& key) const -> bool;
+    auto CallIndex(Document& document, const Agni::Protocol::Json& params) -> std::shared_ptr<const WorkspaceIndex>;
+    auto CallRename(Document& document, const Agni::Protocol::Json& params, const std::string* replacement)
+        -> std::optional<Agni::Protocol::Json>;
+    auto RenameEdits(const std::vector<Site>& sites, const std::function<std::string(const Site&)>& replacement)
+        -> Agni::Protocol::Json;
     auto PrepareRename(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
     auto Rename(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
     auto DocumentHighlight(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;

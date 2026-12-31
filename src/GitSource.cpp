@@ -6,6 +6,7 @@
 #include <expected>
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,6 +20,26 @@ namespace Fs = std::filesystem;
 namespace
 {
 
+// Git checkouts are append-only. Insertion never invalidates a previously
+// returned origin, and no thread may observe a partially inserted node.
+struct Checkouts
+{
+    std::mutex m_Mutex;
+    std::map<Fs::path, GitSource> m_Sources;
+};
+auto Registry() -> Checkouts&
+{
+    static Checkouts checkouts;
+    return checkouts;
+}
+
+void RegisterCheckout(const Fs::path& path, GitSource source)
+{
+    auto& registry = Registry();
+    const std::lock_guard k_Lock(registry.m_Mutex);
+    registry.m_Sources.emplace(path, std::move(source));
+}
+
 using GitInternal::CacheKey;
 using GitInternal::CheckFetchAllowed;
 using GitInternal::CheckSource;
@@ -28,7 +49,6 @@ using GitInternal::k_GitLsRemoteLimit;
 using GitInternal::k_MaxGitUrl;
 using GitInternal::OpenGitCache;
 using GitInternal::ParseLsRemoteLines;
-using GitInternal::Registry;
 using GitInternal::RemoveTree;
 using GitInternal::RequireCleanConfigGit;
 using GitInternal::RunGit;
@@ -193,7 +213,7 @@ auto TryGitCheckout(const std::string& url, const std::string& rev, GitFetch fet
         return GitError("PKG0002", "cannot resolve the git dependency checkout " + directory.string());
     }
     directory = std::move(resolved);
-    if (const auto k_Found = Registry().find(directory); k_Found != Registry().end())
+    if (GitOrigin(directory))
     {
         return directory;
     }
@@ -202,7 +222,7 @@ auto TryGitCheckout(const std::string& url, const std::string& rev, GitFetch fet
     {
         return std::unexpected(sum.error());
     }
-    Registry().emplace(directory, GitSource{url, rev, std::move(*sum)});
+    RegisterCheckout(directory, GitSource{url, rev, std::move(*sum)});
     return directory;
 }
 
@@ -505,22 +525,24 @@ auto TryGitResolveShortRev(const std::string& url, const std::string& revSpec, G
         return GitError("PKG0002", "cannot resolve the git dependency checkout " + directory.string());
     }
     directory = std::move(resolved);
-    if (!Registry().contains(directory))
+    if (!GitOrigin(directory))
     {
         auto sum = TryTreeChecksum(directory);
         if (!sum)
         {
             return std::unexpected(sum.error());
         }
-        Registry().emplace(directory, GitSource{url, fullRev, std::move(*sum)});
+        RegisterCheckout(directory, GitSource{url, fullRev, std::move(*sum)});
     }
     return fullRev;
 }
 
 auto GitOrigin(const Fs::path& root) -> const GitSource*
 {
-    const auto k_Found = Registry().find(root);
-    return k_Found == Registry().end() ? nullptr : &k_Found->second;
+    auto& registry = Registry();
+    const std::lock_guard k_Lock(registry.m_Mutex);
+    const auto k_Found = registry.m_Sources.find(root);
+    return k_Found == registry.m_Sources.end() ? nullptr : &k_Found->second;
 }
 
 auto FindGitLocation(const Fs::path& path) -> std::optional<GitLocation>

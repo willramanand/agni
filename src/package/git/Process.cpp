@@ -67,12 +67,6 @@ auto IsDigits(std::string_view s) -> bool
                                      });
 }
 
-auto Registry() -> std::map<Fs::path, GitSource>&
-{
-    static std::map<Fs::path, GitSource> sources;
-    return sources;
-}
-
 auto AbsoluteEnvironment(const char* name) -> std::optional<Fs::path>
 {
     const auto k_Value = TryEnvironmentValue(name);

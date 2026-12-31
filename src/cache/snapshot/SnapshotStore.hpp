@@ -188,6 +188,9 @@ auto VerifyStdSnapshotUnitFresh(const StdSnapshotUnitIndex& entry, const std::fi
 //   filtered strictly to the live hydrated unit set.
 // Returns the number of hydrated `shipped_std` units (0 on fallback).
 auto HydrateStdSnapshotProgram(Program& program, const StdSnapshot& snapshot) -> size_t;
+// A standalone program has no package ID. Hydrate only the imported
+// modules after the caller has verified their inputs and decoded them.
+auto HydrateStandaloneImports(Program& program, const StdSnapshot& snapshot) -> size_t;
 
 // G5.0: hydrate's first async step: attaches a decoded async fn's poll (moved
 // into `program.async_polls`). False (hydrate falls back) for a fn that is not

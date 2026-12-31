@@ -22,6 +22,7 @@
 #include "analysis/ResolutionIndex.hpp"
 #include "lsp/Bounds.hpp"
 #include "lsp/Documents.hpp"
+#include "lsp/DocumentsInternal.hpp"
 #include "lsp/Positions.hpp"
 #include "lsp/ProjectNavigation.hpp"
 #include "lsp/Protocol.hpp"
@@ -164,7 +165,107 @@ auto Under(const std::string& key, const std::string& folder) -> bool
     return key.starts_with(folder) &&
            (key.size() == folder.size() || key[folder.size()] == '/' || folder.ends_with('/'));
 }
+template <class Visitor>
+void WalkExpressions(const std::string& fileKey, const Expr* root, Visitor&& onExpr, const Stmt* body = nullptr)
+{
+    if (!root && !body)
+    {
+        return;
+    }
+    std::vector<const Expr*> exprs;
+    if (root)
+    {
+        exprs.push_back(root);
+    }
+    std::vector<const Stmt*> stmts;
+    if (body)
+    {
+        stmts.push_back(body);
+    }
+    while (!exprs.empty() || !stmts.empty())
+    {
+        if (!stmts.empty())
+        {
+            const auto* s = stmts.back();
+            stmts.pop_back();
+            for (const auto* e : {&s->m_Expr, &s->m_Condition, &s->m_Place})
+            {
+                if (*e)
+                {
+                    exprs.push_back(e->Get());
+                }
+            }
+            for (const auto& child : s->m_Statements)
+            {
+                if (child)
+                {
+                    stmts.push_back(child.Get());
+                }
+            }
+            for (const auto* child : {&s->m_Body, &s->m_Otherwise, &s->m_Init, &s->m_Increment})
+            {
+                if (*child)
+                {
+                    stmts.push_back(child->Get());
+                }
+            }
+            continue;
+        }
+        const auto* e = exprs.back();
+        exprs.pop_back();
+        onExpr(fileKey, *e);
+        if (e->m_Count)
+        {
+            exprs.push_back(e->m_Count.get());
+        }
+        if (e->m_UpdateBase)
+        {
+            exprs.push_back(e->m_UpdateBase.Get());
+        }
+        for (const auto& arg : e->m_Args)
+        {
+            if (arg)
+            {
+                exprs.push_back(arg.Get());
+            }
+        }
+        for (const auto& arm : e->m_Arms)
+        {
+            if (arm && arm->m_Guard)
+            {
+                exprs.push_back(arm->m_Guard.Get());
+            }
+            if (arm && arm->m_Expr)
+            {
+                exprs.push_back(arm->m_Expr.Get());
+            }
+            if (arm && arm->m_Body)
+            {
+                stmts.push_back(arm->m_Body.Get());
+            }
+        }
+    }
+}
 } // namespace
+auto DirectCallOffsets(const Module& module, const std::string& qualifiedName) -> std::vector<size_t>
+{
+    std::vector<size_t> result;
+    for (const auto& fn : module.m_Functions)
+    {
+        WalkExpressions(
+            {}, nullptr,
+            [&](const std::string&, const Expr& expr)
+            {
+                if (expr.m_Kind == Expr::Kind::Call && expr.m_Text == qualifiedName)
+                {
+                    result.push_back(expr.m_Span.m_Start);
+                }
+            },
+            fn.m_Body.Get());
+    }
+    std::sort(result.begin(), result.end());
+    return result;
+}
 // Edits only target open documents or files under the workspace folders
 // ("Security").
 auto Server::Editable(const std::string& key) const -> bool
@@ -253,8 +354,99 @@ auto Server::FindRenameTarget(Document& document, const Json& params) -> std::op
     }
     return renamed;
 }
+// A direct module call needs no inference if the loader can account for
+// every use and the replacement is absent from all affected files. Any
+// ambiguity goes through the normal checked rename and collision rules.
+auto Server::CallIndex(Document& document, const Json& params) -> std::shared_ptr<const WorkspaceIndex>
+{
+    if (m_Interrupted || !document.m_Refused.empty() || m_Folders.empty() || WorkspaceFresh())
+    {
+        return nullptr;
+    }
+    const auto& text = document.m_Text;
+    const LineIndex k_Lines(text);
+    const auto k_Pos = k_Lines.Offset(params.Get("position"), m_Utf8);
+    if (!k_Pos || *k_Pos >= text.size())
+    {
+        return nullptr;
+    }
+    size_t first = *k_Pos;
+    size_t last = first;
+    while (first && Word(text[first - 1]))
+    {
+        --first;
+    }
+    while (last < text.size() && Word(text[last]))
+    {
+        ++last;
+    }
+    if (first < 3 || first == last || last >= text.size() || text[last] != '(' ||
+        (text.compare(first - 2, 2, "::") && text.compare(first - 3, 3, "fn ")))
+    {
+        return nullptr;
+    }
+    const auto k_Name = text.substr(first, last - first);
+    if (!ValidIdentifier(k_Name))
+    {
+        return nullptr;
+    }
+    return CurrentWorkspace(RenameScope{document.m_Key, k_Name, first});
+}
+auto Server::CallRename(Document& document, const Json& params, const std::string* replacement) -> std::optional<Json>
+{
+    const auto k_Index = CallIndex(document, params);
+    if (m_Interrupted)
+    {
+        return Json{};
+    }
+    if (!k_Index || k_Index->m_CallIdentity.empty() || !k_Index->m_Rename || !k_Index->m_Rename->m_Cursor)
+    {
+        return std::nullopt;
+    }
+    const auto k_First = *k_Index->m_Rename->m_Cursor;
+    const auto& name = k_Index->m_Rename->m_Name;
+    if (replacement && *replacement == name)
+    {
+        return std::nullopt;
+    }
+    const auto* found = k_Index->Sites(k_Index->m_CallIdentity);
+    if (!found || found->empty() || found->size() > k_MaxRenameEdits)
+    {
+        return std::nullopt;
+    }
+    std::vector<Site> sites;
+    for (const auto& hit : *found)
+    {
+        const auto& file = k_Index->m_Files[hit.m_File];
+        if (!Editable(file.m_Key) || (replacement && file.m_Text->find(*replacement) != std::string::npos))
+        {
+            return std::nullopt;
+        }
+        sites.push_back({file.m_Key, file.m_Path, hit.m_Span, file.m_Text.get()});
+    }
+    if (!replacement)
+    {
+        return Json::Object()
+            .Set("range", LineIndex(document.m_Text).Range({k_First, k_First + name.size()}, m_Utf8))
+            .Set("placeholder", Json::String(name));
+    }
+    std::sort(sites.begin(), sites.end(),
+              [](const Site& a, const Site& b)
+              {
+                  return std::tie(a.m_Key, a.m_Span.m_Start) < std::tie(b.m_Key, b.m_Span.m_Start);
+              });
+    return RenameEdits(sites,
+                       [&](const Site&)
+                       {
+                           return *replacement;
+                       });
+}
 auto Server::PrepareRename(Document& document, const Json& params) -> Json
 {
+    if (auto quick = CallRename(document, params, nullptr))
+    {
+        return std::move(*quick);
+    }
     if (auto ui = ProjectRequest(document, params, NavigationKind::PrepareRename))
     {
         return std::move(*ui);
@@ -292,6 +484,10 @@ auto Server::Rename(Document& document, const Json& params) -> Json
     {
         return k_Refuse("'" + name + "' is a builtin type name");
     }
+    if (auto quick = CallRename(document, params, &name))
+    {
+        return std::move(*quick);
+    }
     if (auto ui = ProjectRequest(document, params, NavigationKind::Rename))
     {
         return std::move(*ui);
@@ -303,10 +499,19 @@ auto Server::Rename(Document& document, const Json& params) -> Json
     }
     const auto& analysis = *k_Renamed->m_Analysis;
     const auto& found = k_Renamed->m_Found;
-    const auto k_Index = CurrentWorkspace();
+    const auto k_TargetKey = PathKey(Fs::path(found.m_Target));
+    // A local's sites and collisions are confined to its enclosing item. Only
+    // trust the document alone when its complete program is available.
+    const bool k_LocalOnly = found.m_Kind == SymbolReference::Kind::Local && analysis.m_Program &&
+                             !analysis.m_SyntaxFailed && analysis.m_Complete && k_TargetKey == document.m_Key;
+    const auto k_Index = k_LocalOnly ? nullptr : CurrentWorkspace(RenameScope{k_TargetKey, k_Renamed->m_Name});
     if (m_Interrupted)
     {
         return {};
+    }
+    if (!k_LocalOnly && !m_Folders.empty() && !k_Index)
+    {
+        return k_Refuse("workspace analysis failed; cannot verify all uses");
     }
     // c-debt-batch5 nit BUG (D-C111): a file whose load failed (E0003 misplaced
     // import, a syntax error) has no uses in the workspace index, so a rename
@@ -365,7 +570,6 @@ auto Server::Rename(Document& document, const Json& params) -> Json
         }
         return known->second;
     };
-    const auto k_TargetKey = PathKey(Fs::path(found.m_Target));
     // Collect Edition 3 shorthand field sites (`{ x }`), synthesized default
     // call-site argument spans, and constant references inside parameter defaults.
     struct SpanKey
@@ -400,78 +604,6 @@ auto Server::Rename(Document& document, const Json& params) -> Json
     std::unordered_set<std::string> programUnitKeys;
     if (analysis.m_Program)
     {
-        const auto k_WalkExprSubtree = [&](const std::string& fileKey, const Expr* root, auto&& onExpr)
-        {
-            if (!root)
-            {
-                return;
-            }
-            std::vector<const Expr*> exprs{root};
-            std::vector<const Stmt*> stmts;
-            while (!exprs.empty() || !stmts.empty())
-            {
-                if (!stmts.empty())
-                {
-                    const auto* s = stmts.back();
-                    stmts.pop_back();
-                    for (const auto* e : {&s->m_Expr, &s->m_Condition, &s->m_Place})
-                    {
-                        if (*e)
-                        {
-                            exprs.push_back(e->Get());
-                        }
-                    }
-                    for (const auto& child : s->m_Statements)
-                    {
-                        if (child)
-                        {
-                            stmts.push_back(child.Get());
-                        }
-                    }
-                    for (const auto* child : {&s->m_Body, &s->m_Otherwise, &s->m_Init, &s->m_Increment})
-                    {
-                        if (*child)
-                        {
-                            stmts.push_back(child->Get());
-                        }
-                    }
-                    continue;
-                }
-                const auto* e = exprs.back();
-                exprs.pop_back();
-                onExpr(fileKey, *e);
-                if (e->m_Count)
-                {
-                    exprs.push_back(e->m_Count.get());
-                }
-                if (e->m_UpdateBase)
-                {
-                    exprs.push_back(e->m_UpdateBase.Get());
-                }
-                for (const auto& arg : e->m_Args)
-                {
-                    if (arg)
-                    {
-                        exprs.push_back(arg.Get());
-                    }
-                }
-                for (const auto& arm : e->m_Arms)
-                {
-                    if (arm && arm->m_Guard)
-                    {
-                        exprs.push_back(arm->m_Guard.Get());
-                    }
-                    if (arm && arm->m_Expr)
-                    {
-                        exprs.push_back(arm->m_Expr.Get());
-                    }
-                    if (arm && arm->m_Body)
-                    {
-                        stmts.push_back(arm->m_Body.Get());
-                    }
-                }
-            }
-        };
         const std::string* currentPath = nullptr;
         const std::string* currentText = nullptr;
         const auto k_RecordExpr = [&](const std::string& fileKey, const Expr& e)
@@ -498,49 +630,14 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                 const size_t k_First = e.m_Args.size() - k_Count;
                 for (size_t i = k_First; i < e.m_Args.size(); ++i)
                 {
-                    k_WalkExprSubtree(fileKey, e.m_Args[i].Get(),
-                                      [&](const std::string& fk, const Expr& sub)
-                                      {
-                                          if (sub.m_Span.m_End > sub.m_Span.m_Start)
-                                          {
-                                              synthesizedDefaultSpans.insert(
-                                                  {fk, sub.m_Span.m_Start, sub.m_Span.m_End});
-                                          }
-                                      });
-                }
-            }
-        };
-        const auto k_WalkStmt = [&](const std::string& fileKey, const Stmt* root)
-        {
-            if (!root)
-            {
-                return;
-            }
-            std::vector<const Stmt*> stmts{root};
-            while (!stmts.empty())
-            {
-                const auto* s = stmts.back();
-                stmts.pop_back();
-                for (const auto* e : {&s->m_Expr, &s->m_Condition, &s->m_Place})
-                {
-                    if (*e)
-                    {
-                        k_WalkExprSubtree(fileKey, e->Get(), k_RecordExpr);
-                    }
-                }
-                for (const auto& child : s->m_Statements)
-                {
-                    if (child)
-                    {
-                        stmts.push_back(child.Get());
-                    }
-                }
-                for (const auto* child : {&s->m_Body, &s->m_Otherwise, &s->m_Init, &s->m_Increment})
-                {
-                    if (*child)
-                    {
-                        stmts.push_back(child->Get());
-                    }
+                    WalkExpressions(fileKey, e.m_Args[i].Get(),
+                                    [&](const std::string& fk, const Expr& sub)
+                                    {
+                                        if (sub.m_Span.m_End > sub.m_Span.m_Start)
+                                        {
+                                            synthesizedDefaultSpans.insert({fk, sub.m_Span.m_Start, sub.m_Span.m_End});
+                                        }
+                                    });
                 }
             }
         };
@@ -551,22 +648,26 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                 continue;
             }
             const auto& fileKey = k_KeyOf(unit->m_Source->m_Path);
+            if (k_LocalOnly && fileKey != k_TargetKey)
+            {
+                continue;
+            }
             currentPath = &unit->m_Source->m_Path;
             currentText = &unit->m_Source->m_Text;
             programUnitKeys.insert(fileKey);
             for (const auto& fn : unit->m_Module.m_Functions)
             {
-                k_WalkStmt(fileKey, fn.m_Body.Get());
+                WalkExpressions(fileKey, nullptr, k_RecordExpr, fn.m_Body.Get());
                 for (const auto& param : fn.m_Parameters)
                 {
-                    k_WalkExprSubtree(fileKey, param.m_DefaultExpr.get(), k_RecordExpr);
+                    WalkExpressions(fileKey, param.m_DefaultExpr.get(), k_RecordExpr);
                 }
             }
             for (const auto& synth : unit->m_Module.m_SynthesizedMethods)
             {
                 if (synth)
                 {
-                    k_WalkStmt(fileKey, synth->m_Body.Get());
+                    WalkExpressions(fileKey, nullptr, k_RecordExpr, synth->m_Body.Get());
                 }
             }
             for (const auto& iface : unit->m_Module.m_Interfaces)
@@ -575,21 +676,21 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                 {
                     for (const auto& param : req.m_Parameters)
                     {
-                        k_WalkExprSubtree(fileKey, param.m_DefaultExpr.get(), k_RecordExpr);
+                        WalkExpressions(fileKey, param.m_DefaultExpr.get(), k_RecordExpr);
                     }
                 }
             }
             for (const auto& c : unit->m_Module.m_Constants)
             {
-                k_WalkExprSubtree(fileKey, c.m_Expr.Get(), k_RecordExpr);
+                WalkExpressions(fileKey, c.m_Expr.Get(), k_RecordExpr);
             }
             for (const auto& g : unit->m_Module.m_Globals)
             {
-                k_WalkExprSubtree(fileKey, g.m_Initializer.Get(), k_RecordExpr);
+                WalkExpressions(fileKey, g.m_Initializer.Get(), k_RecordExpr);
             }
             for (const auto& sa : unit->m_Module.m_StaticAsserts)
             {
-                k_WalkExprSubtree(fileKey, sa.m_Expr.Get(), k_RecordExpr);
+                WalkExpressions(fileKey, sa.m_Expr.Get(), k_RecordExpr);
             }
         }
     }
@@ -1355,6 +1456,197 @@ auto Server::Rename(Document& document, const Json& params) -> Json
             }
         }
     }
+    return RenameEdits(
+        sites,
+        [&](const Site& site)
+        {
+            std::string newText = name;
+            const auto k_IsShorthand = [&]() -> bool
+            {
+                if (shorthandSpans.contains({site.m_Key, site.m_Span.m_Start, site.m_Span.m_End}))
+                {
+                    return true;
+                }
+                if (programUnitKeys.contains(site.m_Key) || !site.m_Text)
+                {
+                    return false;
+                }
+                const auto& text = *site.m_Text;
+                size_t before = site.m_Span.m_Start;
+                while (before > 0 && Blank(text[before - 1]))
+                {
+                    --before;
+                }
+                size_t after = site.m_Span.m_End;
+                while (after < text.size() && Blank(text[after]))
+                {
+                    ++after;
+                }
+                if (before == 0 || after >= text.size() || (text[before - 1] != '{' && text[before - 1] != ',') ||
+                    (text[after] != ',' && text[after] != '}'))
+                {
+                    return false;
+                }
+                // Locate the enclosing `{` and check it opens a struct/value initializer.
+                int depth = 0;
+                size_t open = std::string::npos;
+                for (size_t pos = before; pos > 0; --pos)
+                {
+                    const char k_Ch = text[pos - 1];
+                    if (k_Ch == '}')
+                    {
+                        ++depth;
+                    }
+                    else if (k_Ch == '{')
+                    {
+                        if (depth == 0)
+                        {
+                            open = pos - 1;
+                            break;
+                        }
+                        --depth;
+                    }
+                }
+                if (open == std::string::npos)
+                {
+                    return false;
+                }
+                size_t prev = open;
+                while (prev > 0 && Blank(text[prev - 1]))
+                {
+                    --prev;
+                }
+                if (prev == 0)
+                {
+                    return false;
+                }
+                const char k_Prev = text[prev - 1];
+                if (k_Prev == '>' && prev >= 2 && text[prev - 2] == '=')
+                {
+                    return false;
+                }
+                if (k_Prev == ')')
+                {
+                    return false;
+                }
+                if (k_Prev == '=' || k_Prev == '(' || k_Prev == ',' || k_Prev == '[')
+                {
+                    return true;
+                }
+                const auto k_IsHeaderKeyword = [](std::string_view kw)
+                {
+                    return kw == "fn" || kw == "if" || kw == "else" || kw == "while" || kw == "for" || kw == "match" ||
+                           kw == "struct" || kw == "enum" || kw == "interface" || kw == "unsafe" || kw == "loop" ||
+                           kw == "defer";
+                };
+                // Reject control/declaration headers such as `fn f(): Ret { K }` or `if cond { K }`.
+                size_t hdrStart = prev;
+                int parenDepth = 0;
+                while (hdrStart > 0)
+                {
+                    const char k_H = text[hdrStart - 1];
+                    if (k_H == ')')
+                    {
+                        ++parenDepth;
+                    }
+                    else if (k_H == '(')
+                    {
+                        if (parenDepth == 0)
+                        {
+                            break;
+                        }
+                        --parenDepth;
+                    }
+                    else if (parenDepth == 0)
+                    {
+                        if (k_H == ';' || k_H == '{' || k_H == '}' || k_H == ',' || k_H == '[')
+                        {
+                            break;
+                        }
+                        if (k_H == '>')
+                        {
+                            if (hdrStart >= 2 && text[hdrStart - 2] == '=')
+                            {
+                                break;
+                            }
+                        }
+                        else if (k_H == '=')
+                        {
+                            const bool k_CompoundBefore =
+                                hdrStart >= 2 && (text[hdrStart - 2] == '=' || text[hdrStart - 2] == '!' ||
+                                                  text[hdrStart - 2] == '<' || text[hdrStart - 2] == '>');
+                            const bool k_CompoundAfter =
+                                hdrStart < prev && (text[hdrStart] == '=' || text[hdrStart] == '>');
+                            if (!k_CompoundBefore && !k_CompoundAfter)
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    --hdrStart;
+                }
+                size_t scanWord = hdrStart;
+                for (int skip = 0; skip < 4; ++skip)
+                {
+                    while (scanWord < prev && Blank(text[scanWord]))
+                    {
+                        ++scanWord;
+                    }
+                    size_t scanEnd = scanWord;
+                    while (scanEnd < prev && Word(text[scanEnd]))
+                    {
+                        ++scanEnd;
+                    }
+                    if (scanEnd == scanWord)
+                    {
+                        break;
+                    }
+                    const std::string_view k_First(text.data() + scanWord, scanEnd - scanWord);
+                    if (k_IsHeaderKeyword(k_First))
+                    {
+                        return false;
+                    }
+                    if (k_First == "pub" || k_First == "async" || k_First == "mut" || k_First == "move")
+                    {
+                        scanWord = scanEnd;
+                        continue;
+                    }
+                    break;
+                }
+                if (k_Prev == '>')
+                {
+                    return true;
+                }
+                size_t wStart = prev;
+                while (wStart > 0 && Word(text[wStart - 1]))
+                {
+                    --wStart;
+                }
+                if (wStart == prev)
+                {
+                    return false;
+                }
+                const std::string_view k_Kw(text.data() + wStart, prev - wStart);
+                return !k_IsHeaderKeyword(k_Kw);
+            };
+            if (k_IsShorthand())
+            {
+                if (found.m_Kind == SymbolReference::Kind::Local || found.m_Kind == SymbolReference::Kind::Constant)
+                {
+                    newText = k_Renamed->m_Name + ": " + name;
+                }
+                else if (found.m_Kind == SymbolReference::Kind::Field)
+                {
+                    newText = name + ": " + k_Renamed->m_Name;
+                }
+            }
+            return newText;
+        });
+}
+
+auto Server::RenameEdits(const std::vector<Site>& sites, const std::function<std::string(const Site&)>& replacement)
+    -> Json
+{
     // Versioned documentChanges: open documents carry their version, other files
     // null. A client without workspaceEdit.documentChanges gets the unversioned
     // `changes` map (uri -> edits).
@@ -1398,188 +1690,9 @@ auto Server::Rename(Document& document, const Json& params) -> Json
             lines = owned.get();
             edits = Json::Array();
         }
-        std::string newText = name;
-        const auto k_IsShorthand = [&]() -> bool
-        {
-            if (shorthandSpans.contains({site.m_Key, site.m_Span.m_Start, site.m_Span.m_End}))
-            {
-                return true;
-            }
-            if (programUnitKeys.contains(site.m_Key) || !site.m_Text)
-            {
-                return false;
-            }
-            const auto& text = *site.m_Text;
-            size_t before = site.m_Span.m_Start;
-            while (before > 0 && Blank(text[before - 1]))
-            {
-                --before;
-            }
-            size_t after = site.m_Span.m_End;
-            while (after < text.size() && Blank(text[after]))
-            {
-                ++after;
-            }
-            if (before == 0 || after >= text.size() || (text[before - 1] != '{' && text[before - 1] != ',') ||
-                (text[after] != ',' && text[after] != '}'))
-            {
-                return false;
-            }
-            // Locate the enclosing `{` and check it opens a struct/value initializer.
-            int depth = 0;
-            size_t open = std::string::npos;
-            for (size_t pos = before; pos > 0; --pos)
-            {
-                const char k_Ch = text[pos - 1];
-                if (k_Ch == '}')
-                {
-                    ++depth;
-                }
-                else if (k_Ch == '{')
-                {
-                    if (depth == 0)
-                    {
-                        open = pos - 1;
-                        break;
-                    }
-                    --depth;
-                }
-            }
-            if (open == std::string::npos)
-            {
-                return false;
-            }
-            size_t prev = open;
-            while (prev > 0 && Blank(text[prev - 1]))
-            {
-                --prev;
-            }
-            if (prev == 0)
-            {
-                return false;
-            }
-            const char k_Prev = text[prev - 1];
-            if (k_Prev == '>' && prev >= 2 && text[prev - 2] == '=')
-            {
-                return false;
-            }
-            if (k_Prev == ')')
-            {
-                return false;
-            }
-            if (k_Prev == '=' || k_Prev == '(' || k_Prev == ',' || k_Prev == '[')
-            {
-                return true;
-            }
-            const auto k_IsHeaderKeyword = [](std::string_view kw)
-            {
-                return kw == "fn" || kw == "if" || kw == "else" || kw == "while" || kw == "for" || kw == "match" ||
-                       kw == "struct" || kw == "enum" || kw == "interface" || kw == "unsafe" || kw == "loop" ||
-                       kw == "defer";
-            };
-            // Reject control/declaration headers such as `fn f(): Ret { K }` or `if cond { K }`.
-            size_t hdrStart = prev;
-            int parenDepth = 0;
-            while (hdrStart > 0)
-            {
-                const char k_H = text[hdrStart - 1];
-                if (k_H == ')')
-                {
-                    ++parenDepth;
-                }
-                else if (k_H == '(')
-                {
-                    if (parenDepth == 0)
-                    {
-                        break;
-                    }
-                    --parenDepth;
-                }
-                else if (parenDepth == 0)
-                {
-                    if (k_H == ';' || k_H == '{' || k_H == '}' || k_H == ',' || k_H == '[')
-                    {
-                        break;
-                    }
-                    if (k_H == '>')
-                    {
-                        if (hdrStart >= 2 && text[hdrStart - 2] == '=')
-                        {
-                            break;
-                        }
-                    }
-                    else if (k_H == '=')
-                    {
-                        const bool k_CompoundBefore =
-                            hdrStart >= 2 && (text[hdrStart - 2] == '=' || text[hdrStart - 2] == '!' ||
-                                              text[hdrStart - 2] == '<' || text[hdrStart - 2] == '>');
-                        const bool k_CompoundAfter =
-                            hdrStart < prev && (text[hdrStart] == '=' || text[hdrStart] == '>');
-                        if (!k_CompoundBefore && !k_CompoundAfter)
-                        {
-                            break;
-                        }
-                    }
-                }
-                --hdrStart;
-            }
-            size_t scanWord = hdrStart;
-            for (int skip = 0; skip < 4; ++skip)
-            {
-                while (scanWord < prev && Blank(text[scanWord]))
-                {
-                    ++scanWord;
-                }
-                size_t scanEnd = scanWord;
-                while (scanEnd < prev && Word(text[scanEnd]))
-                {
-                    ++scanEnd;
-                }
-                if (scanEnd == scanWord)
-                {
-                    break;
-                }
-                const std::string_view k_First(text.data() + scanWord, scanEnd - scanWord);
-                if (k_IsHeaderKeyword(k_First))
-                {
-                    return false;
-                }
-                if (k_First == "pub" || k_First == "async" || k_First == "mut" || k_First == "move")
-                {
-                    scanWord = scanEnd;
-                    continue;
-                }
-                break;
-            }
-            if (k_Prev == '>')
-            {
-                return true;
-            }
-            size_t wStart = prev;
-            while (wStart > 0 && Word(text[wStart - 1]))
-            {
-                --wStart;
-            }
-            if (wStart == prev)
-            {
-                return false;
-            }
-            const std::string_view k_Kw(text.data() + wStart, prev - wStart);
-            return !k_IsHeaderKeyword(k_Kw);
-        };
-        if (k_IsShorthand())
-        {
-            if (found.m_Kind == SymbolReference::Kind::Local || found.m_Kind == SymbolReference::Kind::Constant)
-            {
-                newText = k_Renamed->m_Name + ": " + name;
-            }
-            else if (found.m_Kind == SymbolReference::Kind::Field)
-            {
-                newText = name + ": " + k_Renamed->m_Name;
-            }
-        }
-        edits.Push(
-            Json::Object().Set("range", lines->Range(site.m_Span, m_Utf8)).Set("newText", Json::String(newText)));
+        edits.Push(Json::Object()
+                       .Set("range", lines->Range(site.m_Span, m_Utf8))
+                       .Set("newText", Json::String(replacement(site))));
     }
     k_Flush(sites.back());
     if (m_DocumentChanges)

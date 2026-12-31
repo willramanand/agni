@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -33,6 +34,7 @@
 #include "lsp/Documents.hpp"
 #include "lsp/internal/ProjectContext.hpp"
 #include "lsp/Positions.hpp"
+#include "lsp/storage/CheckedDependencies.hpp"
 #include "model/Module.hpp"
 #include "model/Type.hpp"
 #include "modules/Discovery.hpp"
@@ -167,6 +169,11 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
     }
     if (auto why = BaseBlocker(program, base.m_Origins, overlays, trustDisk); !why.empty())
     {
+        if (PollCancellationNonThrowing())
+        {
+            RecordThreadCancelled();
+            return Recheck::Cancelled;
+        }
         return k_Refuse(std::move(why));
     }
     if (auto why = RootBlocker(program, module, context.m_Plan.get(), source.m_Text.size()); !why.empty())
@@ -311,6 +318,9 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
     }
     else if (!result.m_Index.m_Probing)
     { // probes skip the borrow check (D259)
+        // Match the workspace checker's phase. Borrow checking annotates
+        // signatures with replacement effects which indexing does not compute.
+        result.m_Bodies = DescribeBodies(*program.m_Units.front());
         uint64_t borrowWork = 0;
         if (!TryCheckBorrows(program, borrowWork, true, &result.m_Facts))
         {
@@ -405,6 +415,7 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
     result->m_Navigation = std::move(context.m_Navigation);
     if (context.m_Plan)
     {
+        result->m_PlanIdentity = context.m_Plan->m_Identity;
         result->m_Spellings = BuildPackageSpellings(*context.m_Plan);
     }
     spelling.emplace(result->m_Spellings);
@@ -483,8 +494,32 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
             }
             result->m_UnitsChecked = program.m_Units.size();
             result->m_Origins = UnitOrigins(program, overlays); // right after the reads
+            CheckedDependencies dependencies;
+            const bool k_TryReuse = rerun.empty() && !k_SyntaxFailed && source.m_Diagnostics.empty();
+            if (k_TryReuse && !dependencies.Restore(program, context.m_Plan.get(), context.m_Root, result->m_Index))
+            {
+                if (PollCancellationNonThrowing())
+                {
+                    RecordThreadCancelled();
+                }
+                else
+                {
+                    ClearThreadBail();
+                }
+                rerun = "dependency snapshot";
+                return nullptr;
+            }
+            result->m_DependenciesReused = dependencies.m_Reused;
+            result->m_UnitsChecked -= dependencies.m_Reused;
             program.m_Resolutions = &result->m_Index;
             Check(program, false);
+            if (dependencies.m_Reused && (program.m_SnapshotReclaimFailed || program.m_ReclaimFailed ||
+                                          (HasThreadBail() && CurrentThreadBail() != ThreadBailKind::Cancelled)))
+            {
+                ClearThreadBail();
+                rerun = "dependency snapshot";
+                return nullptr;
+            }
             if (CurrentThreadBail() == ThreadBailKind::Cancelled)
             {
                 return nullptr;
@@ -502,7 +537,8 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
             else
             {
                 if (!probing)
-                {                            // probes skip the borrow check (D259)
+                { // probes skip the borrow check (D259)
+                    result->m_Bodies = DescribeBodies(*program.m_Units.front());
                     uint64_t borrowWork = 0; // the editor reports no timings
                     if (!TryCheckBorrows(program, borrowWork, false, &result->m_Facts))
                     {
@@ -532,6 +568,10 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
                 if (!analysisStopped)
                 {
                     result->m_Complete = true;
+                    if (!probing && k_TryReuse && source.m_Diagnostics.empty())
+                    {
+                        result->m_DependenciesStored = dependencies.Save(program, result->m_Index);
+                    }
                 }
             }
         }
@@ -752,16 +792,51 @@ void NoStore(const std::filesystem::path&, const FileStatMeta&, const Source&, c
 {
 }
 constexpr ModuleReuse k_NoReuse{NoLookup, NoDecode, NoStore};
+
+// A module load asks for the same import candidates many times (including
+// missing ones). Overlay lookup canonicalizes the path on disk. Remember both
+// hits and misses only for this synchronous discovery and its frozen provider.
+class DiscoveryOverlays final : public SourceProvider
+{
+    const SourceProvider& m_Base;
+    mutable std::unordered_map<Fs::path::string_type, const std::string*> m_Texts;
+    // Bound both node count and copied path storage. Over-budget candidates
+    // still use the ordinary lookup, without evicting the common imports.
+    mutable size_t m_RemainingBytes = size_t{4} * 1024 * 1024;
+
+public:
+    explicit DiscoveryOverlays(const SourceProvider& base) : m_Base(base)
+    {
+    }
+    [[nodiscard]]
+    auto Text(const Fs::path& path) const -> const std::string* override
+    {
+        const auto& key = path.native();
+        if (const auto k_At = m_Texts.find(key); k_At != m_Texts.end())
+        {
+            return k_At->second;
+        }
+        const auto* text = m_Base.Text(path);
+        const size_t k_Bytes = key.size() * sizeof(Fs::path::value_type);
+        if (m_Texts.size() < 16384 && k_Bytes <= m_RemainingBytes)
+        {
+            m_Texts.emplace(key, text);
+            m_RemainingBytes -= k_Bytes;
+        }
+        return text;
+    }
+};
 } // namespace
 
 auto LoadProgramWithMode(Source& entry, Module module, const std::filesystem::path& root, const SourcePlan* sourcePlan,
                          const BuildConfig& build, const SourceProvider& sources, LanguageMode languageMode,
                          bool keepPartial) -> Program
 {
+    const DiscoveryOverlays k_Overlays(sources);
     NoObserver observer;
     NoSnapshots snapshots;
     return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_NoReuse, observer, snapshots,
-                           {.m_Sources = &sources, .m_KeepPartial = keepPartial, .m_LanguageMode = languageMode});
+                           {.m_Sources = &k_Overlays, .m_KeepPartial = keepPartial, .m_LanguageMode = languageMode});
 }
 
 auto Analyze(const Fs::path& path, const std::string& text, int64_t version, const SourceProvider& overlays,

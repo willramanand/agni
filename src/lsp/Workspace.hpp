@@ -6,6 +6,9 @@
 // every `.agni` file of that root. Its references and declarations serve
 // textDocument/references and workspace/symbol. Built on the analysis worker
 // from an immutable job; the main thread only reads a finished index.
+#include <atomic>
+#include <optional>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 
@@ -17,23 +20,43 @@ namespace Agni::Lsp
 // from disk; a real file of that name is not indexed (and
 // AGNI_INTERNAL_ANALYSIS_STALL may name it to hold a build in tests).
 inline constexpr std::string_view k_WorkspaceEntryName = "__agni_workspace__.agni";
+// Foreground rename and function references can request a subset of the roots. Such an index
+// can only serve the same declaration file and spelling, never general queries.
+struct RenameScope
+{
+    std::string m_TargetKey;
+    std::string m_Name;
+    std::optional<size_t> m_Cursor = std::nullopt; // direct function query in m_TargetKey
+    auto operator==(const RenameScope&) const -> bool = default;
+};
 // Everything one build reads, copied at submission.
 struct WorkspaceJob
 {
+    std::shared_ptr<const std::atomic<bool>> m_Cancel;
     std::vector<Fs::path> m_Folders;
     std::shared_ptr<Overlays> m_Overlays = std::make_shared<Overlays>();
     const TargetDescription* m_Target = nullptr;
     bool m_TestBuild = true;
     std::optional<LanguageMode> m_LanguageModeOverride;
     uint64_t m_Generation = 0;
+    std::optional<RenameScope> m_Rename;
+    bool m_Catalog = false;
     // Open documents (path key -> version) whose overlay texts the build reads
     // (D246).
     std::map<std::string, int64_t> m_Versions;
+    // The same worker runs document checks and workspace builds serially.
+    // A build may read the finished program and resolutions, never UI memos.
+    std::unordered_map<std::string, std::shared_ptr<const Analysis>> m_Live;
 };
 struct WorkspaceIndex
 {
     uint64_t m_Generation = 0;
+    std::optional<RenameScope> m_Rename;
+    bool m_Catalog = false;
     std::map<std::string, int64_t> m_Versions; // as in the job: requests check both (D246)
+    // Only present when every spelling was accounted for by import
+    // resolution. This result cannot satisfy a general reference query.
+    std::string m_CallIdentity;
     struct File
     {
         std::string m_Path, m_Key;
@@ -83,6 +106,10 @@ struct WorkspaceIndex
     };
     std::vector<Symbol> m_Symbols; // declarations in files under the folders (D248)
     size_t m_Programs = 0;
+    size_t m_DiscoveryWorkers = 1;
+    size_t m_RootWorkers = 1;
+    size_t m_DependenciesReused = 0;
+    size_t m_Rebuilt = 0, m_Patched = 0, m_MemoryHits = 0, m_DiskHits = 0, m_Writes = 0;
     std::vector<std::string> m_Notes; // roots or files that could not be indexed, why
     [[nodiscard]]
     auto Sites(const std::string& identity) const -> const std::vector<Site>*
@@ -108,5 +135,6 @@ auto ResolveModulePath(const std::string& text, const Fs::path& file) -> ModuleP
 auto UnderFolders(const Fs::path& file, const std::vector<Fs::path>& folders) -> bool;
 // Runs on the analysis worker: stops via ThreadBailKind::kCancelled when the
 // thread's flag is set.
-auto BuildWorkspace(const WorkspaceJob& job) -> std::shared_ptr<WorkspaceIndex>;
+class WorkspaceCache;
+auto BuildWorkspace(const WorkspaceJob& job, WorkspaceCache& cache) -> std::shared_ptr<WorkspaceIndex>;
 } // namespace Agni::Lsp

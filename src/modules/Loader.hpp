@@ -202,7 +202,8 @@ class ModuleLoader final
         return parsed;
     }
     // The walk's filesystem questions, answered from the memos the prefetch
-    // filled.
+    // filled. Editor jobs run serially without prefetch, so populate these
+    // on demand for the lifetime of this discovery.
     auto ExistsOf(const Fs::path& path, std::error_code& error) -> bool
     {
         if (const auto k_Found = m_ExistsMemo.find(path); k_Found != m_ExistsMemo.end())
@@ -210,7 +211,12 @@ class ModuleLoader final
             error = k_Found->second.m_Error;
             return k_Found->second.m_Value;
         }
-        return Fs::exists(path, error);
+        const auto k_Value = Fs::exists(path, error);
+        if (k_Sources && m_ExistsMemo.size() < 16384)
+        {
+            m_ExistsMemo.emplace(path, Answer<bool>{k_Value, error});
+        }
+        return k_Value;
     }
     auto RegularOf(const Fs::path& path, std::error_code& error) -> bool
     {
@@ -219,7 +225,12 @@ class ModuleLoader final
             error = k_Found->second.m_Error;
             return k_Found->second.m_Value;
         }
-        return Fs::is_regular_file(path, error);
+        const auto k_Value = Fs::is_regular_file(path, error);
+        if (k_Sources && m_RegularMemo.size() < 16384)
+        {
+            m_RegularMemo.emplace(path, Answer<bool>{k_Value, error});
+        }
+        return k_Value;
     }
     auto EquivalentOf(const Fs::path& a, const Fs::path& b) -> bool
     {
@@ -228,7 +239,12 @@ class ModuleLoader final
             return k_Found->second;
         }
         std::error_code error;
-        return Fs::equivalent(a, b, error) && !error;
+        const bool k_Equal = Fs::equivalent(a, b, error) && !error;
+        if (k_Sources && m_EquivalentMemo.size() < 16384)
+        {
+            m_EquivalentMemo.emplace(std::pair{a, b}, k_Equal);
+        }
+        return k_Equal;
     }
     auto CanonicalOf(const Fs::path& path, std::error_code& error) -> Fs::path
     {
@@ -237,7 +253,12 @@ class ModuleLoader final
             error = k_Found->second.m_Error;
             return k_Found->second.m_Value;
         }
-        return Fs::canonical(path, error);
+        const auto k_Value = Fs::canonical(path, error);
+        if (k_Sources && m_CanonicalMemo.size() < 16384)
+        {
+            m_CanonicalMemo.emplace(path, Answer<Fs::path>{k_Value, error});
+        }
+        return k_Value;
     }
 
 public:

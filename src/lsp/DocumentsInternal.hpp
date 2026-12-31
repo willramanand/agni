@@ -23,6 +23,9 @@ namespace Agni::Lsp
 class Overlays;
 struct ProjectContext;
 
+// Parsed direct calls, before type checking. Used only after resolving
+// the qualifier to an imported module.
+auto DirectCallOffsets(const Module& module, const std::string& qualifiedName) -> std::vector<size_t>;
 auto OverlayKeys(const Overlays& overlays) -> std::vector<std::string>;
 auto ProjectIdentity(const ProjectContext& context) -> std::string;
 auto RecheckHold(const std::filesystem::path& path, bool probing) -> std::function<void()>;
