@@ -304,14 +304,29 @@ if [[ "$mode" == --quality ]]; then
     python3 -IB "$repo/scripts/check_cpp.py" "${check_cpp_args[@]}"
   elif [[ "$shard_kind" == "host-standard" ]]; then
     cmake --build build --parallel "$AGNI_BUILD_JOBS" --target quality-inputs
-    python3 -IB "$repo/scripts/check_host_standard.py" --build-dir build --config Release \
-      --shard "$shard_spec" \
+    host_args=(
+      --build-dir build
+      --config Release
+      --shard "$shard_spec"
       --report "build/host-coverage-Release-shard-${shard_index}.json"
+    )
+    if [[ -n "${AGNI_TIDY_CHANGED_SINCE:-}" ]]; then
+      host_args+=(--changed-since "$AGNI_TIDY_CHANGED_SINCE")
+    fi
+    python3 -IB "$repo/scripts/check_host_standard.py" "${host_args[@]}"
   else
     cmake --build build --parallel "$AGNI_BUILD_JOBS" --target quality-inputs
-    python3 -IB "$repo/scripts/check_cpp.py" --build-dir build --config Release --tidy-only \
-      --shard "$shard_spec" \
+    check_cpp_args=(
+      --build-dir build
+      --config Release
+      --tidy-only
+      --shard "$shard_spec"
       --coverage-report "build/quality-coverage-Release-shard-${shard_index}.json"
+    )
+    if [[ -n "${AGNI_TIDY_CHANGED_SINCE:-}" ]]; then
+      check_cpp_args+=(--changed-since "$AGNI_TIDY_CHANGED_SINCE")
+    fi
+    python3 -IB "$repo/scripts/check_cpp.py" "${check_cpp_args[@]}"
   fi
   exit 0
 fi
