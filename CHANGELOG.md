@@ -2,7 +2,32 @@
 
 ## 0.20.0
 
+- chore(perf-gate): record Linux x64 and ARM64 O0 flight-recorder link\_input\_bytes ([3614240de](https://github.com/willramanand/agni/commit/3614240deb2425713b38d997f3c9c8107b628e92))
+- fix(ci): restore architecture review revision header ([92592015c](https://github.com/willramanand/agni/commit/92592015cde4d92633aeaf2d61b0420f93b21371))
+- fix(ci): make Positions::Text name const, register WorkspaceEdit, stabilize recovery test ([29477883b](https://github.com/willramanand/agni/commit/29477883b38d3c43ed43738f025e7d9a2d0f1ba8))
+- fix(ci): add architecture status header and register LSP cache host inputs ([58abedcbf](https://github.com/willramanand/agni/commit/58abedcbf7f69ff3cce97b7493f4c2959516a2d1))
+- ci: extract llvm-cov and lldb-dap in ci-linux.sh and export tool paths ([1c2f335f1](https://github.com/willramanand/agni/commit/1c2f335f11cce4ae30df096613e9a769ff736761))
+- fix: resolve cross-platform CI tidy, help width, lang-item, and tool lookup ([390474fe7](https://github.com/willramanand/agni/commit/390474fe74150f2d4d38e59c2eb3cb957b840a7b))
+- Document cold query scope, fallback and verification ([99dc84ae9](https://github.com/willramanand/agni/commit/99dc84ae9b9a549274da86ec66f5c7800b8d8bb8))
+- Resolve qualified function renames through import bindings before full workspace checking ([7d79ab4a1](https://github.com/willramanand/agni/commit/7d79ab4a1fd83087f8ae45233b1898217da446d8))
+- Serve cold workspace symbol searches from a target-aware declaration catalog ([68bd867d6](https://github.com/willramanand/agni/commit/68bd867d605b88e4fd0efafbb34284b55ffafb8b))
+- Render and normalize each LSP workspace package graph once ([e49545f90](https://github.com/willramanand/agni/commit/e49545f90e35342cdc066904fe281ef84226dabe))
+- feat: add enterprise IDE and agentic diagnostics (Pillars 1-5) ([7f961ff96](https://github.com/willramanand/agni/commit/7f961ff9608dc55e411181d4e620d09a0ba00bc4))
+- Protect registry and Git checkout origins during concurrent manifest resolution ([bb21f71fe](https://github.com/willramanand/agni/commit/bb21f71fe2aef950b9a924beb5fefe3979089599))
+- Discover workspaces concurrently and reuse checked imports in bounded root batches ([881c18978](https://github.com/willramanand/agni/commit/881c189782550b3dd0ea954fa77be788d97e1416))
+- Reuse verified checked imports and semantic links across language server sessions ([d70c19e3a](https://github.com/willramanand/agni/commit/d70c19e3a21f9a944033f4967128c31ed023aff7))
+- Allow checked import hydration in standalone programs without a package ID ([e51ee2587](https://github.com/willramanand/agni/commit/e51ee2587d696ae6fcbfd1da5f37b5823edb9b41))
+- Register LSP index sources and make the recovery test independent of scan timing ([7e6120059](https://github.com/willramanand/agni/commit/7e6120059d874155422c26d26cdb6d48d7001d25))
+- Complete resolved module calls directly from the checked program ([b83b54d80](https://github.com/willramanand/agni/commit/b83b54d805de46ed33e8d2401e7a5c5e9dbc3deb))
+- Update validated workspace records from checked function bodies and share scoped reference queries ([a05cc32ae](https://github.com/willramanand/agni/commit/a05cc32ae39604d379809fd3f4385c491335368f))
+- Bound repeated editor discovery work and deduplicate recheck probes ([47fa4428b](https://github.com/willramanand/agni/commit/47fa4428b7c6e2c5f6f95c23d66246c488616196))
+- Exercise persistent indexing across real LSP sessions and document invalidation ([2778e2b83](https://github.com/willramanand/agni/commit/2778e2b832948fd62aa6d5fa83a348d2f20974d3))
+- Bound cache growth and promote live records only after verifying saved bytes ([5c81c3fbd](https://github.com/willramanand/agni/commit/5c81c3fbdea6484191c3390299162cad264ce232))
+- Persist validated workspace programs and rebuild only roots with changed inputs ([dd743ffd2](https://github.com/willramanand/agni/commit/dd743ffd2dffeb9b7b5b59fdf6850fc35647eb4c))
 - feat(targets): Linux ARM64 native/cross toolchains, external SDK contract, and CI/benchmark qualification (#55) ([61781cb7f](https://github.com/willramanand/agni/commit/61781cb7fc8a46327ae8ec3d0e53ecb3ea4c8e93))
+- Scope foreground rename to relevant packages and complete local analyses ([baf00957e](https://github.com/willramanand/agni/commit/baf00957e6ecb4c176764a0c66cc129c042d44b8))
+- Read LSP acceptance limits from the current Bounds.hpp constants ([4104a4e88](https://github.com/willramanand/agni/commit/4104a4e88097999e584d561342822a3048fe6e6b))
+- Cache overlay hits and misses within one LSP module discovery ([ef34713c7](https://github.com/willramanand/agni/commit/ef34713c7ac5b06a0492ae3a0d7d66dd283d782c))
 
 ## 0.19.2
 
