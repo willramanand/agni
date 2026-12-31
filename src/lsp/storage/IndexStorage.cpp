@@ -49,6 +49,10 @@ auto IndexStorage::Ready() -> bool
         }
         m_Directory = k_Key->parent_path() / "lsp-index";
     }
+    if (m_Checked)
+    {
+        m_Directory /= "checked";
+    }
     const auto k_Secret = LoadOrCreateCacheSecret();
     if (!k_Secret)
     {
@@ -61,7 +65,7 @@ auto IndexStorage::Ready() -> bool
 auto IndexStorage::Tag(std::string_view slot, std::string_view bytes) const -> std::string
 {
     Hasher hash(m_Secret);
-    hash.UpdateField("agni-lsp-workspace-v1");
+    hash.UpdateField(m_Checked ? "agni-lsp-checked-v1" : "agni-lsp-workspace-v1");
     hash.UpdateField(slot);
     hash.UpdateField(bytes);
     return hash.GetHexDigest();

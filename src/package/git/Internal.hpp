@@ -35,7 +35,6 @@ inline constexpr unsigned k_GitTimeoutMs = 10 * 60 * 1000;
 auto Shown(std::string_view text) -> std::string;
 auto LowerHex(std::string_view text) -> bool;
 auto IsDigits(std::string_view s) -> bool;
-auto Registry() -> std::map<Fs::path, GitSource>&;
 auto AbsoluteEnvironment(const char* name) -> std::optional<Fs::path>;
 auto AbsoluteAgniEnvPath(const char* suffix) -> std::optional<Fs::path>;
 [[nodiscard]]

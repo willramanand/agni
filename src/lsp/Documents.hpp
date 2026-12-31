@@ -115,6 +115,8 @@ struct Analysis
     // and `program` once the document's version moved past `version`.
     bool m_Incremental = false;
     size_t m_UnitsChecked = 0;
+    size_t m_DependenciesReused = 0;
+    size_t m_DependenciesStored = 0;
     std::string m_Fallback;
     bool m_Reusable = false;
     std::vector<UnitOrigin> m_Origins;

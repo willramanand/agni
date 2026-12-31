@@ -301,7 +301,9 @@ src/lsp/worker.cpp,src/lsp/Worker.cpp,lsp,src/lsp/Worker.cpp,3,all,crux_tool,rel
 src/lsp/worker.hpp,src/lsp/Worker.hpp,lsp,src/lsp/Worker.hpp,3,all,,relocated
 src/lsp/workspace.cpp,src/lsp/Workspace.cpp,lsp,src/lsp/Workspace.cpp,3,all,crux_tool,relocated
 src/lsp/workspace.hpp,src/lsp/Workspace.hpp,lsp,src/lsp/Workspace.hpp,3,all,,relocated
+src/lsp/storage/CheckedDependencies.hpp,src/lsp/storage/CheckedDependencies.hpp,lsp/storage,src/lsp/storage/CheckedDependencies.hpp,3,all,,incremental workspace index
 src/lsp/storage/IndexStorage.hpp,src/lsp/storage/IndexStorage.hpp,lsp/storage,src/lsp/storage/IndexStorage.hpp,3,all,,incremental workspace index
+src/lsp/storage/CheckedDependencies.cpp,src/lsp/storage/CheckedDependencies.cpp,lsp/storage,src/lsp/storage/CheckedDependencies.cpp,3,all,agni_lsp,incremental workspace index
 src/lsp/storage/IndexStorage.cpp,src/lsp/storage/IndexStorage.cpp,lsp/storage,src/lsp/storage/IndexStorage.cpp,3,all,agni_lsp,incremental workspace index
 src/lsp/WorkspaceCache.hpp,src/lsp/WorkspaceCache.hpp,lsp,src/lsp/WorkspaceCache.hpp,3,all,,incremental workspace index
 src/lsp/WorkspaceEdit.hpp,src/lsp/WorkspaceEdit.hpp,lsp,src/lsp/WorkspaceEdit.hpp,3,all,,incremental workspace index

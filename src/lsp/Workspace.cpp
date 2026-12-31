@@ -3,6 +3,7 @@
 #include "lsp/WorkspaceCache.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
@@ -19,11 +20,14 @@
 #include "analysis/Resolution.hpp"
 #include "analysis/ResolutionIndex.hpp"
 #include "base/Cancellation.hpp"
+#include "base/concurrency/WorkerLimits.hpp"
+#include "Stack.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "lsp/Documents.hpp"
 #include "lsp/DocumentsInternal.hpp"
 #include "lsp/internal/ProjectContext.hpp"
 #include "lsp/Positions.hpp"
+#include "lsp/storage/CheckedDependencies.hpp"
 #include "model/Declarations.hpp"
 #include "model/Module.hpp"
 #include "modules/Load.hpp"
@@ -100,26 +104,66 @@ auto Identifier(const std::string& text) -> bool
                            return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
                        });
 }
-// Every manifest directory and `.agni` file under `folder` (D213): no count
-// cap; hidden directories (a leading '.') and symbolic links are skipped, so
-// the walk never leaves the folder; cancellable per entry.
-void Scan(const Fs::path& folder, std::vector<Fs::path>& manifests, std::vector<Fs::path>& sources,
-          std::vector<std::string>& notes)
+// Run independent jobs with the same cancellation flag and frontend stack
+// budget as a serial build. A partial pool start still drains the full queue.
+template <class Task>
+auto Parallel(const WorkspaceJob& job, size_t count, size_t limit, size_t& peak, const Task& task) -> bool
+{
+    std::atomic<size_t> next{0};
+    std::atomic<bool> stopped{false};
+    const auto k_Drain = [&]
+    {
+        while (!stopped.load(std::memory_order_relaxed) && !PollCancellationNonThrowing())
+        {
+            const size_t k_Index = next.fetch_add(1, std::memory_order_relaxed);
+            if (k_Index >= count)
+            {
+                break;
+            }
+            task(k_Index);
+            if (CurrentThreadBail() == ThreadBailKind::Cancelled)
+            {
+                stopped.store(true);
+            }
+        }
+    };
+    const auto k_Count = std::min(count, limit);
+    size_t started = 0;
+    if (k_Count > 1)
+    {
+        started = RunOnFrontendThreads(k_Count,
+                                       [&](size_t)
+                                       {
+                                           ClearThreadBail();
+                                           const CancellationScope k_Scope(job.m_Cancel.get());
+                                           k_Drain();
+                                           ClearThreadBail();
+                                       });
+    }
+    if (!started)
+    {
+        k_Drain();
+    }
+    peak = std::max(peak, started);
+    if (stopped.load() || PollCancellationNonThrowing())
+    {
+        RecordThreadCancelled();
+        return false;
+    }
+    return true;
+}
+
+struct Directory
+{
+    std::vector<Fs::path> m_Children, m_Manifests, m_Sources;
+    std::string m_Note;
+};
+void Scan(const Fs::path& folder, Directory& out)
 {
     std::error_code error;
-    Fs::recursive_directory_iterator at(folder, Fs::directory_options::skip_permission_denied, error);
-    if (error)
+    Fs::directory_iterator at(folder, Fs::directory_options::skip_permission_denied, error);
+    for (const Fs::directory_iterator k_End; !error && at != k_End; at.increment(error))
     {
-        notes.push_back(folder.string() + ": not scanned (" + error.message() + ")");
-        return;
-    }
-    for (const Fs::recursive_directory_iterator k_End; at != k_End; at.increment(error))
-    {
-        if (error)
-        {
-            notes.push_back(folder.string() + ": scan stopped (" + error.message() + ")");
-            return;
-        }
         if (PollCancellationNonThrowing())
         {
             RecordThreadCancelled();
@@ -128,31 +172,32 @@ void Scan(const Fs::path& folder, std::vector<Fs::path>& manifests, std::vector<
         const auto& entry = *at;
         const auto k_Name = entry.path().filename().string();
         std::error_code kind;
-        if (entry.is_symlink(kind))
+        if (entry.is_symlink(kind) || kind)
         {
-            at.disable_recursion_pending();
             continue;
         }
         if (entry.is_directory(kind))
         {
-            if (!k_Name.empty() && k_Name[0] == '.')
+            if (!k_Name.empty() && k_Name[0] != '.')
             {
-                at.disable_recursion_pending();
+                out.m_Children.push_back(entry.path());
             }
-            continue;
         }
-        if (!entry.is_regular_file(kind))
+        else if (entry.is_regular_file(kind))
         {
-            continue;
+            if (k_Name == "agni.toml")
+            {
+                out.m_Manifests.push_back(NormalizeProjectPath(folder));
+            }
+            else if (entry.path().extension() == ".agni" && k_Name != k_WorkspaceEntryName)
+            {
+                out.m_Sources.push_back(NormalizeProjectPath(entry.path()));
+            }
         }
-        if (k_Name == "agni.toml")
-        {
-            manifests.push_back(NormalizeProjectPath(entry.path().parent_path()));
-        }
-        else if (entry.path().extension() == ".agni" && k_Name != k_WorkspaceEntryName)
-        {
-            sources.push_back(NormalizeProjectPath(entry.path()));
-        }
+    }
+    if (error)
+    {
+        out.m_Note = folder.string() + ": not scanned (" + error.message() + ")";
     }
 }
 using Root = WorkspaceRoot;
@@ -192,12 +237,31 @@ public:
         }
         std::vector<Fs::path> manifests;
         std::vector<Fs::path> sources;
-        for (const auto& folder : m_Job.m_Folders)
+        // Walk a level at a time so a single folder also uses the pool.
+        // Every worker owns one output slot. Sorting below fixes root order.
+        const size_t k_Limit = FrontendWorkers(4);
+        auto dirs = m_Job.m_Folders;
+        while (!dirs.empty())
         {
-            Scan(folder, manifests, sources, m_Index->m_Notes);
-            if (CurrentThreadBail() == ThreadBailKind::Cancelled)
+            std::vector<Directory> parts(dirs.size());
+            if (!Parallel(m_Job, dirs.size(), k_Limit, m_Index->m_DiscoveryWorkers,
+                          [&](size_t i)
+                          {
+                              Scan(dirs[i], parts[i]);
+                          }))
             {
                 return nullptr;
+            }
+            dirs.clear();
+            for (const auto& part : parts)
+            {
+                dirs.insert(dirs.end(), part.m_Children.begin(), part.m_Children.end());
+                manifests.insert(manifests.end(), part.m_Manifests.begin(), part.m_Manifests.end());
+                sources.insert(sources.end(), part.m_Sources.begin(), part.m_Sources.end());
+                if (!part.m_Note.empty())
+                {
+                    m_Index->m_Notes.push_back(part.m_Note);
+                }
             }
         }
         std::sort(manifests.begin(), manifests.end());
@@ -205,15 +269,20 @@ public:
         std::sort(sources.begin(), sources.end());
         sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
         std::vector<Root> roots;
-        for (const auto& manifest : manifests)
+        std::vector<std::vector<WorkspacePackage>> packages(manifests.size());
+        std::vector<std::string> notes(manifests.size());
+        if (!Parallel(m_Job, manifests.size(), k_Limit, m_Index->m_DiscoveryWorkers,
+                      [&](size_t i)
+                      {
+                          packages[i] = WorkspacePackages(manifests[i], std::string(k_WorkspaceEntryName), notes[i]);
+                      }))
         {
-            if (PollCancellationNonThrowing())
-            {
-                RecordThreadCancelled();
-                return nullptr;
-            }
-            std::string note;
-            for (auto& package : WorkspacePackages(manifest, std::string(k_WorkspaceEntryName), note))
+            return nullptr;
+        }
+        for (size_t i = 0; i < manifests.size(); ++i)
+        {
+            auto& note = notes[i];
+            for (auto& package : packages[i])
             {
                 const bool k_Inside = std::any_of(m_Job.m_Folders.begin(), m_Job.m_Folders.end(),
                                                   [&](const Fs::path& folder)
@@ -240,32 +309,64 @@ public:
                 m_Index->m_Notes.push_back(std::move(note));
             }
         }
-        std::vector<Root> standalone;
-        for (const auto& file : sources)
+        std::vector<Placement> placements(sources.size());
+        if (!Parallel(m_Job, sources.size(), k_Limit, m_Index->m_DiscoveryWorkers,
+                      [&](size_t i)
+                      {
+                          Place(sources[i], roots, manifests, placements[i]);
+                      }))
         {
-            Place(file, roots, manifests, standalone);
+            return nullptr;
         }
-        for (auto& root : standalone)
+        std::unordered_map<Fs::path, size_t> standalone;
+        for (size_t i = 0; i < sources.size(); ++i)
         {
-            roots.push_back(std::move(root));
+            auto& item = placements[i];
+            if (!item.m_Note.empty())
+            {
+                m_Index->m_Notes.push_back(sources[i].string() + item.m_Note);
+                continue;
+            }
+            if (item.m_Module.empty())
+            {
+                continue;
+            }
+            if (!item.m_Owner)
+            {
+                auto [at, added] = standalone.try_emplace(item.m_Root, roots.size());
+                if (added)
+                {
+                    roots.push_back(Root{std::move(item.m_Root), nullptr, {}, {}, {}});
+                }
+                item.m_Owner = at->second;
+            }
+            auto& owner = roots[*item.m_Owner];
+            owner.m_Modules.push_back(std::move(item.m_Module));
+            owner.m_Files.push_back(sources[i]);
         }
+        std::vector<Root*> selected;
         for (auto& root : roots)
         {
-            if (!root.m_Modules.empty())
+            if (root.m_Modules.empty())
             {
-                if (m_Job.m_Rename && !MayAffectRename(root, *m_Job.m_Rename))
-                {
-                    m_Index->m_Rename = m_Job.m_Rename;
-                }
-                else
-                {
-                    IndexRoot(root);
-                }
-                if (CurrentThreadBail() == ThreadBailKind::Cancelled)
-                {
-                    return nullptr;
-                }
+                continue;
             }
+            if (m_Job.m_Rename && !MayAffectRename(root, *m_Job.m_Rename))
+            {
+                m_Index->m_Rename = m_Job.m_Rename;
+            }
+            else
+            {
+                selected.push_back(&root);
+            }
+            if (CurrentThreadBail() == ThreadBailKind::Cancelled)
+            {
+                return nullptr;
+            }
+        }
+        if (!IndexRoots(selected, k_Limit))
+        {
+            return nullptr;
         }
         Finish();
         return m_Index;
@@ -362,27 +463,29 @@ private:
     // standalone root derived from its `module` declaration (D249); files under a
     // manifest directory but outside its packages' source roots are not indexed
     // (as project_context does not).
-    void Place(const Fs::path& file, std::vector<Root>& roots, const std::vector<Fs::path>& manifests,
-               std::vector<Root>& standalone)
+    struct Placement
     {
-        Root* owner = nullptr;
-        for (auto& root : roots)
+        std::optional<size_t> m_Owner;
+        Fs::path m_Root;
+        std::string m_Module, m_Note;
+    };
+    void Place(const Fs::path& file, const std::vector<Root>& roots, const std::vector<Fs::path>& manifests,
+               Placement& out) const
+    {
+        for (size_t i = 0; i < roots.size(); ++i)
         {
-            if (Under(file, root.m_Path) && (!owner || root.m_Path.string().size() > owner->m_Path.string().size()))
+            if (Under(file, roots[i].m_Path) &&
+                (!out.m_Owner || roots[i].m_Path.native().size() > roots[*out.m_Owner].m_Path.native().size()))
             {
-                owner = &root;
+                out.m_Owner = i;
             }
         }
-        if (owner)
+        if (out.m_Owner)
         {
-            if (auto name = LogicalName(file, owner->m_Path); !name.empty())
+            out.m_Module = LogicalName(file, roots[*out.m_Owner].m_Path);
+            if (out.m_Module.empty())
             {
-                owner->m_Modules.push_back(std::move(name));
-                owner->m_Files.push_back(file);
-            }
-            else
-            {
-                m_Index->m_Notes.push_back(file.string() + ": not a module path");
+                out.m_Note = ": not a module path";
             }
             return;
         }
@@ -405,7 +508,7 @@ private:
             auto read = ReadBounded(file, SourceSizeLimit());
             if (read.m_Status != BoundedRead::Status::Ok)
             {
-                m_Index->m_Notes.push_back(file.string() + ": not read");
+                out.m_Note = ": not read";
                 return;
             }
             text = std::move(read.m_Text);
@@ -413,12 +516,12 @@ private:
         auto [names, root, mismatch] = ResolveModulePath(text, file);
         if (names.empty())
         {
-            m_Index->m_Notes.push_back(file.string() + ": no module declaration");
+            out.m_Note = ": no module declaration";
             return;
         }
         if (mismatch)
         {
-            m_Index->m_Notes.push_back(file.string() + ": module name does not match its path");
+            out.m_Note = ": module name does not match its path";
             return;
         }
         std::string module;
@@ -430,16 +533,8 @@ private:
             }
             module.append(text, name.m_Start, name.m_End - name.m_Start);
         }
-        for (auto& existing : standalone)
-        {
-            if (existing.m_Path == root)
-            {
-                existing.m_Modules.push_back(std::move(module));
-                existing.m_Files.push_back(file);
-                return;
-            }
-        }
-        standalone.push_back(Root{root, nullptr, {std::move(module)}, {}, {file}});
+        out.m_Root = std::move(root);
+        out.m_Module = std::move(module);
     }
     auto FileId(const Unit& unit) -> uint32_t
     {
@@ -456,24 +551,58 @@ private:
     }
     // Each root has independent file numbering. Merge in scan order so a
     // warm result has the same identities and ordering as a cold one.
-    void IndexRoot(Root& root)
+    auto IndexRoots(const std::vector<Root*>& roots, size_t limit) -> bool
     {
-        Builder part(m_Job, m_Cache);
-        auto& index = *part.m_Index;
-        if (!m_Cache.Restore(root, m_Job, index))
+        // Bound the number of outstanding programs AND decoded indexes.
+        // A cache hit never needs an extra worker or a second filesystem view.
+        for (size_t start = 0; start < roots.size(); start += limit)
         {
-            if (CurrentThreadBail() == ThreadBailKind::Cancelled)
+            const auto k_Count = std::min(limit, roots.size() - start);
+            std::vector<std::unique_ptr<Builder>> parts;
+            std::vector<size_t> misses;
+            for (size_t i = 0; i < k_Count; ++i)
             {
-                return;
+                parts.push_back(std::make_unique<Builder>(m_Job, m_Cache));
+                if (!m_Cache.Restore(*roots[start + i], m_Job, *parts.back()->m_Index))
+                {
+                    misses.push_back(i);
+                }
+                if (CurrentThreadBail() == ThreadBailKind::Cancelled)
+                {
+                    return false;
+                }
             }
-            ++m_Index->m_Rebuilt;
-            part.Build(root);
+            m_Index->m_Rebuilt += misses.size();
+            if (!Parallel(m_Job, misses.size(), limit, m_Index->m_RootWorkers,
+                          [&](size_t n)
+                          {
+                              const auto k_Id = misses[n];
+                              parts[k_Id]->Build(*roots[start + k_Id]);
+                          }))
+            {
+                return false;
+            }
+            for (size_t i = 0; i < k_Count; ++i)
+            {
+                auto& part = *parts[i];
+                if (part.m_Record)
+                {
+                    m_Cache.Publish(*roots[start + i], std::move(*part.m_Record), *part.m_Index);
+                }
+                Merge(*part.m_Index);
+                if (CurrentThreadBail() == ThreadBailKind::Cancelled)
+                {
+                    return false;
+                }
+            }
         }
-        if (CurrentThreadBail() == ThreadBailKind::Cancelled)
-        {
-            return;
-        }
+        return true;
+    }
+    std::optional<WorkspaceCache::Record> m_Record;
+    void Merge(WorkspaceIndex& index)
+    {
         m_Index->m_Programs += index.m_Programs;
+        m_Index->m_DependenciesReused += index.m_DependenciesReused;
         m_Index->m_DiskHits += index.m_DiskHits;
         m_Index->m_Patched += index.m_Patched;
         m_Index->m_MemoryHits += index.m_MemoryHits;
@@ -561,10 +690,20 @@ private:
     }
     void Build(Root& root)
     {
+        if (!TryBuild(root, true) && !PollCancellationNonThrowing())
+        {
+            ClearThreadBail();
+            TryBuild(root, false);
+        }
+    }
+    // Retry from a fresh synthetic entry if a fixup fails. No index or
+    // cache mutation is allowed before accepting the restored program.
+    auto TryBuild(Root& root, bool reuse) -> bool
+    {
         if (PollCancellationNonThrowing())
         {
             RecordThreadCancelled();
-            return;
+            return true;
         }
         // The synthetic entry (D245): one import per module, built as a Module
         // directly (a path part spelled like a keyword cannot break a parse), with
@@ -601,7 +740,7 @@ private:
                                             m_Job.m_LanguageModeOverride.value_or(root.m_LanguageMode), true));
         if (CurrentThreadBail() == ThreadBailKind::Cancelled)
         {
-            return;
+            return true;
         }
         if (HasThreadBail())
         {
@@ -617,12 +756,23 @@ private:
                                               {
                                                   return unit->m_Source && unit->m_Source->m_Diagnostics.empty();
                                               });
+            CheckedDependencies dependencies;
+            if (reuse && k_Loaded && !dependencies.Restore(*program, root.m_Plan.get(), root.m_Path, resolution))
+            {
+                return false;
+            }
             program->m_Resolutions = &resolution;
             Check(*program, false);
             if (CurrentThreadBail() == ThreadBailKind::Cancelled)
             {
-                return;
+                return true;
             }
+            if (dependencies.m_Reused && (program->m_SnapshotReclaimFailed || program->m_ReclaimFailed ||
+                                          HasThreadBail() || !program->m_PhasesComplete))
+            {
+                return false;
+            }
+            m_Index->m_DependenciesReused = dependencies.m_Reused;
             complete = k_Loaded && !HasThreadBail() && program->m_PhasesComplete;
             if (HasThreadBail())
             {
@@ -632,7 +782,7 @@ private:
         Degraded(root, program);
         if (!program || program->m_Units.size() < 2)
         {
-            return;
+            return true;
         }
         ++m_Index->m_Programs;
         if (program->m_Structures)
@@ -670,8 +820,9 @@ private:
         }
         if (complete && m_Index->m_Degraded.empty() && !HasThreadBail())
         {
-            m_Cache.Save(root, m_Job, *program, *m_Index);
+            m_Record = WorkspaceCache::Encode(root, m_Job, *program, *m_Index);
         }
+        return true;
     }
     // Declarations of `unit` once, from its own package's program (spelled as
     // that package spells itself, D237); a dependency's units wait for their own
