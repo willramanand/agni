@@ -147,6 +147,13 @@ void Server::SubmitWorkspace(bool background, const std::optional<RenameScope>& 
     for (const auto& [k_Key, k_Document] : m_Documents)
     {
         job->m_Versions.emplace(k_Key, k_Document.m_Version);
+        const auto& live = k_Document.m_Analysis;
+        if (!k_Document.m_Stale && live && live->m_Version == k_Document.m_Version &&
+            live->m_Generation == k_Document.m_Generation && live->m_Complete && !live->m_SyntaxFailed &&
+            live->m_Program && !live->m_Program->m_Units.empty() && live->m_Source && !live->m_OutsideRoots)
+        {
+            job->m_Live.emplace(k_Key, live);
+        }
     }
     AnalysisJob work;
     work.m_Ticket = ++m_Tickets;
@@ -442,7 +449,26 @@ auto Server::References(Document& document, const Json& params) -> Json
     const auto* context = params.Get("context");
     const auto* flag = context && context->IsObject() ? context->Get("includeDeclaration") : nullptr;
     const bool k_IncludeDeclaration = flag && flag->AsBoolean();
-    const auto k_Index = CurrentWorkspace();
+    // As in rename, a local cannot have uses outside its defining item.
+    const bool k_LocalOnly = k_Requirement.empty() && k_Found && k_Found->m_Kind == SymbolReference::Kind::Local &&
+                             k_Analysis->m_Program && !k_Analysis->m_SyntaxFailed && k_Analysis->m_Complete &&
+                             PathKey(Fs::path(k_Found->m_Target)) == document.m_Key;
+    // A function query can share rename's dependency-closed index. Use
+    // the defining spelling, not a caller's import alias. Requirements and
+    // unresolved or incomplete programs still use the entire workspace.
+    std::optional<RenameScope> scope;
+    if (k_Requirement.empty() && k_Found && k_Found->m_Kind == SymbolReference::Kind::Function &&
+        k_Analysis->m_Complete && !k_Analysis->m_SyntaxFailed)
+    {
+        const auto* text = UnitText(*k_Analysis, k_Found->m_Target);
+        const auto k_Name = k_Found->m_Declaration;
+        if (text && k_Name.m_Start < k_Name.m_End && k_Name.m_End <= text->size())
+        {
+            scope = RenameScope{PathKey(Fs::path(k_Found->m_Target)),
+                                text->substr(k_Name.m_Start, k_Name.m_End - k_Name.m_Start)};
+        }
+    }
+    const auto k_Index = k_LocalOnly ? nullptr : CurrentWorkspace(scope);
     if (m_Interrupted)
     {
         return {};

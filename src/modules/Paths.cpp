@@ -208,7 +208,7 @@ auto ModuleLoader::EquivalentFiles(const Fs::path& a, const Fs::path& b) -> bool
     {
         std::error_code ecA;
         std::error_code ecB;
-        bothExist = Fs::exists(a, ecA) && !ecA && Fs::exists(b, ecB) && !ecB;
+        bothExist = ExistsOf(a, ecA) && !ecA && ExistsOf(b, ecB) && !ecB;
     }
     bool result = false;
     if (k_Sources && !bothExist)

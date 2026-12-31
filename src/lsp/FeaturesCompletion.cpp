@@ -141,7 +141,35 @@ auto Server::Completion(Document& document, const Json& params) -> Json
     {
         return empty;
     }
-    if (k_HasCurrent && ModuleNameSlot(text, start))
+    // A checked, resolved module-qualified function call already identifies
+    // the precise module the completion probe would choose. Keep the probe
+    // for incomplete syntax, types, methods and ambiguous qualifiers.
+    std::string module;
+    if (k_HasCurrent && document.m_Analysis->m_Complete && !document.m_Analysis->m_SyntaxFailed &&
+        document.m_Analysis->m_Program && !document.m_Analysis->m_Program->m_Units.empty() && start >= 3 &&
+        text.compare(start - 2, 2, "::") == 0 && after < text.size() && text[after] == '(')
+    {
+        size_t first = start - 2;
+        while (first && IdentifierChar(text[first - 1]))
+        {
+            --first;
+        }
+        const auto k_Before = SkipBlankBack(text, first);
+        const auto k_Ref = ResolveAt(*document.m_Analysis, start);
+        if (first < start - 2 && (!k_Before || (text[k_Before - 1] != ':' && text[k_Before - 1] != '.')) && k_Ref &&
+            k_Ref->m_Kind == SymbolReference::Kind::Function && k_Ref->m_Span.m_Start == start &&
+            k_Ref->m_Span.m_End == end)
+        {
+            const auto& program = *document.m_Analysis->m_Program;
+            const auto& root = *program.m_Units.front();
+            const auto* owner = ExactUnit(program, root, text.substr(first, start - 2 - first));
+            if (owner && owner != &root)
+            {
+                module = owner->m_Module.m_Name;
+            }
+        }
+    }
+    if (!module.empty() || (k_HasCurrent && ModuleNameSlot(text, start)))
     {
         analyzed = document.m_Analysis;
     }
@@ -269,14 +297,7 @@ auto Server::Completion(Document& document, const Json& params) -> Json
         {
             return;
         }
-        std::string rootModule;
-        for (const auto& unit : chosen.m_Program->m_Units)
-        {
-            if (PathKey(Fs::path(unit->m_Source->m_Path)) == PathKey(Fs::path(chosen.m_Source->m_Path)))
-            {
-                rootModule = unit->m_Module.m_Name;
-            }
-        }
+        const auto& rootModule = chosen.m_Program->m_Units.front()->m_Module.m_Name;
         // Import lines go into the document's own text: its current analysis's
         // imports, else the probe's when they all end before the cursor (a probe
         // text differs only after it).
@@ -414,6 +435,11 @@ auto Server::Completion(Document& document, const Json& params) -> Json
     if (analyzed && analyzed->m_Program && !analyzed->m_Program->m_Units.empty() && analyzed->m_Program->m_Structures)
     {
         CompletionProbe effectiveProbe = analyzed->m_Index.m_Probe;
+        if (!module.empty())
+        {
+            effectiveProbe.m_Kind = CompletionProbe::Kind::Module;
+            effectiveProbe.m_Module = std::move(module);
+        }
         // Edition 3 (§5.3, §8.2): leading `.` contextual factory fallback when the
         // checker did not emit a Variant probe (e.g., expected type is a struct).
         if (analyzed->m_LanguageMode == LanguageMode::Beta2026 &&

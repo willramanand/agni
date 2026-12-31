@@ -33,9 +33,9 @@ struct WorkspaceEntry final : SourceProvider
     auto Text(const Fs::path& path) const -> const std::string* override
     {
         // The only virtual file without open buffers is the reserved entry.
-        if (m_Base.m_Texts.empty() && path.filename() != k_WorkspaceEntryName)
+        if (path.filename() != k_WorkspaceEntryName)
         {
-            return nullptr;
+            return m_Base.Text(path);
         }
         const auto k_Key = PathKey(path);
         return k_Key == m_Key ? &m_EntryText : m_Base.TextByKey(k_Key);
@@ -68,7 +68,7 @@ private:
     };
     std::unordered_map<std::string, Input> m_Inputs;
     void Remember(const std::string& slot, Record record);
-    auto Decode(std::string_view bytes, const WorkspaceJob& job, const WorkspaceEntry& sources, WorkspaceIndex& index)
-        -> bool;
+    auto Decode(std::string_view bytes, const WorkspaceRoot& root, const WorkspaceJob& job,
+                const WorkspaceEntry& sources, WorkspaceIndex& index, Record& refreshed) -> bool;
 };
 } // namespace Agni::Lsp

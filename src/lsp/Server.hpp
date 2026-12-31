@@ -90,6 +90,7 @@ class Server
         int64_t m_WorkspaceRebuilt = 0;
         int64_t m_WorkspaceMemoryHits = 0;
         int64_t m_WorkspaceDiskHits = 0;
+        int64_t m_WorkspacePatched = 0;
         int64_t m_WorkspaceWrites = 0;
         int64_t m_WorkspacePrograms = 0, m_WorkspaceFiles = 0;
         std::map<std::string, int64_t> m_Requests; // served by method (table methods only)

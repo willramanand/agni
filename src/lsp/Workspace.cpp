@@ -475,6 +475,7 @@ private:
         }
         m_Index->m_Programs += index.m_Programs;
         m_Index->m_DiskHits += index.m_DiskHits;
+        m_Index->m_Patched += index.m_Patched;
         m_Index->m_MemoryHits += index.m_MemoryHits;
         m_Index->m_Writes += index.m_Writes;
         for (auto& file : index.m_Degraded)
@@ -492,18 +493,32 @@ private:
                 m_Index->m_Files.push_back(std::move(file));
             }
         }
-        for (auto& [k_Name, sites] : index.m_References)
+        // Transfer the node (including its site allocation) for each new
+        // identity. Only shared dependencies need to append to an existing list.
+        auto& merged = m_Index->m_References;
+        while (!index.m_References.empty())
         {
             if (PollCancellationNonThrowing())
             {
                 RecordThreadCancelled();
                 return;
             }
-            auto& output = m_Index->m_References[k_Name];
-            for (auto& site : sites)
+            auto node = index.m_References.extract(index.m_References.begin());
+            for (auto& site : node.mapped())
             {
                 site.m_File = ids[site.m_File];
-                output.push_back(site);
+            }
+            const auto k_Inserted = merged.insert(std::move(node));
+            if (!k_Inserted.inserted)
+            {
+                const auto& sites = k_Inserted.node.mapped();
+                auto& output = k_Inserted.position->second;
+                // A shared library often contributes exactly the same sites
+                // from many roots. Finish would remove these after sorting.
+                if (output != sites)
+                {
+                    output.insert(output.end(), sites.begin(), sites.end());
+                }
             }
         }
         std::set<uint32_t> contributed;
@@ -682,7 +697,7 @@ private:
             return;
         }
         const auto k_Container = DisplayName(unit.m_Module.m_Name);
-        const bool k_Entry = !entryFile.empty() && PathKey(entryFile) == PathKey(k_Path);
+        const bool k_Entry = !entryFile.empty() && Key(entryFile.string()) == m_Index->m_Files[k_File].m_Key;
         const auto k_Add = [&](const std::string& name, const std::string& owner, int kind, Span span,
                                std::optional<bool> topLevel = std::nullopt, Span extent = {})
         {

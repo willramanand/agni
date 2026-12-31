@@ -1,6 +1,8 @@
 // Text positions, paths and URIs.
 #include "lsp/Positions.hpp"
+#include "lsp/Documents.hpp"
 
+#include <algorithm>
 #include <array>
 #include <climits>
 #include <cstddef>
@@ -150,6 +152,38 @@ auto PathKey(const Fs::path& path) -> std::string
     key = LowerAscii(std::move(key));
 #endif
     return key;
+}
+auto Overlays::Text(const Fs::path& path) const -> const std::string*
+{
+    if (m_Texts.empty())
+    {
+        return nullptr;
+    }
+    // Import discovery tries thousands of nonexistent candidates. The final
+    // component of a missing path survives weak canonicalization, even when a
+    // parent is a link. Existing files (including aliases) use the full key.
+    std::error_code error;
+    if (!Fs::exists(path, error) && !error)
+    {
+#ifdef _WIN32
+        const auto k_Name = LowerAscii(FromU8(path.filename().generic_u8string()));
+#else
+        const auto k_Name = FromU8(path.filename().generic_u8string());
+#endif
+        if (!k_Name.empty() && k_Name != "." && k_Name != "..")
+        {
+            const auto k_Suffix = '/' + k_Name;
+            if (std::none_of(m_Texts.begin(), m_Texts.end(),
+                             [&](const auto& item)
+                             {
+                                 return item.first.ends_with(k_Suffix);
+                             }))
+            {
+                return nullptr;
+            }
+        }
+    }
+    return TextByKey(PathKey(path));
 }
 auto UriPath(const std::string& uri) -> std::optional<Fs::path>
 {

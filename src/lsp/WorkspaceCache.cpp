@@ -1,4 +1,5 @@
 #include "lsp/WorkspaceCache.hpp"
+#include "lsp/WorkspaceEdit.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -43,6 +44,7 @@ auto Slot(const WorkspaceRoot& root) -> std::string
 auto Context(const WorkspaceRoot& root, const WorkspaceJob& job) -> std::string
 {
     Hasher hash;
+    hash.UpdateField("workspace-v2");
     hash.UpdateField(AGNI_BUILD_ID);
     hash.UpdateField(ProbePathBytes(ShippedStdRoot()));
     hash.UpdateField(ProbePathBytes(root.m_Entry));
@@ -127,10 +129,11 @@ struct Reader
         return {Number(), Number()};
     }
     [[nodiscard]]
-    auto Valid(const WorkspaceIndex& index, uint32_t id, Span span) const -> bool
+    auto Valid(const WorkspaceIndex& index, const WorkspaceEdit& edit, uint32_t id, Span span) const -> bool
     {
         return m_Ok && id < index.m_Files.size() && span.m_Start <= span.m_End &&
-               span.m_End <= index.m_Files[id].m_Text->size();
+               span.m_End <= (edit.m_Live && index.m_Files[id].m_Key == edit.m_Key ? edit.m_Old.m_Size
+                                                                                   : index.m_Files[id].m_Text->size());
     }
 };
 auto ProbeRecord(const InputProbe& probe) -> std::string
@@ -141,6 +144,20 @@ auto ProbeRecord(const InputProbe& probe) -> std::string
     out.Text(probe.m_Other);
     out.Text(probe.m_Result);
     return std::move(out.m_Bytes);
+}
+void WriteSource(Writer& out, std::string_view digest, const BodyLayout& layout)
+{
+    out.Text(digest);
+    out.Text(layout.m_Shape);
+    if (!layout.m_Shape.empty())
+    {
+        out.Number(layout.m_Size);
+        out.Number(layout.m_Bodies.size());
+        for (const auto k_Body : layout.m_Bodies)
+        {
+            out.Range(k_Body);
+        }
+    }
 }
 auto WriteIndex(Writer& out, const WorkspaceIndex& index) -> bool
 {
@@ -199,7 +216,7 @@ auto WriteIndex(Writer& out, const WorkspaceIndex& index) -> bool
     }
     return !out.Full();
 }
-auto ReadIndex(Reader& in, WorkspaceIndex& index) -> bool
+auto ReadIndex(Reader& in, WorkspaceIndex& index, const WorkspaceEdit& edit) -> bool
 {
     for (auto n = in.Number(); n > 0; --n)
     {
@@ -213,8 +230,8 @@ auto ReadIndex(Reader& in, WorkspaceIndex& index) -> bool
         symbol.m_PublicSymbol = in.Number() != 0;
         symbol.m_PackageEntry = in.Number() != 0;
         symbol.m_Extent = in.Range();
-        if (!in.Valid(index, symbol.m_File, symbol.m_Span) || !in.Valid(index, symbol.m_File, symbol.m_Extent) ||
-            Cancelled())
+        if (!in.Valid(index, edit, symbol.m_File, symbol.m_Span) ||
+            !in.Valid(index, edit, symbol.m_File, symbol.m_Extent) || Cancelled())
         {
             return false;
         }
@@ -240,7 +257,7 @@ auto ReadIndex(Reader& in, WorkspaceIndex& index) -> bool
         for (auto count = in.Number(); count > 0; --count)
         {
             const WorkspaceIndex::Site k_Site{in.Number(), in.Range(), in.Number() != 0};
-            if (!in.Valid(index, k_Site.m_File, k_Site.m_Span) || Cancelled())
+            if (!in.Valid(index, edit, k_Site.m_File, k_Site.m_Span) || Cancelled())
             {
                 return false;
             }
@@ -295,6 +312,7 @@ auto WorkspaceCache::Restore(const WorkspaceRoot& root, const WorkspaceJob& job,
     const auto k_Context = Context(root, job);
     const std::string k_Empty;
     const WorkspaceEntry k_Sources(*job.m_Overlays, PathKey(root.m_Path / std::string(k_WorkspaceEntryName)), k_Empty);
+    Record refreshed;
     const auto k_Try = [&](std::string_view bytes)
     {
         if (!bytes.starts_with(k_Context))
@@ -302,12 +320,20 @@ auto WorkspaceCache::Restore(const WorkspaceRoot& root, const WorkspaceJob& job,
             return false;
         }
         WorkspaceIndex candidate;
-        if (!Decode(bytes.substr(k_Context.size()), job, k_Sources, candidate))
+        if (!Decode(bytes.substr(k_Context.size()), root, job, k_Sources, candidate, refreshed))
         {
             return false;
         }
         index = std::move(candidate);
         index.m_Programs = 1;
+        if (!refreshed.m_Bytes.empty())
+        {
+            refreshed.m_Bytes.insert(0, k_Context);
+            if (refreshed.m_Unsaved.empty() && m_Storage.Write(k_Slot, refreshed.m_Bytes))
+            {
+                ++index.m_Writes;
+            }
+        }
         return true;
     };
     const auto k_Known = m_Records.find(k_Slot);
@@ -326,11 +352,16 @@ auto WorkspaceCache::Restore(const WorkspaceRoot& root, const WorkspaceJob& job,
             const auto k_Read = ReadBounded(Fs::path(path), SourceSizeLimit());
             return k_Read.m_Status == BoundedRead::Status::Ok && k_Read.m_Text == *k_At->second.m_Text;
         };
-        if (!record.m_Unsaved.empty() && std::all_of(record.m_Unsaved.begin(), record.m_Unsaved.end(), k_Saved) &&
+        if (!index.m_Patched && !record.m_Unsaved.empty() &&
+            std::all_of(record.m_Unsaved.begin(), record.m_Unsaved.end(), k_Saved) &&
             m_Storage.Write(k_Slot, record.m_Bytes))
         {
             record.m_Unsaved.clear();
             ++index.m_Writes;
+        }
+        if (!refreshed.m_Bytes.empty())
+        {
+            Remember(k_Slot, std::move(refreshed));
         }
         ++index.m_MemoryHits;
         return true;
@@ -343,7 +374,7 @@ auto WorkspaceCache::Restore(const WorkspaceRoot& root, const WorkspaceJob& job,
     if (saved && (k_Known == m_Records.end() || k_Known->second.m_Bytes != *saved) && k_Try(*saved))
     {
         ++index.m_DiskHits;
-        Remember(k_Slot, {std::move(*saved), {}});
+        Remember(k_Slot, refreshed.m_Bytes.empty() ? Record{std::move(*saved), {}} : std::move(refreshed));
         return true;
     }
     return false;
@@ -374,7 +405,11 @@ void WorkspaceCache::Save(const WorkspaceRoot& root, const WorkspaceJob& job, co
             }
         }
         out.Text(source.m_Path);
-        out.Text(HashHex(source.m_Text));
+        // Only the owning root may use a document check, and only for a
+        // clean base. Dependents in a different plan still fully rebuild.
+        const auto k_Layout =
+            (!root.m_Plan || root.m_Plan->m_EntryPackage == unit.m_PackageId) ? DescribeBodies(unit) : BodyLayout{};
+        WriteSource(out, HashHex(source.m_Text), k_Layout);
         out.Number(unit.m_Embedded.size());
         for (const auto& embed : unit.m_Embedded)
         {
@@ -421,13 +456,19 @@ void WorkspaceCache::Save(const WorkspaceRoot& root, const WorkspaceJob& job, co
     Remember(k_Slot, {std::move(out.m_Bytes), std::move(unsaved)});
 }
 
-auto WorkspaceCache::Decode(std::string_view bytes, const WorkspaceJob& job, const WorkspaceEntry& sources,
-                            WorkspaceIndex& index) -> bool
+auto WorkspaceCache::Decode(std::string_view bytes, const WorkspaceRoot& root, const WorkspaceJob& job,
+                            const WorkspaceEntry& sources, WorkspaceIndex& index, Record& refreshed) -> bool
 {
     Reader in{bytes};
+    size_t changedFrom = 0;
+    size_t changedTo = 0;
+    WorkspaceEdit edit;
+    std::unordered_map<std::string, const Input*> inputs;
+    std::unordered_map<std::string, std::string> embeds;
     for (auto n = in.Number(); n > 0; --n)
     {
         const auto k_Path = in.Text();
+        const size_t k_From = bytes.size() - in.m_Left.size();
         const auto k_Digest = in.Text();
         if (!in.m_Ok || Cancelled())
         {
@@ -454,9 +495,57 @@ auto WorkspaceCache::Decode(std::string_view bytes, const WorkspaceJob& job, con
             }
             input.m_Digest = HashHex(*input.m_Text);
         }
-        if (input.m_Digest != k_Digest)
+        inputs.emplace(k_Path, &input);
+        const auto k_Shape = in.Text();
+        const bool k_Changed = input.m_Digest != k_Digest;
+        if (k_Changed)
         {
-            return false;
+            const auto k_Live = job.m_Live.find(input.m_Key);
+            if (k_Shape.empty() || edit.m_Live || k_Live == job.m_Live.end())
+            {
+                return false;
+            }
+            const auto& live = *k_Live->second;
+            if (!live.m_Program || live.m_Source->m_Path != k_Path || live.m_Source->m_Text != *input.m_Text ||
+                live.m_PlanIdentity != (root.m_Plan ? root.m_Plan->m_Identity : "") ||
+                live.m_LanguageMode != job.m_LanguageModeOverride.value_or(root.m_LanguageMode) ||
+                live.m_Program->m_Target != job.m_Target || live.m_Program->m_Build.m_TestBuild != job.m_TestBuild)
+            {
+                return false;
+            }
+            edit.m_New = live.m_Bodies;
+            if (edit.m_New.m_Shape != k_Shape)
+            {
+                return false;
+            }
+            edit.m_Key = input.m_Key;
+            edit.m_Live = &live;
+            edit.m_Old.m_Shape = k_Shape;
+        }
+        if (!k_Shape.empty())
+        {
+            const auto k_Size = in.Number();
+            size_t last = 0;
+            for (auto count = in.Number(); count > 0; --count)
+            {
+                const auto k_Body = in.Range();
+                if (!in.m_Ok || Cancelled() || k_Body.m_Start < last || k_Body.m_Start >= k_Body.m_End ||
+                    k_Body.m_End > k_Size)
+                {
+                    return false;
+                }
+                last = k_Body.m_End;
+                if (k_Changed)
+                {
+                    edit.m_Old.m_Size = k_Size;
+                    edit.m_Old.m_Bodies.push_back(k_Body);
+                }
+            }
+        }
+        if (k_Changed)
+        {
+            changedFrom = k_From;
+            changedTo = bytes.size() - in.m_Left.size();
         }
         for (auto count = in.Number(); count > 0; --count)
         {
@@ -466,10 +555,47 @@ auto WorkspaceCache::Decode(std::string_view bytes, const WorkspaceJob& job, con
             {
                 return false;
             }
+            const auto [k_Known, k_New] = embeds.try_emplace(k_Embed, k_Hash);
+            if (!k_New)
+            {
+                if (k_Known->second != k_Hash)
+                {
+                    return false;
+                }
+                continue;
+            }
             const auto k_Read = ReadBounded(Fs::path(k_Embed), EmbedSizeLimit());
             if (k_Read.m_Status != BoundedRead::Status::Ok || HashHex(k_Read.m_Text) != k_Hash)
             {
                 return false;
+            }
+        }
+    }
+    if (edit.m_Live)
+    {
+        if (!edit.m_Live->m_Program)
+        {
+            return false;
+        }
+        // A silent external change can race a finished document analysis.
+        // Require the exact imported bytes in this root, not just matching paths.
+        for (const auto& unit : edit.m_Live->m_Program->m_Units)
+        {
+            const auto k_At = inputs.find(unit->m_Source->m_Path);
+            if (k_At == inputs.end() || *k_At->second->m_Text != unit->m_Source->m_Text ||
+                !unit->m_Source->m_Diagnostics.empty() || Cancelled())
+            {
+                return false;
+            }
+            // Export routes may bypass modules. The loader records their
+            // bytes alongside explicit build embeds.
+            for (const auto& embed : unit->m_Embedded)
+            {
+                const auto k_Embedded = embeds.find(embed.m_Path);
+                if (k_Embedded == embeds.end() || k_Embedded->second != HashHex(embed.m_Bytes))
+                {
+                    return false;
+                }
             }
         }
     }
@@ -495,6 +621,7 @@ auto WorkspaceCache::Decode(std::string_view bytes, const WorkspaceJob& job, con
         }
         m_Validated.insert(std::move(record));
     }
+    const auto k_MetadataEnd = bytes.size() - in.m_Left.size();
     for (auto n = in.Number(); n > 0; --n)
     {
         auto path = in.Text();
@@ -505,6 +632,41 @@ auto WorkspaceCache::Decode(std::string_view bytes, const WorkspaceJob& job, con
         }
         index.m_Files.push_back({std::move(path), k_Input->second.m_Key, k_Input->second.m_Text});
     }
-    return ReadIndex(in, index);
+    if (!ReadIndex(in, index, edit) || (edit.m_Live && !edit.Apply(index)))
+    {
+        return false;
+    }
+    if (!edit.m_Live)
+    {
+        return true;
+    }
+    // Keep an unsaved patch in memory. A save can publish the patched
+    // record only after every overlaid input (including earlier dirty
+    // inputs in the memory record) has been compared with disk.
+    for (const auto& [k_Path, k_Input] : inputs)
+    {
+        if (Cancelled())
+        {
+            return false;
+        }
+        if (job.m_Overlays->m_Texts.contains(k_Input->m_Key))
+        {
+            const auto k_Read = ReadBounded(Fs::path(k_Path), SourceSizeLimit());
+            if (k_Read.m_Status != BoundedRead::Status::Ok || k_Read.m_Text != *k_Input->m_Text)
+            {
+                refreshed.m_Unsaved.push_back(k_Path);
+            }
+        }
+    }
+    // Only the source digest/layout and index changed. All other inputs
+    // and loader observations have just been revalidated.
+    Writer out{std::string(bytes.substr(0, changedFrom))};
+    WriteSource(out, HashHex(edit.m_Live->m_Source->m_Text), edit.m_New);
+    out.m_Bytes.append(bytes.substr(changedTo, k_MetadataEnd - changedTo));
+    if (WriteIndex(out, index))
+    {
+        refreshed.m_Bytes = std::move(out.m_Bytes);
+    }
+    return true;
 }
 } // namespace Agni::Lsp

@@ -168,6 +168,11 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
     }
     if (auto why = BaseBlocker(program, base.m_Origins, overlays, trustDisk); !why.empty())
     {
+        if (PollCancellationNonThrowing())
+        {
+            RecordThreadCancelled();
+            return Recheck::Cancelled;
+        }
         return k_Refuse(std::move(why));
     }
     if (auto why = RootBlocker(program, module, context.m_Plan.get(), source.m_Text.size()); !why.empty())
@@ -312,6 +317,9 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
     }
     else if (!result.m_Index.m_Probing)
     { // probes skip the borrow check (D259)
+        // Match the workspace checker's phase. Borrow checking annotates
+        // signatures with replacement effects which indexing does not compute.
+        result.m_Bodies = DescribeBodies(*program.m_Units.front());
         uint64_t borrowWork = 0;
         if (!TryCheckBorrows(program, borrowWork, true, &result.m_Facts))
         {
@@ -406,6 +414,7 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
     result->m_Navigation = std::move(context.m_Navigation);
     if (context.m_Plan)
     {
+        result->m_PlanIdentity = context.m_Plan->m_Identity;
         result->m_Spellings = BuildPackageSpellings(*context.m_Plan);
     }
     spelling.emplace(result->m_Spellings);
@@ -503,7 +512,8 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
             else
             {
                 if (!probing)
-                {                            // probes skip the borrow check (D259)
+                { // probes skip the borrow check (D259)
+                    result->m_Bodies = DescribeBodies(*program.m_Units.front());
                     uint64_t borrowWork = 0; // the editor reports no timings
                     if (!TryCheckBorrows(program, borrowWork, false, &result->m_Facts))
                     {
