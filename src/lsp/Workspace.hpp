@@ -6,6 +6,7 @@
 // every `.agni` file of that root. Its references and declarations serve
 // textDocument/references and workspace/symbol. Built on the analysis worker
 // from an immutable job; the main thread only reads a finished index.
+#include <atomic>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -30,6 +31,7 @@ struct RenameScope
 // Everything one build reads, copied at submission.
 struct WorkspaceJob
 {
+    std::shared_ptr<const std::atomic<bool>> m_Cancel;
     std::vector<Fs::path> m_Folders;
     std::shared_ptr<Overlays> m_Overlays = std::make_shared<Overlays>();
     const TargetDescription* m_Target = nullptr;
@@ -98,6 +100,9 @@ struct WorkspaceIndex
     };
     std::vector<Symbol> m_Symbols; // declarations in files under the folders (D248)
     size_t m_Programs = 0;
+    size_t m_DiscoveryWorkers = 1;
+    size_t m_RootWorkers = 1;
+    size_t m_DependenciesReused = 0;
     size_t m_Rebuilt = 0, m_Patched = 0, m_MemoryHits = 0, m_DiskHits = 0, m_Writes = 0;
     std::vector<std::string> m_Notes; // roots or files that could not be indexed, why
     [[nodiscard]]

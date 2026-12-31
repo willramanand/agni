@@ -344,6 +344,9 @@ auto Server::Collect() -> std::optional<AnalysisDone>
             ++m_Stats.m_WorkspaceBuilds;
             m_WorkspaceBackoff = std::chrono::milliseconds{0};
             m_Stats.m_WorkspaceRebuilt = static_cast<int64_t>(done->m_Workspace->m_Rebuilt);
+            m_Stats.m_WorkspaceDiscoveryWorkers = static_cast<int64_t>(done->m_Workspace->m_DiscoveryWorkers);
+            m_Stats.m_WorkspaceRootWorkers = static_cast<int64_t>(done->m_Workspace->m_RootWorkers);
+            m_Stats.m_WorkspaceDependenciesReused = static_cast<int64_t>(done->m_Workspace->m_DependenciesReused);
             m_Stats.m_WorkspaceMemoryHits = static_cast<int64_t>(done->m_Workspace->m_MemoryHits);
             m_Stats.m_WorkspaceDiskHits = static_cast<int64_t>(done->m_Workspace->m_DiskHits);
             m_Stats.m_WorkspacePatched = static_cast<int64_t>(done->m_Workspace->m_Patched);

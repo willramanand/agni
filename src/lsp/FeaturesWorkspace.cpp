@@ -157,6 +157,7 @@ void Server::SubmitWorkspace(bool background, const std::optional<RenameScope>& 
     }
     AnalysisJob work;
     work.m_Ticket = ++m_Tickets;
+    job->m_Cancel = work.m_Cancel;
     work.m_Workspace = std::move(job);
     m_InFlight = InFlight{work.m_Ticket, "", m_WorkspaceGeneration, false, background, work.m_Cancel, true};
     m_Worker.Submit(work);

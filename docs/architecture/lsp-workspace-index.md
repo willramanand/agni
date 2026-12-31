@@ -38,6 +38,21 @@ The server still checks workspace generation and document versions before
 serving the merged result. A completed root may survive cancellation of a
 later root without publishing a partial workspace.
 
+## Parallel discovery
+
+The analysis worker scans each level of the directory tree, resolves
+manifests and assigns source files to roots using the compiler's frontend
+thread pool. It sorts and deduplicates paths before assigning ownership.
+For a file inside nested packages the deepest matching source root wins.
+
+On a workspace cache miss, up to four independent programs can be checked
+at once. Each task owns its synthetic entry, resolution index and encoded
+output. The coordinator handles cache lookup, publication and merging in
+root order. A slow root holds back the next batch to bound the number of
+live programs. All tasks observe the same cancellation token. Setting
+`AGNI_FRONTEND_THREADS=1` runs discovery and checking serially. If the
+pool cannot start a worker, the calling thread drains the queue.
+
 ## Checked imports
 
 After import discovery, both document checks and synthetic workspace
@@ -121,7 +136,10 @@ where they came from. The subset of hits updated from a current document
 check is reported as `workspace_patched`. A second request in the same unchanged
 session can use the merged index without triggering another build.
 
-The counters `dependencies_stored` and `dependencies_reused` accumulate across
+The same response reports peak worker counts for the latest workspace
+build in `workspace_discovery_workers` and `workspace_root_workers`.
+`workspace_dependencies_reused` counts restored units during that build.
+`dependencies_stored` and `dependencies_reused` accumulate across
 document analyses within one server process.
 
 To measure persistence, start two fresh `agni lsp --stdio` processes in

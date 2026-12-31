@@ -4194,6 +4194,50 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(dirty.stop(),0)
         self.assertEqual({p:p.read_bytes() for p in directory.glob('*.index')},before)
 
+    def test_index_workspace_consumes_checked_dependencies(self):
+        app,library,files=self.packages()
+        main=app/'src/main.agni'; lib=library/'src/lib.agni'
+        prime,counts=self.checked_open(main,files[main])
+        self.assertEqual(counts,(0,2))
+        self.assertEqual(prime.stop(),0)
+        # Only the document snapshots exist. A synthetic root imports all
+        # members, so the entry group differs but the library still matches.
+        fresh=self.index_client(cache=self.root/'.fresh')
+        expected=self.indexed(fresh,rebuilt=2)
+        self.assertEqual(fresh.stop(),0)
+        warm=self.index_client()
+        self.assertEqual(self.indexed(warm,rebuilt=2),expected)
+        self.assertEqual(warm.result('agni/stats',{})['workspace_dependencies_reused'],1)
+        self.assertEqual(warm.stop(),0)
+        # Preserve file size and timestamp while removing a public name.
+        stamp=lib.stat()
+        lib.write_text(files[lib].replace('answer','absent'))
+        os.utime(lib,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        broken=self.index_client()
+        broken.open(main,files[main])
+        self.assertTrue(errors(broken.diagnostics(main,1)))
+        self.assertEqual(broken.result('agni/stats',{})['dependencies_reused'],0)
+        self.assertEqual(broken.stop(),0)
+
+    def test_index_parallel_discovery_is_deterministic(self):
+        for i in range(9):
+            self.write(f'parent/p{i}/m.agni',f'module m;\npub fn item{i}() {{}}\n')
+        self.write('.hidden/m.agni','module m;\npub fn skip() {}\n')
+        expected=None
+        for workers,fault in [(1,False),(4,False),(2,False),(4,True)]:
+            env={'AGNI_FRONTEND_THREADS':str(workers),'AGNI_LSP_INDEX_DIR':'off'}
+            if fault: env['AGNI_INTERNAL_STACK_THREAD']='fail'
+            client=self.client(env=env,
+                               folders=[self.root,self.root/'parent'],options={'agni':{'testing':True}})
+            result=self.indexed(client,rebuilt=9)
+            self.assertEqual(len(result),9)
+            if expected is None: expected=result
+            self.assertEqual(result,expected)
+            stats=client.result('agni/stats',{})
+            for key in ('workspace_discovery_workers','workspace_root_workers'):
+                self.assertEqual(stats[key],1 if fault else workers,stats)
+            self.assertEqual(client.stop(),0)
+
     def test_index_restarts_and_rebuilds_only_changed_programs(self):
         app,library,files=self.packages()
         lib=library/'src/lib.agni'; main=app/'src/main.agni'

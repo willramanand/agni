@@ -49,15 +49,19 @@ class WorkspaceCache
 public:
     void EndBuild();
     auto Restore(const WorkspaceRoot& root, const WorkspaceJob& job, WorkspaceIndex& index) -> bool;
-    void Save(const WorkspaceRoot& root, const WorkspaceJob& job, const Program& program, WorkspaceIndex& index);
-
-private:
-    IndexStorage m_Storage;
     struct Record
     {
         std::string m_Bytes;
         std::vector<std::string> m_Unsaved;
     };
+    // Encoding reads only the private checked program. Publication and
+    // all access to the shared cache stay on the coordinator.
+    static auto Encode(const WorkspaceRoot& root, const WorkspaceJob& job, const Program& program,
+                       const WorkspaceIndex& index) -> std::optional<Record>;
+    void Publish(const WorkspaceRoot& root, Record record, WorkspaceIndex& index);
+
+private:
+    IndexStorage m_Storage;
     std::unordered_map<std::string, Record> m_Records;
     size_t m_Bytes = 0;
     std::unordered_set<std::string> m_Validated;

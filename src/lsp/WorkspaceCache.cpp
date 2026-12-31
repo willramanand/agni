@@ -380,8 +380,8 @@ auto WorkspaceCache::Restore(const WorkspaceRoot& root, const WorkspaceJob& job,
     return false;
 }
 
-void WorkspaceCache::Save(const WorkspaceRoot& root, const WorkspaceJob& job, const Program& program,
-                          WorkspaceIndex& index)
+auto WorkspaceCache::Encode(const WorkspaceRoot& root, const WorkspaceJob& job, const Program& program,
+                            const WorkspaceIndex& index) -> std::optional<Record>
 {
     Writer out{Context(root, job)};
     std::vector<std::string> unsaved;
@@ -394,7 +394,7 @@ void WorkspaceCache::Save(const WorkspaceRoot& root, const WorkspaceJob& job, co
         const auto& source = *unit.m_Source;
         if (out.Full())
         {
-            return;
+            return {};
         }
         if (!job.m_Overlays->m_Texts.empty() && job.m_Overlays->Text(Fs::path(source.m_Path)))
         {
@@ -423,7 +423,7 @@ void WorkspaceCache::Save(const WorkspaceRoot& root, const WorkspaceJob& job, co
     {
         if (Cancelled())
         {
-            return;
+            return {};
         }
         const auto [k_At, k_New] = probes.insert(ProbeRecord(probe));
         if (k_New)
@@ -431,7 +431,7 @@ void WorkspaceCache::Save(const WorkspaceRoot& root, const WorkspaceJob& job, co
             probeBytes += k_At->size();
             if (probeBytes > IndexStorage::k_MaxRecord)
             {
-                return;
+                return {};
             }
         }
     }
@@ -440,20 +440,25 @@ void WorkspaceCache::Save(const WorkspaceRoot& root, const WorkspaceJob& job, co
     {
         if (out.Full())
         {
-            return;
+            return {};
         }
         out.Text(probe);
     }
     if (!WriteIndex(out, index))
     {
-        return;
+        return {};
     }
+    return Record{std::move(out.m_Bytes), std::move(unsaved)};
+}
+
+void WorkspaceCache::Publish(const WorkspaceRoot& root, Record record, WorkspaceIndex& index)
+{
     const auto k_Slot = Slot(root);
-    if (unsaved.empty() && m_Storage.Write(k_Slot, out.m_Bytes))
+    if (record.m_Unsaved.empty() && m_Storage.Write(k_Slot, record.m_Bytes))
     {
         ++index.m_Writes;
     }
-    Remember(k_Slot, {std::move(out.m_Bytes), std::move(unsaved)});
+    Remember(k_Slot, std::move(record));
 }
 
 auto WorkspaceCache::Decode(std::string_view bytes, const WorkspaceRoot& root, const WorkspaceJob& job,
