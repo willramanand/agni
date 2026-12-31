@@ -4466,32 +4466,39 @@ fn main(): i32 {
         app=self.new('cpu-app')
         manifest=app/'agni.toml'
         base=manifest.read_text()
-        alias='windows-x64' if os.name=='nt' else 'linux-x64'
+        arm64 = os.name != 'nt' and platform.machine().lower() in ('aarch64', 'arm64')
+        alias = 'windows-x64' if os.name == 'nt' else ('linux-arm64' if arm64 else 'linux-x64')
+        feat = 'dotprod' if arm64 else 'avx2'
+        cpu_cfg = 'cpu = "apple-m1"\nfeatures = ["-rcpc"]\n' if arm64 else 'cpu = "x86-64-v3"\nfeatures = ["-fma"]\n'
         (app/'src/main.agni').write_text('module main;\n'
-            '@target::feature("avx2") fn level(): i32 { return 3; }\n'
-            '@target::not(feature("avx2")) fn level(): i32 { return 1; }\n'
+            f'@target::feature("{feat}") fn level(): i32 {{ return 3; }}\n'
+            f'@target::not(feature("{feat}")) fn level(): i32 {{ return 1; }}\n'
             'fn main(): i32 { return level(); }\n')
         hit=lambda report:any(p['name']=='input_manifest' and p.get('cache_hit') for p in report['phases'])
         build=lambda expected=0:self.invoke('build','--manifest-path',manifest,'--offline',expected=expected)
         exe=app/'.agni/build/dev'/('cpu-app'+('.exe' if os.name=='nt' else ''))
         self.assertFalse(hit(build()))
         self.assertEqual(subprocess.run([str(exe)]).returncode,1)
-        manifest.write_text(base+'\n[target.'+alias+']\ncpu = "x86-64-v3"\nfeatures = ["-fma"]\n')
+        manifest.write_text(base+'\n[target.'+alias+']\n'+cpu_cfg)
         self.assertFalse(hit(build()))
         if os.name=='nt':
             import ctypes
-            avx2=bool(ctypes.windll.kernel32.IsProcessorFeaturePresent(40))
+            has_feat=bool(ctypes.windll.kernel32.IsProcessorFeaturePresent(40))
+        elif arm64:
+            has_feat='asimddp' in Path('/proc/cpuinfo').read_text()
         else:
-            avx2='avx2' in Path('/proc/cpuinfo').read_text()
-        if avx2: # v3 code runs only on an AVX2 host
+            has_feat='avx2' in Path('/proc/cpuinfo').read_text()
+        if has_feat: # feature-gated code runs only on a host with that feature
             self.assertEqual(subprocess.run([str(exe)]).returncode,3)
         self.assertTrue(hit(build()))
         manifest.write_text(base)
         self.assertFalse(hit(build())) # reverted: the no-op key changes again (one slot)
         self.assertEqual(subprocess.run([str(exe)]).returncode,1)
-        for text in ('cpu = "pentium9"','cpu = 3','features = ["+avx9"]','features = ["avx2"]',
-                     'features = ["-sse2"]', # the ABI floor cannot be removed
-                     'features = "+avx2"','features = ['+','.join('"+avx"' for _ in range(257))+']'):
+        floor = '-neon' if arm64 else '-sse2'
+        valid_feat = '+crc' if arm64 else '+avx'
+        for text in ('cpu = "pentium9"','cpu = 3','features = ["+avx9"]',f'features = ["{feat}"]',
+                     f'features = ["{floor}"]', # the ABI floor cannot be removed
+                     f'features = "+{feat}"','features = ['+','.join(f'"{valid_feat}"' for _ in range(257))+']'):
             with self.subTest(text=text[:40]):
                 manifest.write_text(base+'\n[target.'+alias+']\n'+text+'\n')
                 failed=build(expected=1)
@@ -4506,8 +4513,9 @@ fn main(): i32 {
                 self.assertIn('cannot be removed',failed['diagnostics'][0]['message'])
         manifest.write_text(base)
         library=self.new('cpu-lib',True)
+        dep_cpu = 'apple-m1' if arm64 else 'x86-64-v2'
         (library/'agni.toml').write_text((library/'agni.toml').read_text()+
-                                         '\n[target.'+alias+']\ncpu = "x86-64-v2"\n')
+                                         '\n[target.'+alias+']\ncpu = "'+dep_cpu+'"\n')
         self.invoke('add','cpu_lib','--path',library,'--manifest-path',manifest,'--offline')
         failed=build(expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
@@ -5758,9 +5766,10 @@ fn main(): i32 {
         self.assertFalse(hit_data['llvm_loaded'])
 
         # Cross-target cpu = "native" is rejected by agni with PKG0001 before compilation starts.
-        manifest.write_text(base + '\n[target.linux-arm64]\ncpu = "native"\n')
+        cross_alias = 'linux-x64' if alias == 'linux-arm64' else 'linux-arm64'
+        manifest.write_text(base + f'\n[target.{cross_alias}]\ncpu = "native"\n')
         bad = self.invoke('check', '--manifest-path', manifest, '--offline',
-                          '--target', 'linux-arm64', expected=1)
+                          '--target', cross_alias, expected=1)
         self.assertEqual(bad['diagnostics'][0]['code'], 'PKG0001', bad)
         self.assertNotIn('compiler_report_json', bad)
 

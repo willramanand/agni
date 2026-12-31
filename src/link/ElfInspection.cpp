@@ -335,7 +335,7 @@ auto ClassifyArchivePayload(std::string_view payload, ArchiveMemberArch& member)
 
 auto IsWholeArchiveFlag(std::string_view arg) -> bool
 {
-    return arg == "--whole-archive" || arg == "--no-whole-archive";
+    return arg == "--whole-archive" || arg == "--no-whole-archive" || arg == "--start-lib" || arg == "--end-lib";
 }
 
 auto ReadHeaderBytes(const Fs::path& path, std::size_t maxBytes) -> std::expected<std::string, std::string>

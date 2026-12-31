@@ -98,7 +98,22 @@ auto OrderLinkInputs(const SharedDependencyPlan& plan, const SharedDependencies&
     }
     if (!shared.m_Result || !shared.m_Result->m_IncludesRuntime)
     {
-        linkInputs.push_back(plan.m_Runtime.m_LinkedRuntime.string());
+        // On ELF executables without sanitizers or shared dev-deps, wrap the runtime object in
+        // --start-lib/--end-lib so programs that never call panic/runtime helpers do not eagerly
+        // pull libgcc outline-atomics constructors (e.g. aarch64 init_have_lse_atomics) or dead
+        // mapping symbols into the output image.
+        const bool k_LazyElfRuntime = !coffIndexedBundle && plan.m_FileRequest.m_Sanitize.empty() &&
+                                      plan.m_FileRequest.m_LibraryKind.empty() && !shared.m_Result;
+        if (k_LazyElfRuntime)
+        {
+            linkInputs.emplace_back("--start-lib");
+            linkInputs.push_back(plan.m_Runtime.m_LinkedRuntime.string());
+            linkInputs.emplace_back("--end-lib");
+        }
+        else
+        {
+            linkInputs.push_back(plan.m_Runtime.m_LinkedRuntime.string());
+        }
     }
     for (size_t v = 0; v < plan.m_Runtime.m_Vendored.m_Archives.size(); ++v)
     {

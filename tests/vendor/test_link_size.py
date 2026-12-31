@@ -160,7 +160,7 @@ def relink(line, work, inputs_now, output, extra=()):
 
 
 def compile_c(clang, source, obj, *flags):
-    pic = [] if WINDOWS else (["-fPIE", "-fasynchronous-unwind-tables"] if ARM64 else ["-fPIE"])
+    pic = [] if WINDOWS else ["-fPIE"]
     subprocess.run([clang, f"--target={TRIPLE}", "-O2", *pic, *flags, "-c", str(source), "-o", str(obj)],
                    check=True)
 

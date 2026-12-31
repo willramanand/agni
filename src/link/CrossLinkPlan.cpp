@@ -322,7 +322,8 @@ auto PlanCrossLink(const CrossLinkOptions& options) -> std::expected<CrossLinkIn
         members.reserve(options.m_Objects.size());
         for (const auto& member : options.m_Objects)
         {
-            if (member != "--whole-archive" && member != "--no-whole-archive")
+            if (member != "--whole-archive" && member != "--no-whole-archive" && member != "--start-lib" &&
+                member != "--end-lib")
             {
                 members.push_back(member);
             }
