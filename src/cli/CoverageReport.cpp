@@ -86,13 +86,15 @@ auto RelativizeToPackage(const Fs::path& filePath, const Fs::path& canonRoot, co
         return {true, k_FileGeneric};
     }
 #ifdef _WIN32
-    const std::string k_FileCmp = AsciiLower(k_FileGeneric);
-    const std::string k_RootCmp = AsciiLower(canonRootGeneric);
+    const std::string k_FileLower = AsciiLower(k_FileGeneric);
+    const std::string k_RootLower = AsciiLower(canonRootGeneric);
+    const std::string_view k_FileCmp = k_FileLower;
+    const std::string_view k_RootCmp = k_RootLower;
 #else
-    const std::string& k_FileCmp = k_FileGeneric;
-    const std::string& k_RootCmp = canonRootGeneric;
+    const std::string_view k_FileCmp = k_FileGeneric;
+    const std::string_view k_RootCmp = canonRootGeneric;
 #endif
-    const std::string k_Prefix = k_RootCmp.ends_with('/') ? k_RootCmp : (k_RootCmp + "/");
+    const std::string k_Prefix = k_RootCmp.ends_with('/') ? std::string(k_RootCmp) : (std::string(k_RootCmp) + '/');
     std::string relPath;
     if (k_FileCmp.starts_with(k_Prefix))
     {

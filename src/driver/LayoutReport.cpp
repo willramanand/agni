@@ -800,15 +800,15 @@ struct TypeExprParser
             {
                 base = Type::Result(args[0], args[1]);
             }
-            else if ((k_Name == "Slice" || k_Name == "std.slice.Slice") && args.size() == 1)
+            else if (k_Name == "Slice" && args.size() == 1)
             {
                 base = Type::Compose(Type::Form::SharedReference, Type::Array(args[0], Type::k_Unsized));
             }
-            else if ((k_Name == "SliceMut" || k_Name == "std.slice.SliceMut") && args.size() == 1)
+            else if (k_Name == "SliceMut" && args.size() == 1)
             {
                 base = Type::Compose(Type::Form::MutableReference, Type::Array(args[0], Type::k_Unsized));
             }
-            else if ((k_Name == "Box" || k_Name == "std.memory.Box") && args.size() == 1)
+            else if (k_Name == "Box" && args.size() == 1)
             {
                 base = Type::Compose(Type::Form::Owner, args[0]);
             }

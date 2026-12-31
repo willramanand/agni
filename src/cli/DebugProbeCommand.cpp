@@ -1231,7 +1231,7 @@ public:
     DapProcess(const DapProcess&) = delete;
     auto operator=(const DapProcess&) -> DapProcess& = delete;
 
-    auto Start(const Fs::path& exePath, std::string& error) -> bool
+    auto Start(const Fs::path& exePath, std::string& error, const std::vector<std::string>& extraArgs = {}) -> bool
     {
 #ifdef _WIN32
         HANDLE job = CreateJobObjectW(nullptr, nullptr);
@@ -1299,6 +1299,18 @@ public:
 
         PROCESS_INFORMATION pi{};
         std::wstring cmdLine = QuoteWinArg(exePath.wstring());
+        for (const auto& arg : extraArgs)
+        {
+            cmdLine.push_back(L' ');
+            const int k_Need = MultiByteToWideChar(CP_UTF8, 0, arg.data(), static_cast<int>(arg.size()), nullptr, 0);
+            std::wstring wideArg;
+            if (k_Need > 0)
+            {
+                wideArg.resize(static_cast<size_t>(k_Need));
+                MultiByteToWideChar(CP_UTF8, 0, arg.data(), static_cast<int>(arg.size()), wideArg.data(), k_Need);
+            }
+            cmdLine += QuoteWinArg(wideArg);
+        }
         auto envBlock = BuildLldbDapEnvironment(exePath);
         const DWORD k_Flags =
             CREATE_SUSPENDED | CREATE_NO_WINDOW | (envBlock.has_value() ? CREATE_UNICODE_ENVIRONMENT : 0);
@@ -1357,6 +1369,21 @@ public:
             return false;
         }
 
+        std::vector<std::string> argvStorage;
+        argvStorage.reserve(extraArgs.size() + 1);
+        argvStorage.push_back(PathToUtf8(exePath));
+        for (const auto& arg : extraArgs)
+        {
+            argvStorage.push_back(arg);
+        }
+        std::vector<char*> argvPtrs;
+        argvPtrs.reserve(argvStorage.size() + 1);
+        for (auto& arg : argvStorage)
+        {
+            argvPtrs.push_back(arg.data());
+        }
+        argvPtrs.push_back(nullptr);
+
         const pid_t k_Pid = fork();
         if (k_Pid < 0)
         {
@@ -1385,9 +1412,7 @@ public:
             close(inPipe[1]);
             close(outPipe[0]);
             close(outPipe[1]);
-            const std::string k_Exe = PathToUtf8(exePath);
-            char* const k_Argv[] = {const_cast<char*>(k_Exe.c_str()), nullptr};
-            execv(k_Exe.c_str(), k_Argv);
+            execv(argvStorage[0].c_str(), argvPtrs.data());
             _exit(127);
         }
 
@@ -1906,7 +1931,7 @@ private:
                     if (parsed.m_Value && parsed.m_Value->IsObject())
                     {
                         status = ReadStatus::Ok;
-                        return std::move(*parsed.m_Value);
+                        return std::move(parsed.m_Value);
                     }
                     continue;
                 }
@@ -2475,6 +2500,563 @@ auto RunDapSession(const ProbeOptions& opts, const Fs::path& binaryPath, const F
     (void)client.SendRequest("disconnect", std::move(discArgs), Clock::now() + std::chrono::milliseconds(500));
     return true;
 }
+
+auto EscapeLldbDoubleQuoted(std::string_view text) -> std::string
+{
+    std::string out;
+    out.reserve(text.size() + 8);
+    for (const char k_Ch : text)
+    {
+        if (k_Ch == '\\' || k_Ch == '"')
+        {
+            out.push_back('\\');
+        }
+        out.push_back(k_Ch);
+    }
+    return out;
+}
+
+auto ParseLldbTypedBinding(std::string_view line, std::string& outType, std::string& outName, std::string& outValue)
+    -> bool
+{
+    const std::string_view k_Trim = TrimAscii(line);
+    if (k_Trim.size() < 5 || k_Trim.front() != '(')
+    {
+        return false;
+    }
+    int depth = 0;
+    size_t closePos = std::string_view::npos;
+    for (size_t i = 0; i < k_Trim.size(); ++i)
+    {
+        if (k_Trim[i] == '(')
+        {
+            ++depth;
+        }
+        else if (k_Trim[i] == ')')
+        {
+            --depth;
+            if (depth == 0)
+            {
+                closePos = i;
+                break;
+            }
+        }
+    }
+    if (closePos == std::string_view::npos || closePos + 2 >= k_Trim.size())
+    {
+        return false;
+    }
+    const std::string_view k_Rest = TrimAscii(k_Trim.substr(closePos + 1));
+    const size_t k_Eq = k_Rest.find(" = ");
+    if (k_Eq == std::string_view::npos || k_Eq == 0)
+    {
+        return false;
+    }
+    outType = std::string(TrimAscii(k_Trim.substr(1, closePos - 1)));
+    outName = std::string(TrimAscii(k_Rest.substr(0, k_Eq)));
+    outValue = std::string(TrimAscii(k_Rest.substr(k_Eq + 3)));
+    return !outName.empty();
+}
+
+auto ParseLldbFrameLine(std::string_view line, int64_t& outIdx, std::string& outAddr, std::string& outFn,
+                        std::string& outFile, int64_t& outLine) -> bool
+{
+    const size_t k_FramePos = line.find("frame #");
+    if (k_FramePos == std::string_view::npos)
+    {
+        return false;
+    }
+    std::string_view rest = line.substr(k_FramePos + 7);
+    const size_t k_Colon = rest.find(':');
+    if (k_Colon == std::string_view::npos)
+    {
+        return false;
+    }
+    int64_t idx = 0;
+    const std::string_view k_IdxStr = TrimAscii(rest.substr(0, k_Colon));
+    const auto [k_Ptr, k_Ec] = std::from_chars(k_IdxStr.data(), k_IdxStr.data() + k_IdxStr.size(), idx);
+    if (k_Ec != std::errc{} || k_Ptr != k_IdxStr.data() + k_IdxStr.size())
+    {
+        return false;
+    }
+    rest = TrimAscii(rest.substr(k_Colon + 1));
+    const size_t k_Space = rest.find(' ');
+    if (k_Space == std::string_view::npos)
+    {
+        return false;
+    }
+    outIdx = idx;
+    outAddr = std::string(rest.substr(0, k_Space));
+    rest = TrimAscii(rest.substr(k_Space + 1));
+    outFile.clear();
+    outLine = 0;
+
+    std::string_view fnPart = rest;
+    const size_t k_AtPos = rest.rfind(" at ");
+    if (k_AtPos != std::string_view::npos)
+    {
+        fnPart = TrimAscii(rest.substr(0, k_AtPos));
+        std::string_view locPart = TrimAscii(rest.substr(k_AtPos + 4));
+        if (const size_t k_Opt = locPart.find(" ["); k_Opt != std::string_view::npos)
+        {
+            locPart = TrimAscii(locPart.substr(0, k_Opt));
+        }
+        // Strip optional trailing :col and :line from the right (preserves Windows drive colon).
+        const auto k_PopInt = [](std::string_view& sv, int64_t& val) -> bool
+        {
+            const size_t k_C = sv.rfind(':');
+            if (k_C == std::string_view::npos || k_C + 1 >= sv.size())
+            {
+                return false;
+            }
+            const std::string_view k_Tail = sv.substr(k_C + 1);
+            int64_t num = 0;
+            const auto [k_P, k_E] = std::from_chars(k_Tail.data(), k_Tail.data() + k_Tail.size(), num);
+            if (k_E != std::errc{} || k_P != k_Tail.data() + k_Tail.size())
+            {
+                return false;
+            }
+            sv = sv.substr(0, k_C);
+            val = num;
+            return true;
+        };
+        int64_t firstNum = 0;
+        int64_t secondNum = 0;
+        if (k_PopInt(locPart, firstNum))
+        {
+            if (k_PopInt(locPart, secondNum))
+            {
+                outLine = secondNum;
+            }
+            else
+            {
+                outLine = firstNum;
+            }
+        }
+        outFile = std::string(locPart);
+    }
+    if (const size_t k_Plus = fnPart.find(" + "); k_Plus != std::string_view::npos)
+    {
+        fnPart = TrimAscii(fnPart.substr(0, k_Plus));
+    }
+    if (const size_t k_Tick = fnPart.find('`'); k_Tick != std::string_view::npos)
+    {
+        fnPart = fnPart.substr(k_Tick + 1);
+    }
+    outFn = std::string(fnPart);
+    return true;
+}
+
+auto RunLldbBatchSession(const ProbeOptions& opts, const Fs::path& binaryPath, const Fs::path& lldbPath,
+                         TempDirGuard& tempDir, Json& outResult, std::string& error) -> bool
+{
+    outResult = Json::Object();
+    outResult.Set("schema_version", Json::String("1.0"));
+    outResult.Set("target", Json::String(PathToUtf8(binaryPath)));
+    outResult.Set("stop_reason", Json::String("exited"));
+    auto emptyLoc = Json::Object();
+    emptyLoc.Set("file", Json::String(""));
+    emptyLoc.Set("line", Json::Number(0));
+    emptyLoc.Set("function", Json::String(""));
+    outResult.Set("location", std::move(emptyLoc));
+    outResult.Set("locals", Json::Array());
+    outResult.Set("eval", Json::Array());
+    outResult.Set("registers", Json::Array());
+    outResult.Set("memory", Json::Array());
+    outResult.Set("stack", Json::Array());
+
+    if (tempDir.Path().empty() && !tempDir.Create())
+    {
+        error = "failed to create temporary directory for lldb batch script";
+        return false;
+    }
+
+    std::string inspectScript;
+    inspectScript += "thread info\n";
+    inspectScript += "thread backtrace -c " + std::to_string(opts.m_WantStack ? k_MaxStackFrames : size_t{1}) + "\n";
+    inspectScript += "frame variable\n";
+    for (const auto& expr : opts.m_Evals)
+    {
+        inspectScript += "expression -- " + expr + "\n";
+    }
+    if (opts.m_WantRegs)
+    {
+        inspectScript += "register read\n";
+    }
+    for (const auto& spec : opts.m_MemSpecs)
+    {
+        inspectScript += "memory read --format bytes --size 1 --count " + std::to_string(spec.m_Length) + " -- " +
+                         spec.m_Expr + "\n";
+    }
+    inspectScript += "process kill\n";
+    inspectScript += "quit\n";
+
+    std::string probeScript;
+    probeScript += "settings set auto-confirm true\n";
+    probeScript += "settings set stop-line-count-before 0\n";
+    probeScript += "settings set stop-line-count-after 0\n";
+    probeScript += "target create \"" + EscapeLldbDoubleQuoted(PathToUtf8(binaryPath)) + "\"\n";
+    for (const auto& bp : opts.m_Breaks)
+    {
+        probeScript += "breakpoint set --file \"" + EscapeLldbDoubleQuoted(bp.m_File) + "\" --line " +
+                       std::to_string(bp.m_Line) + "\n";
+    }
+    for (const char* name : {"agni_panic", "agni_panic_at", "agni_panic_msg"})
+    {
+        probeScript += std::string("breakpoint set --name ") + name + "\n";
+    }
+    probeScript += "process launch";
+    if (!opts.m_ProgramArgs.empty())
+    {
+        probeScript += " --";
+        for (const auto& arg : opts.m_ProgramArgs)
+        {
+            probeScript += " \"" + EscapeLldbDoubleQuoted(arg) + "\"";
+        }
+    }
+    probeScript += '\n';
+
+    const Fs::path k_InspectPath = tempDir.Path() / "probe_inspect.lldb";
+    const Fs::path k_ProbePath = tempDir.Path() / "probe_run.lldb";
+    probeScript += "command source \"" + EscapeLldbDoubleQuoted(PathToUtf8(k_InspectPath)) + "\"\n";
+
+    if (const auto k_W = Agni::TryWriteWholeFile(k_InspectPath, inspectScript); !k_W)
+    {
+        error = "failed to write lldb inspect script: " + k_W.error();
+        return false;
+    }
+    if (const auto k_W = Agni::TryWriteWholeFile(k_ProbePath, probeScript); !k_W)
+    {
+        error = "failed to write lldb probe script: " + k_W.error();
+        return false;
+    }
+
+    const std::vector<std::string> k_Args = {"--batch", "--no-lldbinit",          "-s", PathToUtf8(k_ProbePath),
+                                             "-K",      PathToUtf8(k_InspectPath)};
+    DapProcess proc;
+    if (!proc.Start(lldbPath, error, k_Args))
+    {
+        return false;
+    }
+    proc.CloseStdin();
+
+    const auto k_Deadline = Clock::now() + std::chrono::milliseconds(opts.m_TimeoutMs);
+    std::string rawOut;
+    for (;;)
+    {
+        const ReadStatus k_Rs = proc.ReadChunk(rawOut, k_Deadline);
+        if (k_Rs == ReadStatus::Timeout)
+        {
+            proc.TerminateAndClose();
+            outResult.Set("stop_reason", Json::String("timeout"));
+            return true;
+        }
+        if (k_Rs == ReadStatus::Eof)
+        {
+            break;
+        }
+    }
+    proc.TerminateAndClose();
+
+    // Split output by echoed "(lldb) <cmd>" prompt lines.
+    struct Section
+    {
+        std::string m_Cmd;
+        std::vector<std::string> m_Lines;
+    };
+    std::vector<Section> sections;
+    size_t pos = 0;
+    while (pos <= rawOut.size())
+    {
+        size_t nl = rawOut.find('\n', pos);
+        const bool k_Last = (nl == std::string::npos);
+        if (k_Last)
+        {
+            nl = rawOut.size();
+        }
+        std::string line = rawOut.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        constexpr std::string_view k_Prompt = "(lldb) ";
+        if (line.starts_with(k_Prompt))
+        {
+            sections.push_back(Section{std::string(TrimAscii(std::string_view(line).substr(k_Prompt.size()))), {}});
+        }
+        else if (!sections.empty())
+        {
+            sections.back().m_Lines.push_back(std::move(line));
+        }
+        if (k_Last)
+        {
+            break;
+        }
+        pos = nl + 1;
+    }
+
+    bool sawStopped = false;
+    bool sawExited = false;
+    std::string rawStopReason;
+    std::string topFunc;
+    auto stackOut = Json::Array();
+    auto locOut = Json::Object();
+    locOut.Set("file", Json::String(""));
+    locOut.Set("line", Json::Number(0));
+    locOut.Set("function", Json::String(""));
+
+    auto localsOut = Json::Array();
+    struct LocalEntry
+    {
+        std::string m_Name;
+        std::string m_Type;
+        std::string m_Value;
+    };
+    std::vector<LocalEntry> parsedLocals;
+    auto regsOut = Json::Array();
+    std::vector<std::vector<std::string>> evalSections;
+    std::vector<std::vector<std::string>> memSections;
+
+    for (const auto& sec : sections)
+    {
+        if (sec.m_Cmd.starts_with("process launch") || sec.m_Cmd == "thread info")
+        {
+            for (const auto& line : sec.m_Lines)
+            {
+                if (line.find("stopped") != std::string::npos || line.find("stop reason =") != std::string::npos)
+                {
+                    sawStopped = true;
+                }
+                if (line.find("exited with status =") != std::string::npos)
+                {
+                    sawExited = true;
+                }
+                if (const size_t k_Sr = line.find("stop reason = "); k_Sr != std::string::npos)
+                {
+                    rawStopReason = ToLowerAscii(std::string_view(line).substr(k_Sr + 14));
+                }
+            }
+        }
+        else if (sec.m_Cmd.starts_with("thread backtrace"))
+        {
+            for (const auto& line : sec.m_Lines)
+            {
+                int64_t idx = 0;
+                std::string addr;
+                std::string fn;
+                std::string file;
+                int64_t lineNo = 0;
+                if (!ParseLldbFrameLine(line, idx, addr, fn, file, lineNo))
+                {
+                    continue;
+                }
+                sawStopped = true;
+                if (topFunc.empty() && idx == 0)
+                {
+                    topFunc = fn;
+                    locOut.Set("file", Json::String(file));
+                    locOut.Set("line", Json::Number(lineNo));
+                    locOut.Set("function", Json::String(fn));
+                }
+                if (opts.m_WantStack && stackOut.Items().size() < k_MaxStackFrames)
+                {
+                    auto entry = Json::Object();
+                    entry.Set("index", Json::Number(idx));
+                    entry.Set("function", Json::String(fn));
+                    entry.Set("file", Json::String(file));
+                    entry.Set("line", Json::Number(lineNo));
+                    entry.Set("address", Json::String(addr));
+                    stackOut.Push(std::move(entry));
+                }
+            }
+        }
+        else if (sec.m_Cmd == "frame variable")
+        {
+            for (const auto& line : sec.m_Lines)
+            {
+                std::string ty;
+                std::string name;
+                std::string val;
+                if (ParseLldbTypedBinding(line, ty, name, val))
+                {
+                    auto item = Json::Object();
+                    item.Set("name", Json::String(name));
+                    item.Set("type", Json::String(ty));
+                    item.Set("value", Json::String(val));
+                    localsOut.Push(std::move(item));
+                    parsedLocals.push_back(LocalEntry{std::move(name), std::move(ty), std::move(val)});
+                }
+            }
+        }
+        else if (sec.m_Cmd.starts_with("expression -- "))
+        {
+            evalSections.push_back(sec.m_Lines);
+        }
+        else if (sec.m_Cmd == "register read" && opts.m_WantRegs)
+        {
+            for (const auto& line : sec.m_Lines)
+            {
+                if (regsOut.Items().size() >= k_MaxRegisters)
+                {
+                    break;
+                }
+                const std::string_view k_Trim = TrimAscii(line);
+                const size_t k_Eq = k_Trim.find(" = ");
+                if (k_Eq == std::string_view::npos || k_Eq == 0)
+                {
+                    continue;
+                }
+                const std::string_view k_Name = TrimAscii(k_Trim.substr(0, k_Eq));
+                const std::string_view k_Val = TrimAscii(k_Trim.substr(k_Eq + 3));
+                if (k_Name.empty() || k_Name.find(' ') != std::string_view::npos)
+                {
+                    continue;
+                }
+                auto item = Json::Object();
+                item.Set("name", Json::String(std::string(k_Name)));
+                item.Set("value", Json::String(std::string(k_Val)));
+                regsOut.Push(std::move(item));
+            }
+        }
+        else if (sec.m_Cmd.starts_with("memory read "))
+        {
+            memSections.push_back(sec.m_Lines);
+        }
+    }
+
+    if (sawExited && !sawStopped)
+    {
+        outResult.Set("stop_reason", Json::String("exited"));
+        return true;
+    }
+
+    std::string finalStopReason = "breakpoint";
+    if (IsPanicFunction(topFunc))
+    {
+        finalStopReason = "panic";
+    }
+    else if (rawStopReason.find("signal") != std::string::npos || rawStopReason.find("exception") != std::string::npos)
+    {
+        finalStopReason = "exception";
+    }
+    outResult.Set("stop_reason", Json::String(finalStopReason));
+    outResult.Set("location", std::move(locOut));
+    outResult.Set("stack", std::move(stackOut));
+    outResult.Set("locals", std::move(localsOut));
+    outResult.Set("registers", std::move(regsOut));
+
+    auto evalOut = Json::Array();
+    for (size_t i = 0; i < opts.m_Evals.size(); ++i)
+    {
+        const std::string& expr = opts.m_Evals[i];
+        auto item = Json::Object();
+        item.Set("expr", Json::String(expr));
+        bool ok = false;
+        std::string errMsg;
+        if (i < evalSections.size())
+        {
+            for (const auto& line : evalSections[i])
+            {
+                std::string ty;
+                std::string lhs;
+                std::string val;
+                if (ParseLldbTypedBinding(line, ty, lhs, val))
+                {
+                    item.Set("type", Json::String(ty));
+                    item.Set("value", Json::String(val));
+                    item.Set("error", Json());
+                    ok = true;
+                    break;
+                }
+                const std::string_view k_Trim = TrimAscii(line);
+                if (errMsg.empty() && k_Trim.starts_with("error:"))
+                {
+                    errMsg = std::string(k_Trim);
+                }
+            }
+        }
+        if (!ok)
+        {
+            for (const auto& loc : parsedLocals)
+            {
+                if (loc.m_Name == expr)
+                {
+                    item.Set("type", Json::String(loc.m_Type));
+                    item.Set("value", Json::String(loc.m_Value));
+                    item.Set("error", Json());
+                    ok = true;
+                    break;
+                }
+            }
+        }
+        if (!ok)
+        {
+            item.Set("type", Json::String(""));
+            item.Set("value", Json::String(""));
+            item.Set("error", Json::String(errMsg.empty() ? "evaluation failed" : errMsg));
+        }
+        evalOut.Push(std::move(item));
+    }
+    outResult.Set("eval", std::move(evalOut));
+
+    auto memOut = Json::Array();
+    for (size_t i = 0; i < opts.m_MemSpecs.size(); ++i)
+    {
+        const auto& spec = opts.m_MemSpecs[i];
+        std::string addr;
+        std::vector<uint8_t> bytes;
+        if (i < memSections.size())
+        {
+            for (const auto& line : memSections[i])
+            {
+                const std::string_view k_Trim = TrimAscii(line);
+                const size_t k_Colon = k_Trim.find(": ");
+                if (k_Colon == std::string_view::npos || !k_Trim.starts_with("0x"))
+                {
+                    continue;
+                }
+                if (addr.empty())
+                {
+                    addr = std::string(k_Trim.substr(0, k_Colon));
+                }
+                std::string_view rest = k_Trim.substr(k_Colon + 2);
+                while (!rest.empty())
+                {
+                    rest = TrimAscii(rest);
+                    const size_t k_Sp = rest.find(' ');
+                    const std::string_view k_Tok = (k_Sp == std::string_view::npos) ? rest : rest.substr(0, k_Sp);
+                    if (k_Tok.size() == 2 && std::isxdigit(static_cast<unsigned char>(k_Tok[0])) != 0 &&
+                        std::isxdigit(static_cast<unsigned char>(k_Tok[1])) != 0)
+                    {
+                        uint32_t byteVal = 0;
+                        const auto [k_P, k_E] = std::from_chars(k_Tok.data(), k_Tok.data() + k_Tok.size(), byteVal, 16);
+                        if (k_E == std::errc{} && k_P == k_Tok.data() + k_Tok.size())
+                        {
+                            bytes.push_back(static_cast<uint8_t>(byteVal));
+                        }
+                    }
+                    else
+                    {
+                        break;
+                    }
+                    if (k_Sp == std::string_view::npos)
+                    {
+                        break;
+                    }
+                    rest.remove_prefix(k_Sp + 1);
+                }
+            }
+        }
+        auto item = Json::Object();
+        item.Set("expr", Json::String(spec.m_Raw));
+        item.Set("address", Json::String(addr));
+        item.Set("length", Json::Number(static_cast<int64_t>(bytes.size())));
+        item.Set("hex", Json::String(BytesToHex(bytes)));
+        memOut.Push(std::move(item));
+    }
+    outResult.Set("memory", std::move(memOut));
+    return true;
+}
 } // namespace
 
 auto RunDebugProbeCommand(int argc, char* const* argv) -> int
@@ -2497,15 +3079,10 @@ auto RunDebugProbeCommand(int argc, char* const* argv) -> int
     }
 
     const Fs::path k_LldbDap = Agni::NativeTools::LldbDap();
-    if (k_LldbDap.empty())
+    const Fs::path k_Lldb = k_LldbDap.empty() ? Agni::NativeTools::Lldb() : Fs::path{};
+    if (k_LldbDap.empty() && k_Lldb.empty())
     {
-        const Fs::path k_Lldb = Agni::NativeTools::Lldb();
-        std::string msg = "lldb-dap not found (set AGNI_LLDB_DAP or install LLVM with lldb-dap)";
-        if (!k_Lldb.empty())
-        {
-            msg += "; found lldb at " + PathToUtf8(k_Lldb);
-        }
-        EmitError(opts, msg);
+        EmitError(opts, "lldb-dap and lldb not found (set AGNI_LLDB_DAP or AGNI_LLDB, or install LLVM)");
         return 1;
     }
 
@@ -2519,7 +3096,9 @@ auto RunDebugProbeCommand(int argc, char* const* argv) -> int
     }
 
     Json result;
-    if (!RunDapSession(opts, binaryPath, k_LldbDap, result, error))
+    const bool k_Ok = !k_LldbDap.empty() ? RunDapSession(opts, binaryPath, k_LldbDap, result, error)
+                                         : RunLldbBatchSession(opts, binaryPath, k_Lldb, tempDir, result, error);
+    if (!k_Ok)
     {
         EmitError(opts, error);
         return 1;

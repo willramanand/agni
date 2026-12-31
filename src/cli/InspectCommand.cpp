@@ -375,21 +375,22 @@ auto ParseArgs(int argc, char* const* argv, InspectArgs& out, std::string& error
         }
         if (MatchesFlag(k_Arg, "--format"))
         {
-            if (!ReadFlagValue(argc, argv, i, "--format", formatStr, errorMessage))
+            if (!ReadFlagValue(argc, argv, i, "--format", formatStr, errorMessage) || !formatStr.has_value())
             {
                 return false;
             }
-            if (*formatStr == "json")
+            const std::string_view k_FormatVal = *formatStr;
+            if (k_FormatVal == "json")
             {
                 out.m_Format = Query::OutputFormat::Json;
             }
-            else if (*formatStr == "text")
+            else if (k_FormatVal == "text")
             {
                 out.m_Format = Query::OutputFormat::Text;
             }
             else
             {
-                errorMessage = "invalid --format value: " + *formatStr + " (expected json|text)";
+                errorMessage = "invalid --format value: " + std::string(k_FormatVal) + " (expected json|text)";
                 return false;
             }
             continue;
@@ -472,13 +473,15 @@ auto ParseArgs(int argc, char* const* argv, InspectArgs& out, std::string& error
         }
         if (MatchesFlag(k_Arg, "--language"))
         {
-            if (!ReadFlagValue(argc, argv, i, "--language", out.m_Language, errorMessage))
+            if (!ReadFlagValue(argc, argv, i, "--language", out.m_Language, errorMessage) ||
+                !out.m_Language.has_value())
             {
                 return false;
             }
-            if (*out.m_Language != "legacy" && *out.m_Language != "2026")
+            const std::string_view k_LangVal = *out.m_Language;
+            if (k_LangVal != "legacy" && k_LangVal != "2026")
             {
-                errorMessage = "invalid --language value: " + *out.m_Language + " (expected legacy|2026)";
+                errorMessage = "invalid --language value: " + std::string(k_LangVal) + " (expected legacy|2026)";
                 return false;
             }
             continue;
@@ -1831,7 +1834,7 @@ auto RunLayoutMode(const InspectArgs& args) -> int
     std::optional<Query::ProjectSnapshot> snap;
     if (sourceFile)
     {
-        snap = FindProjectSnapshotForArgs(args, *sourceFile);
+        snap = FindProjectSnapshotForArgs(args, sourceFile);
     }
     else
     {
