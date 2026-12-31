@@ -4269,7 +4269,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.indexed(client,rebuilt=1,disk=1,writes=0)
         self.refused(self.rename(client,lib,files[lib],'answer','reckon'),'has errors that hide its uses')
         client.notify('textDocument/didClose',{'textDocument':{'uri':uri(main)}})
-        self.indexed(client,rebuilt=0,memory=1,disk=1)
+        # The background scan can already have restored the original disk
+        # record before the broken overlay arrives. Either tier is a hit.
+        self.indexed(client,rebuilt=0,writes=0)
+        stats=client.result('agni/stats',{})
+        self.assertEqual(stats['workspace_memory_hits']+stats['workspace_disk_hits'],2,stats)
         restored=self.edits(self.rename(client,lib,files[lib],'answer','reckon'))
         key=uri_key(uri(lib))
         original[key]=(9,*original[key][1:])
