@@ -380,14 +380,16 @@ jobs:
             "$bundle"/lib/'clang/*'
           popd >/dev/null
           bin="${llvm_work}/${bundle}/bin"
+          export PATH="${bin}:${PATH}"
 
           sdk_dir="${RUNNER_TEMP}/target-sdk-linux-arm64"
           python3 -IB scripts/build_target_sdk.py --out "$sdk_dir" \
             --clang "${bin}/clang" --lld "${bin}/ld.lld" \
-            --ar "${bin}/llvm-ar" --sysroot /usr/aarch64-linux-gnu
+            --ar "${bin}/llvm-ar" --readelf "${bin}/llvm-readelf" \
+            --sysroot /usr/aarch64-linux-gnu
           python3 -IB scripts/verify_target_sdk.py "$sdk_dir" \
             --clang "${bin}/clang" --lld "${bin}/ld.lld" \
-            --readelf "${bin}/llvm-readelf"
+            --ar "${bin}/llvm-ar" --readelf "${bin}/llvm-readelf"
 
           mkdir -p dist
           asset="agni-target-sdk-${RELEASE_VERSION}-linux-arm64.tar.gz"
