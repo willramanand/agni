@@ -68,7 +68,7 @@ private:
     };
     std::unordered_map<std::string, Input> m_Inputs;
     void Remember(const std::string& slot, Record record);
-    auto Decode(std::string_view bytes, const WorkspaceJob& job, const WorkspaceEntry& sources, WorkspaceIndex& index)
-        -> bool;
+    auto Decode(std::string_view bytes, const WorkspaceRoot& root, const WorkspaceJob& job,
+                const WorkspaceEntry& sources, WorkspaceIndex& index, Record& refreshed) -> bool;
 };
 } // namespace Agni::Lsp

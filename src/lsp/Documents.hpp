@@ -57,8 +57,19 @@ struct HintMemo
     size_t m_CoveredFrom = 0, m_CoveredTo = 0;
     std::vector<InlayHintItem> m_Hints;
 };
+// A certificate for a single source file in a successfully checked program.
+// Only the digest and old body locations go into the workspace record.
+struct BodyLayout
+{
+    std::string m_Shape;
+    std::vector<Span> m_Bodies;
+    size_t m_Size = 0;
+};
+auto DescribeBodies(const Unit& unit) -> BodyLayout;
+
 struct Analysis
 {
+    BodyLayout m_Bodies;
     std::optional<ProjectNavigation> m_Navigation;
     int64_t m_Version = 0;
     uint64_t m_Generation = 0;
@@ -107,6 +118,7 @@ struct Analysis
     std::string m_Fallback;
     bool m_Reusable = false;
     std::vector<UnitOrigin> m_Origins;
+    std::string m_PlanIdentity;
     std::string m_Project; // the project context the program was loaded under
                            // (root + plan)
     // Probe bases (D272): the ticket of the job that last checked `program`'s

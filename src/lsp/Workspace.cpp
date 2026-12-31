@@ -475,6 +475,7 @@ private:
         }
         m_Index->m_Programs += index.m_Programs;
         m_Index->m_DiskHits += index.m_DiskHits;
+        m_Index->m_Patched += index.m_Patched;
         m_Index->m_MemoryHits += index.m_MemoryHits;
         m_Index->m_Writes += index.m_Writes;
         for (auto& file : index.m_Degraded)
@@ -507,12 +508,17 @@ private:
             {
                 site.m_File = ids[site.m_File];
             }
-            auto inserted = merged.insert(std::move(node));
-            if (!inserted.inserted)
+            const auto k_Inserted = merged.insert(std::move(node));
+            if (!k_Inserted.inserted)
             {
-                const auto& sites = inserted.node.mapped();
-                auto& output = inserted.position->second;
-                output.insert(output.end(), sites.begin(), sites.end());
+                const auto& sites = k_Inserted.node.mapped();
+                auto& output = k_Inserted.position->second;
+                // A shared library often contributes exactly the same sites
+                // from many roots. Finish would remove these after sorting.
+                if (output != sites)
+                {
+                    output.insert(output.end(), sites.begin(), sites.end());
+                }
             }
         }
         std::set<uint32_t> contributed;

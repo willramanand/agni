@@ -52,9 +52,9 @@ auto LoaderOverlay(const Aliases& aliases, const std::string& path, const Source
     {
         return nullptr;
     }
-    for (const auto alias : k_Found->second)
+    for (const auto k_Alias : k_Found->second)
     {
-        if (const auto* text = sources.Text(ProbePath(alias)))
+        if (const auto* text = sources.Text(ProbePath(k_Alias)))
         {
             return text;
         }

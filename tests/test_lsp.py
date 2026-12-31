@@ -4030,6 +4030,87 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             if want is not None: self.assertEqual(stats['workspace_'+key],want,stats)
         return symbols
 
+    def test_index_body_edits_match_clean_build_and_preserve_incoming_calls(self):
+        original=('module api;\npub fn left() {}\npub fn right() {}\n'
+                  'pub fn first() { left(); }\npub fn later() { left(); }\n'
+                  'pub fn bump(): i32 { var t = 0; var step = fn() { t += 1; }; step(); return t; }\n')
+        path=self.write('api.agni',original)
+        caller='module caller;\nimport api;\npub fn run() { api::later(); }\n'
+        other=self.write('caller.agni',caller)
+        seed=self.index_client()
+        baseline=self.indexed(seed,rebuilt=1,writes=1)
+        self.assertEqual(seed.stop(),0)
+        record,=(self.root/'.index').glob('*.index')
+        saved=record.read_bytes()
+        live=self.index_client()
+        live.open(path,original)
+        self.assertEqual(live.diagnostics(path,1)['diagnostics'],[])
+        self.assertEqual(self.indexed(live,rebuilt=0,disk=1),baseline)
+        for version,body in enumerate(('right();\n    right();','', 'left(); right();'),2):
+            changed=original.replace('left();',body,1)
+            self.change(live,path,version,changed)
+            self.assertEqual(live.diagnostics(path,version)['diagnostics'],[])
+            fresh=self.client(folders=[self.root])
+            fresh.open(path,changed,version)
+            self.assertEqual(fresh.diagnostics(path,version)['diagnostics'],[])
+            self.assertEqual(self.indexed(live,rebuilt=0,writes=0),
+                             fresh.result('workspace/symbol',{'query':''}))
+            self.assertEqual(live.result('agni/stats',{})['workspace_patched'],1)
+            for name in ('left','right','later'):
+                self.assertEqual(self.references(live,path,changed,name),self.references(fresh,path,changed,name))
+            self.assertEqual(self.sites(self.references(live,path,changed,'later')),
+                             {self.at(path,changed,'later'),self.at(other,caller,'later')})
+            self.assertEqual(self.rename(live,path,changed,'later','after')['result'],
+                             self.rename(fresh,path,changed,'later','after')['result'])
+            self.assertEqual(fresh.stop(),0)
+            self.assertEqual(record.read_bytes(),saved)
+        live.notify('textDocument/didClose',{'textDocument':{'uri':uri(path)}})
+        self.assertEqual(self.indexed(live,rebuilt=0,disk=1),baseline)
+        self.assertEqual(live.stop(),0)
+
+    def test_index_saved_body_patch_survives_restart(self):
+        original='module m;\npub fn f() {}\npub fn g() { f(); }\npub fn later() {}\n'
+        path=self.write('m.agni',original)
+        live=self.index_client()
+        live.open(path,original)
+        self.assertEqual(live.diagnostics(path,1)['diagnostics'],[])
+        self.indexed(live,rebuilt=1,writes=1)
+        changed=original.replace('{ f(); }','{ f(); f(); }')
+        self.change(live,path,2,changed)
+        self.assertEqual(live.diagnostics(path,2)['diagnostics'],[])
+        expected=self.indexed(live,rebuilt=0,writes=0)
+        path.write_bytes(changed.encode())
+        live.notify('textDocument/didSave',{'textDocument':{'uri':uri(path)}})
+        self.assertEqual(self.indexed(live,rebuilt=0,writes=1),expected)
+        self.assertEqual(live.stop(),0)
+        fresh=self.index_client()
+        self.assertEqual(self.indexed(fresh,rebuilt=0,disk=1),expected)
+        fresh.open(path,changed)
+        self.assertEqual(self.sites(self.references(fresh,path,changed,'f(')),
+                         {self.at(path,changed,'f(',i) for i in (0,1,2)})
+        self.assertEqual(fresh.stop(),0)
+
+    def test_index_body_edit_requires_a_clean_check_and_unchanged_dependencies(self):
+        dep=self.write('dep.agni','module dep;\npub fn call() {}\n')
+        original='module app;\nimport dep;\npub fn run() { dep::call(); }\n'
+        path=self.write('app.agni',original)
+        client=self.index_client()
+        self.indexed(client,rebuilt=1)
+        client.open(path,original)
+        self.assertEqual(client.diagnostics(path,1)['diagnostics'],[])
+        changed=original.replace('dep::call();','dep::call(); dep::call();')
+        self.change(client,path,2,changed)
+        self.assertEqual(client.diagnostics(path,2)['diagnostics'],[])
+        dep.write_text('module dep;\n\npub fn call() {}\n')
+        self.indexed(client,rebuilt=1)
+        self.assertEqual(client.result('agni/stats',{})['workspace_patched'],0)
+        for version,text in enumerate((changed.replace('run','start'),changed.replace('dep::call','missing')),3):
+            self.change(client,path,version,text)
+            client.diagnostics(path,version)
+            self.indexed(client,rebuilt=1)
+            self.assertEqual(client.result('agni/stats',{})['workspace_patched'],0)
+        self.assertEqual(client.stop(),0)
+
     def test_index_restarts_and_rebuilds_only_changed_programs(self):
         app,library,files=self.packages()
         lib=library/'src/lib.agni'; main=app/'src/main.agni'
@@ -4616,6 +4697,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertGreaterEqual(stats['cancelled_workspace_builds'],1,stats)
         self.assertEqual(stats['workspace_programs'],3,stats)
         self.assertFalse(stats['workspace_fresh'],stats)
+        refs=self.sites(self.references(client,lib,files[lib],'answer'))
+        self.assertEqual({site[0] for site in refs},set(got))
+        self.assertEqual(client.result('agni/stats',{})['workspace_builds'],stats['workspace_builds'])
         symbols=client.result('workspace/symbol',{'query':'unrelated_value'})
         self.assertEqual([uri_key(s['location']['uri']) for s in symbols],[uri_key(uri(other))])
         self.assertTrue(client.result('agni/stats',{})['workspace_fresh'])

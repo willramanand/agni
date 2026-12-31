@@ -300,7 +300,9 @@ src/lsp/workspace.hpp,src/lsp/Workspace.hpp,lsp,src/lsp/Workspace.hpp,3,all,,rel
 src/lsp/storage/IndexStorage.hpp,src/lsp/storage/IndexStorage.hpp,lsp/storage,src/lsp/storage/IndexStorage.hpp,3,all,,incremental workspace index
 src/lsp/storage/IndexStorage.cpp,src/lsp/storage/IndexStorage.cpp,lsp/storage,src/lsp/storage/IndexStorage.cpp,3,all,agni_lsp,incremental workspace index
 src/lsp/WorkspaceCache.hpp,src/lsp/WorkspaceCache.hpp,lsp,src/lsp/WorkspaceCache.hpp,3,all,,incremental workspace index
+src/lsp/WorkspaceEdit.hpp,src/lsp/WorkspaceEdit.hpp,lsp,src/lsp/WorkspaceEdit.hpp,3,all,,incremental workspace index
 src/lsp/WorkspaceCache.cpp,src/lsp/WorkspaceCache.cpp,lsp,src/lsp/WorkspaceCache.cpp,3,all,agni_lsp,incremental workspace index
+src/lsp/WorkspaceEdit.cpp,src/lsp/WorkspaceEdit.cpp,lsp,src/lsp/WorkspaceEdit.cpp,3,all,agni_lsp,incremental workspace index
 src/lsp_json.cpp,src/protocol/Json.cpp,protocol,src/protocol/Json.cpp,3,all,crux_frontend,relocated
 src/lsp_json.hpp,src/protocol/Json.hpp,protocol,src/protocol/Json.hpp,3,all,,relocated
 src/main.cpp,src/driver/FileSession.cpp,driver,src/driver/FileSession.cpp,5,all,agni_compiler,coordinate one checked build under the output lock

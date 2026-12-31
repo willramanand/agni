@@ -702,6 +702,7 @@ auto Server::StatsResult(const Json&) -> Json
         .Set("workspace_rebuilt", Json::Number(m_Stats.m_WorkspaceRebuilt))
         .Set("workspace_memory_hits", Json::Number(m_Stats.m_WorkspaceMemoryHits))
         .Set("workspace_disk_hits", Json::Number(m_Stats.m_WorkspaceDiskHits))
+        .Set("workspace_patched", Json::Number(m_Stats.m_WorkspacePatched))
         .Set("workspace_writes", Json::Number(m_Stats.m_WorkspaceWrites))
         .Set("workspace_programs", Json::Number(m_Stats.m_WorkspacePrograms))
         .Set("workspace_files", Json::Number(m_Stats.m_WorkspaceFiles))

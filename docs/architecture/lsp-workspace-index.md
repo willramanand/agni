@@ -28,10 +28,30 @@ modules change the corresponding root's membership. A miss runs normal
 discovery and checking for that root. Loader recovery, abandoned checks and
 degraded roots cannot publish a reusable program.
 
-A foreground rename can consume a subset of the records. The subset keeps
-its existing scope restrictions. The server still checks workspace generation
-and document versions before serving the merged result. A completed root may
-survive cancellation of a later root without publishing a partial workspace.
+A foreground rename or a reference query for a resolved function can use
+the same subset of programs. The defining file and spelling determine the
+scope. A scoped result cannot serve workspace symbols. Local bindings in a
+completely checked document need no workspace build.
+The server still checks workspace generation and document versions before
+serving the merged result. A completed root may survive cancellation of a
+later root without publishing a partial workspace.
+
+## Editing a function
+
+A record can also serve a single changed document in its own package when
+a complete check of the current buffer is available. Both checks fingerprint
+the module interface before borrow checking and the exact source slices
+outside ordinary function bodies. Generic, async, const, single-return,
+and closure-containing bodies stay in the fingerprint. The record stores
+the old body ranges, with no source text.
+
+The worker verifies the other inputs, including the bytes used by the live
+analysis and any bypassed re-export modules. It replaces the changed file's
+reference sites with that analysis's resolutions. It translates declaration
+positions, function extents and the targets of incoming calls past each
+changed body. A position inside a replaced body has no safe translation.
+In that case, or if the context, interface or any dependency differs, the
+worker discards the candidate and checks the program normally.
 
 ## Storage
 
@@ -64,8 +84,9 @@ With `initializationOptions.agni.testing` enabled, `agni/stats` reports
 `workspace_rebuilt`, `workspace_memory_hits`, `workspace_disk_hits` and
 `workspace_writes` for the latest completed build. The existing
 `workspace_programs` counts successfully indexed programs regardless of
-where they came from. A second request in the same unchanged session can
-use the already merged index without triggering another build.
+where they came from. The subset of hits updated from a current document
+check is reported as `workspace_patched`. A second request in the same unchanged
+session can use the merged index without triggering another build.
 
 To measure persistence, start two fresh `agni lsp --stdio` processes in
 sequence with the same workspace and an initially empty, isolated cache

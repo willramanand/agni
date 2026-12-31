@@ -346,6 +346,7 @@ auto Server::Collect() -> std::optional<AnalysisDone>
             m_Stats.m_WorkspaceRebuilt = static_cast<int64_t>(done->m_Workspace->m_Rebuilt);
             m_Stats.m_WorkspaceMemoryHits = static_cast<int64_t>(done->m_Workspace->m_MemoryHits);
             m_Stats.m_WorkspaceDiskHits = static_cast<int64_t>(done->m_Workspace->m_DiskHits);
+            m_Stats.m_WorkspacePatched = static_cast<int64_t>(done->m_Workspace->m_Patched);
             m_Stats.m_WorkspaceWrites = static_cast<int64_t>(done->m_Workspace->m_Writes);
             m_Stats.m_WorkspacePrograms = static_cast<int64_t>(done->m_Workspace->m_Programs);
             m_Stats.m_WorkspaceFiles = static_cast<int64_t>(done->m_Workspace->m_Files.size());
