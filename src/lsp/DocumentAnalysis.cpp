@@ -34,6 +34,7 @@
 #include "lsp/Documents.hpp"
 #include "lsp/internal/ProjectContext.hpp"
 #include "lsp/Positions.hpp"
+#include "lsp/storage/CheckedDependencies.hpp"
 #include "model/Module.hpp"
 #include "model/Type.hpp"
 #include "modules/Discovery.hpp"
@@ -493,8 +494,32 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
             }
             result->m_UnitsChecked = program.m_Units.size();
             result->m_Origins = UnitOrigins(program, overlays); // right after the reads
+            CheckedDependencies dependencies;
+            const bool k_TryReuse = rerun.empty() && !k_SyntaxFailed && source.m_Diagnostics.empty();
+            if (k_TryReuse && !dependencies.Restore(program, context.m_Plan.get(), context.m_Root, result->m_Index))
+            {
+                if (PollCancellationNonThrowing())
+                {
+                    RecordThreadCancelled();
+                }
+                else
+                {
+                    ClearThreadBail();
+                }
+                rerun = "dependency snapshot";
+                return nullptr;
+            }
+            result->m_DependenciesReused = dependencies.m_Reused;
+            result->m_UnitsChecked -= dependencies.m_Reused;
             program.m_Resolutions = &result->m_Index;
             Check(program, false);
+            if (dependencies.m_Reused && (program.m_SnapshotReclaimFailed || program.m_ReclaimFailed ||
+                                          (HasThreadBail() && CurrentThreadBail() != ThreadBailKind::Cancelled)))
+            {
+                ClearThreadBail();
+                rerun = "dependency snapshot";
+                return nullptr;
+            }
             if (CurrentThreadBail() == ThreadBailKind::Cancelled)
             {
                 return nullptr;
@@ -543,6 +568,10 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
                 if (!analysisStopped)
                 {
                     result->m_Complete = true;
+                    if (!probing && k_TryReuse && source.m_Diagnostics.empty())
+                    {
+                        result->m_DependenciesStored = dependencies.Save(program, result->m_Index);
+                    }
                 }
             }
         }

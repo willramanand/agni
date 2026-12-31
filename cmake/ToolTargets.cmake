@@ -102,6 +102,7 @@ add_library(agni_lsp STATIC
   src/lsp/Workspace.cpp
   src/lsp/WorkspaceCache.cpp
   src/lsp/WorkspaceEdit.cpp
+  src/lsp/storage/CheckedDependencies.cpp
   src/lsp/storage/IndexStorage.cpp
 )
 target_link_libraries(agni_lsp PUBLIC agni_doc agni_package PRIVATE agni_veyl_navigation agni_cache_key)

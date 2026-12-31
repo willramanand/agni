@@ -22,6 +22,8 @@ public:
     void Trim();
 
 private:
+    friend class CheckedDependencies;
+    bool m_Checked = false;
     bool m_Wrote = false;
     bool m_Initialized = false;
     std::filesystem::path m_Directory;

@@ -427,6 +427,8 @@ auto Server::Collect() -> std::optional<AnalysisDone>
     if (const auto& analysis = done->m_Analysis)
     {
         analysis->m_Generation = k_Flight->m_Generation;
+        m_Stats.m_DependenciesReused += static_cast<int64_t>(analysis->m_DependenciesReused);
+        m_Stats.m_DependenciesStored += static_cast<int64_t>(analysis->m_DependenciesStored);
         m_Stats.m_InternedTypeNameBytes = static_cast<int64_t>(analysis->m_InternedTypeNameBytes);
         if (analysis->m_Incremental)
         {

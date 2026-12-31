@@ -700,6 +700,8 @@ auto Server::StatsResult(const Json&) -> Json
         .Set("cancelled_workspace_builds", Json::Number(m_Stats.m_CancelledWorkspaceBuilds))
         .Set("workspace_holds", Json::Number(m_Stats.m_WorkspaceHolds))
         .Set("workspace_rebuilt", Json::Number(m_Stats.m_WorkspaceRebuilt))
+        .Set("dependencies_reused", Json::Number(m_Stats.m_DependenciesReused))
+        .Set("dependencies_stored", Json::Number(m_Stats.m_DependenciesStored))
         .Set("workspace_memory_hits", Json::Number(m_Stats.m_WorkspaceMemoryHits))
         .Set("workspace_disk_hits", Json::Number(m_Stats.m_WorkspaceDiskHits))
         .Set("workspace_patched", Json::Number(m_Stats.m_WorkspacePatched))

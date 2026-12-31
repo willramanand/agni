@@ -4132,6 +4132,68 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             self.assertEqual(client.result('agni/stats',{})['workspace_patched'],0)
         self.assertEqual(client.stop(),0)
 
+    def checked_open(self,path,text,**options):
+        client=self.index_client(**options)
+        client.open(path,text)
+        self.assertEqual(errors(client.diagnostics(path,1)),[])
+        stats=client.result('agni/stats',{})
+        return client,(stats['dependencies_reused'],stats['dependencies_stored'])
+
+    def test_index_checked_imports_across_callers_and_versions(self):
+        app,library,files=self.packages()
+        main=app/'src/main.agni'; lib=library/'src/lib.agni'
+        text=files[main]
+        cold,counts=self.checked_open(main,text)
+        self.assertEqual(counts,(0,2))
+        expected=self.references(cold,main,text,'answer')
+        edits=self.rename(cold,main,text,'answer','reckon')['result']
+        self.assertTrue(edits)
+        self.assertEqual(cold.stop(),0)
+        warm,counts=self.checked_open(main,text)
+        self.assertEqual(counts,(2,0))
+        self.assertEqual(self.references(warm,main,text,'answer'),expected)
+        self.assertEqual(self.rename(warm,main,text,'answer','reckon')['result'],edits)
+        self.change(warm,main,2,text.replace('twice()', 'twice(42)'))
+        self.assertTrue(errors(warm.diagnostics(main,2)))
+        self.assertEqual(warm.stop(),0)
+        caller,counts=self.checked_open(app/'src/helper.agni',files[app/'src/helper.agni'])
+        self.assertEqual(counts,(1,0))
+        self.assertEqual(caller.stop(),0)
+        # Preserve mtime and size. A transitive change invalidates both records.
+        stamp=lib.stat()
+        lib.write_text(files[lib].replace('42','43'))
+        os.utime(lib,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        changed,counts=self.checked_open(main,text)
+        self.assertEqual(counts,(0,2))
+        self.assertEqual(changed.stop(),0)
+
+    def test_index_checked_standalone_corruption_target_and_overlay(self):
+        text='module m;\nimport api;\nfn main(): i32 { return api::answer(); }\n'
+        main=self.write('m.agni',text)
+        source='module api;\npub fn answer(): i32 { return 42; }\n'
+        api=self.write('api.agni',source)
+        for counts in [(0,1),(1,0)]:
+            client,actual=self.checked_open(main,text,target='windows-x64')
+            self.assertEqual(actual,counts)
+            self.assertEqual(client.stop(),0)
+        directory=self.root/'.index'/'checked'
+        record,=directory.glob('*.index')
+        record.write_bytes(record.read_bytes()[:70])
+        repaired,counts=self.checked_open(main,text,target='windows-x64')
+        self.assertEqual(counts,(0,1))
+        self.assertEqual(repaired.stop(),0)
+        other,counts=self.checked_open(main,text,target='linux-x64')
+        self.assertEqual(counts,(0,1))
+        self.assertEqual(other.stop(),0)
+        before={p:p.read_bytes() for p in directory.glob('*.index')}
+        dirty=self.index_client(target='windows-x64')
+        dirty.open(api,source.replace('42','73'))
+        dirty.open(main,text)
+        self.assertEqual(errors(dirty.diagnostics(main,1)),[])
+        self.assertEqual(dirty.result('agni/stats',{})['dependencies_reused'],0)
+        self.assertEqual(dirty.stop(),0)
+        self.assertEqual({p:p.read_bytes() for p in directory.glob('*.index')},before)
+
     def test_index_restarts_and_rebuilds_only_changed_programs(self):
         app,library,files=self.packages()
         lib=library/'src/lib.agni'; main=app/'src/main.agni'

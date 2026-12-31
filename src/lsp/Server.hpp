@@ -88,6 +88,8 @@ class Server
         // (D345).
         int64_t m_WorkspaceHolds = 0;
         int64_t m_WorkspaceRebuilt = 0;
+        int64_t m_DependenciesReused = 0;
+        int64_t m_DependenciesStored = 0;
         int64_t m_WorkspaceMemoryHits = 0;
         int64_t m_WorkspaceDiskHits = 0;
         int64_t m_WorkspacePatched = 0;
