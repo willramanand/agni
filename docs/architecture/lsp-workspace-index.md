@@ -1,6 +1,6 @@
 # Incremental LSP workspace indexing
 
-> Status — implemented.
+> Status — implemented. Reviewed at `bb21f71fe`.
 
 The analysis worker builds a synthetic program for each package source root
 and standalone module root. Each completed program produces an independent
