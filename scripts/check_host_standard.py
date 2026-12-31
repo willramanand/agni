@@ -902,6 +902,8 @@ MODULES = {
         'Workspace.hpp': 'cpp_header',
         'WorkspaceCache.cpp': 'cpp_source',
         'WorkspaceCache.hpp': 'cpp_header',
+        'WorkspaceEdit.cpp': 'cpp_source',
+        'WorkspaceEdit.hpp': 'cpp_header',
         'storage/IndexStorage.cpp': 'cpp_source',
         'storage/IndexStorage.hpp': 'cpp_header',
         'internal/Formatter.cpp': 'cpp_source',
