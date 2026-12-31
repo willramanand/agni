@@ -343,6 +343,10 @@ auto Server::Collect() -> std::optional<AnalysisDone>
         {
             ++m_Stats.m_WorkspaceBuilds;
             m_WorkspaceBackoff = std::chrono::milliseconds{0};
+            m_Stats.m_WorkspaceRebuilt = static_cast<int64_t>(done->m_Workspace->m_Rebuilt);
+            m_Stats.m_WorkspaceMemoryHits = static_cast<int64_t>(done->m_Workspace->m_MemoryHits);
+            m_Stats.m_WorkspaceDiskHits = static_cast<int64_t>(done->m_Workspace->m_DiskHits);
+            m_Stats.m_WorkspaceWrites = static_cast<int64_t>(done->m_Workspace->m_Writes);
             m_Stats.m_WorkspacePrograms = static_cast<int64_t>(done->m_Workspace->m_Programs);
             m_Stats.m_WorkspaceFiles = static_cast<int64_t>(done->m_Workspace->m_Files.size());
             if (k_Flight->m_Generation == m_WorkspaceGeneration)

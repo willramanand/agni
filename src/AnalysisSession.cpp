@@ -137,6 +137,11 @@ auto Saturating(size_t a, size_t b) -> size_t
 }
 } // namespace
 
+auto EditorProbeAnswer(const InputProbe& probe, const SourceProvider& sources) -> std::string
+{
+    return LoaderAnswer(probe, sources);
+}
+
 auto UnitOrigins(const Program& program, const SourceProvider& sources) -> std::vector<UnitOrigin>
 {
     std::vector<UnitOrigin> origins;

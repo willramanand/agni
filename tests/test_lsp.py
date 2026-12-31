@@ -53,6 +53,7 @@ def frame(message):
 
 class Client:
     def __init__(self,cwd,env=None,*,tool=None):
+        env={'AGNI_LSP_INDEX_DIR':'off',**(env or {})}
         self.log=open(Path(cwd)/'server-stderr.txt','ab')
         self.process=subprocess.Popen([str(tool or TOOL),'lsp','--stdio'],stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE,stderr=self.log,cwd=cwd,
@@ -4015,6 +4016,177 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         }
         for path,text in files.items(): path.write_text(text)
         return app,library,files
+
+    def index_client(self,folders=None,cache=None,**options):
+        env={'AGNI_LSP_INDEX_DIR':str(cache or self.root/'.index'),
+             'AGNI_INTERNAL_CACHE_SECRET_FILE':str(self.root/'.private'/'key')}
+        return self.client(env=env,folders=folders or [self.root],options={'agni':{'testing':True,**options}})
+
+    def indexed(self,client,query='',*,rebuilt=None,disk=None,memory=None,writes=None):
+        symbols=client.result('workspace/symbol',{'query':query})
+        stats=client.result('agni/stats',{})
+        self.assertTrue(stats['workspace_fresh'],stats)
+        for key,want in [('rebuilt',rebuilt),('disk_hits',disk),('memory_hits',memory),('writes',writes)]:
+            if want is not None: self.assertEqual(stats['workspace_'+key],want,stats)
+        return symbols
+
+    def test_index_restarts_and_rebuilds_only_changed_programs(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'; main=app/'src/main.agni'
+        self.write('extra/separate.agni','module separate;\npub fn independent() {}\n')
+        cold=self.index_client()
+        original=self.indexed(cold,rebuilt=3,disk=0,writes=3)
+        cold.open(lib,files[lib])
+        expected=self.references(cold,lib,files[lib],'answer')
+        edits=self.rename(cold,lib,files[lib],'answer','reckon')['result']
+        self.assertEqual(cold.stop(),0)
+        warm=self.index_client()
+        self.assertEqual(self.indexed(warm,rebuilt=0,disk=3),original)
+        warm.open(lib,files[lib])
+        self.assertEqual(self.references(warm,lib,files[lib],'answer'),expected)
+        self.assertEqual(self.rename(warm,lib,files[lib],'answer','reckon')['result'],edits)
+        # Preserve length and mtime. An edit in app cannot invalidate its library.
+        stamp=main.stat()
+        main.write_text(files[main].replace('main()', 'mine()'))
+        os.utime(main,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+        warm.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(main),'type':2}]})
+        self.assertTrue(self.indexed(warm,'mine',rebuilt=1,memory=2))
+        self.assertEqual(warm.stop(),0)
+        # The library and consumer both depend on these bytes, even after restart.
+        lib.write_text(files[lib].replace('helper','worker'))
+        changed=self.index_client()
+        self.assertTrue(self.indexed(changed,'worker',rebuilt=2,disk=1))
+        self.assertEqual(changed.stop(),0)
+
+    def test_index_overlay_is_private_and_close_recovers_disk(self):
+        text='module m;\npub fn visible() {}\n'
+        path=self.write('m.agni',text)
+        client=self.index_client()
+        original=self.indexed(client,rebuilt=1,writes=1)
+        record,=(self.root/'.index').glob('*.index')
+        saved=record.read_bytes()
+        self.assertNotIn(text.encode(),saved)
+        private=text.replace('visible','private_unsaved_name')
+        client.open(path,private)
+        self.assertTrue(self.indexed(client,'private_unsaved_name',rebuilt=1,writes=0))
+        self.assertEqual(record.read_bytes(),saved)
+        self.change(client,path,2,private)
+        self.assertTrue(self.indexed(client,'private_unsaved_name',rebuilt=0,memory=1))
+        client.notify('textDocument/didClose',{'textDocument':{'uri':uri(path)}})
+        self.assertEqual(self.indexed(client,rebuilt=0,disk=1),original)
+        self.assertEqual(client.stop(),0)
+
+    def test_index_promotes_a_buffer_only_after_the_bytes_are_saved(self):
+        path=self.write('m.agni','module m;\npub fn old_name() {}\n')
+        updated='module m;\npub fn new_name() {}\n'
+        client=self.index_client()
+        client.open(path,updated)
+        self.assertTrue(self.indexed(client,'new_name',rebuilt=1,writes=0))
+        client.notify('textDocument/didSave',{'textDocument':{'uri':uri(path)}})
+        self.indexed(client,memory=1,writes=0)
+        path.write_bytes(updated.encode())
+        client.notify('textDocument/didSave',{'textDocument':{'uri':uri(path)}})
+        self.indexed(client,memory=1,writes=1)
+        self.assertEqual(client.stop(),0)
+        fresh=self.index_client()
+        self.assertTrue(self.indexed(fresh,'new_name',rebuilt=0,disk=1))
+        self.assertEqual(fresh.stop(),0)
+
+    def test_index_corruption_and_unavailable_storage_are_cache_misses(self):
+        self.write('m.agni','module m;\npub fn visible() {}\n')
+        client=self.index_client()
+        original=self.indexed(client,rebuilt=1,writes=1)
+        self.assertEqual(client.stop(),0)
+        record,=(self.root/'.index').glob('*.index')
+        saved=record.read_bytes()
+        for bad in (saved[:20],saved[:-1]+bytes([saved[-1]^1])):
+            record.write_bytes(bad)
+            client=self.index_client()
+            self.assertEqual(self.indexed(client,rebuilt=1,disk=0,writes=1),original)
+            self.assertEqual(client.stop(),0)
+        blocked=self.write('file-instead-of-directory','no writes')
+        for cache in (blocked,'off'):
+            client=self.index_client(cache=cache)
+            self.assertEqual(self.indexed(client,rebuilt=1,disk=0,writes=0),original)
+            self.assertEqual(client.stop(),0)
+        self.assertEqual(blocked.read_text(),'no writes')
+
+    def test_index_membership_target_and_folder_changes(self):
+        path=self.write('one/a.agni','module a;\n@target::os("linux") pub fn linux_name() {}\n')
+        self.write('two/b.agni','module b;\npub fn another() {}\n')
+        client=self.index_client(target='windows-x64')
+        self.assertEqual(self.indexed(client,'linux_name',rebuilt=2),[])
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni':{'target':'linux-x64'}}})
+        self.assertTrue(self.indexed(client,'linux_name',rebuilt=2))
+        added=self.write('one/new_file.agni','module new_file;\npub fn added() {}\n')
+        client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(added),'type':1}]})
+        self.assertTrue(self.indexed(client,'added',rebuilt=1,memory=1))
+        added.unlink()
+        client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(added),'type':3}]})
+        self.assertEqual(self.indexed(client,'added',rebuilt=1,memory=1),[])
+        self.assertEqual(client.stop(),0)
+        # Same root, different set of folders. Recompute the visibility boundary.
+        narrow=self.index_client(folders=[path.parent],target='linux-x64')
+        self.assertEqual(self.indexed(narrow,'another',rebuilt=1,disk=0),[])
+        self.assertEqual(narrow.stop(),0)
+
+    def test_index_external_dependency_and_missing_import_candidate(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'
+        client=self.index_client(folders=[app])
+        self.assertTrue(self.indexed(client,'twice',rebuilt=1,writes=1))
+        self.assertEqual(client.stop(),0)
+        # The library is outside the watched folders. Its content still matters.
+        lib.write_text(files[lib].replace('return 42','return 41'))
+        client=self.index_client(folders=[app])
+        self.assertTrue(self.indexed(client,'twice',rebuilt=1,disk=0))
+        self.assertEqual(client.stop(),0)
+        # A local candidate shadowing the shipped std changes the result of
+        # a previously negative import probe, without changing app membership.
+        lib.write_text(files[lib].replace('module lib;','module lib;\nimport std::string;'))
+        client=self.index_client(folders=[app])
+        self.indexed(client,rebuilt=1,writes=1)
+        self.assertEqual(client.stop(),0)
+        self.write('shared/src/std/string.agni','module std::string;\n')
+        client=self.index_client(folders=[app])
+        self.indexed(client,rebuilt=1,disk=0)
+        self.assertEqual(client.stop(),0)
+
+    def test_index_warm_rename_refuses_broken_caller_and_recovers(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'; main=app/'src/main.agni'
+        files[lib]=lib.read_bytes().decode('utf-8')
+        client=self.index_client()
+        client.open(lib,files[lib])
+        self.indexed(client,rebuilt=2,writes=2)
+        original=self.edits(self.rename(client,lib,files[lib],'answer','reckon'))
+        self.assertEqual(client.stop(),0)
+        client=self.index_client()
+        client.open(lib,files[lib],version=9)
+        client.open(main,files[main].replace('import shared;','fn bad() {}\nimport shared;'))
+        self.indexed(client,rebuilt=1,disk=1,writes=0)
+        self.refused(self.rename(client,lib,files[lib],'answer','reckon'),'has errors that hide its uses')
+        client.notify('textDocument/didClose',{'textDocument':{'uri':uri(main)}})
+        self.indexed(client,rebuilt=0,memory=1,disk=1)
+        restored=self.edits(self.rename(client,lib,files[lib],'answer','reckon'))
+        key=uri_key(uri(lib))
+        original[key]=(9,*original[key][1:])
+        self.assertEqual(restored,original)
+        self.assertEqual(client.stop(),0)
+
+    def test_index_does_not_trust_swapped_records(self):
+        self.write('one/a.agni','module a;\npub fn alpha() {}\n')
+        self.write('two/b.agni','module b;\npub fn beta() {}\n')
+        first=self.index_client()
+        expected=self.indexed(first,rebuilt=2,writes=2)
+        self.assertEqual(first.stop(),0)
+        a,b=(self.root/'.index').glob('*.index')
+        left,right=a.read_bytes(),b.read_bytes()
+        a.write_bytes(right)
+        b.write_bytes(left)
+        second=self.index_client()
+        self.assertEqual(self.indexed(second,rebuilt=2,disk=0,writes=2),expected)
+        self.assertEqual(second.stop(),0)
 
     def test_references_cross_packages_with_alias_identities(self):
         app,library,files=self.packages()

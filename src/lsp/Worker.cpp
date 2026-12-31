@@ -11,6 +11,7 @@
 #include "diagnostics/Recovery.hpp"
 #include "lsp/Documents.hpp"
 #include "lsp/Workspace.hpp"
+#include "lsp/WorkspaceCache.hpp"
 #include "Stack.hpp"
 
 namespace Agni::Lsp
@@ -62,6 +63,7 @@ auto AnalysisWorker::Take() -> std::optional<AnalysisDone>
 }
 void AnalysisWorker::Loop()
 {
+    WorkspaceCache cache;
     for (;;)
     {
         std::optional<AnalysisJob> job;
@@ -90,7 +92,7 @@ void AnalysisWorker::Loop()
             const CancellationScope k_Cancellation(job->m_Cancel.get());
             if (job->m_Workspace)
             {
-                result.m_Workspace = BuildWorkspace(*job->m_Workspace);
+                result.m_Workspace = BuildWorkspace(*job->m_Workspace, cache);
             }
             else
             {

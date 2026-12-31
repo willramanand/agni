@@ -95,6 +95,7 @@ struct WorkspaceIndex
     };
     std::vector<Symbol> m_Symbols; // declarations in files under the folders (D248)
     size_t m_Programs = 0;
+    size_t m_Rebuilt = 0, m_MemoryHits = 0, m_DiskHits = 0, m_Writes = 0;
     std::vector<std::string> m_Notes; // roots or files that could not be indexed, why
     [[nodiscard]]
     auto Sites(const std::string& identity) const -> const std::vector<Site>*
@@ -120,5 +121,6 @@ auto ResolveModulePath(const std::string& text, const Fs::path& file) -> ModuleP
 auto UnderFolders(const Fs::path& file, const std::vector<Fs::path>& folders) -> bool;
 // Runs on the analysis worker: stops via ThreadBailKind::kCancelled when the
 // thread's flag is set.
-auto BuildWorkspace(const WorkspaceJob& job) -> std::shared_ptr<WorkspaceIndex>;
+class WorkspaceCache;
+auto BuildWorkspace(const WorkspaceJob& job, WorkspaceCache& cache) -> std::shared_ptr<WorkspaceIndex>;
 } // namespace Agni::Lsp
