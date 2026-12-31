@@ -67,9 +67,9 @@ jobs:
         with:
           name: compiler-quality-branch
           path: |
-            ${{ runner.temp }}/agni-ci.*/build/compiler-graph.json
-            ${{ runner.temp }}/agni-ci.*/build/compiler-layers.json
-            ${{ runner.temp }}/agni-ci.*/build/*coverage*.json
+            ${{ runner.temp }}/agni-ci*/build/compiler-graph.json
+            ${{ runner.temp }}/agni-ci*/build/compiler-layers.json
+            ${{ runner.temp }}/agni-ci*/build/*coverage*.json
           if-no-files-found: error
 
   quality-full:
@@ -110,7 +110,7 @@ jobs:
         with:
           name: compiler-quality-shard-${{ strategy.job-index }}
           path: |
-            ${{ runner.temp }}/agni-ci.*/build/compiler-graph.json
-            ${{ runner.temp }}/agni-ci.*/build/compiler-layers.json
-            ${{ runner.temp }}/agni-ci.*/build/*coverage*.json
+            ${{ runner.temp }}/agni-ci*/build/compiler-graph.json
+            ${{ runner.temp }}/agni-ci*/build/compiler-layers.json
+            ${{ runner.temp }}/agni-ci*/build/*coverage*.json
           if-no-files-found: ignore
