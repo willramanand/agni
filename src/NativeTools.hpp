@@ -282,8 +282,13 @@ inline auto ProfileRuntime() -> Fs::path
     if (!k_Root.empty())
     {
         for (const auto* candidate :
+#if defined(__aarch64__) || defined(_M_ARM64)
+             {"aarch64-unknown-linux-gnu/libclang_rt.profile.a", "aarch64-pc-linux-gnu/libclang_rt.profile.a",
+              "linux/libclang_rt.profile-aarch64.a"})
+#else
              {"x86_64-unknown-linux-gnu/libclang_rt.profile.a", "x86_64-pc-linux-gnu/libclang_rt.profile.a",
               "linux/libclang_rt.profile-x86_64.a"})
+#endif
         {
             if (auto file = Regular(k_Root / candidate); !file.empty())
             {

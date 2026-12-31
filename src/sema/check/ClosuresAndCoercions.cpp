@@ -38,7 +38,7 @@ void Checker::BitConstant(uint64_t width, const Type& field, const Expr& value)
         return;
     }
     const bool k_IsSigned = field.SignedInt();
-    using UWide = unsigned _BitInt(256);
+    using UWide = Agni::UnsignedWide;
     const Wide k_Low = k_IsSigned ? -static_cast<Wide>(UWide{1} << (width - 1U)) : Wide{0};
     const Wide k_High =
         k_IsSigned ? static_cast<Wide>((UWide{1} << (width - 1U)) - 1U) : static_cast<Wide>((UWide{1} << width) - 1U);

@@ -363,7 +363,7 @@ auto Machine::Binary(const Expr& e) -> Wide
         }
         return Checked(op == "/" ? k_A / k_B : k_A % k_B, t, op, e.m_Span);
     }
-    using Bits = unsigned _BitInt(256);
+    using Bits = Agni::UnsignedWide;
     if (op == "<<" || op == ">>")
     {
         if (k_B < 0 || k_B >= t.Bits())
@@ -575,7 +575,7 @@ auto Machine::Eval(const Expr& e) -> Value
         }
         break;
     case Expr::Kind::Boolean:
-        return e.m_Text == "true";
+        return Value{Wide{e.m_Text == "true" ? 1 : 0}};
     case Expr::Kind::Null:
         return Value{0};
     case Expr::Kind::OptionalTest:
@@ -824,7 +824,7 @@ auto Machine::Eval(const Expr& e) -> Value
         }
         if (e.m_Text == "!")
         {
-            return k_A == 0;
+            return Value{Wide{k_A == 0 ? 1 : 0}};
         }
         if (e.m_Text == "-")
         {
@@ -832,7 +832,7 @@ auto Machine::Eval(const Expr& e) -> Value
         }
         if (e.m_Text == "~")
         {
-            using Bits = unsigned _BitInt(256);
+            using Bits = Agni::UnsignedWide;
             return Wrap(static_cast<Wide>(~static_cast<Bits>(k_A)), e.m_Type);
         }
         break;

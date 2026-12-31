@@ -25,6 +25,8 @@
 #include "cache/Manifest.hpp"
 #include "cache/Products.hpp"
 #include "cache/StdlibCache.hpp"
+#include "cli/Runner.hpp"
+#include "cli/TargetDoctor.hpp"
 #include "Daemon.hpp"
 #include "daemon/DaemonCache.hpp"
 #include "diagnostics/Diagnostic.hpp"
@@ -613,13 +615,20 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     // (its absence relinks, D-C36).
     if (!vendorNeeded.empty() && !buildIdentity.m_LinkIdentity.empty())
     {
-        const auto k_VendorDirRes = TryVendorRoot();
+        const std::string_view k_TargetName = filePlan.m_Selected->m_Name;
+        std::error_code sdkVendorEc;
+        const std::optional<Fs::path> k_SdkVendor =
+            (filePlan.m_VerifiedSdk && Fs::is_directory(filePlan.m_VerifiedSdk->m_Root / "vendor", sdkVendorEc))
+                ? std::optional<Fs::path>(filePlan.m_VerifiedSdk->m_Root / "vendor")
+                : std::nullopt;
+        const auto k_VendorDirRes =
+            k_SdkVendor ? std::expected<Fs::path, std::string>(*k_SdkVendor) : TryVendorRoot(k_TargetName);
         if (!k_VendorDirRes)
         {
             return k_Fail("E9000", k_VendorDirRes.error());
         }
         const auto& vendorDir = *k_VendorDirRes;
-        const auto k_Link = VendorLinkInputs(vendorNeeded, vendorDir);
+        const auto k_Link = VendorLinkInputs(vendorNeeded, vendorDir, k_TargetName);
         buildIdentity.m_LinkIdentity += "\nvendor-inputs";
         const auto k_Notices = ThirdPartyNoticesPath(m_FileRequest.m_Output);
         const auto k_IsVendorArchive = [&](const Fs::path& file)
@@ -785,9 +794,21 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             OrderLinkInputs(k_SharedPlan, k_Shared, k_CoffIndexedBundle, k_UsePersistentLinkCache);
         const bool k_IsReloadable = m_FileRequest.m_LibraryKind == "reloadable";
         const std::string k_ReloadNonce = k_IsReloadable ? UniqueStagingSuffix() : std::string();
-        const NativeCommandPlan k_Command{m_FileRequest, filePlan,       program,        libraryHeader, k_Runtime,
-                                          staging,       k_StagedOutput, k_StagedImplib, k_StagedPdb,   k_Cache,
-                                          k_ReloadNonce, k_WindowsOs,    k_IsReloadable};
+        const NativeCommandPlan k_Command{m_FileRequest,
+                                          filePlan,
+                                          program,
+                                          libraryHeader,
+                                          k_Runtime,
+                                          staging,
+                                          k_StagedOutput,
+                                          k_StagedImplib,
+                                          k_StagedPdb,
+                                          k_Cache,
+                                          k_ReloadNonce,
+                                          k_WindowsOs,
+                                          k_IsReloadable,
+                                          filePlan.m_CrossSdk ? &*filePlan.m_CrossSdk : nullptr,
+                                          filePlan.m_CrossTools ? &*filePlan.m_CrossTools : nullptr};
         auto invocation = k_Command.Prepare(m_Source, k_Shared, k_LinkInputs, k_LinkThreads);
         linkPrepScope.reset();
         if (!invocation)
@@ -887,7 +908,9 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             return k_Fail("E9000", pubBuild.error());
         }
     }
-    const InputPublication k_Publication{m_FileRequest, buildIdentity, program, cacheState, m_Timings};
+    const InputPublication k_Publication{
+        m_FileRequest, buildIdentity, program,
+        cacheState,    m_Timings,     filePlan.m_VerifiedSdk ? &filePlan.m_VerifiedSdk->m_Root : nullptr};
     auto recordedInputs =
         k_Publication.Write(k_InputManifestFile, requestSlot, k_Slot, vendorNeeded, warm, linkedProduct, k_CguCount);
     if (!recordedInputs)
@@ -928,6 +951,27 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                     m_FileRequest.m_Version);
     if (m_FileRequest.m_Command == "run")
     {
+        if (!m_FileRequest.m_Runner.empty())
+        {
+            const auto k_Doctor = Cli::InspectTarget(*filePlan.m_Selected, m_FileRequest.m_TargetSdk, false);
+            const Fs::path k_Sysroot =
+                k_Doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
+            const auto k_Exec = Cli::ResolveExecutionPlan(*filePlan.m_Selected, m_FileRequest.m_Runner, k_Sysroot);
+            if (!k_Exec.Runnable())
+            {
+                return k_Fail("E0901", k_Exec.m_Remedy);
+            }
+            const auto k_Run = Cli::ExecuteWithPlan(k_Exec, m_FileRequest.m_Output, {}, 0, SIZE_MAX);
+            std::cout.write(k_Run.m_Out.data(), static_cast<std::streamsize>(k_Run.m_Out.size()));
+            std::cerr.write(k_Run.m_Err.data(), static_cast<std::streamsize>(k_Run.m_Err.size()));
+            std::cout.flush();
+            std::cerr.flush();
+            if (k_Run.m_Kind == Cli::RunOutcomeKind::MissingRunner || k_Run.m_Kind == Cli::RunOutcomeKind::Timeout)
+            {
+                return k_Fail("E9000", k_Run.m_Detail);
+            }
+            return k_Run.m_ExitCode;
+        }
         const auto k_RunRes = TryRunProcess({m_FileRequest.m_Output.string()});
         if (!k_RunRes)
         {

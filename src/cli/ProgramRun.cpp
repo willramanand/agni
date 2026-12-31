@@ -1,4 +1,6 @@
 #include "cli/ProgramRun.hpp"
+#include "cli/Runner.hpp"
+#include "cli/TargetDoctor.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -85,6 +87,31 @@ auto ProgramRun::Execute(CompileResult& out) const -> std::expected<int, Project
     if (m_Command == "run" || m_Command == "test")
     {
         const auto k_PhaseStart = std::chrono::steady_clock::now();
+        if (!m_Runner.empty() && m_Target != nullptr)
+        {
+            const auto k_Doctor = InspectTarget(*m_Target, m_TargetSdk, false);
+            const Fs::path k_Sysroot =
+                k_Doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : k_Doctor.m_Sdk.m_Path / k_Doctor.m_Sdk.m_Sysroot;
+            const auto k_Exec = ResolveExecutionPlan(*m_Target, m_Runner, k_Sysroot);
+            if (!k_Exec.Runnable())
+            {
+                return std::unexpected(Project::Error("PKG0901", k_Exec.m_Remedy));
+            }
+            const auto k_RunRes = ExecuteWithPlan(k_Exec, m_Destination, m_Arguments, 0, k_ProgramOutputLimit);
+            Agni::ProcessOutput captured{};
+            captured.m_Out = k_RunRes.m_Out;
+            captured.m_Err = k_RunRes.m_Err;
+            captured.m_ExitCode = k_RunRes.m_ExitCode;
+            captured.m_Truncated = k_RunRes.m_Truncated;
+            out.m_Program = std::move(captured);
+            out.m_Phases.push_back({"execution", ElapsedMilliseconds(k_PhaseStart), std::nullopt});
+            if (k_RunRes.m_Kind == RunOutcomeKind::MissingRunner || k_RunRes.m_Kind == RunOutcomeKind::Timeout)
+            {
+                return std::unexpected(Project::Error("PKG0002", k_RunRes.m_Detail));
+            }
+            out.m_ExitCode = out.m_Program->m_ExitCode;
+            return out.m_ExitCode;
+        }
         std::vector<std::string> run{m_Destination.string()};
         run.insert(run.end(), m_Arguments.begin(), m_Arguments.end());
         auto res = Agni::TryCaptureProcess(run, k_ProgramOutputLimit, false, 0, nullptr, nullptr, nullptr, nullptr,

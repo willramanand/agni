@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import platform
 import sys
 import tempfile
 import unittest
@@ -75,7 +76,7 @@ Usage:
     sys.path.insert(0, str(REPO / "scripts"))
     import vendor_c  # noqa: E402
     EXE = ".exe" if os.name == "nt" else ""
-    HOST_TARGET = "windows-x64" if os.name == "nt" else "linux-x64"
+    HOST_TARGET = "windows-x64" if os.name == "nt" else ("linux-arm64" if platform.machine().lower() in ("aarch64", "arm64") else "linux-x64")
 
 
     AGNI_BIN = (Path(str(get_compiler())).resolve()
@@ -529,7 +530,7 @@ Usage:
     import vendor_c  # noqa: E402
 
     EXE = ".exe" if os.name == "nt" else ""
-    HOST_TARGET = "windows-x64" if os.name == "nt" else "linux-x64"
+    HOST_TARGET = "windows-x64" if os.name == "nt" else ("linux-arm64" if platform.machine().lower() in ("aarch64", "arm64") else "linux-x64")
     INACTIVE_OS = "linux" if os.name == "nt" else "windows"
 
 

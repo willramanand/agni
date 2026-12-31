@@ -11,6 +11,7 @@
 
 #include "ir/Sink.hpp"
 #include "model/Function.hpp"
+#include "model/WideConstant.hpp"
 
 namespace Agni::Lowering
 {
@@ -303,7 +304,7 @@ auto BitSpan(const Addr& place) -> unsigned
 // digits.
 auto KeepMask(unsigned span, unsigned offset, unsigned width) -> std::string
 {
-    using Bits = unsigned _BitInt(256);
+    using Bits = Agni::UnsignedWide;
     const Bits k_Ones = ((Bits{1} << width) - 1) << offset;
     const Bits k_Full = (Bits{1} << span) - 1;
     Bits keep = k_Full & ~k_Ones;

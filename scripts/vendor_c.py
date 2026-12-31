@@ -1,10 +1,10 @@
 """Vendored C library pipeline (docs/history.md#vendored-c, R6a lane C).
 
   vendor_c.py fetch <lib> [--cache DIR] [--url URL] [--offline]
-  vendor_c.py build <lib> --out DIR [--cache DIR] [--target TRIPLE] [--clang PATH] [--ar PATH]
+  vendor_c.py build <lib> --out DIR [--cache DIR] [--target TRIPLE] [--sysroot DIR] [--clang PATH] [--ar PATH]
   vendor_c.py --check <lib>|<libdir> [--cache DIR]
-  vendor_c.py --check-symbols <archive> [--prefix P]
-  vendor_c.py stage <lib> --built DIR --into VENDOR_ROOT   (toolchain layout, step 6)
+  vendor_c.py --check-symbols <archive> [--prefix P] [--target TRIPLE]
+  vendor_c.py stage <lib> --built DIR --into VENDOR_ROOT [--target TRIPLE|PROFILE]   (toolchain layout, step 6)
 
 <lib> names third_party/vendor/<lib>/ (MANIFEST + recipe.toml + license text).
 
@@ -365,6 +365,102 @@ def clang_dir():
     return Path(found or configured).resolve().parent
 
 
+TARGET_PROFILE_TO_TRIPLE = {
+    "linux-x64": "x86_64-unknown-linux-gnu",
+    "linux-arm64": "aarch64-unknown-linux-gnu",
+    "windows-x64": "x86_64-pc-windows-msvc",
+    "windows-arm64": "aarch64-pc-windows-msvc",
+    "macos-x64": "x86_64-apple-darwin",
+    "macos-arm64": "aarch64-apple-darwin",
+}
+TRIPLE_TO_TARGET_PROFILE = {v: k for k, v in TARGET_PROFILE_TO_TRIPLE.items()}
+
+
+def normalize_target(spec):
+    """Return (profile, triple) for a target profile name or LLVM triple."""
+    if not spec:
+        return None, None
+    s = spec.strip()
+    if s in TARGET_PROFILE_TO_TRIPLE:
+        return s, TARGET_PROFILE_TO_TRIPLE[s]
+    if s in TRIPLE_TO_TARGET_PROFILE:
+        return TRIPLE_TO_TARGET_PROFILE[s], s
+    low = s.lower()
+    if "linux" in low and ("aarch64" in low or "arm64" in low):
+        return "linux-arm64", s
+    if "linux" in low and ("x86_64" in low or "amd64" in low):
+        return "linux-x64", s
+    if "windows" in low and ("aarch64" in low or "arm64" in low):
+        return "windows-arm64", s
+    if "windows" in low and ("x86_64" in low or "amd64" in low):
+        return "windows-x64", s
+    if ("apple" in low or "darwin" in low) and ("aarch64" in low or "arm64" in low):
+        return "macos-arm64", s
+    if ("apple" in low or "darwin" in low) and ("x86_64" in low or "amd64" in low):
+        return "macos-x64", s
+    raise Refused(f"unsupported target {spec!r}")
+
+
+def expected_object_format(target):
+    """Return (kind, format_substring) expected from `llvm-readobj` for `target`."""
+    _, triple = normalize_target(target)
+    if not triple:
+        return None, None
+    low = triple.lower()
+    if "windows" in low:
+        return "coff", "coff-arm64" if ("aarch64" in low or "arm64" in low) else "coff-x86-64"
+    if "linux" in low:
+        return "elf", "elf64-littleaarch64" if ("aarch64" in low or "arm64" in low) else "elf64-x86-64"
+    if "apple" in low or "darwin" in low:
+        return "macho", "mach-o arm64" if ("aarch64" in low or "arm64" in low) else "mach-o 64-bit x86-64"
+    return None, None
+
+
+def recipe_digest(directory):
+    """Deterministic SHA-256 of MANIFEST + recipe.toml + committed license text."""
+    manifest = read_manifest(directory)
+    hasher = hashlib.sha256()
+    for path in (
+        directory / "MANIFEST",
+        directory / "recipe.toml",
+        directory / Path(manifest["license_file"]).name,
+    ):
+        data = path.read_bytes()
+        hasher.update(f"{path.name}:{len(data)}:".encode("ascii"))
+        hasher.update(data)
+    return hasher.hexdigest()
+
+
+def clang_builtin_include(clang, env=None):
+    """Locate `<resource-dir>/include` for the given clang executable."""
+    run = subprocess.run([clang, "-print-resource-dir"], capture_output=True, text=True, env=env)
+    if run.returncode == 0:
+        inc = Path(run.stdout.strip()) / "include"
+        if (inc / "stddef.h").is_file():
+            return inc
+    return None
+
+
+def sysroot_include_dirs(sysroot, triple):
+    """Explicit target include directories inside `sysroot` (never host roots)."""
+    root = Path(sysroot).resolve()
+    if not root.is_dir():
+        raise Refused(f"--sysroot is not a directory: {sysroot}")
+    dirs = []
+    if "linux" in triple.lower():
+        arch = "aarch64" if ("aarch64" in triple.lower() or "arm64" in triple.lower()) else "x86_64"
+        for cand in (root / "usr" / "include" / f"{arch}-linux-gnu", root / "usr" / "include", root / "include"):
+            if cand.is_dir() and cand not in dirs:
+                dirs.append(cand)
+        if not dirs:
+            raise Refused(f"--sysroot {root} has no usr/include or include directory for {triple}")
+    else:
+        for cand in (root / "usr" / "include", root / "include"):
+            if cand.is_dir() and cand not in dirs:
+                dirs.append(cand)
+    return dirs
+
+
 def find_tool(explicit, names):
     if explicit:
         return explicit
@@ -422,6 +518,10 @@ CXX_SYMBOL = re.compile(r"^(_Z|\?|__cxa_|__gxx_personality|_Unwind_Resume$|_CxxT
 SANITIZER_SYMBOL = re.compile(
     r"^(___?asan_|__sanitizer_|__sancov_|_asan_|__odr_asan_gen_|__(?:start|stop)___sancov_|__(?:start|stop)_asan_)"
 )
+# AArch64 LSE outline-atomic helpers emitted by Clang/GCC (-moutline-atomics) and provided by libgcc / compiler-rt.
+AARCH64_OUTLINE_ATOMIC = re.compile(
+    r"^__aarch64_(?:cas|ldadd|ldclr|ldeor|ldset|swp)(?:1|2|4|8|16)_(?:relax|acq|rel|acq_rel)$"
+)
 # Undefined references every vendored archive may make: C runtime + OS libraries the final link
 # already provides (libc / msvcrt-ucrt / kernel32 / ws2_32 names; zlib-ng + AWS-LC need no more).
 # A library needing more names lists them in its recipe `allowed_undefined` (D-C31 review carry):
@@ -442,7 +542,7 @@ GetProcAddress LoadLibraryW WideCharToMultiByte
 WSAGetLastError closesocket connect freeaddrinfo getaddrinfo getsockopt ioctlsocket recv recvfrom send
 sendto setsockopt shutdown socket
 __assert_fail __isoc23_strtol __isoc23_sscanf __sysv_signal __udivti3 __umodti3 close fcntl fileno fopen64 gai_strerror
-getentropy lseek madvise mmap munmap open read sigaction stat stdin sysconf tcgetattr tcsetattr write
+getauxval getentropy lseek madvise mmap munmap open read sigaction stat stdin sysconf tcgetattr tcsetattr write
 pthread_getspecific pthread_key_create pthread_key_delete pthread_mutex_lock pthread_mutex_unlock
 pthread_once pthread_rwlock_destroy pthread_rwlock_init pthread_rwlock_rdlock pthread_rwlock_tryrdlock
 pthread_rwlock_unlock pthread_rwlock_wrlock pthread_setspecific
@@ -561,10 +661,11 @@ def cxx_global_identifier(name):
     return None
 
 
-def archive_info(archive):
+def archive_info(archive, expected_target=None):
     """Return the linker directives per COFF member and the common object format.
     Fails closed (Refused): a readobj error, a stderr diagnostic or output without any `File:` member
-    line means the directives are unknown, and an unknown directive set must not pass the gate."""
+    line means the directives are unknown, and an unknown directive set must not pass the gate.
+    When `expected_target` is set, also enforces every member matches that target's machine format."""
     readobj = find_tool(None, ["llvm-readobj"])
     run = subprocess.run([readobj, "--coff-directives", str(archive)], capture_output=True, text=True)
     if run.returncode != 0 or run.stderr.strip():
@@ -572,12 +673,14 @@ def archive_info(archive):
                       f"{run.stderr[-2000:]}")
     found, member, members = {}, str(archive), 0
     formats = []
+    raw_formats = []
     for line in run.stdout.splitlines():
         if line.startswith("File:"):
             member = line.split(":", 1)[1].strip()
             members += 1
         elif line.startswith("Format:"):
             fmt = line.split(":", 1)[1].strip().lower()
+            raw_formats.append((member, fmt))
             formats.append("coff" if fmt.startswith("coff-") else "elf" if fmt.startswith("elf") else None)
         elif "Directive(s):" in line:
             try:
@@ -586,7 +689,18 @@ def archive_info(archive):
                 raise Refused(f"unparsable linker directives in {member}: {error}")
     if not members:
         raise Refused(f"llvm-readobj --coff-directives printed no member for {archive}")
-    kind = formats[0] if len(formats) == members and len(set(formats)) == 1 else None
+    if expected_target:
+        exp_kind, exp_fmt = expected_object_format(expected_target)
+        for mem, fmt in raw_formats:
+            if exp_fmt and fmt != exp_fmt:
+                raise Refused(
+                    f"archive member {mem} has format {fmt!r}, expected {exp_fmt!r} for target {expected_target}"
+                )
+        if len(raw_formats) != members:
+            raise Refused(f"archive {archive} missing Format lines for some members (expected {members})")
+        kind = exp_kind or (formats[0] if len(formats) == members and len(set(formats)) == 1 else None)
+    else:
+        kind = formats[0] if len(formats) == members and len(set(formats)) == 1 else None
     return found, kind
 
 
@@ -652,7 +766,7 @@ def recipe_allowed_undefined(recipe, kind=None):
 
 
 def check_symbols(archive, prefix, nm=None, cxx_namespace=None, allowed_prefixes=(), allowed_undefined=(),
-                  sanitize=False, recipe=None):
+                  sanitize=False, recipe=None, expected_target=None):
     """Hard gate: every defined global carries `prefix` (COMDAT constants exempt), no C++ symbol
     defined or referenced, every other undefined reference in ALLOWED_UNDEFINED or this library's
     `allowed_undefined` (recipe field), no COFF linker
@@ -669,7 +783,7 @@ def check_symbols(archive, prefix, nm=None, cxx_namespace=None, allowed_prefixes
         if directive.upper().startswith("/INCLUDE:"):
             return directive[len("/INCLUDE:"):] in defined | {"_tls_used"}
         return bool(CRT_NEUTRAL_DIRECTIVE.match(directive))
-    directives_by_member, kind = archive_info(archive)
+    directives_by_member, kind = archive_info(archive, expected_target=expected_target)
     problems = [f"linker directive in {Path(member).name}: {' '.join(bad)}"
                 for member, directives in sorted(directives_by_member.items())
                 for bad in [[d for d in directives if not neutral(d)]] if bad]
@@ -694,6 +808,7 @@ def check_symbols(archive, prefix, nm=None, cxx_namespace=None, allowed_prefixes
         if name not in allowed and name.removeprefix(IMPORT_PREFIX) not in allowed \
                 and not name.startswith(prefix) and not CXX_SYMBOL.match(name) \
                 and not COMDAT_CONSTANT.match(name) \
+                and not AARCH64_OUTLINE_ATOMIC.match(name) \
                 and not (sanitize and SANITIZER_SYMBOL.match(name.removeprefix(IMPORT_PREFIX))) \
                 and not (allowed_prefixes and name.removeprefix(IMPORT_PREFIX).startswith(allowed_prefixes)):
             problems.append(f"undefined reference outside the allow-list {name}")
@@ -811,7 +926,7 @@ def build_workers():
     return workers
 
 
-def build(name, out, cache_arg=None, target=None, clang=None, ar=None, asm=None, sanitize=False):
+def build(name, out, cache_arg=None, target=None, clang=None, ar=None, asm=None, sanitize=False, sysroot=None):
     workers = build_workers()
     directory = lib_dir(name)
     manifest = read_manifest(directory)
@@ -823,9 +938,37 @@ def build(name, out, cache_arg=None, target=None, clang=None, ar=None, asm=None,
     clang = find_tool(clang, ["clang"])
     ar = find_tool(ar, ["llvm-ar"])
     nm = find_tool(None, ["llvm-nm"])
-    env = msvc_environment()
-    if not target:
-        target = subprocess.run([clang, "-dumpmachine"], capture_output=True, text=True, env=env).stdout.strip()
+    target_profile, target_triple = normalize_target(target) if target else (None, None)
+    if target_triple and "windows" not in target_triple:
+        env = dict(os.environ)
+        for leak in ("CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH",
+                     "OBJCPLUS_INCLUDE_PATH", "LIBRARY_PATH", "INCLUDE", "LIB"):
+            env.pop(leak, None)
+    else:
+        env = msvc_environment()
+    if not target_triple:
+        detected = subprocess.run([clang, "-dumpmachine"], capture_output=True, text=True, env=env).stdout.strip()
+        target_profile, target_triple = normalize_target(detected)
+    target = target_triple
+    windows = "windows" in target
+    sysroot_flags = []
+    if sysroot:
+        sysroot_path = Path(sysroot).resolve()
+        inc_dirs = sysroot_include_dirs(sysroot_path, target)
+        builtin_inc = clang_builtin_include(clang, env)
+        sysroot_flags = [f"--sysroot={sysroot_path}", "-nostdinc"]
+        # Clang builtin headers MUST precede sysroot headers so limits.h/stdint.h
+        # #include_next cleanly into the target sysroot.
+        if builtin_inc:
+            sysroot_flags.extend(["-isystem", str(builtin_inc)])
+        for d in inc_dirs:
+            sysroot_flags.extend(["-isystem", str(d)])
+    elif not windows:
+        # Check if cross-compiling without an explicit sysroot.
+        host_triple = subprocess.run([clang, "-dumpmachine"], capture_output=True, text=True, env=env).stdout.strip()
+        host_profile, _ = normalize_target(host_triple)
+        if target_profile and host_profile and target_profile != host_profile:
+            raise Refused(f"cross-building {manifest['name']} for {target} requires --sysroot")
     out = Path(out).resolve()
     # Vendored dependencies (recipe `deps`, curl -> aws-lc / nghttp2 / c-ares) are built first into
     # sibling dirs `<out>/../<dep>`; their installed (prefixed) headers are what this build sees.
@@ -895,7 +1038,7 @@ def build(name, out, cache_arg=None, target=None, clang=None, ar=None, asm=None,
                 if not windows:
                     sanitize_flags.append("-fsanitize=fuzzer-no-link")
             per_file_flags = recipe.get("source_flags", {}).get(rel, [])
-            command = [clang, f"--target={target}", *lang, "-O2",
+            command = [clang, "--no-default-config", f"--target={target}", *sysroot_flags, *lang, "-O2",
                        *SECTION_FLAGS, "-fno-exceptions", prefix_map, "-I", str(src),
                        *includes, *[f"-D{d}" for d in defines], *recipe.get("flags", []),
                        *per_file_flags, *sanitize_flags, *extra,
@@ -1006,13 +1149,16 @@ def build(name, out, cache_arg=None, target=None, clang=None, ar=None, asm=None,
         shutil.rmtree(out / "obj-pass1")
         for (path, _, entry), staged in zip(groups, stagings):
             problems = check_symbols(staged, prefix, nm, entry.get("cxx_namespace") if entry else None,
-                                     dep_prefixes(recipe), sanitize=sanitize, recipe=recipe)
+                                     dep_prefixes(recipe), sanitize=sanitize, recipe=recipe,
+                                     expected_target=target)
             if problems:
                 raise Refused(f"symbol check failed for {path}:\n  " + "\n  ".join(problems[:40]))
         for (path, _, _), staged in zip(groups, stagings):
             os.replace(staged, path)
         if sanitize:
             sanitize_marker.write_text("asan\n", encoding="utf-8", newline="\n")
+        (out / ".target").write_text(f"{target_profile} {target} {recipe_digest(directory)}\n",
+                                     encoding="utf-8", newline="\n")
     finally:
         for staged in stagings:
             if staged.exists():
@@ -1052,7 +1198,7 @@ def check(name, cache_arg=None):
     print(f"vendor_c: {manifest['name']} {manifest['version']} ok ({manifest['license']})")
 
 
-def stage_layout(directory):
+def stage_layout(directory, target=None):
     """Derive the link order and file contents from the pinned recipe and license."""
     manifest = read_manifest(directory)
     recipe = read_recipe(directory)
@@ -1067,22 +1213,40 @@ def stage_layout(directory):
         "DEPS": "".join(f"{dep}\n" for dep in recipe.get("deps", [])),
         "NOTICE.txt": f"{name} {version} ({manifest['license']}), {manifest['url']}\n\n{license_text}",
     }
+    if target:
+        profile, triple = normalize_target(target)
+        metadata["TARGET"] = f"{profile} {triple}\n"
+        metadata["RECIPE"] = f"{recipe_digest(directory)}\n"
     return manifest, archives, metadata
 
 
-def stage(name, built, into):
-    """Toolchain layout (history.md#vendored-c step 6, D-C32): <into>/<lib>/ gets the built archives, ARCHIVES
+def stage(name, built, into, target=None):
+    """Toolchain layout (history.md#vendored-c step 6, D-C32): <into>/<lib>/ (native backward-compat)
+    or <into>/<target-profile>/<lib>/ (when `target` is specified) gets the built archives, ARCHIVES
     (their link order, one file name per line: extra archives such as aws-lc-ssl before the main one),
-    DEPS (recipe `deps`, one vendored library per line) and NOTICE.txt (the pinned license text).
-    `built` is the `build --out` dir of that library. agni reads exactly these files (platform/vendor_catalog.cc)."""
+    DEPS (recipe `deps`, one vendored library per line), NOTICE.txt (the pinned license text), and
+    for target-qualified stages TARGET + RECIPE metadata.
+    `built` is the `build --out` dir of that library. agni reads these files (platform/VendorCatalog.cpp)."""
     directory = lib_dir(name)
-    manifest, archives, metadata = stage_layout(directory)
-    built, dest = Path(built), Path(into) / manifest["name"]
+    profile, triple = normalize_target(target) if target else (None, None)
+    manifest, archives, metadata = stage_layout(directory, target=target)
+    built = Path(built)
+    dest = (Path(into) / profile / manifest["name"]) if profile else (Path(into) / manifest["name"])
     if (built / ".sanitized").exists():
         raise Refused(f"stage {name}: refusing to stage --sanitize archives from {built}")
     missing = [str(built / archive) for archive in archives if not (built / archive).is_file()]
     if missing:
         raise Refused(f"stage {name}: not built: {', '.join(missing)}")
+    if profile:
+        target_marker = built / ".target"
+        if target_marker.is_file():
+            parts = target_marker.read_text(encoding="utf-8").strip().split()
+            if not parts or parts[0] != profile:
+                raise Refused(f"stage {name}: built for {parts[0] if parts else 'unknown'}, expected {profile}")
+            if len(parts) >= 3 and parts[2] != recipe_digest(directory):
+                raise Refused(f"stage {name}: recipe digest mismatch between built artifacts and {directory}")
+        for archive in archives:
+            archive_info(built / archive, expected_target=triple)
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
     for archive in archives:
@@ -1113,8 +1277,9 @@ def main(argv):
         elif args[:1] == ["--check-symbols"]:
             prefix = option(args, "--prefix")
             namespace = option(args, "--cxx-namespace")
+            target = option(args, "--target")
             if len(args) != 2:
-                raise Refused("usage: --check-symbols <archive> [--prefix P] [--cxx-namespace NS]")
+                raise Refused("usage: --check-symbols <archive> [--prefix P] [--cxx-namespace NS] [--target T]")
             archive = Path(args[1])
             allowed = ()
             recipe = None
@@ -1136,7 +1301,7 @@ def main(argv):
                     if not entries:
                         raise Refused(f"{name} recipe has no [[archive]] {extra!r}")
                     namespace = namespace or entries[0].get("cxx_namespace")
-            problems = check_symbols(archive, prefix, None, namespace, allowed, recipe=recipe)
+            problems = check_symbols(archive, prefix, None, namespace, allowed, recipe=recipe, expected_target=target)
             if problems:
                 raise Refused(f"symbol check failed for {archive}:\n  " + "\n  ".join(problems[:40]))
             print(f"vendor_c: {archive.name} symbols ok ({prefix}*)")
@@ -1150,21 +1315,23 @@ def main(argv):
         elif args[:1] == ["stage"]:
             built = option(args, "--built")
             into = option(args, "--into")
+            target = option(args, "--target")
             if len(args) != 2 or not built or not into:
-                raise Refused("usage: stage <lib> --built DIR --into VENDOR_ROOT")
-            stage(args[1], built, into)
+                raise Refused("usage: stage <lib> --built DIR --into VENDOR_ROOT [--target T]")
+            stage(args[1], built, into, target=target)
         elif args[:1] == ["build"]:
             out = option(args, "--out")
             target = option(args, "--target")
+            sysroot = option(args, "--sysroot")
             clang = option(args, "--clang")
             ar = option(args, "--ar")
             asm = False if "--no-asm" in args else None
             sanitize = "--sanitize" in args
             args = [a for a in args if a not in ("--no-asm", "--sanitize")]
             if len(args) != 2 or not out:
-                raise Refused("usage: build <lib> --out DIR [--cache DIR] [--target T] [--clang P] [--ar P] "
-                              "[--no-asm] [--sanitize]")
-            build(args[1], out, cache, target, clang, ar, asm, sanitize=sanitize)
+                raise Refused("usage: build <lib> --out DIR [--cache DIR] [--target T] [--sysroot DIR] "
+                              "[--clang P] [--ar P] [--no-asm] [--sanitize]")
+            build(args[1], out, cache, target, clang, ar, asm, sanitize=sanitize, sysroot=sysroot)
         else:
             print(__doc__)
             return 2

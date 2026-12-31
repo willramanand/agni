@@ -264,6 +264,8 @@ void Backend::LowerAsyncPoll(const Function& p)
     frame.m_Passing = Returning(p.m_Result);
     frame.m_Done = false;
     const auto k_Self = m_Fn.Load(m_Locals.at(p.m_Parameters[0].m_Symbol).m_Slot);
+    frame.m_SelfSlot = m_Locals.at(p.m_Parameters[0].m_Symbol).m_Slot.m_Ptr;
+    frame.m_OpType = op.m_Type;
     frame.m_Cx = m_Fn.Load(m_Locals.at(p.m_Parameters[1].m_Symbol).m_Slot);
     const auto k_Base = Addr::Assume(m_Types, k_Self, Ir(op.m_Type));
     // Every frame address is computed here, in the entry block, so it dominates each resume.
@@ -327,6 +329,7 @@ void Backend::LowerAsyncPoll(const Function& p)
         }
         Local local;
         local.m_Slot = m_Fn.Field(k_Base, slot.m_Value);
+        frame.m_SlotFieldIndices[local.m_Slot.m_Ptr.m_P] = slot.m_Value;
         if (slot.m_Flag != SIZE_MAX)
         {
             local.m_Live = m_Fn.Field(k_Base, slot.m_Flag);
@@ -670,7 +673,8 @@ void Backend::AwaitBinding(const Stmt& st, bool shielded)
         for (const auto& variable : k_Replay)
         {
             const auto [k_Line, k_Column] = m_Source->Position(variable.m_At);
-            m_Sink.DebugVariable(variable.m_Name, k_Line, k_Column, *DebugType(variable.m_Type), variable.m_Storage, 0);
+            m_Sink.DebugVariable(variable.m_Name, k_Line, k_Column, *DebugType(variable.m_Type), variable.m_Storage, 0,
+                                 variable.m_DerefOffset);
         }
     }
     if (!shielded)
@@ -894,7 +898,7 @@ void Backend::EmitAsyncLets()
             {
                 const auto [k_Line, k_Column] = m_Source->Position(variable.m_At);
                 m_Sink.DebugVariable(variable.m_Name, k_Line, k_Column, *DebugType(variable.m_Type), variable.m_Storage,
-                                     0);
+                                     0, variable.m_DerefOffset);
             }
         }
         const Structure* cxStruct = (!al.m_CancelNewLink.empty() && !al.m_CancelScopeLink.empty() &&

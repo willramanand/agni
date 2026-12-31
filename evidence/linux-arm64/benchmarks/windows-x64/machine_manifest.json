@@ -1,0 +1,17 @@
+{
+  "created_utc": "2026-12-30T17:32:13.227151+00:00",
+  "host_profile": "windows-x64",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "cpu_count": 32,
+  "affinity": "0-7 (SetProcessAffinityMask 0xFF)",
+  "baseline_bin": "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\bench-base-aca8811dc\\build-release\\agni.exe",
+  "candidate_bin": "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\runtime_build_optimizations\\build-release\\agni.exe",
+  "sdk_path": "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\runtime_build_optimizations\\build\\linux-arm64-sdk",
+  "fixture_sha256": "6f25dfbae1f4e55cfb8a1453022758e55ae77d34cb931fc505aacbff98297065",
+  "fast_pairs": 100,
+  "heavy_pairs": 40,
+  "warmup": 5,
+  "seed": 20261230
+}

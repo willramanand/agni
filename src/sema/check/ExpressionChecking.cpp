@@ -3861,7 +3861,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             else if (e->m_Text == "~")
             {
-                using UWide = unsigned _BitInt(256);
+                using UWide = Agni::UnsignedWide;
                 const auto k_Not = static_cast<UWide>(~static_cast<UWide>(v));
                 v = e->m_Type.SignedInt() ? static_cast<Wide>(k_Not)
                                           : static_cast<Wide>(k_Not & static_cast<UWide>(Maximum(e->m_Type)));

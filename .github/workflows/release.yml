@@ -36,6 +36,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
       sha: ${{ steps.plan.outputs.sha }}
+      gate_sha: ${{ steps.plan.outputs.gate_sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -69,10 +70,38 @@ jobs:
             git merge-base --is-ancestor HEAD origin/main
             python -IB scripts/release_plan.py --verify="$REQUESTED"
           fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            echo "gate_sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "gate_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  build:
+  verify-arm64-gate:
     needs: prepare
+    if: needs.prepare.outputs.ship == 'true'
+    name: Verify ARM64 Producer/Consumer Gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require passing Linux ARM64 lanes on exact candidate SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ needs.prepare.outputs.gate_sha }}
+        run: |
+          set -euo pipefail
+          # Check the workflow run for the exact candidate SHA across native ARM64
+          # bootstrap, extended suite, cross producers, and native ARM64 consumer.
+          conclusion=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/linux-arm64.yml/runs?head_sha=${CANDIDATE_SHA}&per_page=20" \
+            --jq '[.workflow_runs[] | select(.head_sha == "'"${CANDIDATE_SHA}"'" and .status == "completed") | .conclusion] | if any(. == "success") then "success" else (first // "missing") end')
+          echo "Linux ARM64 gate conclusion for ${CANDIDATE_SHA}: ${conclusion}"
+          if [[ "$conclusion" != "success" ]]; then
+            echo "Release blocked: linux-arm64.yml has not passed on candidate SHA ${CANDIDATE_SHA}" >&2
+            exit 1
+          fi
+
+  build:
+    needs: [prepare, verify-arm64-gate]
     if: needs.prepare.outputs.ship == 'true'
     name: Build & Package (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
@@ -85,6 +114,8 @@ jobs:
             target: windows-x64
           - os: ubuntu-24.04
             target: linux-x64
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
 
     steps:
       - name: Checkout repository
@@ -202,21 +233,47 @@ jobs:
             --checksum-file "dist/SHA256SUMS-${{ matrix.target }}.txt"
           if ($LASTEXITCODE -ne 0) { throw 'package_release.py failed' }
 
-      - name: Install build dependencies (Linux x64)
+      - name: Install build dependencies (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build cmake zstd curl ca-certificates xz-utils libxml2
 
-      - name: Setup pinned LLVM, build, stage, and package (Linux x64)
+      - name: Setup pinned LLVM, build, stage, and package (Linux)
         if: runner.os == 'Linux'
         shell: bash
+        env:
+          AGNI_LLVM_ARM64_SHA256: ${{ vars.AGNI_LLVM_ARM64_SHA256 }}
         run: |
           set -euo pipefail
           pin=$(python3 -IB scripts/host_toolchain.py Linux release)
           read -r llvm_ver digest shard <<< "$pin"
-          bundle="LLVM-${llvm_ver}-Linux-X64"
+          host_arch=$(uname -m)
+          case "$host_arch" in
+            x86_64)
+              llvm_arch="X64"
+              ;;
+            aarch64|arm64)
+              llvm_arch="ARM64"
+              arm_digest=$(python3 -IB - cmake/HostToolchains.json "$llvm_ver" <<'PY'
+          import json, pathlib, sys
+          pins = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          print(pins.get("versions", {}).get(sys.argv[2], {}).get("linux_arm64_sha256", ""))
+          PY
+          )
+              digest="${AGNI_LLVM_ARM64_SHA256:-$arm_digest}"
+              if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+                echo "Missing pinned SHA256 for LLVM ${llvm_ver} Linux ARM64" >&2
+                exit 1
+              fi
+              ;;
+            *)
+              echo "Unsupported Linux host arch: $host_arch" >&2
+              exit 1
+              ;;
+          esac
+          bundle="LLVM-${llvm_ver}-Linux-${llvm_arch}"
           llvm_work="${RUNNER_TEMP}/llvm"
           mkdir -p "$llvm_work"
           pushd "$llvm_work" >/dev/null
@@ -281,9 +338,73 @@ jobs:
             dist/SHA256SUMS-*.txt
           if-no-files-found: error
 
+  target-sdk:
+    needs: [prepare, verify-arm64-gate]
+    if: needs.prepare.outputs.ship == 'true'
+    name: Build & Verify Target SDK (linux-arm64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install cross sysroot and LLVM dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build cmake zstd curl ca-certificates xz-utils libxml2 \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Setup pinned host LLVM and build target SDK archive
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          pin=$(python3 -IB scripts/host_toolchain.py Linux release)
+          read -r llvm_ver digest shard <<< "$pin"
+          bundle="LLVM-${llvm_ver}-Linux-X64"
+          llvm_work="${RUNNER_TEMP}/llvm"
+          mkdir -p "$llvm_work"
+          pushd "$llvm_work" >/dev/null
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --max-time 600 --output "llvm.tar.zst" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-${llvm_ver}/${bundle}.tar.zst"
+          echo "${digest}  llvm.tar.zst" | sha256sum --check -
+          zstd -dc --long=30 llvm.tar.zst | tar -xf - --wildcards \
+            "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld} \
+            "$bundle"/bin/llvm-{ar,ranlib,nm,readobj,readelf} \
+            "$bundle"/lib/{'clang/*'}
+          popd >/dev/null
+          bin="${llvm_work}/${bundle}/bin"
+
+          sdk_dir="${RUNNER_TEMP}/target-sdk-linux-arm64"
+          python3 -IB scripts/build_target_sdk.py --out "$sdk_dir" \
+            --clang "${bin}/clang" --lld "${bin}/ld.lld" \
+            --ar "${bin}/llvm-ar" --sysroot /usr/aarch64-linux-gnu
+          python3 -IB scripts/verify_target_sdk.py "$sdk_dir" \
+            --clang "${bin}/clang" --lld "${bin}/ld.lld" \
+            --readelf "${bin}/llvm-readelf"
+
+          mkdir -p dist
+          asset="agni-target-sdk-${RELEASE_VERSION}-linux-arm64.tar.gz"
+          tar -C "$(dirname "$sdk_dir")" -czf "dist/${asset}" "$(basename "$sdk_dir")"
+          (cd dist && sha256sum "${asset}" > "SHA256SUMS-target-sdk-linux-arm64.txt")
+      - name: Upload target SDK archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: target-sdk-linux-arm64
+          path: |
+            dist/agni-target-sdk-*
+            dist/SHA256SUMS-target-sdk-*.txt
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub Release
-    needs: [prepare, build]
+    needs: [prepare, verify-arm64-gate, build, target-sdk]
     permissions:
       contents: write
       id-token: write
@@ -306,6 +427,13 @@ jobs:
           pattern: release-*
           merge-multiple: true
 
+      - name: Download target SDK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: target-sdk-*
+          merge-multiple: true
+
       - name: Combine SHA256SUMS.txt and verify archives
         shell: bash
         env:
@@ -314,10 +442,14 @@ jobs:
           set -euo pipefail
           mkdir release-assets
           version="$RELEASE_VERSION"
-          for asset in "agni-$version-linux-x64.tar.gz" "agni-$version-windows-x64.zip"; do
+          for asset in \
+            "agni-$version-linux-x64.tar.gz" \
+            "agni-$version-linux-arm64.tar.gz" \
+            "agni-$version-windows-x64.zip" \
+            "agni-target-sdk-$version-linux-arm64.tar.gz"; do
             cp "artifacts/$asset" release-assets/
           done
-          cat artifacts/SHA256SUMS-{linux-x64,windows-x64}.txt | sort -k2 > release-assets/SHA256SUMS.txt
+          cat artifacts/SHA256SUMS-{linux-x64,linux-arm64,windows-x64,target-sdk-linux-arm64}.txt | sort -k2 > release-assets/SHA256SUMS.txt
           diff -u <(cd release-assets && printf '%s\n' agni-* | sort) \
             <(awk '{print $2}' release-assets/SHA256SUMS.txt | sort)
           (cd release-assets && sha256sum --check SHA256SUMS.txt)

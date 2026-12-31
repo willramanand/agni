@@ -1,0 +1,254 @@
+{
+  "schema": 1,
+  "requirement_ids": [
+    "XC-003",
+    "XC-004"
+  ],
+  "captured_utc": "2026-12-30",
+  "branch_baseline_commit": "aca8811dc878452d9ba5e6dc682c2938dfe6ff26",
+  "reference_doc_commit": "1855a118ea0920a31ae4443d068a72903f81faaf",
+  "compiler": {
+    "path": "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\runtime_build_optimizations\\build\\agni.exe",
+    "version": "agni 0.19.0",
+    "build_type": "Debug",
+    "note": "No --target-sdk or Linux ARM64 SDK present during capture."
+  },
+  "fixture_source": "module cross;\nfn add(a: i32, b: i32): i32 { return a + b; }\nfn main(): i32 { return add(40, 2); }\n",
+  "capabilities_snapshot": {
+    "schema_version": "2.0",
+    "host": "windows-x64",
+    "targets": [
+      {
+        "name": "windows-x64",
+        "os": "windows",
+        "arch": "x86_64",
+        "abi": "msvc",
+        "environment": "msvc",
+        "llvm_triple": "x86_64-pc-windows-msvc",
+        "pointer_bits": 64,
+        "families": [
+          "windows"
+        ],
+        "triple": "x86_64-pc-windows-msvc",
+        "code_generation": "host_only",
+        "native_execution": "available_requires_host_C_toolchain",
+        "standard_library": "source_modules"
+      },
+      {
+        "name": "linux-x64",
+        "os": "linux",
+        "arch": "x86_64",
+        "abi": "sysv",
+        "environment": "gnu",
+        "llvm_triple": "x86_64-unknown-linux-gnu",
+        "pointer_bits": 64,
+        "families": [
+          "posix"
+        ],
+        "triple": "x86_64-unknown-linux-gnu",
+        "code_generation": "codegen_only",
+        "native_execution": "unavailable",
+        "standard_library": "source_modules"
+      },
+      {
+        "name": "macos-arm64",
+        "os": "macos",
+        "arch": "aarch64",
+        "abi": "darwin",
+        "environment": "darwin",
+        "llvm_triple": "arm64-apple-darwin",
+        "pointer_bits": 64,
+        "families": [
+          "posix"
+        ],
+        "triple": "arm64-apple-darwin",
+        "code_generation": "codegen_only",
+        "native_execution": "unavailable",
+        "standard_library": "source_modules"
+      },
+      {
+        "name": "windows-arm64",
+        "os": "windows",
+        "arch": "aarch64",
+        "abi": "msvc",
+        "environment": "msvc",
+        "llvm_triple": "aarch64-pc-windows-msvc",
+        "pointer_bits": 64,
+        "families": [
+          "windows"
+        ],
+        "triple": "aarch64-pc-windows-msvc",
+        "code_generation": "codegen_only",
+        "native_execution": "unavailable",
+        "standard_library": "source_modules"
+      },
+      {
+        "name": "linux-arm64",
+        "os": "linux",
+        "arch": "aarch64",
+        "abi": "aapcs64",
+        "environment": "gnu",
+        "llvm_triple": "aarch64-unknown-linux-gnu",
+        "pointer_bits": 64,
+        "families": [
+          "posix"
+        ],
+        "triple": "aarch64-unknown-linux-gnu",
+        "code_generation": "codegen_only",
+        "native_execution": "unavailable",
+        "standard_library": "source_modules"
+      },
+      {
+        "name": "macos-x64",
+        "os": "macos",
+        "arch": "x86_64",
+        "abi": "darwin",
+        "environment": "darwin",
+        "llvm_triple": "x86_64-apple-darwin",
+        "pointer_bits": 64,
+        "families": [
+          "posix"
+        ],
+        "triple": "x86_64-apple-darwin",
+        "code_generation": "codegen_only",
+        "native_execution": "unavailable",
+        "standard_library": "source_modules"
+      }
+    ]
+  },
+  "controls": {
+    "check_linux_arm64": {
+      "command": "agni.exe check cross_baseline.agni --target linux-arm64 --format json",
+      "exit_code": 0,
+      "stdout": {
+        "schema_version": "1.1",
+        "language_version": "0.2-draft",
+        "compiler_version": "0.19.0",
+        "command": "check",
+        "status": "success",
+        "target": "linux-arm64",
+        "checks": {
+          "ownership": "passed",
+          "syntax": "passed",
+          "types": "passed"
+        },
+        "diagnostics": []
+      }
+    },
+    "emit_obj_linux_arm64_o0": {
+      "command": "agni.exe build cross_baseline.agni --target linux-arm64 --emit-obj -o obj-o0 --format json",
+      "exit_code": 0,
+      "stdout": {
+        "schema_version": "1.1",
+        "language_version": "0.2-draft",
+        "compiler_version": "0.19.0",
+        "command": "build",
+        "status": "success",
+        "target": "linux-arm64",
+        "checks": {
+          "code_generation": "passed",
+          "link": "not_run",
+          "ownership": "passed",
+          "syntax": "passed",
+          "types": "passed"
+        },
+        "diagnostics": []
+      },
+      "object": {
+        "file": "cgu-0.o",
+        "size_bytes": 2240,
+        "sha256": "b1772e8c50711392d4a69370bfedfa248eb7135cb2122d9ac1e258eed9ad83d3",
+        "llvm_readelf_h": "ELF Header:\n  Magic:   7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00\n  Class:                             ELF64\n  Data:                              2's complement, little endian\n  Version:                           1 (current)\n  OS/ABI:                            UNIX - System V\n  ABI Version:                       0\n  Type:                              REL (Relocatable file)\n  Machine:                           AArch64\n  Version:                           0x1\n  Entry point address:               0x0\n  Start of program headers:          0 (bytes into file)\n  Start of section headers:          1152 (bytes into file)\n  Flags:                             0x0\n  Size of this header:               64 (bytes)\n  Size of program headers:           0 (bytes)\n  Number of program headers:         0\n  Size of section headers:           64 (bytes)\n  Number of section headers:         17\n  Section header string table index: 1",
+        "llvm_nm_a": [
+          "0000000000000000 r $d",
+          "0000000000000000 r $d",
+          "0000000000000000 t $x",
+          "0000000000000000 t $x",
+          "0000000000000000 t $x",
+          "0000000000000000 r .rodata.str1.16",
+          "0000000000000000 t .text.agni_fn_cross$add",
+          "0000000000000000 t .text.agni_fn_cross$main",
+          "0000000000000000 t .text.main",
+          "0000000000000000 a agni",
+          "0000000000000000 t agni_fn_cross$add",
+          "0000000000000000 t agni_fn_cross$main",
+          "                 U agni_panic",
+          "0000000000000000 T main"
+        ],
+        "llvm_nm_u": [
+          "U agni_panic"
+        ],
+        "llvm_objdump_d": "/mnt/c/Users/willr/.gemini/antigravity/brain/a4494ba2-2731-4beb-9fa6-ebbcbf991525/scratch/p00/obj-o0/cgu-0.o:\tfile format elf64-littleaarch64\n\nDisassembly of section .text.agni_fn_cross$add:\n\n0000000000000000 <agni_fn_cross$add>:\n       0:      \tsub\tsp, sp, #0x10\n       4:      \tstr\tw0, [sp, #0xc]\n       8:      \tstr\tw1, [sp, #0x8]\n       c:      \tldr\tw8, [sp, #0xc]\n      10:      \tldr\tw9, [sp, #0x8]\n      14:      \tadds\tw8, w8, w9\n      18:      \tstr\tw8, [sp, #0x4]\n      1c:      \tcset\tw8, vs\n      20:      \ttbnz\tw8, #0x0, 0x28 <agni_fn_cross$add+0x28>\n      24:      \tb\t0x44 <agni_fn_cross$add+0x44>\n      28:      \tadrp\tx0, 0x0 <agni_fn_cross$add>\n      2c:      \tadd\tx0, x0, #0x0\n      30:      \tadrp\tx1, 0x0 <agni_fn_cross$add>\n      34:      \tadd\tx1, x1, #0x0\n      38:      \tmov\tw2, #0x2                // =2\n      3c:      \tmov\tw3, #0x26               // =38\n      40:      \tbl\t0x40 <agni_fn_cross$add+0x40>\n      44:      \tldr\tw0, [sp, #0x4]\n      48:      \tadd\tsp, sp, #0x10\n      4c:      \tret\n\nDisassembly of section .text.agni_fn_cross$main:\n\n0000000000000000 <agni_fn_cross$main>:\n       0:      \tstr\tx30, [sp, #-0x10]!\n       4:      \tmov\tw0, #0x28               // =40\n       8:      \tmov\tw1, #0x2                // =2\n       c:      \tbl\t0xc <agni_fn_cross$main+0xc>\n      10:      \tldr\tx30, [sp], #0x10\n      14:      \tret\n\nDisassembly of section .text.main:\n\n0000000000000000 <main>:\n       0:      \tstr\tx30, [sp, #-0x10]!\n       4:      \tbl\t0x4 <main+0x4>\n       8:      \tldr\tx30, [sp], #0x10\n       c:      \tret"
+      }
+    },
+    "emit_obj_linux_arm64_o2": {
+      "command": "agni.exe build cross_baseline.agni --target linux-arm64 --emit-obj --release -o obj-o2 --format json",
+      "exit_code": 0,
+      "stdout": {
+        "schema_version": "1.1",
+        "language_version": "0.2-draft",
+        "compiler_version": "0.19.0",
+        "command": "build",
+        "status": "success",
+        "target": "linux-arm64",
+        "checks": {
+          "code_generation": "passed",
+          "link": "not_run",
+          "ownership": "passed",
+          "syntax": "passed",
+          "types": "passed"
+        },
+        "diagnostics": []
+      },
+      "object": {
+        "file": "cgu-0.o",
+        "size_bytes": 696,
+        "sha256": "ca12fa25cc924c967e8f41976cdf1e009cf0c35e05ef714990012640588070dc",
+        "llvm_readelf_h": "ELF Header:\n  Magic:   7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00\n  Class:                             ELF64\n  Data:                              2's complement, little endian\n  Version:                           1 (current)\n  OS/ABI:                            UNIX - System V\n  ABI Version:                       0\n  Type:                              REL (Relocatable file)\n  Machine:                           AArch64\n  Version:                           0x1\n  Entry point address:               0x0\n  Start of program headers:          0 (bytes into file)\n  Start of section headers:          248 (bytes into file)\n  Flags:                             0x0\n  Size of this header:               64 (bytes)\n  Size of program headers:           0 (bytes)\n  Number of program headers:         0\n  Size of section headers:           64 (bytes)\n  Number of section headers:         7\n  Section header string table index: 1",
+        "llvm_nm_a": [
+          "0000000000000000 t $x",
+          "0000000000000000 a agni",
+          "0000000000000000 T main"
+        ],
+        "llvm_nm_u": [],
+        "llvm_objdump_d": "/mnt/c/Users/willr/.gemini/antigravity/brain/a4494ba2-2731-4beb-9fa6-ebbcbf991525/scratch/p00/obj-o2/cgu-0.o:\tfile format elf64-littleaarch64\n\nDisassembly of section .text.main:\n\n0000000000000000 <main>:\n       0:      \tmov\tw0, #0x2a               // =42\n       4:      \tret"
+      }
+    },
+    "linked_build_linux_arm64_no_sdk": {
+      "command": "agni.exe build cross_baseline.agni --target linux-arm64 -o out-bin --format json",
+      "exit_code": 1,
+      "stdout": {
+        "schema_version": "1.1",
+        "language_version": "0.2-draft",
+        "compiler_version": "0.19.0",
+        "command": "build",
+        "status": "unsupported",
+        "target": "linux-arm64",
+        "checks": {
+          "ownership": "not_run",
+          "syntax": "not_run",
+          "types": "not_run"
+        },
+        "diagnostics": [
+          {
+            "code": "E0901",
+            "severity": "error",
+            "message": "native build backend for target 'linux-arm64' is unavailable; use check for cross-target analysis or build --emit-obj for its objects",
+            "primary_span": {
+              "file": "C:\\Users\\willr\\.gemini\\antigravity\\brain\\a4494ba2-2731-4beb-9fa6-ebbcbf991525\\scratch\\p00\\cross_baseline.agni",
+              "start_byte": 0,
+              "end_byte": 0,
+              "start_line": 1,
+              "start_column": 1,
+              "end_line": 1,
+              "end_column": 1
+            },
+            "related": [],
+            "notes": [],
+            "fixes": []
+          }
+        ]
+      }
+    }
+  }
+}

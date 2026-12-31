@@ -25,6 +25,8 @@
 #include "cli/ProjectReport.hpp"
 #include "cli/ProjectRequest.hpp"
 #include "cli/Relay.hpp"
+#include "cli/Runner.hpp"
+#include "cli/TargetDoctor.hpp"
 #include "cli/TestCommand.hpp"
 #include "cli/TestInputs.hpp"
 #include "config.hpp"
@@ -137,12 +139,92 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
     {
         options.m_Build.m_Release = true;
     }
-    if ((report.m_Command == "build" || report.m_Command == "run" || report.m_Command == "test" || k_BenchCmd ||
-         k_Fuzz) &&
-        !Agni::NativeTargetAvailable(*selected))
+    const bool k_NeedsLink =
+        report.m_Command == "build" || report.m_Command == "run" || report.m_Command == "test" || k_BenchCmd || k_Fuzz;
+    const bool k_NeedsExec =
+        report.m_Command == "run" || (report.m_Command == "test" && !options.m_Test.m_NoRun) || k_BenchCmd || k_Fuzz;
+    std::optional<TargetDoctorReport> cachedDoctor;
+    auto const k_GetDoctor = [&]() -> const TargetDoctorReport&
     {
-        return std::unexpected(
-            Cp::Error("PKG0901", "target is unavailable in this native host toolchain: " + options.m_Build.m_Target));
+        if (!cachedDoctor)
+        {
+            cachedDoctor = InspectTarget(*selected, options.m_Build.m_TargetSdk, false, false);
+            if (cachedDoctor->m_Provider == TargetProvider::ExternalSdk && !cachedDoctor->m_Sdk.m_Sysroot.empty())
+            {
+                report.m_TargetSdkSysroot = cachedDoctor->m_Sdk.m_Path / cachedDoctor->m_Sdk.m_Sysroot;
+            }
+        }
+        return *cachedDoctor;
+    };
+    if (!options.m_Build.m_TargetSdk.empty())
+    {
+        const auto& doctor = k_GetDoctor();
+        const bool k_CapOk = !k_NeedsLink
+                                 ? (doctor.m_Provider == TargetProvider::ExternalSdk)
+                                 : (doctor.m_Link.m_Executable || doctor.m_Link.m_Static || doctor.m_Link.m_Shared);
+        if (doctor.m_Provider != TargetProvider::ExternalSdk || !k_CapOk)
+        {
+            const std::string k_Reason = doctor.FirstReason("link.executable");
+            const auto* detail = doctor.PrimaryReasonFor("link.executable");
+            return std::unexpected(
+                Cp::Error("PKG0901", "target SDK for '" + options.m_Build.m_Target + "' is invalid (reason: " +
+                                         (k_Reason.empty() ? std::string(k_ReasonSdkMissing) : k_Reason) + ")" +
+                                         (detail && !detail->m_Detail.empty() ? ": " + detail->m_Detail : "")));
+        }
+        if (k_NeedsExec)
+        {
+            const Fs::path k_Sysroot =
+                doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : doctor.m_Sdk.m_Path / doctor.m_Sdk.m_Sysroot;
+            const auto k_Exec = ResolveExecutionPlan(*selected, options.m_Build.m_Runner, k_Sysroot);
+            if (!k_Exec.Runnable())
+            {
+                return std::unexpected(Cp::Error("PKG0901", "cannot run target '" + options.m_Build.m_Target +
+                                                                "' (reason: " + k_Exec.m_Reason +
+                                                                "): " + k_Exec.m_Remedy));
+            }
+        }
+    }
+    if (k_NeedsLink && !Agni::NativeTargetAvailable(*selected))
+    {
+        const auto& doctor = k_GetDoctor();
+        if (doctor.m_Provider != TargetProvider::ExternalSdk ||
+            !(doctor.m_Link.m_Executable || doctor.m_Link.m_Static || doctor.m_Link.m_Shared))
+        {
+            const std::string k_Reason = doctor.FirstReason("link.executable");
+            const auto* detail = doctor.PrimaryReasonFor("link.executable");
+            return std::unexpected(
+                Cp::Error("PKG0901", "target '" + options.m_Build.m_Target + "' is unavailable (reason: " +
+                                         (k_Reason.empty() ? std::string(k_ReasonSdkMissing) : k_Reason) + ")" +
+                                         (detail && !detail->m_Detail.empty() ? ": " + detail->m_Detail : "")));
+        }
+        if (k_NeedsExec)
+        {
+            const Fs::path k_Sysroot =
+                doctor.m_Sdk.m_Sysroot.empty() ? Fs::path() : doctor.m_Sdk.m_Path / doctor.m_Sdk.m_Sysroot;
+            const auto k_Exec = ResolveExecutionPlan(*selected, options.m_Build.m_Runner, k_Sysroot);
+            if (!k_Exec.Runnable())
+            {
+                return std::unexpected(Cp::Error("PKG0901", "cannot run target '" + options.m_Build.m_Target +
+                                                                "' (reason: " + k_Exec.m_Reason +
+                                                                "): " + k_Exec.m_Remedy));
+            }
+        }
+    }
+    if (k_NeedsExec && !options.m_Build.m_Runner.empty() && Agni::IsHostTarget(*selected) &&
+        options.m_Build.m_TargetSdk.empty())
+    {
+        const auto k_Exec = ResolveExecutionPlan(*selected, options.m_Build.m_Runner, {});
+        if (!k_Exec.Runnable())
+        {
+            return std::unexpected(Cp::Error("PKG0901", "cannot run with --runner " + options.m_Build.m_Runner +
+                                                            " (reason: " + k_Exec.m_Reason + "): " + k_Exec.m_Remedy));
+        }
+    }
+    if (!options.m_Build.m_TargetSdk.empty() && k_NeedsLink && Agni::IsHostTarget(*selected))
+    {
+        return std::unexpected(Cp::Error(
+            "PKG0901", "explicit --target-sdk for host target '" + options.m_Build.m_Target +
+                           "' cannot fall back to host native (reason: " + std::string(k_ReasonUnsupportedMode) + ")"));
     }
     return options.ValidateForCommand(report);
 }
@@ -500,6 +582,10 @@ auto RunProject(const ProjectRequest& invocation) -> int
     ProjectReport report;
     report.m_Command = invocation.Command();
     report.m_Json = invocation.WantsJson();
+    if (report.m_Command == "target")
+    {
+        return RunTargetCommand(invocation.m_Arguments);
+    }
     const bool k_CheckOrLint = report.m_Command == "check" || report.m_Command == "lint";
     const auto k_EmitError = [&](const Cp::Error& error)
     {

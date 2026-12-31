@@ -6828,7 +6828,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(self.recheck(client,main,text,2),[])
         # c-debt-batch2 (R3c.6 row): `pub` lands after a leading annotation, not before `@`.
         # Old: `pub @target::any(..) fn tagged`.
-        tagged_inner=made+('\n@target::arch("x86_64") fn tagged(): i32 {\n'
+        tagged_inner=made+('\n@target::any(arch("x86_64"), arch("aarch64")) fn tagged(): i32 {\n'
                            '    return 3;\n}\n')
         client.notify('textDocument/didChange',{'textDocument':{'uri':uri(inner),'version':5},
                                                 'contentChanges':[{'text':tagged_inner}]})
@@ -6836,7 +6836,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual([d['code'] for d in self.recheck(client,main,tagged,3)],['E0111'])
         got=self.actions(client,main,tagged)
         fixed=self.applied(tagged_inner,got["Make 'tagged' public"][0])
-        self.assertIn('\n@target::arch("x86_64") pub fn tagged(): i32 {',fixed)
+        self.assertIn('\n@target::any(arch("x86_64"), arch("aarch64")) pub fn tagged(): i32 {',fixed)
         self.assertEqual(client.stop(),0)
 
     def test_code_action_return_stub(self):

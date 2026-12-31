@@ -22,10 +22,14 @@ namespace Agni
 // its private, link-checked staging directory, written under the output lock.
 // `extra` is appended after the captured arguments (H1.1: the debug link
 // options).
+// Resolved LLVM triple of the host compiler build (never hardcoded to x86_64).
+[[nodiscard]]
+auto NativeHostTriple() -> std::string_view;
+
 [[nodiscard]]
 auto LinkCommand(const std::vector<std::string>& objects, const std::filesystem::path& output,
-                 const std::filesystem::path& responseFile, const std::vector<std::string>& extra = {})
-    -> std::expected<std::vector<std::string>, std::string>;
+                 const std::filesystem::path& responseFile, const std::vector<std::string>& extra = {},
+                 std::string_view targetTriple = {}) -> std::expected<std::vector<std::string>, std::string>;
 // RF2.a1 (history.md#library-output): the captured `clang -### -shared` line,
 // expanded like LinkCommand (Windows: `-dll`, no `-implib:`, the caller adds
 // `/IMPLIB:`; Linux: `-shared`). Unavailable (not captured on this host) when
@@ -33,8 +37,8 @@ auto LinkCommand(const std::vector<std::string>& objects, const std::filesystem:
 auto SharedLinkAvailable() -> bool;
 [[nodiscard]]
 auto SharedLinkCommand(const std::vector<std::string>& objects, const std::filesystem::path& output,
-                       const std::filesystem::path& responseFile, const std::vector<std::string>& extra = {})
-    -> std::expected<std::vector<std::string>, std::string>;
+                       const std::filesystem::path& responseFile, const std::vector<std::string>& extra = {},
+                       std::string_view targetTriple = {}) -> std::expected<std::vector<std::string>, std::string>;
 // RF2.a1: a static library of `members` (objects + archives, archive members
 // flattened): `lld-link /lib` on Windows, `llvm-ar qcsDL` on Linux;
 // deterministic bytes. The output must not exist (llvm-ar appends). Unavailable
@@ -42,7 +46,8 @@ auto SharedLinkCommand(const std::vector<std::string>& objects, const std::files
 auto ArchiveAvailable() -> bool;
 [[nodiscard]]
 auto ArchiveCommand(const std::vector<std::string>& members, const std::filesystem::path& output,
-                    const std::filesystem::path& responseFile) -> std::expected<std::vector<std::string>, std::string>;
+                    const std::filesystem::path& responseFile, std::string_view targetTriple = {})
+    -> std::expected<std::vector<std::string>, std::string>;
 // Generates a Windows COFF import library directly from a `.def` file via
 // `lld-link /LIB /DEF:... /MACHINE:... /OUT:...` so sharded DLLs with mutual
 // calls can resolve against each other's import libraries before linking.

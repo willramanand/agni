@@ -14,6 +14,8 @@
 #include "driver/FileRequest.hpp"
 #include "driver/FileSession.hpp"
 #include "driver/OutputGuard.hpp"
+#include "link/CrossLinkPlan.hpp"
+#include "link/VendorNotices.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
@@ -87,41 +89,24 @@ auto PrepareBuildOutput(FileSession& session, const FilePlan& filePlan, const Bu
         return false;
     };
     const auto k_StateRoot = Fs::path(".agni");
-    if (fileRequest.m_EmitObj && fileRequest.m_Output.empty())
-    {
-        // D919: a directory of objects, one per CGU, beside the default
-        // executables.
-        fileRequest.m_Output =
-            k_StateRoot / "build" / (program.m_Units[0]->m_Module.m_Name + "-" + fileRequest.m_Target + "-obj");
-        if (auto ok = TryRequireNoLinks({}, fileRequest.m_Output.parent_path(), "build output directory"); !ok)
-        {
-            return k_Fail("E9000", ok.error());
-        }
-    }
-    if (fileRequest.m_Output.empty() && filePlan.m_Library)
-    {
-        // RF2.a1: `<name>.dll` / `<name>.lib` on Windows, `lib<name>.so` /
-        // `lib<name>.a`.
-        const bool k_Windows = std::string_view(filePlan.m_Selected->m_Os) == "windows";
-        const bool k_Shared = fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable";
-        fileRequest.m_Output = k_StateRoot / "build" /
-                               ((k_Windows ? "" : "lib") + program.m_Units[0]->m_Module.m_Name +
-                                (k_Windows ? (k_Shared ? ".dll" : ".lib") : (k_Shared ? ".so" : ".a")));
-        if (auto ok = TryRequireNoLinks({}, fileRequest.m_Output.parent_path(), "build output directory"); !ok)
-        {
-            return k_Fail("E9000", ok.error());
-        }
-    }
+    const std::string_view k_TargetName = filePlan.m_Selected->m_Name;
+    const std::string_view k_TargetOs = filePlan.m_Selected->m_Os;
+    const bool k_IsForeign = k_TargetName != HostTarget().m_Name;
+    const std::string k_ActiveProfile = !filePlan.m_Build.m_Profiles.empty()
+                                            ? filePlan.m_Build.m_Profiles.front()
+                                            : (fileRequest.m_Release ? std::string("release") : std::string("dev"));
     if (fileRequest.m_Output.empty())
     {
-        fileRequest.m_Output = k_StateRoot / "build" /
-                               (program.m_Units[0]->m_Module.m_Name +
-#ifdef _WIN32
-                                ".exe"
-#else
-                                ""
-#endif
-                               );
+        OutputNamingRequest naming;
+        naming.m_StateRoot = k_StateRoot;
+        naming.m_ModuleName = program.m_Units[0]->m_Module.m_Name;
+        naming.m_TargetName = fileRequest.m_Target;
+        naming.m_TargetOs = std::string(k_TargetOs);
+        naming.m_Profile = k_ActiveProfile;
+        naming.m_IsForeignTarget = k_IsForeign;
+        naming.m_EmitObj = fileRequest.m_EmitObj;
+        naming.m_LibraryKind = filePlan.m_Library ? fileRequest.m_LibraryKind : std::string{};
+        fileRequest.m_Output = ResolveDefaultOutputPath(naming);
         // The working directory may be an untrusted checkout: a planted `.agni`
         // link must not redirect the output, its lock or staged link products
         // elsewhere.
@@ -144,6 +129,64 @@ auto PrepareBuildOutput(FileSession& session, const FilePlan& filePlan, const Bu
     if (!fileRequest.m_EmitDepsPath.empty() && SamePath(fileRequest.m_Output, fileRequest.m_EmitDepsPath))
     {
         return k_Fail("E0005", "executable and depfile destinations must differ");
+    }
+    if (!fileRequest.m_HeaderPath.empty() && SamePath(fileRequest.m_Output, fileRequest.m_HeaderPath))
+    {
+        return k_Fail("E0005", "output and emitted header destinations must differ");
+    }
+    // Check sidecar collisions (header, debug symbols, import library, notices) against
+    // protected sources and requested report destinations.
+    const bool k_TargetWindows = k_TargetOs == "windows";
+    const bool k_HasPdbSidecar = k_TargetWindows && !fileRequest.m_EmitObj &&
+                                 fileRequest.m_DebugLevel != LoweringOptions::Debug::None &&
+                                 fileRequest.m_LibraryKind != "static";
+    const bool k_HasImplibSidecar =
+        k_TargetWindows && (fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable");
+    const auto k_CheckSidecar = [&](const Fs::path& sidecar, std::string_view label) -> bool
+    {
+        if (sidecar.empty())
+        {
+            return true;
+        }
+        if (outputGuard.Protects(sidecar))
+        {
+            return k_Fail("E0005", std::string(label) + " sidecar must not overwrite an input source");
+        }
+        if (!fileRequest.m_TimingsPath.empty() && SamePath(sidecar, fileRequest.m_TimingsPath))
+        {
+            return k_Fail("E0005", std::string(label) + " sidecar and timings destinations must differ");
+        }
+        if (!fileRequest.m_EmitDepsPath.empty() && SamePath(sidecar, fileRequest.m_EmitDepsPath))
+        {
+            return k_Fail("E0005", std::string(label) + " sidecar and depfile destinations must differ");
+        }
+        if (!fileRequest.m_HeaderPath.empty() && SamePath(sidecar, fileRequest.m_HeaderPath))
+        {
+            return k_Fail("E0005", std::string(label) + " sidecar and emitted header destinations must differ");
+        }
+        return true;
+    };
+    if (k_HasPdbSidecar)
+    {
+        Fs::path pdbPath = fileRequest.m_Output;
+        pdbPath.replace_extension(".pdb");
+        if (!k_CheckSidecar(pdbPath, "debug symbol"))
+        {
+            return false;
+        }
+    }
+    if (k_HasImplibSidecar)
+    {
+        Fs::path implibPath = fileRequest.m_Output;
+        implibPath.replace_extension(".lib");
+        if (!k_CheckSidecar(implibPath, "import library"))
+        {
+            return false;
+        }
+    }
+    if (!fileRequest.m_EmitObj && !k_CheckSidecar(ThirdPartyNoticesPath(fileRequest.m_Output), "notices"))
+    {
+        return false;
     }
     if (!fileRequest.m_Output.parent_path().empty())
     {

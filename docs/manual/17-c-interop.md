@@ -75,7 +75,8 @@ pub fn probe_memory(): i32 {
 Key properties of `[c-interop]` and `.agni/cimport/`:
 
 - **Deterministic cache.** Generated bindings and manifests are cached by target and request under `.agni/cimport/`. Rebuilding with unchanged headers reuses the cached bindings.
-- **Per-target overrides:** `[c-interop.target.<triple>]` (or platform aliases like `windows-x64`, `linux-x64`) overrides or extends `include_dirs`, `defines`, `libs`, `library_dirs`, and `pkg_config`.
+- **Per-target overrides:** `[c-interop.target.<triple>]` (or platform aliases like `windows-x64`, `linux-x64`, `linux-arm64`) overrides or extends `include_dirs`, `defines`, `libs`, `library_dirs`, and `pkg_config`.
+- **Cross-target SDK isolation:** When compiling C/C++ sources or running `bind-c` for a foreign target such as `linux-arm64`, pass `--target-sdk PATH` (or set `AGNI_TARGET_SDK`). Cross builds compile with `-nostdinc` plus explicit target/sysroot include roots and Clang builtin headers, enable PIC on Linux, sanitize host search variables (`CPATH`, `CPLUS_INCLUDE_PATH`, `LIBRARY_PATH`, `INCLUDE`, `LIB`, `PKG_CONFIG_*`), and refuse unisolated host `pkg-config` lookups. Target vendor archives are keyed by target profile so `x86_64` archives are never reused for `aarch64`.
 - **Confinement & security:** Header specifiers and `#include` graphs are strictly confined to declared include roots; `${ENV}` expansions and `pkg_config` invocations are restricted to the root manifest (`PKG0001` in dependencies).
 - **Safe facades:** Keep `unsafe { ... }` tightly scoped around raw `c_*` calls and expose safe Agni wrappers (`StringView`, `Slice`, `fails Error`, RAII `drop`) to callers.
 
@@ -310,9 +311,10 @@ kind = "shared"   # or "static"
 name = "cmath"    # optional; default: the package name
 ```
 
-`agni build` writes `.agni/build/<profile>/` `cmath.dll` + import library `cmath.lib` on Windows,
-`libcmath.so` on Linux (`kind = "shared"`), or the archive `cmath.lib` / `libcmath.a`
-(`kind = "static"`). A shared library exports exactly the `export C fn`s; everything else stays
+`agni build` writes `.agni/build/<profile>/` (or `.agni/build/<target>/<profile>/` for foreign
+cross-targets) `cmath.dll` + import library `cmath.lib` on Windows targets,
+`libcmath.so` on Linux targets (`kind = "shared"`, no `.exe` suffix even when built on a Windows host),
+or the archive `cmath.lib` / `libcmath.a` (`kind = "static"`). A shared library exports exactly the `export C fn`s; everything else stays
 local. The dev profile adds debug info (a PDB beside the DLL; DWARF inside the `.so`, and inside the
 archive's objects). An unchanged rebuild is a no-op; deleting the import library relinks it.
 Single files build the same with `agni build lib.agni --lib shared|static`.
@@ -471,7 +473,7 @@ host, for declarations, `export` definitions and pointer types alike:
 | `efiapi` | UEFI: `win64` on x86-64, `C` on aarch64 |
 | `vectorcall` | Microsoft `__vectorcall`, windows-x64 only; HFA / HVA records (1-4 members of one float / vector type) go in free XMM registers, other records and `i128` follow `win64` |
 
-```agni
+```agni arch=x86_64
 module app;
 extern win64 fn ms_entry(a: c_int): c_int;          // a Windows-convention symbol on Linux
 export sysv64 fn sysv_entry(a: c_int): c_int { return a + 1; }

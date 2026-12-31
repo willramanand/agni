@@ -8,30 +8,99 @@
     "23.1.6",
     "23.1.7"
   ],
+  "hosts": {
+    "Windows": {
+      "x64": {
+        "local": "23.1.1",
+        "release": "23.1.6",
+        "python_min": "3.11"
+      }
+    },
+    "Linux": {
+      "x64": {
+        "local": "23.1.8",
+        "release": "23.1.6",
+        "python_min": "3.11"
+      },
+      "arm64": {
+        "local": "23.1.8",
+        "release": "23.1.6",
+        "python_min": "3.11"
+      }
+    }
+  },
   "versions": {
     "23.1.1": {
       "hosts": [
         "Windows"
-      ]
+      ],
+      "host_arches": {
+        "Windows": [
+          "x64"
+        ]
+      }
     },
     "23.1.6": {
       "hosts": [
         "Windows",
         "Linux"
       ],
+      "host_arches": {
+        "Windows": [
+          "x64"
+        ],
+        "Linux": [
+          "x64",
+          "arm64"
+        ]
+      },
       "linux_sha256": "59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a",
-      "windows_sha256": "81f7eb520ca698eb2d5cd8bc4b8f24f7add9ed66ed40a6f722a6e6f060737c00"
+      "linux_arm64_sha256": "be9ce7840a8f5273cb22305cc6227f737f05735d84df889dad0e123660902698",
+      "windows_sha256": "81f7eb520ca698eb2d5cd8bc4b8f24f7add9ed66ed40a6f722a6e6f060737c00",
+      "archives": {
+        "Windows": {
+          "x64": {
+            "sha256": "81f7eb520ca698eb2d5cd8bc4b8f24f7add9ed66ed40a6f722a6e6f060737c00"
+          }
+        },
+        "Linux": {
+          "x64": {
+            "sha256": "59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a"
+          },
+          "arm64": {
+            "sha256": "be9ce7840a8f5273cb22305cc6227f737f05735d84df889dad0e123660902698"
+          }
+        }
+      }
     },
     "23.1.7": {
       "hosts": [
         "Linux"
       ],
-      "linux_sha256": "bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0"
+      "host_arches": {
+        "Linux": [
+          "x64"
+        ]
+      },
+      "linux_sha256": "bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0",
+      "archives": {
+        "Linux": {
+          "x64": {
+            "sha256": "bfee2ae6c504a25959214f4af7bfaa7e29b4aaef54f98f59daa3385449c5baf0"
+          }
+        }
+      }
     },
     "23.1.8": {
       "hosts": [
         "Linux"
-      ]
+      ],
+      "host_arches": {
+        "Linux": [
+          "x64",
+          "arm64"
+        ]
+      }
     }
   }
 }

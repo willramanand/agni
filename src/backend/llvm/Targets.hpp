@@ -16,6 +16,18 @@ void ReadLlvmHostCpu(std::string& name, std::string& features);
 // workers only read LLVM's target registry. Throws std::runtime_error only when
 // the LLVM library cannot be loaded (GetLlvmApi()).
 auto InitializeLlvmTarget(std::string_view triple) -> bool;
+// True when `triple` targets AArch64 / ARM64.
+auto IsAArch64Triple(std::string_view triple) noexcept -> bool;
+// True when `triple`'s architecture matches this compiler host architecture.
+auto IsHostTripleArch(std::string_view triple) noexcept -> bool;
+// Default LLVM target CPU for `triple` (never returns an x86 CPU for AArch64).
+auto DefaultCpuForTriple(std::string_view triple) noexcept -> std::string_view;
+// Expected Clang data layout for a known Agni target triple, or empty if unknown.
+auto ExpectedDataLayoutForTriple(std::string_view triple) noexcept -> std::string_view;
+// Compares LLVM's actual data layout string against expected Clang layout.
+// Returns "" on ABI-significant agreement, else a diagnostic naming the mismatch.
+auto VerifyTargetDataLayout(std::string_view triple, std::string_view actualLayout, std::string_view expectedLayout)
+    -> std::string;
 // H1.5 slice 5d (D81): sets clang's `-fsanitize=fuzzer` SanitizerCoverage
 // cl::opts (edge level, inline 8-bit counters, PC table, trace-cmp) once per
 // process; main thread, before the pool.

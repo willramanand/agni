@@ -443,7 +443,7 @@ void Backend::Construct(const Expr& e, const Addr& dest)
             {
                 const Wide k_Lo = vals.front();
                 const Wide k_Span = vals.back() - k_Lo;
-                using UWide = unsigned _BitInt(256);
+                using UWide = Agni::UnsignedWide;
                 const Wide k_FullSpan =
                     static_cast<Wide>((UWide{1} << static_cast<unsigned>(en.m_ReprType->Bits())) - 1);
                 Value valid;

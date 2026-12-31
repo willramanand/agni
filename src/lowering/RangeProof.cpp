@@ -23,7 +23,7 @@ namespace
 
 auto WidePow2(unsigned shift) noexcept -> Wide
 {
-    using UWide = unsigned _BitInt(256);
+    using UWide = Agni::UnsignedWide;
     return static_cast<Wide>(UWide{1} << shift);
 }
 

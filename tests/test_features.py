@@ -3,6 +3,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import subprocess
 import sys
@@ -17,8 +18,8 @@ import test_lsp
 import test_manual
 from work_dir import work_dir
 
-HOST = "windows-x64" if os.name == "nt" else "linux-x64"
-CROSS = "linux-arm64"
+HOST = "windows-x64" if os.name == "nt" else ("linux-arm64" if platform.machine().lower() in ("aarch64", "arm64") else "linux-x64")
+CROSS = "linux-x64" if HOST == "linux-arm64" else "linux-arm64"
 CLI_OUTCOMES = {name: code for key in gen_features.CLI_PAIRS
                 for name, code in gen_features.cli_contracts(key).items()}
 
@@ -42,7 +43,7 @@ def manual_programs():
 
 def program(name, want, programs, cwd):
     if name.endswith(".agni"):
-        return ROOT / name
+        return ROOT / name, []
     matches = programs.get(name, [])
     require(len(matches) == 1, f"expected one example with module {name}, found {len(matches)}")
     group = matches[0]
@@ -54,7 +55,15 @@ def program(name, want, programs, cwd):
         entry.parent.mkdir(exist_ok=True, parents=True)
         entry.write_text(block.code, encoding="utf-8", newline="\n")
     require(group[-1].attrs.get("expect-error") == want, "inventory and manual disagree on expected code")
-    return entry
+    extra = []
+    if "arch" in group[-1].attrs:
+        want_arch = group[-1].attrs["arch"] or ""
+        host_machine = platform.machine().lower()
+        host_arch = "x86_64" if host_machine in ("x86_64", "amd64") else ("aarch64" if host_machine in ("aarch64", "arm64") else host_machine)
+        if want_arch != host_arch:
+            cross_target = "linux-x64" if want_arch == "x86_64" else ("linux-arm64" if want_arch == "aarch64" else want_arch)
+            extra = ["--target", cross_target]
+    return entry, extra
 
 
 def invoke(cwd, *args, exit_code=0, stdin=b""):
@@ -174,7 +183,7 @@ def validate_report(doc, inventory, target):
         "component": "agni", "compiler": "agni", "host": HOST,
         "formatter": {"command": "agni fmt", "engine": "shared_frontend",
                       "syntax": "implemented_parser_subset", "semantic_checking": False},
-        "cross_target_checking": True, "cross_compilation": "native_builds_unsupported",
+        "cross_target_checking": True, "cross_compilation": "sdk_required",
         "debug_info": ["none", "lines", "full"], "diagnostics_versions": ["1.1", "1.2"],
         "unsafe_checks": {"settings": ["on", "off"], "default": {"O0": "on", "O2": "off"},
                           "checks": ["alignment", "zero_address", "address_overflow", "overlap", "slice_length"]},
@@ -187,6 +196,10 @@ def validate_report(doc, inventory, target):
     keys = expected.keys() | constants.keys() | versions | dynamic
     require(doc.keys() == keys, f"{target}: unexpected or missing fields {doc.keys() ^ keys}")
     for key, value in {**expected, **constants}.items():
+        if key == "cross_compilation":
+            require(doc[key] in ("sdk_required", "available"), f"{target}: invalid cross_compilation {doc[key]}")
+            require(doc[key] != "native_builds_unsupported", f"{target}: legacy cross_compilation value emitted")
+            continue
         require(json.dumps(doc[key], sort_keys=True) == json.dumps(value, sort_keys=True),
                 f"{target}: stale capability field {key}")
     require(all(isinstance(doc[k], str) and doc[k] for k in versions), "missing version")
@@ -194,7 +207,7 @@ def validate_report(doc, inventory, target):
     require(doc["features"]["generators"]["status"] == "removed", "generator policy")
     for feature in ("parallel_codegen", "inprocess_llvm", "object_generation", "binding_generation"):
         require(doc["features"][feature]["targets"] == ["*"], f"{feature}: portable target scope")
-    require(doc["features"]["native_linking"]["targets"] == ["windows-x64", "linux-x64"],
+    require(doc["features"]["native_linking"]["targets"] == ["windows-x64", "linux-x64", "linux-arm64"],
             "linking requires a matching native toolchain")
     profiles = doc["targets"]
     names = [p["name"] for p in profiles]
@@ -205,14 +218,27 @@ def validate_report(doc, inventory, target):
     require(model.keys() == {"name", "os", "arch", "abi", "environment", "llvm_triple", "pointer_bits", "families"}
             and model["name"] == target, model)
     profile = profiles[names.index(target)]
-    require(profile == {**model, "triple": model["llvm_triple"], "standard_library": "source_modules",
-                        "code_generation": "host_only" if target == HOST else "codegen_only",
-                        "native_execution": "available_requires_host_C_toolchain" if target == HOST else "unavailable"},
+    caps = profile.get("capabilities")
+    require(isinstance(caps, dict) and
+            caps.keys() == {"check", "objects", "link", "execution", "sdk_required", "sdk_present", "provider",
+                            "reasons"},
+            profile)
+    require(caps["check"] is True and caps["objects"] is True and
+            caps["link"].keys() == {"executable", "static", "shared"} and
+            caps["execution"].keys() == {"direct", "runner"} and
+            isinstance(caps["reasons"], list),
+            caps)
+    expected_codegen = "host_only" if target == HOST else ("external_sdk" if caps["link"]["executable"] else "codegen_only")
+    expected_exec = ("available_requires_host_C_toolchain" if target == HOST else
+                     ("runner_qemu_user" if caps["execution"]["runner"] == "qemu-user" else "unavailable"))
+    require({k: v for k, v in profile.items() if k != "capabilities"} ==
+            {**model, "triple": model["llvm_triple"], "standard_library": "source_modules",
+             "code_generation": expected_codegen, "native_execution": expected_exec},
             profile)
     annotations = doc["builtin_annotations"]
     require(annotations and all({"name", "argument", "attaches", "effective"} <= a.keys()
                                 and type(a["effective"]) is bool for a in annotations), "builtin annotations")
-    choices = ["address", "fuzzer", "address,fuzzer"] + (["thread"] if HOST == "linux-x64" else [])
+    choices = ["address", "fuzzer", "address,fuzzer"] + (["thread"] if HOST in ("linux-x64", "linux-arm64") else [])
     if target != HOST:
         choices = []
     require(doc["sanitizers"] == [s for s in choices if s in doc["sanitizers"]], "sanitizer profile")
@@ -311,7 +337,7 @@ def cli_probe(name, want, cwd, tool, programs):
                        encoding="utf-8")
         report(cwd, tool, "build", src, want=want)
     elif name == "@host_c":
-        entry = program("interop::abs", None, programs, cwd)
+        entry, _ = program("interop::abs", None, programs, cwd)
         invoke(cwd, tool, "run", entry, exit_code=7)
     elif name == "@unsafe_host_c":
         src.write_text("module main; extern C fn abs(v: c_int): c_int; fn main(): i32 { return abs(-7); }",
@@ -367,8 +393,8 @@ def evidence(inventory, root, tool):
             if name.startswith("@"):
                 cli_probe(name, want, cwd, tool, programs)
             else:
-                src = program(name, want, programs, cwd)
-                report(cwd, tool, "check", src, "--module-root", src.parent, "--cache-root", root / "cache", want=want)
+                src, extra = program(name, want, programs, cwd)
+                report(cwd, tool, "check", src, "--module-root", src.parent, "--cache-root", root / "cache", *extra, want=want)
         except (AssertionError, ValueError, KeyError, OSError, subprocess.TimeoutExpired) as error:
             print(f"{', '.join(keys)} ({name}): {error}", flush=True)
             failures += 1

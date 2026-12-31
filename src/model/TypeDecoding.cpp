@@ -52,7 +52,6 @@ auto ValidCanonicalConstArg(std::string_view sv) -> bool
     {
         return false;
     }
-    using UnsignedWide = unsigned _BitInt(256);
     constexpr UnsignedWide k_SignBit = UnsignedWide{1} << 255u;
     const UnsignedWide k_Limit = k_Negative ? k_SignBit : (k_SignBit - 1);
     UnsignedWide acc = 0;

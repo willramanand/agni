@@ -34,7 +34,8 @@ import vendor_c  # noqa: E402
 failures = []
 WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
-TRIPLE = "x86_64-pc-windows-msvc" if WINDOWS else "x86_64-unknown-linux-gnu"
+ARM64 = __import__("platform").machine().lower() in ("aarch64", "arm64")
+TRIPLE = "x86_64-pc-windows-msvc" if WINDOWS else ("aarch64-unknown-linux-gnu" if ARM64 else "x86_64-unknown-linux-gnu")
 # A debug (O0) hello world keeps the Crux body beside the C entry point.
 HELLO_DEBUG = {"main", "agni_fn_hello$main"}
 # Reached from main: validate + its private helpers, used_helper (not unused_helper, not the other
@@ -130,7 +131,7 @@ def surviving_symbols(map_text, inputs):
             path = last.split(":(")[0]
             member = re.match(r"^(.*)\((.*)\)$", path)
             current = names is None or Path(member.group(1) if member else path).name in names
-        elif current and len(parts) == 5 and not last.startswith("."):
+        elif current and len(parts) == 5 and not last.startswith(".") and not re.match(r"^\$[xd](?:\.|$)", last):
             symbols.add(last)
         elif len(parts) == 5 and last.startswith("."):
             current = None  # an output section row

@@ -8,6 +8,8 @@
 namespace Agni
 {
 struct CHeader;
+struct CrossLinkSdk;
+struct CrossLinkTools;
 struct FilePlan;
 struct FileRequest;
 struct LinkRuntime;
@@ -23,7 +25,8 @@ struct Timings;
 struct NativeCommand
 {
     std::vector<std::string> m_Arguments;
-    size_t m_CpuBudget;
+    size_t m_CpuBudget = 0;
+    std::vector<std::string> m_UnsetEnvironment = {};
     auto Execute(Source& source, Timings& timings) const -> bool;
 };
 
@@ -41,18 +44,24 @@ struct NativeCommandPlan
     const RemoveOnExit& m_StagedPdb;
     const std::filesystem::path& m_Cache;
     const std::string& m_ReloadNonce;
-    bool m_WindowsOs;
-    bool m_IsReloadable;
+    bool m_WindowsOs = false;
+    bool m_IsReloadable = false;
+    const CrossLinkSdk* m_CrossSdk = nullptr;
+    const CrossLinkTools* m_CrossTools = nullptr;
     [[nodiscard]]
     auto Prepare(Source& source, const SharedDependencies& shared, const std::vector<std::string>& linkInputs,
                  size_t linkThreads) const -> std::expected<NativeCommand, std::string>;
+    [[nodiscard]]
+    auto PrepareCross(Source& source, const SharedDependencies& shared, const std::vector<std::string>& linkInputs,
+                      size_t linkThreads, const CrossLinkSdk& sdk, const CrossLinkTools& tools) const
+        -> std::expected<NativeCommand, std::string>;
 
 private:
     [[nodiscard]]
     auto AddCommonOptions(std::vector<std::string>& linkExtra) const -> std::expected<void, std::string>;
     void AddSharedDependencies(const SharedDependencies& shared, std::vector<std::string>& linkExtra) const;
-    auto AddExports(Source& source, const SharedDependencies& shared, std::vector<std::string>& linkExtra) const
-        -> bool;
+    auto AddExports(Source& source, const SharedDependencies& shared, std::vector<std::string>& linkExtra,
+                    bool isCrossLink = false) const -> bool;
     [[nodiscard]]
     auto AddTuning(size_t linkThreads, std::vector<std::string>& linkExtra) const -> std::expected<size_t, std::string>;
 };

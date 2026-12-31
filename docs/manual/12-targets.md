@@ -264,19 +264,27 @@ or `agni check main.agni --test`. Combine it with `@target::not(build::test)`,
 ```text
 agni check main.agni --target macos-arm64
 agni check main.agni --target linux-arm64 --format json
+agni build main.agni --target linux-arm64 --emit-obj -o out
+agni build main.agni --target linux-arm64 --emit-obj --release -o out-rel
+llvm-readelf -h out/cgu-0.o
+llvm-nm --undefined-only out/cgu-0.o
 agni check --target linux-x64 --offline --locked
 agni capabilities --format json
 ```
 
 - Profiles: `windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`.
-- `--target` selects declarations and checks the program as that target would see it. Only the host target
-  links an executable: `agni build main.agni --target linux-x64` on Windows is `E0901`. Every profile emits objects:
+- `--target` selects declarations and checks the program as that target would see it. Pure `check` requires no
+  SDK, LLVM target machine, linker, or runner. Every profile emits objects with `--emit-obj`:
   `agni build app.agni --target linux-arm64 --emit-obj -o out` writes `out/cgu-0.o` .. (ELF / COFF / Mach-O for
-  that target, runtime symbols left undefined, no link). Checking every profile in CI catches code that only
-  compiles on the host.
+  that target, runtime symbols such as `agni_panic` left undefined at `-O0`, no link, no runtime or runner needed).
+  Without a matching target SDK, linking a foreign target fails (`E0901` on baseline builds; `sdk_missing` with
+  the target doctor/SDK resolver). Passing `--cpu=native` on a foreign target is rejected with `cpu_native_cross`.
+- Foreign target builds default to `.agni/build/<target>/<profile>/` while native host defaults remain unchanged.
+  An explicit `-o PATH` overrides the default. Linux ELF executables produced on Windows never get a `.exe` suffix
+  (`smoke`, `libapi.so`, `libapi.a`).
 - `agni capabilities --format json` prints JSON: the host, supported features, and one entry per profile with its OS,
   architecture, ABI, pointer width, families and `code_generation` (`host_only` for the host, `codegen_only`
-  for the rest, which emit objects without linking). The report uses capability schema 2.0.
+  for profiles without a configured link provider). The report uses capability schema 2.0.
   See `docs/architecture/feature-inventory.md` for the record
   fields and the meaning of each status.
   Look up an ID in `features` and check its status, targets and requirements.
@@ -284,8 +292,101 @@ agni capabilities --format json
 - `agni fmt` keeps every alternative as written; it never selects for the host.
 
 The profile list above excludes 32-bit, musl and freestanding targets.
-The compiler tests `test_cross_object_emission` and `test_embedded_runtime`
-check object generation and the host-only link restriction in `tests/test_compiler.py`.
+The compiler tests `test_cross_object_emission`, `test_cross_emit_obj_mode_restrictions`,
+`test_cross_link_without_sdk_characterization`, `test_native_host_link_unaffected_by_cross_check`
+and `test_embedded_runtime` check object generation and target restrictions in `tests/test_compiler.py`.
+
+## Target SDKs and cross-linking
+
+For `linux-arm64` (`aarch64-unknown-linux-gnu`), cross-linking uses host Clang and `ld.lld` in GNU ELF
+flavor with a relocatable, symlink-free target SDK described by `target-sdk.json` (schema `1`) and
+a SHA-256 inventory in `files.json`.
+
+### Support matrix
+
+| Profile / Triple | ABI / Libc / CPU baseline | Loader / Kernel interface | Cross-link & execution |
+| --- | --- | --- | --- |
+| `linux-arm64` / `aarch64-unknown-linux-gnu` | ELF64 LSB, LP64, AAPCS64, glibc (Ubuntu 24.04 ARM64 baseline), CPU `generic` (FP+NEON, no unintended LSE/SVE) | `/lib/ld-linux-aarch64.so.1`, asm-generic Linux syscalls | Native link on Linux ARM64; cross-link from Windows x64 and Linux x64 with target SDK; run natively or via explicit `--runner qemu-user` on Linux |
+| `linux-x64` / `x86_64-unknown-linux-gnu` | ELF64 LSB, LP64, System V, glibc | `/lib64/ld-linux-x86-64.so.2` | Native on Linux x64; `check` and `--emit-obj` elsewhere |
+| `windows-x64` / `x86_64-pc-windows-msvc` | COFF, LLP64, MSVC | Windows SDK / UCRT | Native on Windows x64; `check` and `--emit-obj` elsewhere |
+| `windows-arm64`, `macos-x64`, `macos-arm64` | Existing profiles | Existing definitions | `check` and `--emit-obj` |
+
+### SDK selection precedence
+
+1. `--target-sdk PATH` (CLI flag; never falls back to host native)
+2. `AGNI_TARGET_SDK` environment variable (never implicitly switches the target profile)
+3. Conventional location: `<prefix>/share/agni/targets/<profile>/`
+
+### `agni target doctor`
+
+Inspect target readiness before building or packaging:
+
+```text
+agni target doctor --target linux-arm64 --target-sdk "$SDK" --verify --format json
+```
+
+Schema `1` JSON output always prints a single document on stdout (even on failure) with:
+`schema`, `host`, `target`, `triple`, `provider`, `check`, `objects`,
+`link: { executable, static, shared }`, `execution: { direct, runner }`, and
+`reasons: [{ operation, reason }]`. `--verify` validates `files.json` SHA-256 digests and
+runs a link probe in a private temporary directory without modifying user directories.
+
+Stable reason codes: `target_unknown`, `cpu_native_cross`, `sdk_missing`, `sdk_target_mismatch`,
+`tool_missing`, `runtime_variant_missing`, `wrong_machine`, `sysroot_incomplete`,
+`unsupported_mode`, `runner_missing`, `sdk_changed`, `output_conflict`.
+
+### Windows PowerShell cross-build (no WSL required)
+
+```powershell
+$Sdk = "C:\Agni SDKs\linux-arm64"
+agni target doctor --target linux-arm64 --target-sdk "$Sdk" --verify --format json
+agni build smoke.agni --release --target linux-arm64 --target-sdk "$Sdk" -o ".\out\smoke"
+llvm-readelf -h -l -d ".\out\smoke"
+agni test --no-run --target linux-arm64 --target-sdk "$Sdk" --format json
+```
+
+Notice the output path `.\out\smoke` has no `.exe` suffix because it is a Linux ELF64 `EM_AARCH64`
+executable. Transfer the executable (or the `--no-run` test manifest bundle) to a native Linux
+ARM64 host to execute tests without rebuilding.
+
+### Linux x64 cross-build and explicit QEMU runner
+
+```sh
+SDK="/opt/agni-sdks/linux-arm64"
+agni target doctor --target linux-arm64 --target-sdk "$SDK" --verify --format json
+agni build smoke.agni --release --target linux-arm64 --target-sdk "$SDK" -o ./out/smoke
+agni run smoke.agni --release --target linux-arm64 --target-sdk "$SDK" --runner qemu-user
+```
+
+`--runner qemu-user` invokes fixed argv `qemu-aarch64 -L <loader-root> <exe> [args...]` with no
+shell evaluation. It is available on Linux hosts only and is never selected automatically.
+
+### Native Linux ARM64 bring-up
+
+```sh
+test "$(uname -m)" = aarch64
+bash scripts/build-linux.sh Release --skip-tests
+cmake --install build --prefix "$PWD/dist/linux-arm64"
+"$PWD/dist/linux-arm64/bin/agni" capabilities --format json
+"$PWD/dist/linux-arm64/bin/agni" build smoke.agni --release -o ./out/smoke
+llvm-readelf -h -l -d ./out/smoke
+./out/smoke; echo "exit=$?"
+```
+
+### Offline SDK installation and rollback
+
+Target SDK archives are versioned independently from host compiler archives and contain no
+symlinks, so they unpack cleanly offline on Windows (even in paths with spaces or Unicode without
+Developer Mode) and Linux:
+
+1. Verify the release archive checksum against `SHA256SUMS.txt`.
+2. Extract each SDK generation into its own immutable directory (for example
+   `linux-arm64-gen1` and `linux-arm64-gen2`).
+3. Validate the extracted directory offline with
+   `agni target doctor --target linux-arm64 --target-sdk <dir> --verify --format json`.
+4. To roll back after an incompatible update, point `--target-sdk` (or `AGNI_TARGET_SDK`) back to
+   the prior known-good SDK generation paired with its matching Agni release archive. Incompatible
+   cache or daemon record schemas miss cleanly and rebuild without reusing cross-target state.
 
 ## Coming from C, C++, and Rust
 

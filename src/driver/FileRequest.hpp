@@ -52,7 +52,7 @@ struct FileRequest
     std::optional<bool> m_UnsafeChecksFlag;
     bool m_Verbose = false;
     bool m_ExplainCache = false;
-    std::string m_Command, m_Target;
+    std::string m_Command, m_Target, m_TargetSdk, m_Runner;
     std::filesystem::path m_Input, m_Output, m_TimingsPath, m_EmitDepsPath, m_ModuleRoot, m_SourcePlanPath, m_DocOut,
         m_StdRoot, m_LayoutPath;
     std::filesystem::path m_OptimizationReportPath;
@@ -130,7 +130,7 @@ private:
     auto ParseReportOption(const Argument& option, Source& source, bool& versionSeen) -> bool;
     auto ParseInstrumentationOption(const std::string& arg, Source& source) -> bool;
     auto ParseLinkOption(const std::string& arg, Source& source) -> bool;
-    auto ParseTargetOption(const std::string& arg, Source& source) -> bool;
+    auto ParseTargetOption(const Argument& option, Source& source) -> bool;
     auto ParseBackendOption(const std::string& arg, Source& source) -> bool;
     auto ParseOutputOption(const Argument& option, Source& source) -> bool;
     auto ParsePathOption(const Argument& option, Source& source) -> bool;

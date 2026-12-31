@@ -95,6 +95,8 @@ src/codegen/link.hpp,src/link/CacheFiles.hpp,link,src/link/CacheFiles.hpp,7,all,
 src/codegen/link.hpp,src/link/CoffBytes.hpp,link,src/link/CoffBytes.hpp,7,all,,native linking
 src/codegen/link.cpp,src/link/CoffInspection.cpp,link,src/link/CoffInspection.cpp,7,all,agni_link,native linking
 src/codegen/link.hpp,src/link/CoffInspection.hpp,link,src/link/CoffInspection.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/CrossLinkPlan.cpp,link,src/link/CrossLinkPlan.cpp,7,all,agni_link,cross ELF linking and output naming
+src/codegen/link.hpp,src/link/CrossLinkPlan.hpp,link,src/link/CrossLinkPlan.hpp,7,all,,cross ELF linking and output naming
 src/codegen/link.cpp,src/link/DevDeps.cpp,link,src/link/DevDeps.cpp,7,all,agni_link,native linking
 src/codegen/link.hpp,src/link/DevDeps.hpp,link,src/link/DevDeps.hpp,7,all,,native linking
 src/codegen/link.cpp,src/link/DevIndex.cpp,link,src/link/DevIndex.cpp,7,all,agni_link,native linking
@@ -103,6 +105,8 @@ src/codegen/link.cpp,src/link/DevPartition.cpp,link,src/link/DevPartition.cpp,7,
 src/codegen/link.hpp,src/link/DevPartition.hpp,link,src/link/DevPartition.hpp,7,all,,native linking
 src/codegen/link.cpp,src/link/DevRetention.cpp,link,src/link/DevRetention.cpp,7,all,agni_link,native linking
 src/codegen/link.hpp,src/link/DevRetention.hpp,link,src/link/DevRetention.hpp,7,all,,native linking
+src/codegen/link.cpp,src/link/ElfInspection.cpp,link,src/link/ElfInspection.cpp,7,all,agni_link,ELF binary and archive validation
+src/codegen/link.hpp,src/link/ElfInspection.hpp,link,src/link/ElfInspection.hpp,7,all,,ELF binary and archive validation
 src/codegen/link.hpp,src/link/FlagMatch.hpp,link,src/link/FlagMatch.hpp,7,all,,native linking
 src/codegen/link.cpp,src/link/LinkOptions.cpp,link,src/link/LinkOptions.cpp,7,all,agni_link,native linking
 src/codegen/link.hpp,src/link/LinkOptions.hpp,link,src/link/LinkOptions.hpp,7,all,,native linking
@@ -1423,3 +1427,13 @@ src/query/ProjectQuery.hpp,src/query/ProjectQuery.hpp,query,src/query/ProjectQue
 src/query/ProjectQuery.cpp,src/query/ProjectQuery.cpp,query,src/query/ProjectQuery.cpp,7,all,agni_query,read-only project workspace and dependency query context
 src/query/ContextCommand.hpp,src/query/ContextCommand.hpp,query,src/query/ContextCommand.hpp,7,all,,agni context command implementation
 src/query/ContextCommand.cpp,src/query/ContextCommand.cpp,query,src/query/ContextCommand.cpp,7,all,agni_query,agni context command implementation
+src/target/TargetPlan.hpp,src/target/TargetPlan.hpp,target,src/target/TargetPlan.hpp,7,all,,target capabilities and shared planning records
+src/target/TargetPlan.cpp,src/target/TargetPlan.cpp,target,src/target/TargetPlan.cpp,7,all,agni_frontend,target capabilities and shared planning records
+src/target/TargetSdkManifest.hpp,src/target/TargetSdkManifest.hpp,target,src/target/TargetSdkManifest.hpp,7,all,,pure target SDK manifest and inventory parser
+src/target/TargetSdkManifest.cpp,src/target/TargetSdkManifest.cpp,target,src/target/TargetSdkManifest.cpp,7,all,agni_frontend,pure target SDK manifest and inventory parser
+src/driver/link/ToolchainResolver.hpp,src/driver/link/ToolchainResolver.hpp,driver/link,src/driver/link/ToolchainResolver.hpp,7,all,,filesystem target SDK verifier and toolchain resolver
+src/driver/link/ToolchainResolver.cpp,src/driver/link/ToolchainResolver.cpp,driver/link,src/driver/link/ToolchainResolver.cpp,7,all,agni_compiler,filesystem target SDK verifier and toolchain resolver
+src/cli/TargetDoctor.hpp,src/cli/TargetDoctor.hpp,cli,src/cli/TargetDoctor.hpp,7,all,,target doctor SDK manifest verifier and capabilities probe
+src/cli/TargetDoctor.cpp,src/cli/TargetDoctor.cpp,cli,src/cli/TargetDoctor.cpp,7,all,agni_compiler,target doctor SDK manifest verifier and capabilities probe
+src/cli/Runner.hpp,src/cli/Runner.hpp,cli,src/cli/Runner.hpp,7,all,,explicit qemu-user runner adapter and test transport manifest v1
+src/cli/Runner.cpp,src/cli/Runner.cpp,cli,src/cli/Runner.cpp,7,all,agni_compiler,explicit qemu-user runner adapter and test transport manifest v1

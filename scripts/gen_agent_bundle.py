@@ -455,10 +455,17 @@ def collect_examples() -> list[dict[str, Any]]:
             )
         )
 
-    # Unit test block at docs/manual/02-toolchain.md:293 (shares module name `main` with panic example).
-    unit_test_group = by_file_line.get(("docs/manual/02-toolchain.md", 293))
+    # Unit test block in docs/manual/02-toolchain.md (shares module name `main` with panic example).
+    unit_test_group = next(
+        (
+            grp
+            for (rel, _line), grp in sorted(by_file_line.items())
+            if rel == "docs/manual/02-toolchain.md" and 'test "adds two numbers"' in grp[-1].code
+        ),
+        None,
+    )
     if unit_test_group is None:
-        raise RuntimeError("docs/manual/02-toolchain.md:293 unit test block not found")
+        raise RuntimeError("docs/manual/02-toolchain.md unit test block not found")
     examples.append(
         build_entry_from_group(
             unit_test_group,

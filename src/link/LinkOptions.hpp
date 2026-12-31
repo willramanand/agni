@@ -25,6 +25,7 @@ auto ProfileRuntimeLinkArguments(std::string_view os) -> std::expected<std::vect
 // when the base link line enables it, keeping /OPT:REF / --gc-sections enabled;
 // -O2/-O3 keep /OPT:REF,ICF / --icf=safe.
 auto ReleaseLinkArguments(int optLevel) -> std::vector<std::string>;
+auto ReleaseLinkArguments(std::string_view os, int optLevel) -> std::vector<std::string>;
 // Ensures dead-section garbage collection (/OPT:REF on Windows, --gc-sections
 // on Linux) is enabled even when /DEBUG overrides defaults or the captured link
 // line omitted it.

@@ -27,12 +27,14 @@ import vendor_c  # noqa: E402
 
 EXE = ".exe" if os.name == "nt" else ""
 WINDOWS = os.name == "nt"
+ARM64 = __import__("platform").machine().lower() in ("aarch64", "arm64")
 failures = []
 
 # (suffix, Crux type, C type, values, widen?) - values as Crux / C literals.
 def scalars(windows):
+    char_values = ["0", "127", "255"] if (ARM64 and not windows) else ["-128", "127", "0"]
     return [
-        ("char", "c_char", "char", ["-128", "127", "0"], True),
+        ("char", "c_char", "char", char_values, True),
         ("schar", "c_schar", "signed char", ["-128", "127"], True),
         ("uchar", "c_uchar", "unsigned char", ["255", "0"], True),
         ("short", "c_short", "short", ["-32768", "32767"], True),
@@ -57,6 +59,7 @@ def scalars(windows):
         # H7.2: clang passes both in XMM / an H register, IR half / bfloat.
         ("f16", "f16", "_Float16", ["1.5", "-65504.0"], False),
         ("bf16", "bf16", "__bf16", ["2.5", "-0.125"], False),
+        ("ptr", "u8*", "unsigned char*", [], False),
     ]
 
 
@@ -79,7 +82,7 @@ def c_literal(ctype, value):
 
 def crux_source(windows=WINDOWS, scalar_rows=None, ir_only=False):
     scalar_rows = scalar_rows or SCALARS
-    lines = ["module app;", "extern C fn c_drive(): c_int;",
+    lines = ["module app;", "import std::memory;", "extern C fn c_drive(): c_int;",
              "export C fn x_take(b: c_bool): c_int { if (b) { return 1; } return 0; }"]
     if windows:
         lines.append("extern C fn c_dirty(b: c_bool): c_bool;")
@@ -94,6 +97,10 @@ def crux_source(windows=WINDOWS, scalar_rows=None, ir_only=False):
     lines.append("    unsafe {")
     code = 0
     for s, t, _, values, widen in scalar_rows:
+        if t == "u8*":
+            lines.append("        let p: u8* = memory::without_provenance<u8>(7);")
+            lines.append("        if (c_echo_ptr(p) != p) { return 95; }")
+            continue
         if ir_only:
             # Typed on every target (-128 is no u8, the plain char of linux-arm64); the calls only
             # make lowering declare each extern.
@@ -116,8 +123,10 @@ def crux_source(windows=WINDOWS, scalar_rows=None, ir_only=False):
     return "\n".join(lines) + "\n"
 
 
-def c_source(windows=WINDOWS, scalar_rows=None):
+def c_source(windows=WINDOWS, scalar_rows=None, ir_only=False):
     scalar_rows = scalar_rows or SCALARS
+    if ir_only:
+        scalar_rows = [r for r in scalar_rows if r[1] != "u8*"]
     lines = []
     for s, _, c, _, widen in scalar_rows:
         lines.append(f"{c} c_echo_{s}({c} x) {{ return x; }}")
@@ -137,7 +146,10 @@ def c_source(windows=WINDOWS, scalar_rows=None):
     if windows:
         lines.append("    if (x_take_raw(0x100u) != 0 || x_take_raw(0xabcdef01u) != 1) return 81;")
     code = 0
-    for s, _, c, values, widen in scalar_rows:
+    for s, t, c, values, widen in scalar_rows:
+        if t == "u8*":
+            lines.append(f"    {{ {c} p = ({c})7; if (x_echo_{s}(p) != p) return 95; }}")
+            continue
         for v in values:
             code += 1
             lit = c_literal(c, v)
@@ -227,7 +239,7 @@ def ir_only(probe, work):
         windows = name.startswith("windows")
         rows = scalars(windows)
         twin = work / f"twin-{name}.c"
-        twin.write_text(c_source(windows, rows), encoding="utf-8")
+        twin.write_text(c_source(windows, rows, ir_only=False), encoding="utf-8")
         emitted = subprocess.run([clang, f"--target={triple}", "-S", "-emit-llvm", "-O0", "-o",
                                   "-", str(twin)], capture_output=True, text=True)
         if not expect(f"{name}: clang emits IR for {triple}", emitted.returncode == 0,
@@ -244,6 +256,13 @@ def ir_only(probe, work):
                                                                "macos-arm64") else ((), [()]))
         expect(f"{name}: c_echo_short extension is {expected[0] or 'none'}", shape == expected,
                str(shape))
+        # linux-arm64 plain `char` is unsigned (u8): no signext on i8 params/results.
+        if name == "linux-arm64":
+            widen_line = next((ln for ln in lines if re.match(r"define\b.*@\"?x_widen_char\"?\(", ln)), "")
+            expect("linux-arm64: c_echo_char uses i8 without signext",
+                   headers(ir, "declare").get("c_echo_char") == ((), [()]),
+                   str(headers(ir, "declare").get("c_echo_char")))
+            expect("linux-arm64: x_widen_char defined", bool(widen_line), widen_line)
     if failures:
         print(f"{len(failures)} failure(s)")
         return 1
@@ -252,12 +271,19 @@ def ir_only(probe, work):
 
 
 def main():
-    if sys.argv[1] == "--ir-only":
-        return ir_only(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve())
-    cruxc, work = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+    argv = list(sys.argv[1:])
+    cc = None
+    if "--cc" in argv:
+        idx = argv.index("--cc")
+        cc = argv[idx + 1]
+        del argv[idx : idx + 2]
+    if argv[0] == "--ir-only":
+        return ir_only(Path(argv[1]).resolve(), Path(argv[2]).resolve())
+    cruxc, work = Path(argv[0]).resolve(), Path(argv[1]).resolve()
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    clang = vendor_c.find_tool(None, ["clang"])
+    clang = cc or vendor_c.find_tool(None, ["clang"])
+    ir_cc = vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "twin.c").write_text(c_source(), encoding="utf-8")
     (work / "main.agni").write_text(crux_source(), encoding="utf-8")
@@ -269,7 +295,7 @@ def main():
     (lib / "ARCHIVES").write_text("ctwin-1.0.a\n", encoding="utf-8")
     (lib / "DEPS").write_text("", encoding="utf-8")
     (lib / "NOTICE.txt").write_text("test twin\n", encoding="utf-8")
-    clang_ir = subprocess.run([clang, "-S", "-emit-llvm", "-O0", "-o", "-", str(work / "twin.c")],
+    clang_ir = subprocess.run([ir_cc, "-S", "-emit-llvm", "-O0", "-o", "-", str(work / "twin.c")],
                               capture_output=True, text=True, check=True).stdout
     c_defs = headers(clang_ir, "define")
     c_decls = headers(clang_ir, "declare")

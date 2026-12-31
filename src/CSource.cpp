@@ -14,6 +14,7 @@
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
+#include "protocol/Json.hpp"
 #include "support/Fingerprint.hpp"
 
 #include <algorithm>
@@ -320,25 +321,210 @@ auto SpecIdentity(const CSource& cs, const Fs::path& base, const std::string& gi
     return Fingerprint(out.str());
 }
 
-auto WriteArchive(const std::vector<Fs::path>& objects, const Fs::path& archivePath, const std::string& where)
-    -> std::expected<void, Error>
+auto IsCrossTarget(const TargetDescription& target) -> bool
 {
-    if (NativeTools::Archiver().empty())
+    return std::string_view(target.m_Name) != std::string_view(HostTarget().m_Name);
+}
+
+auto GnuMultiarchSubdir(const TargetDescription& target) -> std::string
+{
+    if (std::string_view(target.m_Os) != "linux")
+    {
+        return {};
+    }
+    const std::string_view k_Arch(target.m_Arch ? target.m_Arch : "");
+    const std::string_view k_Env(target.m_Environment && *target.m_Environment ? target.m_Environment : "gnu");
+    if (k_Arch == "arm64" || k_Arch == "aarch64")
+    {
+        return "aarch64-linux-" + std::string(k_Env);
+    }
+    if (k_Arch == "x64" || k_Arch == "x86_64")
+    {
+        return "x86_64-linux-" + std::string(k_Env);
+    }
+    return {};
+}
+
+// Validates an explicit target sysroot against `target`. When a `target-sdk.json`
+// manifest is present at `<sysroot>/target-sdk.json` or `<sysroot>/../target-sdk.json`,
+// its `profile` and `triple` MUST agree with `target`. Returns canonical sysroot path
+// and an optional SDK identity fingerprint.
+struct ValidatedSysroot
+{
+    Fs::path m_Path;
+    std::vector<Fs::path> m_IncludeDirs;
+    std::string m_Identity;
+};
+
+auto ValidateSysrootForTarget(const Fs::path& rawSysroot, const TargetDescription& target, const std::string& where)
+    -> std::expected<ValidatedSysroot, Error>
+{
+    std::error_code ec;
+    const Fs::path k_Canon = Fs::canonical(rawSysroot, ec);
+    if (ec || k_Canon.empty() || !Fs::is_directory(k_Canon, ec))
+    {
+        return MakeCsError("PKG0002", where + ": --sysroot directory is unavailable: " + rawSysroot.string());
+    }
+    std::string sdkDigest;
+    for (const Fs::path& manifest : {k_Canon / "target-sdk.json", k_Canon.parent_path() / "target-sdk.json"})
+    {
+        if (!Fs::is_regular_file(manifest, ec))
+        {
+            continue;
+        }
+        const auto k_Read = ReadBounded(manifest, size_t{1024} * 1024);
+        if (k_Read.m_Status != BoundedRead::Status::Ok)
+        {
+            return MakeCsError("PKG0002", where + ": target-sdk.json is unreadable or too large");
+        }
+        const Agni::Protocol::JsonLimits k_Limits;
+        auto parsed = Agni::Protocol::TryParseJson(k_Read.m_Text, k_Limits);
+        if (!parsed.m_Value || !parsed.m_Value->IsObject())
+        {
+            return MakeCsError("PKG0002", where + ": target-sdk.json must be a valid JSON object: " + parsed.m_Error);
+        }
+        const auto* profile = parsed.m_Value->StringAt("profile");
+        if (!profile || *profile != std::string_view(target.m_Name))
+        {
+            return MakeCsError("PKG0001", where + ": --sysroot target-sdk.json profile '" + (profile ? *profile : "") +
+                                              "' does not match target '" + target.m_Name + "'");
+        }
+        const auto* triple = parsed.m_Value->StringAt("triple");
+        if (!triple || *triple != std::string_view(target.m_LlvmTriple))
+        {
+            return MakeCsError("PKG0001", where + ": --sysroot target-sdk.json triple '" + (triple ? *triple : "") +
+                                              "' does not match target '" + target.m_LlvmTriple + "'");
+        }
+        sdkDigest = Fingerprint(k_Read.m_Text);
+        break;
+    }
+    ValidatedSysroot out;
+    out.m_Path = k_Canon;
+    out.m_Identity = k_Canon.generic_string() + (sdkDigest.empty() ? "" : (":" + sdkDigest));
+    const std::string k_Multiarch = GnuMultiarchSubdir(target);
+    if (!k_Multiarch.empty())
+    {
+        const Fs::path k_MultiInc = k_Canon / "usr" / "include" / k_Multiarch;
+        if (Fs::is_directory(k_MultiInc, ec))
+        {
+            out.m_IncludeDirs.push_back(Fs::weakly_canonical(k_MultiInc, ec));
+        }
+    }
+    for (const Fs::path& cand : {k_Canon / "usr" / "include", k_Canon / "include"})
+    {
+        if (Fs::is_directory(cand, ec))
+        {
+            const Fs::path k_CandCanon = Fs::weakly_canonical(cand, ec);
+            if (!ec && !k_CandCanon.empty() &&
+                std::find(out.m_IncludeDirs.begin(), out.m_IncludeDirs.end(), k_CandCanon) == out.m_IncludeDirs.end())
+            {
+                out.m_IncludeDirs.push_back(k_CandCanon);
+            }
+        }
+    }
+    if (std::string_view(target.m_Os) == "linux" && out.m_IncludeDirs.empty())
+    {
+        return MakeCsError("PKG0002",
+                           where + ": --sysroot for Linux target contains no usr/include or include directory");
+    }
+    return out;
+}
+
+auto TargetSystemIncludeRoots(const TargetDescription& target, const std::optional<ValidatedSysroot>& sysroot,
+                              const std::optional<Fs::path>& builtinInc) -> std::vector<Fs::path>
+{
+    if (sysroot)
+    {
+        std::vector<Fs::path> roots = sysroot->m_IncludeDirs;
+        if (std::find(roots.begin(), roots.end(), sysroot->m_Path) == roots.end())
+        {
+            roots.push_back(sysroot->m_Path);
+        }
+        if (builtinInc && std::find(roots.begin(), roots.end(), *builtinInc) == roots.end())
+        {
+            roots.push_back(*builtinInc);
+        }
+        return roots;
+    }
+    if (IsCrossTarget(target))
+    {
+        // Cross builds without explicit sysroot must NEVER inherit host include roots.
+        std::vector<Fs::path> roots;
+        if (builtinInc)
+        {
+            roots.push_back(*builtinInc);
+        }
+        return roots;
+    }
+    return HostSystemIncludeRoots();
+}
+
+auto IsCoffArchiver(const Fs::path& archiver) -> bool
+{
+    std::string stem = archiver.stem().string();
+    std::transform(stem.begin(), stem.end(), stem.begin(),
+                   [](unsigned char c)
+                   {
+                       return static_cast<char>(std::tolower(c));
+                   });
+    return stem == "lld-link" || stem == "lib" || stem == "link";
+}
+
+auto ArchiverForTarget(const TargetDescription& target) -> Fs::path
+{
+    Fs::path defaultArchiver = NativeTools::Archiver();
+    const bool k_TargetWindows = std::string_view(target.m_Os) == "windows";
+    if (!k_TargetWindows && (defaultArchiver.empty() || IsCoffArchiver(defaultArchiver)))
+    {
+        // Prefer `llvm-ar` beside the configured Clang when producing ELF archives
+        // from a Windows host (where NativeTools::Archiver() is typically lld-link).
+        if (!NativeTools::Clang().empty())
+        {
+            const Fs::path k_Dir = NativeTools::Clang().parent_path();
+            for (const char* name : {"llvm-ar.exe", "llvm-ar"})
+            {
+                const Fs::path k_Cand = k_Dir / name;
+                std::error_code ec;
+                if (Fs::is_regular_file(k_Cand, ec))
+                {
+                    return k_Cand;
+                }
+            }
+        }
+    }
+    return defaultArchiver;
+}
+
+auto WriteArchive(const std::vector<Fs::path>& objects, const Fs::path& archivePath, const TargetDescription& target,
+                  const std::string& where) -> std::expected<void, Error>
+{
+    const Fs::path k_Archiver = ArchiverForTarget(target);
+    if (k_Archiver.empty())
     {
         return MakeCsError("PKG0002", where + ": no archiver (lld-link / llvm-ar) configured");
+    }
+    const bool k_UseCoffLib = IsCoffArchiver(k_Archiver);
+    const bool k_TargetWindows = std::string_view(target.m_Os) == "windows";
+    if (k_UseCoffLib && !k_TargetWindows)
+    {
+        return MakeCsError("PKG0002", where + ": COFF archiver '" + k_Archiver.filename().string() +
+                                          "' cannot build static archive for target '" + target.m_Name + "'");
     }
     const auto k_Staged = archivePath.parent_path() / (archivePath.filename().string() + ".staged");
     std::error_code ec;
     Fs::remove(k_Staged, ec);
-    std::vector<std::string> args{NativeTools::Archiver().string()};
-#ifdef _WIN32
-    args.emplace_back("/lib");
-    args.emplace_back("/nologo");
-    args.push_back("/out:" + k_Staged.string());
-#else
-    args.emplace_back("qcsDL");
-    args.push_back(k_Staged.string());
-#endif
+    std::vector<std::string> args{k_Archiver.string()};
+    if (k_UseCoffLib)
+    {
+        args.emplace_back("/lib");
+        args.emplace_back("/nologo");
+        args.push_back("/out:" + k_Staged.string());
+    }
+    else
+    {
+        args.emplace_back("rcsD");
+        args.push_back(k_Staged.string());
+    }
     for (const auto& obj : objects)
     {
         args.push_back(obj.string());
@@ -378,7 +564,7 @@ auto DepfileMetaMatches(const Fs::path& metaPath, const Fs::path& objPath, const
     }
     std::istringstream in(k_Meta.m_Text);
     std::string line;
-    if (!std::getline(in, line) || line != "agni-cobj-2")
+    if (!std::getline(in, line) || line != "agni-cobj-3")
     {
         return false;
     }
@@ -548,7 +734,8 @@ auto ParseCSourceDepfile(std::string_view content, const Fs::path& sourceBase, c
 
 auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const TargetDescription& target,
                      const std::string& profile, int optLevel, const std::string& debugLevel, GitFetch fetch,
-                     bool compile, const Fs::path* cacheDir) -> std::expected<CSourceBuildResult, Error>
+                     bool compile, const Fs::path* cacheDir, const Fs::path* sysroot)
+    -> std::expected<CSourceBuildResult, Error>
 {
     CSourceBuildResult out;
     const auto k_EntryIt = graph.m_Packages.find(graph.m_Entry);
@@ -557,10 +744,28 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
         return MakeCsError("PKG0002", "[c-source] entry package missing from graph");
     }
     const auto& entry = k_EntryIt->second;
-    const auto k_SysRoots = HostSystemIncludeRoots();
+    std::optional<ValidatedSysroot> validSysroot;
+    if (sysroot != nullptr && !sysroot->empty())
+    {
+        auto sysRes = ValidateSysrootForTarget(*sysroot, target, "[c-source]");
+        if (!sysRes)
+        {
+            return std::unexpected(sysRes.error());
+        }
+        validSysroot = std::move(*sysRes);
+    }
+    const bool k_IsCross = IsCrossTarget(target);
+    const bool k_StrictIncludes = k_IsCross || validSysroot.has_value();
+    const bool k_TargetLinux = std::string_view(target.m_Os) == "linux";
+    const auto k_BuiltinInc = ClangBuiltinInclude();
+    const auto k_SysRoots = TargetSystemIncludeRoots(target, validSysroot, k_BuiltinInc);
     const bool k_CustomCache = cacheDir != nullptr && !cacheDir->empty();
     const auto k_StateDir = std::string(".agni");
-    const Fs::path k_CacheRoot = k_CustomCache ? (*cacheDir / "c-source") : (entry.m_Root / k_StateDir / "c-source");
+    const Fs::path k_CacheRootBase =
+        k_CustomCache ? (*cacheDir / "c-source") : (entry.m_Root / k_StateDir / "c-source");
+    // Preserve native host cache layout (`<cache>/c-source/<name>`), while isolating
+    // cross-target objects and archives under `<cache>/c-source/<target>/<name>`.
+    const Fs::path k_CacheRoot = k_IsCross ? (k_CacheRootBase / target.m_Name) : k_CacheRootBase;
 
     if (compile)
     {
@@ -581,6 +786,13 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
         {
             if (const auto k_Ok = TryRequireNoLinks(entry.m_Root, Fs::path(k_StateDir) / "c-source", "c-source cache");
                 !k_Ok)
+            {
+                return MakeCsError("PKG0002", k_Ok.error());
+            }
+        }
+        if (k_IsCross)
+        {
+            if (const auto k_Ok = TryRequireNoLinks(k_CacheRootBase, target.m_Name, "c-source target cache"); !k_Ok)
             {
                 return MakeCsError("PKG0002", k_Ok.error());
             }
@@ -863,7 +1075,7 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                 return MakeCsError("PKG0002", k_Where + ": cache directory failed: " + dirEc.message());
             }
 
-            // Compile each translation unit with object cache (`agni-cobj-2`) & bounded depfile.
+            // Compile each translation unit with object cache (`agni-cobj-3`) & bounded depfile.
             std::vector<Fs::path> objects(srcFiles.size());
             struct PendingTu
             {
@@ -879,14 +1091,17 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
             const std::string k_OptFlag = optLevel == 0 ? "-O0" : (optLevel >= 3 ? "-O3" : "-O2");
             const std::string k_StdFlag = "-std=" + EffectiveStd(k_Cs);
             const std::string k_LangFlag = k_Cs.m_Lang == "c++" ? "c++" : "c";
-            const auto k_BuiltinInc = ClangBuiltinInclude();
+            const Fs::path k_TargetArchiver = ArchiverForTarget(target);
             std::string compilerKey =
-                NativeTools::Identity(NativeTools::Clang()) + "\n" + NativeTools::Identity(NativeTools::Archiver());
+                NativeTools::Identity(NativeTools::Clang()) + "\n" + NativeTools::Identity(k_TargetArchiver);
             for (const auto& dir : k_SysRoots)
             {
                 compilerKey += "\n" + dir.generic_string();
             }
             const auto k_Tools = Fingerprint(compilerKey);
+            const std::string k_SysrootKey = validSysroot ? validSysroot->m_Identity : std::string("no-sysroot");
+            const std::string k_PicKey = k_TargetLinux ? "pic" : "nopic";
+            const std::string k_CppKey = k_Cs.m_Lang == "c++" ? "cpp-noexc-nortti" : "c";
             std::string archiveInputs;
 
             for (size_t idx = 0; idx < srcFiles.size(); ++idx)
@@ -899,8 +1114,10 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                 }
                 const auto& srcDigest = *k_SrcDigestRes;
                 std::ostringstream keyBuf;
-                keyBuf << "agni-cobj-2|" << k_Tools << "|" << profile << "|" << target.m_LlvmTriple << "|" << k_OptFlag
-                       << "|" << debugLevel << "|" << k_Cs.m_Lang << "|" << EffectiveStd(k_Cs) << "|"
+                keyBuf << "agni-cobj-3|" << k_Tools << "|" << profile << "|" << target.m_Name << "|"
+                       << target.m_LlvmTriple << "|" << target.m_LlvmDatalayout << "|" << k_SysrootKey << "|"
+                       << (k_StrictIncludes ? "nostdinc" : "hostinc") << "|" << k_PicKey << "|" << k_CppKey << "|"
+                       << k_OptFlag << "|" << debugLevel << "|" << k_Cs.m_Lang << "|" << EffectiveStd(k_Cs) << "|"
                        << (k_BuiltinInc ? k_BuiltinInc->generic_string() : "") << "|" << k_Hash << "|" << idx << "|"
                        << srcDigest;
                 const auto k_CompileKey = Fingerprint(keyBuf.str());
@@ -935,6 +1152,18 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                     "-fdata-sections",
                     "-MD",
                 };
+                if (k_TargetLinux)
+                {
+                    baseArgv.emplace_back("-fPIC");
+                }
+                if (k_StrictIncludes)
+                {
+                    baseArgv.emplace_back("-nostdinc");
+                }
+                if (validSysroot)
+                {
+                    baseArgv.push_back("--sysroot=" + validSysroot->m_Path.string());
+                }
                 if (k_Cs.m_Lang == "c++")
                 {
                     baseArgv.emplace_back("-fno-exceptions");
@@ -953,7 +1182,25 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                     baseArgv.emplace_back("-I");
                     baseArgv.push_back(inc.string());
                 }
-                if (std::string_view(target.m_Os) == "windows")
+                if (k_StrictIncludes)
+                {
+                    // Clang builtin headers must precede sysroot headers so
+                    // limits.h / stdint.h #include_next into the sysroot cleanly.
+                    if (k_BuiltinInc)
+                    {
+                        baseArgv.emplace_back("-isystem");
+                        baseArgv.push_back(k_BuiltinInc->string());
+                    }
+                    if (validSysroot)
+                    {
+                        for (const auto& sysInc : validSysroot->m_IncludeDirs)
+                        {
+                            baseArgv.emplace_back("-isystem");
+                            baseArgv.push_back(sysInc.string());
+                        }
+                    }
+                }
+                else if (std::string_view(target.m_Os) == "windows")
                 {
                     if (k_BuiltinInc)
                     {
@@ -1054,7 +1301,7 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                         return false;
                     }
                     std::ostringstream metaOut;
-                    metaOut << "agni-cobj-2\n" << item.m_CompileKey << "\n";
+                    metaOut << "agni-cobj-3\n" << item.m_CompileKey << "\n";
                     metaOut << item.m_SrcDigest << "\t" << item.m_Src.string() << "\n";
                     for (const auto& d : *k_Deps)
                     {
@@ -1125,7 +1372,7 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                 {
                     return MakeCsError("PKG0002", k_Ok.error());
                 }
-                if (const auto k_Ok = WriteArchive(objects, k_ArchivePath, k_Where); !k_Ok)
+                if (const auto k_Ok = WriteArchive(objects, k_ArchivePath, target, k_Where); !k_Ok)
                 {
                     return std::unexpected(k_Ok.error());
                 }

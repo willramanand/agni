@@ -250,7 +250,29 @@ auto MakeNoopToolchain(const std::filesystem::path& compiler, std::string_view b
 // another recipe's objects or executable.
 auto OptOption(int level) -> std::string;
 
-// The per-output cache slot (agni-cache-5) under the cache root; `option` = opt_option(level).
+// Canonical length-delimited tagged key encoder: "<tagLen>:<tag>=<valLen>:<val>\n".
+void AppendTaggedKeyField(std::string& out, std::string_view tag, std::string_view value);
+// True for execution-runner environment keys (strictly excluded from codegen/link identity).
+auto IsRunnerEnvKey(std::string_view key) noexcept -> bool;
+// Effective runtime variant name for cache/link keys (`O0`, `O0_TRACE`, `O2`, `O2_TRACE`, `ASAN`, `TSAN`, ...).
+auto ResolveRuntimeVariantKey(std::string_view option, bool trace, std::string_view sanitize) -> std::string;
+// Resolves effective CPU and sorted feature closure for `target` (never empty for known targets).
+auto ResolveEffectiveCpuAndFeatures(const TargetDescription& target, std::string_view cpu,
+                                    const std::vector<std::string>& featureChanges,
+                                    std::string_view sanitizeFallback = {}) -> std::pair<std::string, std::string>;
+// Lightweight SDK cache stamp (reads target-sdk.json + stat of declared used files only;
+// NEVER recursively walks the sysroot on warm hits).
+struct TargetSdkCacheStamp
+{
+    std::string m_SdkRoot;
+    std::string m_Generation;
+    std::string m_UsedFilesStamp;
+    std::string m_RuntimeAbi;
+    bool m_Available = false;
+};
+auto ReadTargetSdkCacheStamp(const TargetDescription& target, std::string_view explicitSdkPath,
+                             StatIndex* statIndex = nullptr) -> TargetSdkCacheStamp;
+// The per-output cache slot (agni-cache-6) under the cache root; `option` = opt_option(level).
 auto CacheSlot(const std::string& sourcePath, const std::filesystem::path& destination, const std::string& option,
                bool trace, const std::string& sanitize = {}, const std::string& lto = {}) -> std::filesystem::path;
 // Refuses a cache root / slot reached through a link (see main.cpp history: staging is emptied
@@ -334,6 +356,21 @@ struct NoopRequest
     bool m_DevSharedDeps = false;
     std::vector<std::string> m_SharedDepPackages;
     std::string m_TestFilter;
+    // Cross-target canonical cache identity fields (v6). Optional; unset CPU/features resolve
+    // deterministically from `m_Target` (and `m_Sanitize` fallback when legacy callers encode it).
+    std::string m_Cpu;
+    std::vector<std::string> m_TargetFeatures;
+    std::string m_RelocationModel = "pic";
+    std::string m_CodeModel = "default";
+    std::string m_RuntimeAbi = "1";
+    std::string m_RuntimeVariant;
+    std::string m_SdkRoot;
+    std::string m_SdkGeneration;
+    std::string m_SdkUsedFilesStamp;
+    std::vector<std::string> m_SearchRoots;
+    std::vector<std::string> m_LinkFlags;
+    std::string m_HeaderClosureStamp;
+    bool m_Pic = true;
 };
 // RF2.a2 / RF2.b1: the sanitize-key part of a library build, the same in the compiler and the
 // driver's in-process check: `library=<kind>`, then ` header=<path>` when a header is emitted.

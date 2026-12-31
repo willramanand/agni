@@ -36,6 +36,12 @@ static auto Probe(int argc, char** argv) -> int
         --argc;
         ++argv;
     }
+    const bool k_DataLayout = std::strcmp(argv[1], "--datalayout") == 0;
+    if (k_DataLayout)
+    {
+        --argc;
+        ++argv;
+    }
     // R6a.6c: `--full` first prints each target's whole module (bodies too), so a test can
     // hand it to `clang --target=<triple> -c` (IR verifier + that target's backend).
     const bool k_Full = std::string(argv[1]) == "--full";
@@ -126,7 +132,14 @@ static auto Probe(int argc, char** argv) -> int
         {
             return k_ReportAndFail();
         }
-        std::printf("target %s %s\n", target.m_Name, target.m_LlvmTriple);
+        if (k_DataLayout)
+        {
+            std::printf("target %s %s %s\n", target.m_Name, target.m_LlvmTriple, target.m_LlvmDatalayout);
+        }
+        else
+        {
+            std::printf("target %s %s\n", target.m_Name, target.m_LlvmTriple);
+        }
         for (size_t i = 0; i < k_Cgus.m_Cgus.size(); ++i)
         {
             const auto k_Lowered = Agni::LlvmIr(program, k_Cgus, i);
@@ -157,9 +170,10 @@ static auto Probe(int argc, char** argv) -> int
 
 auto main(int argc, char** argv) -> int
 {
-    if (argc < 2 || (argc < 3 && (std::strcmp(argv[1], "--calls") == 0 || std::strcmp(argv[1], "--full") == 0)))
+    if (argc < 2 || (argc < 3 && (std::strcmp(argv[1], "--calls") == 0 || std::strcmp(argv[1], "--full") == 0 ||
+                                  std::strcmp(argv[1], "--datalayout") == 0)))
     {
-        std::fputs("usage: agni-c-abi-probe [--calls | --full] <source.agni> [target..]\n", stderr);
+        std::fputs("usage: agni-c-abi-probe [--calls | --datalayout | --full] <source.agni> [target..]\n", stderr);
         return 2;
     }
     // The frontend's depth guards derive from this thread's stack (src/stack.hpp): the twin

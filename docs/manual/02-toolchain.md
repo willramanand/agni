@@ -5,7 +5,7 @@ source and starts the language server. Run `agni --help` anywhere for the comman
 
 ## Installation
 
-Agni ships one command for Windows x64 and Linux x64. Choose the archive for your host from the
+Agni ships one command for Windows x64, Linux x64 and Linux ARM64. Choose the archive for your host from the
 [Agni releases](https://github.com/willramanand/agni/releases) or follow the
 [installer instructions](https://agnilang.org/install). Check the available assets for
 your release before choosing a platform. For a manual install, compare the archive's
@@ -26,10 +26,14 @@ and the system development files.
   Visual Studio C++ Build Tools with the Windows SDK. Agni uses LLVM's `lld-link`
   with the MSVC runtime and SDK libraries. A regular terminal works with a standard
   installation. For custom SDK layouts, open an x64 Developer Command Prompt.
-- On Linux x64, install LLVM 23, Clang 23, LLD 23 and the native GCC and libc
+- On Linux x64 or Linux ARM64, install LLVM 23, Clang 23, LLD 23 and the native GCC and libc
   development files. Install libclang 23 and its resource headers for C bindings.
   Agni checks the versioned LLVM installation under `/usr/lib/llvm-23` and the
   system locations for versioned tools and libraries.
+- Target SDK archives for cross-linking (such as `linux-arm64` on Windows x64 or Linux x64)
+  are distributed separately from the host compiler. Select one with `--target-sdk PATH`,
+  `AGNI_TARGET_SDK`, or place it under `<prefix>/share/agni/targets/<profile>/`. See
+  [Target SDKs and cross-linking](12-targets.md#target-sdks-and-cross-linking).
 
 For nonstandard LLVM locations, set absolute file paths in the environment.
 
@@ -41,6 +45,7 @@ For nonstandard LLVM locations, set absolute file paths in the environment.
 | `AGNI_LLD` | `lld-link.exe` on Windows or `ld.lld` on Linux |
 | `AGNI_LLVM_AR` | `llvm-ar` on Linux |
 | `AGNI_LLVM_SYMBOLIZER` | `llvm-symbolizer` for symbolized traces |
+| `AGNI_TARGET_SDK` | Default directory for a target SDK when `--target-sdk` is omitted (never switches the target implicitly) |
 
 Keep executable names intact when a tool is a symlink. For example, point
 `AGNI_LLD` at `ld.lld` so LLVM selects the correct linker mode.
@@ -137,8 +142,9 @@ inspect the exit status. Package reports embed compiler details in `compiler_rep
 | Command | What it does |
 |---|---|
 | `agni check FILE.agni` | parse, type-check and borrow-check; no code generated |
-| `agni build FILE.agni [-o PATH] [--release]` | build a native executable |
-| `agni run FILE.agni [--release]` | build, then run it; the exit code is the program's |
+| `agni build FILE.agni [-o PATH] [--release]` | build an executable (host or SDK-backed target) |
+| `agni run FILE.agni [--release] [--runner qemu-user]` | build, then run it (directly on host or via explicit `--runner qemu-user` on Linux); the exit code is the program's |
+| `agni target doctor --target NAME [--target-sdk PATH] [--verify] [--format json]` | report target check, object, link and execution readiness |
 | `agni capabilities [--format json]` | what this compiler supports (features, targets) |
 
 `agni build FILE.agni --sanitize=address` enables AddressSanitizer on Windows and Linux. On
@@ -173,8 +179,16 @@ Useful options:
 - `--module-root DIR`: where imported modules are found (below).
 - `--cache-root DIR`: where the build cache lives (default `.agni/compiler` under the current directory).
 - `--target NAME` checks for another target. Use `--emit-obj` to generate
-  objects for any [supported profile](12-targets.md). Only the host profile
-  links an executable.
+  objects for any [supported profile](12-targets.md) without an SDK, linker or runner.
+  Linking a foreign target requires a matching target SDK via `--target-sdk PATH`,
+  `AGNI_TARGET_SDK`, or `<prefix>/share/agni/targets/<profile>/` (only the host profile
+  uses the embedded runtime; explicit `--target-sdk` never falls back to host native).
+- `--target-sdk PATH`: explicit target SDK directory containing `target-sdk.json`
+  (schema `1`) and `files.json`. Precedence is CLI `--target-sdk` > `AGNI_TARGET_SDK` >
+  conventional `<prefix>/share/agni/targets/<profile>/`.
+- `--runner qemu-user`: execute Linux ARM64 binaries explicitly under
+  `qemu-aarch64 -L <loader-root> <exe> [args...]` on Linux hosts only (no shell evaluation,
+  no silent fallback; refused on Windows).
 - `--opt-level=0|1|2|3`: optimization level (default `0`; `--release` selects `2`; `1` is fast-dev, `3` is full `O3`).
 - `--backend=auto|fast|llvm`: `O0` codegen backend (`auto` uses the fast x86-64 backend with LLVM fallback; overridable via `AGNI_BACKEND`).
 - `--lint` / `--doc-check` / `--deny-warnings`: enable extra lint warnings (`W09xx`), `///` doc checks (`W0700`–`E0711`), or promote warnings to errors.
@@ -242,7 +256,7 @@ Inside the package directory:
 | `agni check` | check the package and its dependencies |
 | `agni build [--release]` | build to `.agni/build/dev/` (or `.agni/build/release/`); a library (`src/lib.agni`) is checked, no executable |
 | `agni run [--release] [-- ARGS...]` | build and run the entry program |
-| `agni test [FILTER] [--fail-fast] [--release]` | run the package's `test` declarations, then every `tests/*.agni` program. Programs can import the package by name when it makes a valid alias. Use `import my_lib;` for `my-lib`. Reserved names such as `std` get no alias. Use `--fail-fast` to stop at the first failure |
+| `agni test [FILTER] [--fail-fast] [--release] [--no-run] [--runner qemu-user]` | run the package's `test` declarations, then every `tests/*.agni` program. Programs can import the package by name when it makes a valid alias. Use `import my_lib;` for `my-lib`. Reserved names such as `std` get no alias. Use `--fail-fast` to stop at the first failure. With `--no-run --format json`, build test binaries and emit a portable transport manifest (relative paths, SHA-256 digests, modes; no absolute host paths) |
 | `agni add ALIAS --path DIR` | add a local path dependency, imported as `ALIAS` |
 | `agni add ALIAS --git URL --rev HASH` | add a git dependency pinned to a full commit hash |
 | `agni update [ALIAS]` | rewrite `agni.lock` from the manifests; `ALIAS` fetches that git dependency again |
@@ -662,9 +676,10 @@ release API. See `agni help upgrade` for the command syntax.
 
 A standalone build uses `.agni/` under the working directory. A package build
 uses the project directory. Keep generated outputs and caches out of version control.
-The defaults include `.agni/build/` for outputs and `.agni/compiler/` for compiler
-cache data. Use `--build-dir PATH` or `AGNI_BUILD_DIR` to choose a project build
-directory. Check the selected directory before running `agni clean`.
+The defaults include `.agni/build/` for native host outputs, `.agni/build/<target>/<profile>/`
+for foreign cross-target outputs (Linux ELF binaries omit `.exe` even on Windows hosts),
+and `.agni/compiler/` for compiler cache data. Use `--build-dir PATH` or `AGNI_BUILD_DIR`
+to choose a project build directory. Check the selected directory before running `agni clean`.
 
 ## Why this design
 

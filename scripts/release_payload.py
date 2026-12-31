@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import struct
 import tarfile
 import zipfile
 
@@ -19,6 +20,108 @@ GENERATED_AGENT_FILES = (
     "share/agni/agents/std-index.json",
     "share/agni/agents/std-coverage.json",
 )
+SUPPORTED_HOST_TARGETS = (
+    "windows-x64",
+    "linux-x64",
+    "linux-arm64",
+    "macos-x64",
+    "macos-arm64",
+)
+EXPECTED_BINARY_MACHINE: dict[str, str] = {
+    "windows-x64": "pe-x64",
+    "windows-arm64": "pe-arm64",
+    "linux-x64": "elf-x64",
+    "linux-arm64": "elf-arm64",
+    "macos-x64": "macho-x64",
+    "macos-arm64": "macho-arm64",
+}
+_PE_MACHINES = {0x8664: "pe-x64", 0xAA64: "pe-arm64"}
+_ELF_MACHINES = {62: "elf-x64", 183: "elf-arm64"}
+_MACHO_CPUS = {0x01000007: "macho-x64", 0x0100000C: "macho-arm64"}
+_KNOWN_BINARY_MAGICS = (
+    b"MZ",
+    b"\x7fELF",
+    b"\xcf\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xcf",
+    b"\xce\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xce",
+)
+
+
+def target_is_windows(target: str) -> bool:
+    return target.startswith("windows-")
+
+
+def host_archive_name(version: str, target: str) -> str:
+    if target not in SUPPORTED_HOST_TARGETS:
+        raise ValueError(
+            f"unsupported host target {target!r} (expected one of {', '.join(SUPPORTED_HOST_TARGETS)})"
+        )
+    ext = "zip" if target_is_windows(target) else "tar.gz"
+    return f"agni-{version}-{target}.{ext}"
+
+
+def target_sdk_archive_name(version: str, profile: str, abi: str = "gnu") -> str:
+    if not profile or "/" in profile or "\\" in profile:
+        raise ValueError(f"invalid target SDK profile: {profile!r}")
+    if not abi or "/" in abi or "\\" in abi:
+        raise ValueError(f"invalid target SDK abi: {abi!r}")
+    return f"agni-sdk-{version}-{profile}-{abi}.tar.gz"
+
+
+def detect_binary_machine(path: Path) -> str:
+    """Identify PE, ELF, or Mach-O executable architecture from file header bytes."""
+    with path.open("rb") as fh:
+        raw = fh.read(128)
+    if raw.startswith(b"\x7fELF"):
+        if len(raw) < 20 or raw[4] != 2 or raw[5] != 1:
+            raise ValueError(f"truncated or non-ELF64-LSB binary: {path}")
+        e_machine = struct.unpack_from("<H", raw, 18)[0]
+        kind = _ELF_MACHINES.get(e_machine)
+        if kind is None:
+            raise ValueError(f"unsupported ELF machine {e_machine} in {path}")
+        return kind
+    if raw.startswith(b"MZ"):
+        if len(raw) < 64:
+            raise ValueError(f"truncated PE binary: {path}")
+        pe_offset = struct.unpack_from("<I", raw, 60)[0]
+        with path.open("rb") as fh:
+            fh.seek(pe_offset)
+            pe_hdr = fh.read(6)
+        if len(pe_hdr) < 6 or pe_hdr[:4] != b"PE\x00\x00":
+            raise ValueError(f"invalid PE signature in {path}")
+        machine = struct.unpack_from("<H", pe_hdr, 4)[0]
+        kind = _PE_MACHINES.get(machine)
+        if kind is None:
+            raise ValueError(f"unsupported PE machine {machine:#x} in {path}")
+        return kind
+    if len(raw) >= 8 and raw[:4] in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf"):
+        endian = "<" if raw[:4] == b"\xcf\xfa\xed\xfe" else ">"
+        cputype = struct.unpack_from(f"{endian}I", raw, 4)[0]
+        kind = _MACHO_CPUS.get(cputype)
+        if kind is None:
+            raise ValueError(f"unsupported Mach-O cputype {cputype:#x} in {path}")
+        return kind
+    raise ValueError(f"unrecognized executable format in {path}")
+
+
+def _looks_like_binary(path: Path) -> bool:
+    with path.open("rb") as fh:
+        head = fh.read(4)
+    return any(head.startswith(magic) for magic in _KNOWN_BINARY_MAGICS)
+
+
+def verify_binary_machine(path: Path, target: str, *, require_binary: bool = True) -> None:
+    expected = EXPECTED_BINARY_MACHINE.get(target)
+    if expected is None:
+        raise ValueError(f"unsupported target for binary verification: {target!r}")
+    if not require_binary and not _looks_like_binary(path):
+        return
+    actual = detect_binary_machine(path)
+    if actual != expected:
+        raise ValueError(
+            f"binary machine mismatch for {target}: {path} is {actual}, expected {expected}"
+        )
 
 
 def share_files() -> dict[str, Path]:
@@ -44,7 +147,14 @@ def share_files() -> dict[str, Path]:
     return {"share/" + key: path for key, path in files.items()}
 
 
-def staged_files(stage: Path, windows: bool, *, release: bool = True) -> list[tuple[Path, str]]:
+def staged_files(
+    stage: Path,
+    windows: bool,
+    *,
+    release: bool = True,
+    target: str | None = None,
+    require_binary: bool = False,
+) -> list[tuple[Path, str]]:
     exe = "bin/agni.exe" if windows else "bin/agni"
     share = share_files()
     files = {}
@@ -68,6 +178,8 @@ def staged_files(stage: Path, windows: bool, *, release: bool = True) -> list[tu
     tool = files.get(exe)
     if tool is None or not tool.stat().st_size or (not windows and os.name != "nt" and not os.access(tool, os.X_OK)):
         raise ValueError(f"missing, empty or non-executable {exe}")
+    if target is not None:
+        verify_binary_machine(tool, target, require_binary=require_binary)
     for name, source in share.items():
         if name not in files or files[name].read_bytes() != source.read_bytes():
             raise ValueError(f"missing or stale staged data {name}")

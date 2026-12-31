@@ -1,6 +1,7 @@
 #pragma once
 
 #include <expected>
+#include <filesystem>
 #include <set>
 #include <span>
 #include <string>
@@ -28,6 +29,7 @@ struct ManifestBindings
     const Project::Package& m_Package;
     const TargetDescription& m_Target;
     const std::set<std::string>& m_ExtraKnownNames;
+    std::filesystem::path m_Sysroot{};
 
     [[nodiscard]]
     auto Generate(bool locked, bool vendor, std::span<const Project::CImport> extra) const

@@ -1323,7 +1323,7 @@ auto Checker::Fold(const std::string& op, Wide a, Wide b, Type t, Span span) -> 
         FailNonthrowing(m_S, "E0501", "invalid constant arithmetic: '" + op + "' for " + t.m_Name, span);
         return Wide{0};
     };
-    using Bits = unsigned _BitInt(256);
+    using Bits = Agni::UnsignedWide;
     const auto k_BitWidth = static_cast<unsigned>(t.Bits());
     if (op == "+%" || op == "-%" || op == "*%")
     {

@@ -486,6 +486,11 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
     std::string resolvedFeatures;
     if (options.m_Cpu == "native")
     {
+        if (!IsHostTripleArch(options.m_Triple))
+        {
+            result.m_Error = "cpu_native_cross: --cpu=native is not valid for cross-target " + options.m_Triple;
+            return result;
+        }
         const auto& host = GetHostCpuInfo();
         resolvedCpu = host.m_Name;
         resolvedFeatures = host.m_Features;
@@ -498,37 +503,77 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
             resolvedFeatures += options.m_Features;
         }
     }
+    else if (options.m_Cpu.empty())
+    {
+        resolvedCpu = std::string(DefaultCpuForTriple(options.m_Triple));
+        resolvedFeatures = options.m_Features;
+    }
+    if (options.m_CodeModel != TargetCodeModel::Default)
+    {
+        result.m_Error = "unsupported code model for current LLVM-C binding on " + options.m_Triple;
+        return result;
+    }
     const OptRecipe k_Recipe = SelectOptRecipe(options);
     if (k_Recipe.m_Pipeline.empty())
     {
         result.m_Error = "AGNI_INTERNAL_O1_PIPELINE: malformed recipe";
         return result;
     }
-    const std::string_view k_CpuEff =
-        options.m_Cpu == "native" ? std::string_view(resolvedCpu) : std::string_view(options.m_Cpu);
+    const std::string_view k_CpuEff = (options.m_Cpu == "native" || options.m_Cpu.empty())
+                                          ? std::string_view(resolvedCpu)
+                                          : std::string_view(options.m_Cpu);
     const std::string_view k_FeatEff =
         options.m_Cpu == "native" ? std::string_view(resolvedFeatures) : std::string_view(options.m_Features);
+    const std::string_view k_ExpectedLayout = options.m_ExpectedDataLayout.empty()
+                                                  ? ExpectedDataLayoutForTriple(options.m_Triple)
+                                                  : std::string_view(options.m_ExpectedDataLayout);
+    const auto k_CodeModelName = [](TargetCodeModel cm) noexcept -> std::string_view
+    {
+        switch (cm)
+        {
+        case TargetCodeModel::Default:
+            return "default";
+        case TargetCodeModel::Small:
+            return "small";
+        case TargetCodeModel::Kernel:
+            return "kernel";
+        case TargetCodeModel::Medium:
+            return "medium";
+        case TargetCodeModel::Large:
+            return "large";
+        }
+        return "default";
+    };
+    const auto k_AppendPart = [](std::string& out, std::string_view tag, std::string_view val)
+    {
+        out += std::to_string(tag.size());
+        out.push_back(':');
+        out += tag;
+        out.push_back('=');
+        out += std::to_string(val.size());
+        out.push_back(':');
+        out += val;
+        out.push_back('\n');
+    };
+    const std::string k_OptLevelStr = std::to_string(options.m_Optimize ? options.m_OptLevel : 0);
+    const std::string k_CodegenStr = std::to_string(static_cast<int>(k_Recipe.m_Codegen));
     std::string tmKey;
-    tmKey.reserve(options.m_Triple.size() + k_CpuEff.size() + k_FeatEff.size() + 32);
-    tmKey += options.m_Triple;
-    tmKey.push_back('\0');
-    tmKey += k_CpuEff;
-    tmKey.push_back('\0');
-    tmKey += k_FeatEff;
-    tmKey.push_back('\0');
-    tmKey += std::to_string(static_cast<int>(k_Recipe.m_Codegen));
-    tmKey.push_back(options.m_Pic ? 'P' : 'S');
-    // Code model is currently LLVMCodeModelDefault everywhere.
-    tmKey.push_back('D');
+    tmKey.reserve(options.m_Triple.size() + k_CpuEff.size() + k_FeatEff.size() + k_ExpectedLayout.size() + 128);
+    tmKey += "agni-tm-2\n";
+    k_AppendPart(tmKey, "triple", options.m_Triple);
+    k_AppendPart(tmKey, "cpu", k_CpuEff);
+    k_AppendPart(tmKey, "features", k_FeatEff);
+    k_AppendPart(tmKey, "reloc", options.m_Pic ? "pic" : "static");
+    k_AppendPart(tmKey, "code_model", k_CodeModelName(options.m_CodeModel));
+    k_AppendPart(tmKey, "opt_level", k_OptLevelStr);
+    k_AppendPart(tmKey, "codegen_level", k_CodegenStr);
+    k_AppendPart(tmKey, "layout", k_ExpectedLayout);
     LlvmInternal::MachineLease machine(api, tmKey, pool);
     if (!machine.m_Pm.m_Tm)
     {
         const OwnedLlvm k_MachineOptions(api.m_LlvmCreateTargetMachineOptions(), api.m_LlvmDisposeTargetMachineOptions);
-        api.m_LlvmTargetMachineOptionsSetCpu(k_MachineOptions.m_Handle,
-                                             options.m_Cpu == "native" ? resolvedCpu.c_str() : options.m_Cpu.c_str());
-        api.m_LlvmTargetMachineOptionsSetFeatures(k_MachineOptions.m_Handle, options.m_Cpu == "native"
-                                                                                 ? resolvedFeatures.c_str()
-                                                                                 : options.m_Features.c_str());
+        api.m_LlvmTargetMachineOptionsSetCpu(k_MachineOptions.m_Handle, std::string(k_CpuEff).c_str());
+        api.m_LlvmTargetMachineOptionsSetFeatures(k_MachineOptions.m_Handle, std::string(k_FeatEff).c_str());
         api.m_LlvmTargetMachineOptionsSetCodeGenOptLevel(k_MachineOptions.m_Handle, k_Recipe.m_Codegen);
         api.m_LlvmTargetMachineOptionsSetRelocMode(k_MachineOptions.m_Handle,
                                                    options.m_Pic ? LLVMRelocPIC : LLVMRelocStatic);
@@ -540,9 +585,61 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
             return result;
         }
         machine.m_Pm.m_DataLayout = api.m_LlvmCreateTargetDataLayout(machine.m_Pm.m_Tm);
+        if (!machine.m_Pm.m_DataLayout)
+        {
+            result.m_Error = "cannot create LLVM target data layout for " + options.m_Triple;
+            return result;
+        }
+        if (!k_ExpectedLayout.empty())
+        {
+            // Inspect LLVM's resolved data layout via an empty probe module (zero new llvm_api.inc symbols).
+            const OwnedLlvm k_ProbeCtx(api.m_LlvmContextCreate(), api.m_LlvmContextDispose);
+            const OwnedLlvm k_ProbeMod(api.m_LlvmModuleCreateWithNameInContext("__agni_dl_probe", k_ProbeCtx.m_Handle),
+                                       api.m_LlvmDisposeModule);
+            if (!k_ProbeCtx.m_Handle || !k_ProbeMod.m_Handle)
+            {
+                result.m_Error = "cannot create data-layout verification module for " + options.m_Triple;
+                return result;
+            }
+            api.m_LlvmSetTarget(k_ProbeMod.m_Handle, options.m_Triple.c_str());
+            api.m_LlvmSetModuleDataLayout(k_ProbeMod.m_Handle, machine.m_Pm.m_DataLayout);
+            const std::string k_Ir = TakeLlvmMessage(api, api.m_LlvmPrintModuleToString(k_ProbeMod.m_Handle), "");
+            constexpr std::string_view k_Marker = "target datalayout = \"";
+            std::string_view actualLayout;
+            if (const size_t k_Pos = k_Ir.find(k_Marker); k_Pos != std::string::npos)
+            {
+                const size_t k_Start = k_Pos + k_Marker.size();
+                if (const size_t k_End = k_Ir.find('"', k_Start); k_End != std::string::npos)
+                {
+                    actualLayout = std::string_view(k_Ir).substr(k_Start, k_End - k_Start);
+                }
+            }
+            if (const std::string k_Mismatch = VerifyTargetDataLayout(options.m_Triple, actualLayout, k_ExpectedLayout);
+                !k_Mismatch.empty())
+            {
+                result.m_Error = k_Mismatch;
+                return result;
+            }
+        }
     }
     api.m_LlvmSetTarget(module, options.m_Triple.c_str());
     api.m_LlvmSetModuleDataLayout(module, machine.m_Pm.m_DataLayout);
+    if (options.m_Triple.starts_with("aarch64") || options.m_Triple.starts_with("arm64"))
+    {
+        const unsigned k_UwKind = api.m_LlvmGetEnumAttributeKindForName("uwtable", 7);
+        if (k_UwKind != 0)
+        {
+            auto* uwAttr =
+                api.m_LlvmCreateEnumAttribute(api.m_LlvmGetModuleContext(module), k_UwKind, 2); // Async unwind tables
+            for (LLVMValueRef fn = api.m_LlvmGetFirstFunction(module); fn; fn = api.m_LlvmGetNextFunction(fn))
+            {
+                if (!api.m_LlvmIsDeclaration(fn))
+                {
+                    api.m_LlvmAddAttributeAtIndex(fn, static_cast<unsigned>(LLVMAttributeFunctionIndex), uwAttr);
+                }
+            }
+        }
+    }
     // PipelineTuningOptions per recipe (clang's O2: loop + SLP vectorization,
     // interleaving, unrolling), pooled per worker across CGUs.
     const LlvmInternal::PassOptionsLease k_PassOptions(api, k_Recipe, pool.m_Resident);

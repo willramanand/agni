@@ -388,10 +388,16 @@ def expect(name, condition, detail=""):
 
 
 def main():
-    cruxc, work = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+    argv = list(sys.argv[1:])
+    cc = None
+    if "--cc" in argv:
+        idx = argv.index("--cc")
+        cc = argv[idx + 1]
+        del argv[idx : idx + 2]
+    cruxc, work = Path(argv[0]).resolve(), Path(argv[1]).resolve()
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    clang = vendor_c.find_tool(None, ["clang"])
+    clang = cc or vendor_c.find_tool(None, ["clang"])
     ar = vendor_c.find_tool(None, ["llvm-ar"])
     (work / "twin.c").write_text(C_SOURCE, encoding="utf-8")
     (work / "main.agni").write_text(CRUX_SOURCE, encoding="utf-8")

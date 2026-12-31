@@ -46,13 +46,19 @@ auto InputPublication::RecordVendorFiles(const std::vector<std::string>& vendorN
     bool vendorRecorded = true;
     if (m_CacheState.k_UseStore && !vendorNeeded.empty())
     {
-        const auto k_VendorDirRes = TryVendorRoot();
+        std::error_code sdkVendorEc;
+        const std::optional<Fs::path> k_SdkVendor =
+            (m_SdkRoot != nullptr && Fs::is_directory(*m_SdkRoot / "vendor", sdkVendorEc))
+                ? std::optional<Fs::path>(*m_SdkRoot / "vendor")
+                : std::nullopt;
+        const auto k_VendorDirRes =
+            k_SdkVendor ? std::expected<Fs::path, std::string>(*k_SdkVendor) : TryVendorRoot(m_FileRequest.m_Target);
         if (!k_VendorDirRes)
         {
             return std::unexpected(k_VendorDirRes.error());
         }
         const auto& vendorDir = *k_VendorDirRes;
-        const auto k_Link = VendorLinkInputs(vendorNeeded, vendorDir);
+        const auto k_Link = VendorLinkInputs(vendorNeeded, vendorDir, m_FileRequest.m_Target);
         vendorRecorded = k_Link.m_Error.empty();
         const auto k_IsVendorArchive = [&](const Fs::path& file)
         {

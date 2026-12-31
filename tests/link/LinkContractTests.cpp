@@ -1,7 +1,11 @@
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -9,7 +13,11 @@
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
 #include "cache/Products.hpp"
+#include "link/CrossLinkPlan.hpp"
 #include "link/DevDeps.hpp"
+#include "link/ElfInspection.hpp"
+#include "link/LinkOptions.hpp"
+#include "link/LinkPlan.hpp"
 #include "link/ResponseFile.hpp"
 #include "link/StdBundle.hpp"
 #include "platform/Files.hpp"
@@ -92,7 +100,7 @@ void CheckMetadata(const Fs::path& root)
     Require(!Agni::WriteStdBundleArchive(k_Secret, members, root / "stale.a", false), "same-size stale member");
 }
 
-void CheckQuoting()
+void CheckQuoting(const Fs::path& root)
 {
     Require(Agni::ResponseFileArgument("") == "\"\"", "empty argument");
     Require(Agni::ResponseFileArgument("a b") == "\"a b\"", "spaces");
@@ -103,6 +111,578 @@ void CheckQuoting()
 #else
     Require(Agni::ResponseFileArgument("a\\b") == "\"a\\\\b\"", "GNU path");
 #endif
+    // Explicit flavor overrides must be host-independent (GNU rules for Clang/LLD even on Windows).
+    Require(Agni::ResponseFileArgument("C:\\dir with space,1\\a.o", Agni::ResponseFileFlavor::Gnu) ==
+                "\"C:\\\\dir with space,1\\\\a.o\"",
+            "explicit GNU quoting");
+    Require(Agni::ResponseFileArgument("C:\\dir with space,1\\a.o", Agni::ResponseFileFlavor::Windows) ==
+                "\"C:\\dir with space,1\\a.o\"",
+            "explicit Windows quoting");
+    // UTF-8 Unicode path preserved verbatim inside GNU response file.
+    const std::string k_Unicode = "dir/sp ace,日本語/a.o";
+    Require(Agni::ResponseFileArgument(k_Unicode, Agni::ResponseFileFlavor::Gnu) == "\"" + k_Unicode + "\"",
+            "GNU quoting Unicode + comma + space");
+    // Force a response file write and verify GNU escaping and UTF-8 bytes.
+    std::vector<std::string> bigArgs{"clang", "--target=aarch64-unknown-linux-gnu"};
+    for (int i = 0; i < 600; ++i)
+    {
+        bigArgs.push_back("/tmp/sp ace,日本語/obj_" + std::to_string(i) + "_padding_padding_padding_padding.o");
+    }
+    const Fs::path k_Rsp = root / "gnu-test.rsp";
+    auto rspRes = Agni::WithResponseFile(bigArgs, k_Rsp, Agni::ResponseFileFlavor::Gnu);
+    Require(rspRes.has_value() && rspRes->size() == 2 && (*rspRes)[1] == "@" + k_Rsp.string(),
+            "long args use response file");
+    auto rspBytes = Agni::TryReadWholeFile(k_Rsp);
+    Require(rspBytes.has_value() && rspBytes->find("sp ace,日本語") != std::string::npos,
+            "response file preserves UTF-8 Unicode/space/comma");
+}
+
+void AppendLe16(std::string& out, std::uint16_t v)
+{
+    const auto k_U = static_cast<unsigned int>(v);
+    out.push_back(static_cast<char>(k_U & 0xFFU));
+    out.push_back(static_cast<char>((k_U >> 8U) & 0xFFU));
+}
+
+void AppendLe32(std::string& out, std::uint32_t v)
+{
+    out.push_back(static_cast<char>(v & 0xFFU));
+    out.push_back(static_cast<char>((v >> 8U) & 0xFFU));
+    out.push_back(static_cast<char>((v >> 16U) & 0xFFU));
+    out.push_back(static_cast<char>((v >> 24U) & 0xFFU));
+}
+
+void AppendLe64(std::string& out, std::uint64_t v)
+{
+    AppendLe32(out, static_cast<std::uint32_t>(v & 0xFFFFFFFFULL));
+    AppendLe32(out, static_cast<std::uint32_t>((v >> 32U) & 0xFFFFFFFFULL));
+}
+
+auto MakeSyntheticElfObject(std::uint16_t machine) -> std::string
+{
+    std::string obj;
+    obj.reserve(64);
+    obj.append("\x7f"
+               "ELF",
+               4);
+    obj.push_back(static_cast<char>(Agni::k_ElfClass64));
+    obj.push_back(static_cast<char>(Agni::k_ElfData2Lsb));
+    obj.push_back(1); // EV_CURRENT
+    obj.append(9, '\0');
+    AppendLe16(obj, Agni::k_ElfTypeRel);
+    AppendLe16(obj, machine);
+    AppendLe32(obj, 1);
+    obj.resize(64, '\0');
+    obj[52] = 64;
+    obj[53] = 0;
+    return obj;
+}
+
+auto MakeSyntheticCoffObject(std::uint16_t machine) -> std::string
+{
+    const auto k_U = static_cast<unsigned int>(machine);
+    std::string obj(20, '\0');
+    obj[0] = static_cast<char>(k_U & 0xFFU);
+    obj[1] = static_cast<char>((k_U >> 8U) & 0xFFU);
+    return obj;
+}
+
+void AppendArMember(std::string& ar, std::string_view name, std::string_view payload)
+{
+    char hdr[60];
+    std::memset(hdr, ' ', sizeof(hdr));
+    std::memcpy(hdr, name.data(), std::min<std::size_t>(name.size(), 16));
+    hdr[16] = '0';
+    hdr[28] = '0';
+    hdr[34] = '0';
+    // NOLINTNEXTLINE(bugprone-not-null-terminated-result): fixed ar mode field
+    std::memcpy(hdr + 40, "100644", 6);
+    const std::string k_Sz = std::to_string(payload.size());
+    // NOLINTNEXTLINE(bugprone-not-null-terminated-result): fixed ar size field
+    std::memcpy(hdr + 48, k_Sz.data(), std::min<std::size_t>(k_Sz.size(), 10));
+    hdr[58] = '`';
+    hdr[59] = '\n';
+    ar.append(hdr, sizeof(hdr));
+    ar.append(payload);
+    if ((payload.size() & 1U) != 0U)
+    {
+        ar.push_back('\n');
+    }
+}
+
+auto MakeSyntheticElfDynamic(std::uint16_t machine, std::string_view interp, std::string_view soname,
+                             const std::vector<std::string>& needed, std::string_view runpath, bool includeBuildId)
+    -> std::string
+{
+    std::string dynstr;
+    dynstr.push_back('\0');
+    const auto k_AddStr = [&](std::string_view s) -> std::uint64_t
+    {
+        const std::uint64_t k_Off = dynstr.size();
+        dynstr.append(s);
+        dynstr.push_back('\0');
+        return k_Off;
+    };
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> dynEntries;
+    dynEntries.reserve(needed.size() + 5);
+    for (const auto& n : needed)
+    {
+        dynEntries.emplace_back(1ULL /*DT_NEEDED*/, k_AddStr(n));
+    }
+    if (!soname.empty())
+    {
+        dynEntries.emplace_back(14ULL /*DT_SONAME*/, k_AddStr(soname));
+    }
+    if (!runpath.empty())
+    {
+        dynEntries.emplace_back(29ULL /*DT_RUNPATH*/, k_AddStr(runpath));
+    }
+
+    std::string noteBytes;
+    if (includeBuildId)
+    {
+        AppendLe32(noteBytes, 4); // namesz = "GNU\0"
+        AppendLe32(noteBytes, 4); // descsz
+        AppendLe32(noteBytes, 3); // NT_GNU_BUILD_ID
+        noteBytes.append("GNU\0", 4);
+        noteBytes.append("\x01\x02\x03\x04", 4);
+    }
+
+    std::string interpBytes;
+    if (!interp.empty())
+    {
+        interpBytes.append(interp);
+        interpBytes.push_back('\0');
+    }
+
+    std::uint16_t phnum = 2; // PT_LOAD + PT_DYNAMIC
+    if (!interpBytes.empty())
+    {
+        ++phnum;
+    }
+    if (!noteBytes.empty())
+    {
+        ++phnum;
+    }
+
+    const std::uint64_t k_Phoff = 64;
+    const std::uint64_t k_DataStart = k_Phoff + static_cast<std::uint64_t>(phnum) * 56ULL;
+    const std::uint64_t k_InterpOff = k_DataStart;
+    const std::uint64_t k_NoteOff = k_InterpOff + interpBytes.size();
+    const std::uint64_t k_DynstrOff = k_NoteOff + noteBytes.size();
+    dynEntries.emplace_back(5ULL /*DT_STRTAB*/, 0x1000ULL + k_DynstrOff);
+    dynEntries.emplace_back(10ULL /*DT_STRSZ*/, dynstr.size());
+    dynEntries.emplace_back(0ULL /*DT_NULL*/, 0ULL);
+
+    const std::uint64_t k_DynOff = k_DynstrOff + dynstr.size();
+    std::string dynBytes;
+    for (const auto& [k_Tag, k_Val] : dynEntries)
+    {
+        AppendLe64(dynBytes, k_Tag);
+        AppendLe64(dynBytes, k_Val);
+    }
+    const std::uint64_t k_TotalSize = k_DynOff + dynBytes.size();
+
+    std::string elf;
+    elf.reserve(static_cast<std::size_t>(k_TotalSize));
+    elf.append("\x7f"
+               "ELF",
+               4);
+    elf.push_back(static_cast<char>(Agni::k_ElfClass64));
+    elf.push_back(static_cast<char>(Agni::k_ElfData2Lsb));
+    elf.push_back(1);
+    elf.append(9, '\0');
+    AppendLe16(elf, Agni::k_ElfTypeDyn);
+    AppendLe16(elf, machine);
+    AppendLe32(elf, 1);
+    AppendLe64(elf, 0x1000ULL);
+    AppendLe64(elf, k_Phoff);
+    AppendLe64(elf, 0);
+    AppendLe32(elf, 0);
+    AppendLe16(elf, 64);
+    AppendLe16(elf, 56);
+    AppendLe16(elf, phnum);
+    AppendLe16(elf, 0);
+    AppendLe16(elf, 0);
+    AppendLe16(elf, 0);
+
+    const auto k_AppendPhdr =
+        [&](std::uint32_t type, std::uint64_t offset, std::uint64_t vaddr, std::uint64_t size, std::uint64_t align)
+    {
+        AppendLe32(elf, type);
+        AppendLe32(elf, 4); // PF_R
+        AppendLe64(elf, offset);
+        AppendLe64(elf, vaddr);
+        AppendLe64(elf, vaddr);
+        AppendLe64(elf, size);
+        AppendLe64(elf, size);
+        AppendLe64(elf, align);
+    };
+    k_AppendPhdr(1 /*PT_LOAD*/, 0, 0x1000ULL, k_TotalSize, 0x1000ULL);
+    k_AppendPhdr(2 /*PT_DYNAMIC*/, k_DynOff, 0x1000ULL + k_DynOff, dynBytes.size(), 8);
+    if (!interpBytes.empty())
+    {
+        k_AppendPhdr(3 /*PT_INTERP*/, k_InterpOff, 0x1000ULL + k_InterpOff, interpBytes.size(), 1);
+    }
+    if (!noteBytes.empty())
+    {
+        k_AppendPhdr(4 /*PT_NOTE*/, k_NoteOff, 0x1000ULL + k_NoteOff, noteBytes.size(), 4);
+    }
+    elf.append(interpBytes);
+    elf.append(noteBytes);
+    elf.append(dynstr);
+    elf.append(dynBytes);
+    return elf;
+}
+
+auto ArgIndex(const std::vector<std::string>& args, std::string_view needle) -> std::ptrdiff_t
+{
+    for (std::size_t i = 0; i < args.size(); ++i)
+    {
+        if (args[i] == needle)
+        {
+            return static_cast<std::ptrdiff_t>(i);
+        }
+    }
+    return -1;
+}
+
+void CheckCrossLinkPlan(const Fs::path& root)
+{
+    // Host-triple guard: never replay host captured link/archive lines for foreign targets.
+    const std::string_view k_HostTriple = Agni::NativeHostTriple();
+    const std::string k_ForeignTriple =
+        k_HostTriple == "aarch64-unknown-linux-gnu" ? "x86_64-unknown-linux-gnu" : "aarch64-unknown-linux-gnu";
+    Require(!Agni::LinkCommand({"a.o"}, root / "out", root / "f.rsp", {}, k_ForeignTriple).has_value(),
+            "LinkCommand refuses foreign triple replay");
+    Require(!Agni::SharedLinkCommand({"a.o"}, root / "out.so", root / "f.rsp", {}, k_ForeignTriple).has_value(),
+            "SharedLinkCommand refuses foreign triple replay");
+    Require(!Agni::ArchiveCommand({"a.o"}, root / "out.a", root / "f.rsp", k_ForeignTriple).has_value(),
+            "ArchiveCommand refuses foreign triple replay");
+
+    // ReleaseLinkArguments honors target OS (never emits /OPT:NOICF for Linux target from Windows host).
+    const auto k_LinuxRelArgs = Agni::ReleaseLinkArguments("linux", 0);
+    Require(std::find(k_LinuxRelArgs.begin(), k_LinuxRelArgs.end(), "/OPT:NOICF") == k_LinuxRelArgs.end(),
+            "ReleaseLinkArguments(linux, 0) never emits /OPT:NOICF");
+
+    // Env sanitization strips include/lib/pkg-config vars including custom PKG_CONFIG_* vars.
+    const auto k_Env =
+        Agni::SanitizedCrossLinkEnv({"CPATH", "PKG_CONFIG_CUSTOM_FOO", "PATH", "HOME", "PKG_CONFIG_PATH"});
+    const auto k_HasUnset = [&](std::string_view name)
+    {
+        return std::find(k_Env.m_UnsetVars.begin(), k_Env.m_UnsetVars.end(), name) != k_Env.m_UnsetVars.end();
+    };
+    Require(k_HasUnset("CPATH") && k_HasUnset("CPLUS_INCLUDE_PATH") && k_HasUnset("LIBRARY_PATH") &&
+                k_HasUnset("INCLUDE") && k_HasUnset("LIB") && k_HasUnset("PKG_CONFIG_PATH") &&
+                k_HasUnset("PKG_CONFIG_LIBDIR") && k_HasUnset("PKG_CONFIG_SYSROOT_DIR") &&
+                k_HasUnset("PKG_CONFIG_CUSTOM_FOO"),
+            "SanitizedCrossLinkEnv strips forbidden vars");
+    Require(!k_HasUnset("PATH") && !k_HasUnset("HOME"), "SanitizedCrossLinkEnv keeps PATH/HOME");
+
+    // Reject COFF lld-link.
+    Require(!Agni::IsGnuElfLinkerPath("C:/Program Files/LLVM/bin/lld-link.exe"), "reject lld-link.exe");
+    Require(!Agni::IsGnuElfLinkerPath("/usr/bin/ld64.lld"), "reject ld64.lld");
+    Require(Agni::IsGnuElfLinkerPath("C:/Program Files/LLVM/bin/ld.lld.exe"), "accept ld.lld.exe");
+    Require(Agni::IsGnuElfLinkerPath("/usr/bin/ld.lld-23"), "accept ld.lld-23");
+
+    Agni::CrossLinkOptions base;
+    base.m_Target = {"linux-arm64", "aarch64-unknown-linux-gnu", "linux", "aarch64", ""};
+    base.m_Tools = {"C:/LLVM/bin/clang.exe", "C:/LLVM/bin/ld.lld.exe", "C:/LLVM/bin/llvm-ar.exe"};
+    base.m_Sdk = {"C:/sdk/linux arm64,1", {"C:/sdk/linux arm64,1/usr/lib/aarch64-linux-gnu"}, ""};
+    base.m_Objects = {"--whole-archive", "std-bundle.a", "--no-whole-archive", "panic.o", "builtins.a"};
+    base.m_Output = root / "smoke";
+    base.m_ResponseFile = root / "cross.rsp";
+    base.m_AmbientEnvNames = {"PKG_CONFIG_EXTRA"};
+
+    // 1. PIE executable
+    auto pieRes = Agni::PlanCrossLink(base);
+    Require(pieRes.has_value(), "PlanCrossLink PIE succeeds");
+    const auto& pieArgs = pieRes->m_Arguments;
+    Require(ArgIndex(pieArgs, "--no-default-config") > 0, "PIE has --no-default-config");
+    Require(ArgIndex(pieArgs, "--target=aarch64-unknown-linux-gnu") > 0, "PIE has target triple");
+    Require(ArgIndex(pieArgs, "-pie") > 0, "PIE has -pie");
+    Require(ArgIndex(pieArgs, "--dynamic-linker=/lib/ld-linux-aarch64.so.1") > 0, "PIE has aarch64 interp");
+    Require(ArgIndex(pieArgs, "--build-id=sha1") > 0, "PIE has build-id");
+    Require(ArgIndex(pieArgs, "--sysroot=C:/sdk/linux arm64,1") > 0, "PIE has sysroot");
+    Require(ArgIndex(pieArgs, "-LC:/sdk/linux arm64,1/usr/lib/aarch64-linux-gnu") > 0, "PIE has explicit -L root");
+    Require(ArgIndex(pieArgs, "--ld-path=C:/LLVM/bin/ld.lld.exe") > 0, "PIE has explicit GNU ld.lld");
+    const auto k_IdxWhole = ArgIndex(pieArgs, "--whole-archive");
+    const auto k_IdxBundle = ArgIndex(pieArgs, "std-bundle.a");
+    const auto k_IdxPanic = ArgIndex(pieArgs, "panic.o");
+    const auto k_IdxBuiltins = ArgIndex(pieArgs, "builtins.a");
+    Require(k_IdxWhole > 0 && k_IdxWhole < k_IdxBundle && k_IdxBundle < k_IdxPanic && k_IdxPanic < k_IdxBuiltins,
+            "PIE preserves LinkInputs/LinkRuntime order");
+    Require(std::find(pieRes->m_Environment.m_UnsetVars.begin(), pieRes->m_Environment.m_UnsetVars.end(),
+                      "PKG_CONFIG_EXTRA") != pieRes->m_Environment.m_UnsetVars.end(),
+            "PIE strips ambient PKG_CONFIG_EXTRA");
+
+    // 2. Test executable
+    auto testOpts = base;
+    testOpts.m_Kind = Agni::CrossProductKind::TestExecutable;
+    auto testRes = Agni::PlanCrossLink(testOpts);
+    Require(testRes.has_value() && ArgIndex(testRes->m_Arguments, "-pie") > 0 &&
+                ArgIndex(testRes->m_Arguments, "--dynamic-linker=/lib/ld-linux-aarch64.so.1") > 0,
+            "PlanCrossLink TestExecutable uses PIE + interp");
+
+    // 3. Shared library (DSO)
+    auto soOpts = base;
+    soOpts.m_Kind = Agni::CrossProductKind::SharedLibrary;
+    soOpts.m_Output = root / "libapi.so";
+    soOpts.m_Soname = "libapi.so";
+    soOpts.m_VersionScript = root / "exports.map";
+    auto soRes = Agni::PlanCrossLink(soOpts);
+    Require(soRes.has_value(), "PlanCrossLink SharedLibrary succeeds");
+    Require(ArgIndex(soRes->m_Arguments, "-shared") > 0, "DSO has -shared");
+    Require(ArgIndex(soRes->m_Arguments, "-pie") < 0, "DSO omits -pie");
+    Require(ArgIndex(soRes->m_Arguments, "--dynamic-linker=/lib/ld-linux-aarch64.so.1") < 0,
+            "DSO omits dynamic linker");
+    Require(ArgIndex(soRes->m_Arguments, "-soname=libapi.so") > 0, "DSO has soname");
+    Require(ArgIndex(soRes->m_Arguments, "--version-script=" + (root / "exports.map").generic_string()) > 0,
+            "DSO has version script");
+
+    // Reject Windows COFF lld-link & COFF flags.
+    auto badLinker = base;
+    badLinker.m_Tools.m_Lld = "C:/LLVM/bin/lld-link.exe";
+    Require(!Agni::PlanCrossLink(badLinker).has_value(), "PlanCrossLink rejects lld-link.exe");
+    auto badFlag = base;
+    badFlag.m_ExtraLinkerArgs = {"kernel32.lib"};
+    Require(!Agni::PlanCrossLink(badFlag).has_value(), "PlanCrossLink rejects kernel32.lib");
+
+    // 4. Deterministic static archive with flattened inputs (no nested opaque archives!)
+    const Fs::path k_ArmObj = root / "arm_part.o";
+    const Fs::path k_SubAr = root / "sub.a";
+    const std::string k_ArmBytes = MakeSyntheticElfObject(Agni::k_ElfMachineAArch64);
+    std::string subArBytes = "!<arch>\n";
+    AppendArMember(subArBytes, "inner_arm.o/", k_ArmBytes);
+    Require(Agni::TryWriteWholeFile(k_ArmObj, k_ArmBytes).has_value(), "write arm obj");
+    Require(Agni::TryWriteWholeFile(k_SubAr, subArBytes).has_value(), "write sub archive");
+
+    Agni::CrossLinkOptions arOpts;
+    arOpts.m_Target = base.m_Target;
+    arOpts.m_Kind = Agni::CrossProductKind::StaticArchive;
+    arOpts.m_Tools = base.m_Tools;
+    arOpts.m_Objects = {"--whole-archive", k_SubAr.string(), "--no-whole-archive", k_ArmObj.string()};
+    arOpts.m_Output = root / "libapi.a";
+    arOpts.m_ResponseFile = root / "ar.rsp";
+    arOpts.m_ArchiveStagingDir = root / "ar-flat";
+    arOpts.m_ValidateInputMachines = true;
+    auto arRes = Agni::PlanCrossLink(arOpts);
+    Require(arRes.has_value(), "PlanCrossLink StaticArchive flattens archive");
+    Require(arRes->m_Arguments.size() == 5 && arRes->m_Arguments[1] == "rcsD",
+            "StaticArchive uses llvm-ar rcsD with flattened .o members");
+    Require(arRes->m_Arguments[3].ends_with(".o") && arRes->m_Arguments[4].ends_with(".o"),
+            "StaticArchive contains only flattened objects");
+
+    // Reject COFF llvm-lib/llvm-lib.exe archivers.
+    auto llvmLibAr = arOpts;
+    llvmLibAr.m_Tools.m_Archiver = "C:/LLVM/bin/llvm-lib.exe";
+    Require(!Agni::PlanCrossLink(llvmLibAr).has_value(), "StaticArchive rejects llvm-lib.exe");
+    llvmLibAr.m_Tools.m_Archiver = "/usr/bin/llvm-lib";
+    Require(!Agni::PlanCrossLink(llvmLibAr).has_value(), "StaticArchive rejects llvm-lib");
+
+    // Reject .a/.lib nesting without m_ArchiveStagingDir even when !m_ValidateInputMachines.
+    auto nestedNoStage = arOpts;
+    nestedNoStage.m_ArchiveStagingDir.clear();
+    nestedNoStage.m_ValidateInputMachines = false;
+    Require(!Agni::PlanCrossLink(nestedNoStage).has_value(),
+            "StaticArchive rejects archive input without staging dir even when !ValidateInputMachines");
+
+    // Strip --whole-archive/--no-whole-archive when m_ValidateInputMachines && no staging dir.
+    auto markersOnly = arOpts;
+    markersOnly.m_ArchiveStagingDir.clear();
+    markersOnly.m_ValidateInputMachines = true;
+    markersOnly.m_Objects = {"--whole-archive", k_ArmObj.string(), "--no-whole-archive"};
+    auto markersRes = Agni::PlanCrossLink(markersOnly);
+    Require(markersRes.has_value() && markersRes->m_Arguments.size() == 4 &&
+                ArgIndex(markersRes->m_Arguments, "--whole-archive") < 0 &&
+                ArgIndex(markersRes->m_Arguments, "--no-whole-archive") < 0,
+            "StaticArchive strips whole-archive markers before validation");
+}
+
+void CheckOutputNaming()
+{
+    // Native default paths remain untouched.
+    Agni::OutputNamingRequest nativeExe;
+    nativeExe.m_ModuleName = "smoke";
+    nativeExe.m_TargetName = "windows-x64";
+    nativeExe.m_TargetOs = "windows";
+    nativeExe.m_IsForeignTarget = false;
+    Require(Agni::ResolveDefaultOutputPath(nativeExe).generic_string() == ".agni/build/smoke.exe",
+            "native Windows exe path untouched");
+
+    Agni::OutputNamingRequest nativeLinuxExe;
+    nativeLinuxExe.m_ModuleName = "smoke";
+    nativeLinuxExe.m_TargetName = "linux-x64";
+    nativeLinuxExe.m_TargetOs = "linux";
+    nativeLinuxExe.m_IsForeignTarget = false;
+    Require(Agni::ResolveDefaultOutputPath(nativeLinuxExe).generic_string() == ".agni/build/smoke",
+            "native Linux exe path untouched");
+
+    // Foreign target paths isolate under .agni/build/<target>/<profile>/ with NO .exe on Linux ELF.
+    Agni::OutputNamingRequest crossExe;
+    crossExe.m_ModuleName = "smoke";
+    crossExe.m_TargetName = "linux-arm64";
+    crossExe.m_TargetOs = "linux";
+    crossExe.m_Profile = "dev";
+    crossExe.m_IsForeignTarget = true;
+    Require(Agni::ResolveDefaultOutputPath(crossExe).generic_string() == ".agni/build/linux-arm64/dev/smoke",
+            "cross Linux ARM64 exe has no .exe and is isolated");
+
+    Agni::OutputNamingRequest crossSo = crossExe;
+    crossSo.m_ModuleName = "api";
+    crossSo.m_Profile = "release";
+    crossSo.m_LibraryKind = "shared";
+    Require(Agni::ResolveDefaultOutputPath(crossSo).generic_string() == ".agni/build/linux-arm64/release/libapi.so",
+            "cross Linux ARM64 shared lib path");
+
+    Agni::OutputNamingRequest crossAr = crossSo;
+    crossAr.m_LibraryKind = "static";
+    Require(Agni::ResolveDefaultOutputPath(crossAr).generic_string() == ".agni/build/linux-arm64/release/libapi.a",
+            "cross Linux ARM64 static lib path");
+
+    // Explicit destination conflict detection.
+    Require(Agni::DetectOutputDestinationConflicts({
+                                                       {"out/a", "linux-x64/dev", false},
+                                                       {"out/b", "linux-arm64/dev", false},
+                                                   })
+                .has_value(),
+            "distinct explicit destinations allowed");
+    Require(!Agni::DetectOutputDestinationConflicts({
+                                                        {"out/app", "linux-x64/dev", false},
+                                                        {"./out/app", "linux-arm64/dev", false},
+                                                    })
+                 .has_value(),
+            "duplicate explicit destination rejected");
+    Require(!Agni::DetectOutputDestinationConflicts({
+                                                        {"out/App", "windows-x64/dev", true},
+                                                        {"out/app", "linux-arm64/dev", true},
+                                                    })
+                 .has_value(),
+            "case-insensitive destination conflict rejected");
+}
+
+void CheckElfValidation()
+{
+    const std::string k_Pie = MakeSyntheticElfDynamic(Agni::k_ElfMachineAArch64, "/lib/ld-linux-aarch64.so.1", "",
+                                                      {"libc.so.6"}, "$ORIGIN", true);
+    Agni::ElfValidationExpectations pieExp;
+    pieExp.m_ProductKind = "executable";
+    pieExp.m_ExpectedMachine = Agni::k_ElfMachineAArch64;
+    pieExp.m_ExpectedInterpreter = "/lib/ld-linux-aarch64.so.1";
+    pieExp.m_RequireBuildId = true;
+    pieExp.m_RequirePie = true;
+    auto pieInfo = Agni::ValidateElfArtifact(k_Pie, pieExp);
+    Require(pieInfo.has_value() && pieInfo->m_HasGnuBuildId && pieInfo->m_Needed.size() == 1 &&
+                pieInfo->m_Needed[0] == "libc.so.6",
+            "valid AArch64 PIE passes validation");
+
+    // Wrong machine rejected.
+    const std::string k_X64Pie =
+        MakeSyntheticElfDynamic(Agni::k_ElfMachineX64, "/lib64/ld-linux-x86-64.so.2", "", {"libc.so.6"}, "", true);
+    Require(!Agni::ValidateElfArtifact(k_X64Pie, pieExp).has_value(), "x86_64 PIE rejected when expecting AArch64");
+
+    // Valid DSO passes; DSO with PT_INTERP rejected.
+    const std::string k_Dso =
+        MakeSyntheticElfDynamic(Agni::k_ElfMachineAArch64, "", "libapi.so", {"libc.so.6"}, "$ORIGIN", true);
+    Agni::ElfValidationExpectations dsoExp;
+    dsoExp.m_ProductKind = "shared";
+    dsoExp.m_ExpectedMachine = Agni::k_ElfMachineAArch64;
+    dsoExp.m_ExpectedSoname = "libapi.so";
+    Require(Agni::ValidateElfArtifact(k_Dso, dsoExp).has_value(), "valid AArch64 DSO passes validation");
+    Require(!Agni::ValidateElfArtifact(k_Pie, dsoExp).has_value(), "PIE with PT_INTERP rejected as DSO");
+
+    // Contamination checks: Windows lib / host absolute path rejected.
+    const std::string k_WinLib = MakeSyntheticElfDynamic(Agni::k_ElfMachineAArch64, "/lib/ld-linux-aarch64.so.1", "",
+                                                         {"kernel32.lib"}, "", true);
+    Require(!Agni::ValidateElfArtifact(k_WinLib, pieExp).has_value(), "Windows lib in DT_NEEDED rejected");
+    const std::string k_HostPath = MakeSyntheticElfDynamic(Agni::k_ElfMachineAArch64, "/lib/ld-linux-aarch64.so.1", "",
+                                                           {"libc.so.6"}, "/usr/lib/x86_64-linux-gnu", true);
+    Require(!Agni::ValidateElfArtifact(k_HostPath, pieExp).has_value(), "host absolute DT_RUNPATH rejected");
+    auto nativeExp = pieExp;
+    nativeExp.m_ForbidAbsoluteRunpath = false;
+    Require(Agni::ValidateElfArtifact(k_HostPath, nativeExp).has_value(),
+            "native absolute DT_RUNPATH allowed when !m_ForbidAbsoluteRunpath");
+
+    // Unresolved DT_STRTAB with DT_NEEDED/DT_SONAME/DT_RUNPATH must fail closed.
+    std::string badStrtab;
+    badStrtab.append("\x7f"
+                     "ELF",
+                     4);
+    badStrtab.push_back(static_cast<char>(Agni::k_ElfClass64));
+    badStrtab.push_back(static_cast<char>(Agni::k_ElfData2Lsb));
+    badStrtab.push_back(1);
+    badStrtab.append(9, '\0');
+    AppendLe16(badStrtab, Agni::k_ElfTypeDyn);
+    AppendLe16(badStrtab, Agni::k_ElfMachineAArch64);
+    AppendLe32(badStrtab, 1);
+    AppendLe64(badStrtab, 0x1000ULL);
+    AppendLe64(badStrtab, 64ULL); // phoff
+    AppendLe64(badStrtab, 0);
+    AppendLe32(badStrtab, 0);
+    AppendLe16(badStrtab, 64);
+    AppendLe16(badStrtab, 56);
+    AppendLe16(badStrtab, 1); // phnum = 1 (PT_DYNAMIC only, no PT_LOAD/PT_STRTAB mapping)
+    AppendLe16(badStrtab, 0);
+    AppendLe16(badStrtab, 0);
+    AppendLe16(badStrtab, 0);
+    const std::uint64_t k_BadDynOff = 64ULL + 56ULL;
+    AppendLe32(badStrtab, 2 /*PT_DYNAMIC*/);
+    AppendLe32(badStrtab, 4);
+    AppendLe64(badStrtab, k_BadDynOff);
+    AppendLe64(badStrtab, 0x1000ULL + k_BadDynOff);
+    AppendLe64(badStrtab, 0x1000ULL + k_BadDynOff);
+    AppendLe64(badStrtab, 64ULL);
+    AppendLe64(badStrtab, 64ULL);
+    AppendLe64(badStrtab, 8ULL);
+    AppendLe64(badStrtab, 1ULL /*DT_NEEDED*/);
+    AppendLe64(badStrtab, 1ULL);
+    AppendLe64(badStrtab, 5ULL /*DT_STRTAB*/);
+    AppendLe64(badStrtab, 0x9999000ULL); // unmapped
+    AppendLe64(badStrtab, 10ULL /*DT_STRSZ*/);
+    AppendLe64(badStrtab, 32ULL);
+    AppendLe64(badStrtab, 0ULL /*DT_NULL*/);
+    AppendLe64(badStrtab, 0ULL);
+    auto badStrtabRes = Agni::InspectElf(badStrtab);
+    Require(!badStrtabRes.has_value() && badStrtabRes.error().find("DT_STRTAB") != std::string::npos,
+            "unresolved DT_STRTAB fails closed");
+
+    // Archive member validation: mixed x64 + arm64 rejected naming offending member.
+    std::string mixedAr = "!<arch>\n";
+    AppendArMember(mixedAr, "good_arm.o/", MakeSyntheticElfObject(Agni::k_ElfMachineAArch64));
+    AppendArMember(mixedAr, "bad_x64.o/", MakeSyntheticElfObject(Agni::k_ElfMachineX64));
+    auto mixedRes = Agni::ValidateArchiveMachine(mixedAr, Agni::k_ElfMachineAArch64, "libmix.a", true);
+    Require(!mixedRes.has_value() && mixedRes.error().find("bad_x64.o") != std::string::npos &&
+                mixedRes.error().find("EM_X86_64") != std::string::npos,
+            "mixed x64+arm64 archive rejected naming offending member");
+
+    // GNU extended filename table (//) works and names offending member accurately.
+    std::string longAr = "!<arch>\n";
+    AppendArMember(longAr, "//", "very_long_offending_x86_64_member_name.o/\n");
+    AppendArMember(longAr, "/0", MakeSyntheticElfObject(Agni::k_ElfMachineX64));
+    auto longRes = Agni::ValidateArchiveMachine(longAr, Agni::k_ElfMachineAArch64, "liblong.a", true);
+    Require(!longRes.has_value() &&
+                longRes.error().find("very_long_offending_x86_64_member_name.o") != std::string::npos,
+            "GNU long-name member reported on mismatch");
+
+    // Nested archive rejected.
+    std::string nestedAr = "!<arch>\n";
+    AppendArMember(nestedAr, "inner.a/", "!<arch>\n");
+    auto nestedRes = Agni::ValidateArchiveMachine(nestedAr, Agni::k_ElfMachineAArch64, "libouter.a", true);
+    Require(!nestedRes.has_value() && nestedRes.error().find("nested") != std::string::npos &&
+                nestedRes.error().find("inner.a") != std::string::npos,
+            "nested opaque archive rejected naming inner.a");
+
+    // COFF object inside ELF archive rejected.
+    std::string coffInAr = "!<arch>\n";
+    AppendArMember(coffInAr, "win_obj.obj/", MakeSyntheticCoffObject(0x8664U));
+    auto coffRes = Agni::ValidateArchiveMachine(coffInAr, Agni::k_ElfMachineAArch64, "libwin.a", true);
+    Require(!coffRes.has_value() && coffRes.error().find("win_obj.obj") != std::string::npos &&
+                coffRes.error().find("COFF") != std::string::npos,
+            "COFF member in ELF archive rejected");
+
+    // Thin archive rejected.
+    Require(!Agni::ValidateArchiveMachine("!<thin>\n", Agni::k_ElfMachineAArch64, "libthin.a", true).has_value(),
+            "thin archive rejected");
 }
 } // namespace
 
@@ -122,6 +702,9 @@ auto main(int argc, char** argv) -> int
         return 1;
     }
     CheckMetadata(k_Root);
-    CheckQuoting();
+    CheckQuoting(k_Root);
+    CheckCrossLinkPlan(k_Root);
+    CheckOutputNaming();
+    CheckElfValidation();
     return 0;
 }

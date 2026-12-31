@@ -1,0 +1,374 @@
+name: Linux ARM64
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-arm64-bootstrap:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event.deleted == false
+    name: Native ARM64 Bootstrap
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install ccache and build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ccache ninja-build cmake zstd curl ca-certificates xz-utils libxml2
+      - name: Cache LLVM and Python toolchain (aarch64)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/toolchain-cache
+          key: llvm-23-aarch64-bootstrap-${{ hashFiles('cmake/HostToolchains.json', 'scripts/host_toolchain.py', 'scripts/ci-linux.sh') }}
+      - name: Cache vendor-stage and vendor-cache (aarch64)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vendor-stage-cache
+          key: vendor-stage-v2-linux-aarch64-${{ hashFiles('cmake/HostToolchains.json', 'scripts/vendor_c.py', 'scripts/stage_vendors.py', 'third_party/vendor/**') }}
+      - name: Cache ccache (aarch64)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-linux-aarch64-bootstrap-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-aarch64-bootstrap-
+            ccache-linux-aarch64-
+      - name: Build and verify native ARM64 bootstrap
+        env:
+          AGNI_CI_TOOLCHAIN_CACHE: ${{ runner.temp }}/toolchain-cache
+          AGNI_VENDOR_STAGE_CACHE: ${{ runner.temp }}/vendor-stage-cache
+          AGNI_CI_LLVM_SHA256: ${{ vars.AGNI_LLVM_ARM64_SHA256 }}
+          AGNI_CI_PYTHON_URL: ${{ vars.AGNI_PYTHON_ARM64_URL }}
+          AGNI_CI_PYTHON_SHA256: ${{ vars.AGNI_PYTHON_ARM64_SHA256 }}
+          AGNI_REQUIRED_TEST_IDS: std-policy,perf-gate
+          CCACHE_MAXSIZE: 1G
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "aarch64"
+          CCACHE_DIR="$HOME/.cache/ccache" bash scripts/ci-linux.sh release bootstrap
+
+  native-arm64-extended:
+    needs: native-arm64-bootstrap
+    name: Native ARM64 Extended Suite
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out pinned Agni packages
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: willramanand/agni-packages
+          ref: 6efb39c36f6975dda99faf6c1c43991e3a816e04
+          path: agni-packages
+          persist-credentials: false
+      - name: Isolate package sources from repository scans
+        run: |
+          mv agni-packages "$RUNNER_TEMP/agni-packages"
+          echo "AGNI_PACKAGES_DIR=$RUNNER_TEMP/agni-packages/packages" >> "$GITHUB_ENV"
+      - name: Install ccache and build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ccache ninja-build cmake zstd curl ca-certificates xz-utils libxml2
+      - name: Cache LLVM and Python toolchain (aarch64)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/toolchain-cache
+          key: llvm-23-aarch64-extended-${{ hashFiles('cmake/HostToolchains.json', 'scripts/host_toolchain.py', 'scripts/ci-linux.sh') }}
+      - name: Cache vendor-stage and vendor-cache (aarch64)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vendor-stage-cache
+          key: vendor-stage-v2-linux-aarch64-${{ hashFiles('cmake/HostToolchains.json', 'scripts/vendor_c.py', 'scripts/stage_vendors.py', 'third_party/vendor/**') }}
+      - name: Cache ccache (aarch64)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-linux-aarch64-extended-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-aarch64-extended-
+            ccache-linux-aarch64-
+      - name: Run native ARM64 extended suite
+        env:
+          AGNI_CI_TOOLCHAIN_CACHE: ${{ runner.temp }}/toolchain-cache
+          AGNI_VENDOR_STAGE_CACHE: ${{ runner.temp }}/vendor-stage-cache
+          AGNI_CI_LLVM_SHA256: ${{ vars.AGNI_LLVM_ARM64_SHA256 }}
+          AGNI_CI_PYTHON_URL: ${{ vars.AGNI_PYTHON_ARM64_URL }}
+          AGNI_CI_PYTHON_SHA256: ${{ vars.AGNI_PYTHON_ARM64_SHA256 }}
+          AGNI_REQUIRED_TEST_IDS: std-policy,perf-gate
+          AGNI_APPROVED_SKIPS: editor-grammars
+          CCACHE_MAXSIZE: 1G
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "aarch64"
+          CCACHE_DIR="$HOME/.cache/ccache" bash scripts/ci-linux.sh release extended
+
+  cross-linux-x64-producer:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event.deleted == false
+    name: Cross Producer (Linux x64 -> ARM64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install cross sysroot and QEMU user-mode
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build cmake zstd curl ca-certificates xz-utils libxml2 \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+      - name: Setup pinned host LLVM (Linux x64)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin=$(python3 -IB scripts/host_toolchain.py Linux release)
+          read -r llvm_ver digest shard <<< "$pin"
+          bundle="LLVM-${llvm_ver}-Linux-X64"
+          llvm_work="${RUNNER_TEMP}/llvm"
+          mkdir -p "$llvm_work"
+          pushd "$llvm_work" >/dev/null
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --max-time 600 --output "llvm.tar.zst" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-${llvm_ver}/${bundle}.tar.zst"
+          echo "${digest}  llvm.tar.zst" | sha256sum --check -
+          zstd -dc --long=30 llvm.tar.zst | tar -xf - --wildcards \
+            "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld} \
+            "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer,dwarfdump,objdump,objcopy,readobj,readelf} \
+            "$bundle"/lib/{'libLLVM*.a','libPolly*.a','libclang.so*','clang/*'}
+          bin="${llvm_work}/${bundle}/bin"
+          lib="${llvm_work}/${bundle}/lib"
+          export PATH="${bin}:${PATH}"
+          "${bin}/llvm-config" --link-static --libnames > components
+          read -r -a libraries < components
+          "${bin}/clang++" -fuse-ld=lld -shared -Wl,-z,defs \
+            -Wl,--whole-archive "${libraries[@]/#/$lib/}" -Wl,--no-whole-archive \
+            -lrt -ldl -lm -l:libz.so.1 -l:libzstd.so.1 -l:libxml2.so.2 -o "${lib}/libLLVM-23.so"
+          popd >/dev/null
+          echo "AGNI_LLVM_BIN=${bin}" >> "$GITHUB_ENV"
+          echo "AGNI_LLVM_LIB=${lib}" >> "$GITHUB_ENV"
+          echo "AGNI_LLVM_VERSION=${llvm_ver}" >> "$GITHUB_ENV"
+      - name: Build host compiler, target SDK, cross bundle, and run QEMU smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="${AGNI_LLVM_BIN}:${PATH}"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER="${AGNI_LLVM_BIN}/clang++" \
+            -DAGNI_CLANG="${AGNI_LLVM_BIN}/clang" \
+            -DAGNI_LLVM_VERSION="${AGNI_LLVM_VERSION}" \
+            -DAGNI_LLVM_AR="${AGNI_LLVM_BIN}/llvm-ar" \
+            -DAGNI_LLVM_NM="${AGNI_LLVM_BIN}/llvm-nm" \
+            -DAGNI_LLVM_SYMBOLIZER="${AGNI_LLVM_BIN}/llvm-symbolizer" \
+            -DAGNI_LLD="${AGNI_LLVM_BIN}/ld.lld" \
+            -DAGNI_LLVM_LIBRARY="${AGNI_LLVM_LIB}/libLLVM-23.so" \
+            -DAGNI_LIBCLANG_LIBRARY="${AGNI_LLVM_LIB}/libclang.so"
+          cmake --build build --parallel 2 --target agni
+
+          sdk_out="${RUNNER_TEMP}/target-sdk-linux-arm64"
+          python3 -IB scripts/build_target_sdk.py --out "$sdk_out" \
+            --clang "${AGNI_LLVM_BIN}/clang" --lld "${AGNI_LLVM_BIN}/ld.lld" \
+            --ar "${AGNI_LLVM_BIN}/llvm-ar" --sysroot /usr/aarch64-linux-gnu
+          python3 -IB scripts/verify_target_sdk.py "$sdk_out" \
+            --clang "${AGNI_LLVM_BIN}/clang" --lld "${AGNI_LLVM_BIN}/ld.lld" \
+            --readelf "${AGNI_LLVM_BIN}/llvm-readelf"
+
+          tar -C "$(dirname "$sdk_out")" -czf "${RUNNER_TEMP}/target-sdk-linux-arm64.tar.gz" "$(basename "$sdk_out")"
+
+          fixture_dir="${RUNNER_TEMP}/cross-fixture-linux"
+          bundle_out="${RUNNER_TEMP}/bundle-linux-x64"
+          mkdir -p "$fixture_dir/src" "$fixture_dir/tests" "$bundle_out"
+          printf '[package]\nname = "arm64_cross_smoke"\nversion = "0.1.0"\n' > "$fixture_dir/agni.toml"
+          printf 'module main;\n\nfn add(a: i32, b: i32): i32 {\n    return a + b;\n}\n\nfn main(): i32 {\n    return add(20, 22);\n}\n\ntest "cross_arith" {\n    assert(add(20, 22) == 42);\n}\n' > "$fixture_dir/src/main.agni"
+          printf 'module smoke_prog;\n\nfn mul_add(a: i32, b: i32, c: i32): i32 {\n    return a * b + c;\n}\n\nfn main(): i32 {\n    if (mul_add(6, 7, 0) != 42) {\n        return 1;\n    }\n    return 0;\n}\n' > "$fixture_dir/tests/smoke_prog.agni"
+          agni_bin="$(pwd)/build/agni"
+          "$agni_bin" target doctor --target linux-arm64 --target-sdk "$sdk_out" --verify --format json \
+            > "$bundle_out/doctor.json"
+          (cd "$fixture_dir" && "$agni_bin" test --no-run --target linux-arm64 --target-sdk "$sdk_out" \
+            --build-dir "$bundle_out" --format json > "$bundle_out/manifest.json")
+          python3 -IB scripts/test_bundle_runner.py "$bundle_out/manifest.json" \
+            --runner qemu-user --sysroot "$sdk_out/sysroot" \
+            --out "$bundle_out/qemu-smoke-results.json"
+
+          echo "${{ github.sha }}" > "$bundle_out/candidate-sha.txt"
+          (cd "$bundle_out" && find . -type f ! -name producer-sha256.txt | sort | xargs sha256sum > producer-sha256.txt)
+      - name: Upload target SDK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: target-sdk-linux-arm64
+          path: ${{ runner.temp }}/target-sdk-linux-arm64.tar.gz
+          if-no-files-found: error
+      - name: Upload Linux x64 -> ARM64 cross bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-bundle-linux-x64-to-arm64
+          path: ${{ runner.temp }}/bundle-linux-x64
+          include-hidden-files: true
+          if-no-files-found: error
+
+  cross-windows-x64-producer:
+    needs: cross-linux-x64-producer
+    name: Cross Producer (Windows x64 -> ARM64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download target SDK artifact (no WSL required)
+        uses: actions/download-artifact@v4
+        with:
+          name: target-sdk-linux-arm64
+          path: ${{ runner.temp }}/sdk-archive
+      - name: Setup Ninja
+        shell: pwsh
+        run: |
+          if (!(Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
+      - name: Setup pinned LLVM (Windows x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $clang = 'C:\Program Files\LLVM\bin\clang++.exe'
+          $pin = & python -IB scripts/host_toolchain.py Windows release
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid LLVM release pin' }
+          $version, $digest, $shard = $pin.Split(' ')
+          "AGNI_LLVM_VERSION=$version" >> $env:GITHUB_ENV
+          $pattern = '^clang version ' + [regex]::Escape($version) + '(?:\s|$)'
+          $have = $false
+          if (Test-Path -LiteralPath $clang) {
+            if ((& $clang --version | Select-Object -First 1) -match $pattern) { $have = $true }
+          }
+          if (!$have) {
+            $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.msi"
+            $msi = Join-Path $env:RUNNER_TEMP "LLVM-$version-win64.msi"
+            & curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 600 --output $msi $url
+            if ($LASTEXITCODE -ne 0) { throw "Failed to download $url" }
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $msi).Hash -ne $digest) { throw 'LLVM MSI checksum mismatch' }
+            $proc = Start-Process -WindowStyle Hidden -FilePath 'msiexec.exe' -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart' -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "LLVM MSI failed with exit $($proc.ExitCode)" }
+          }
+      - name: Build host compiler and emit ARM64 test bundle (no WSL)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $installPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$installPath) { throw 'Visual Studio C++ x64 tools not found' }
+          $vcvars = Join-Path $installPath 'VC\Auxiliary\Build\vcvars64.bat'
+          $envLines = & $env:ComSpec /d /c ('"{0}" >nul && set' -f $vcvars)
+          foreach ($line in $envLines) {
+            if ($line -match '^([^=]+)=(.*)$') { Set-Item -LiteralPath "Env:$($Matches[1])" -Value $Matches[2] }
+          }
+          $bin = 'C:\Program Files\LLVM\bin'
+          $env:PATH = "$bin;$env:PATH"
+          & cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            "-DCMAKE_CXX_COMPILER=$bin\clang++.exe" `
+            "-DAGNI_CLANG=$bin\clang.exe" `
+            "-DAGNI_LLVM_SYMBOLIZER=$bin\llvm-symbolizer.exe" `
+            "-DAGNI_LLVM_VERSION=$env:AGNI_LLVM_VERSION"
+          if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
+          & cmake --build build --parallel 2 --target agni
+          if ($LASTEXITCODE -ne 0) { throw 'CMake build failed' }
+
+          $sdkRoot = Join-Path $env:RUNNER_TEMP 'target-sdk-extract'
+          New-Item -ItemType Directory -Force -Path $sdkRoot | Out-Null
+          & tar -xzf (Join-Path $env:RUNNER_TEMP 'sdk-archive\target-sdk-linux-arm64.tar.gz') -C $sdkRoot
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to extract target SDK' }
+          $sdkOut = Join-Path $sdkRoot 'target-sdk-linux-arm64'
+
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          $fixtureDir = Join-Path $env:RUNNER_TEMP 'cross-fixture-win'
+          $bundleOut = Join-Path $env:RUNNER_TEMP 'bundle-windows-x64'
+          New-Item -ItemType Directory -Force -Path (Join-Path $fixtureDir 'src'), (Join-Path $fixtureDir 'tests'), $bundleOut | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $fixtureDir 'agni.toml'), "[package]`nname = `"arm64_cross_smoke`"`nversion = `"0.1.0`"`n", $utf8NoBom)
+          [System.IO.File]::WriteAllText((Join-Path $fixtureDir 'src\main.agni'), "module main;`n`nfn add(a: i32, b: i32): i32 {`n    return a + b;`n}`n`nfn main(): i32 {`n    return add(20, 22);`n}`n`ntest `"cross_arith`" {`n    assert(add(20, 22) == 42);`n}`n", $utf8NoBom)
+          [System.IO.File]::WriteAllText((Join-Path $fixtureDir 'tests\smoke_prog.agni'), "module smoke_prog;`n`nfn mul_add(a: i32, b: i32, c: i32): i32 {`n    return a * b + c;`n}`n`nfn main(): i32 {`n    if (mul_add(6, 7, 0) != 42) {`n        return 1;`n    }`n    return 0;`n}`n", $utf8NoBom)
+          $agniExe = (Resolve-Path '.\build\agni.exe').Path
+          $doctorOut = (& $agniExe target doctor --target linux-arm64 --target-sdk $sdkOut --verify --format json) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw 'target doctor failed' }
+          [System.IO.File]::WriteAllText((Join-Path $bundleOut 'doctor.json'), $doctorOut + "`n", $utf8NoBom)
+          Push-Location $fixtureDir
+          try {
+            $manifestOut = (& $agniExe test --no-run --target linux-arm64 --target-sdk $sdkOut --build-dir $bundleOut --format json) -join "`n"
+            if ($LASTEXITCODE -ne 0) { throw 'test --no-run failed' }
+          } finally {
+            Pop-Location
+          }
+          [System.IO.File]::WriteAllText((Join-Path $bundleOut 'manifest.json'), $manifestOut + "`n", $utf8NoBom)
+
+          [System.IO.File]::WriteAllText((Join-Path $bundleOut 'candidate-sha.txt'), '${{ github.sha }}' + "`n", $utf8NoBom)
+          $lines = Get-ChildItem -Path $bundleOut -Recurse -File |
+            Where-Object { $_.Name -ne 'producer-sha256.txt' } |
+            Sort-Object FullName |
+            ForEach-Object {
+              $rel = './' + ($_.FullName.Substring($bundleOut.Length + 1) -replace '\\', '/')
+              $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+              "$hash  $rel"
+            }
+          [System.IO.File]::WriteAllText((Join-Path $bundleOut 'producer-sha256.txt'), ($lines -join "`n") + "`n", $utf8NoBom)
+      - name: Upload Windows x64 -> ARM64 cross bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-bundle-windows-x64-to-arm64
+          path: ${{ runner.temp }}/bundle-windows-x64
+          include-hidden-files: true
+          if-no-files-found: error
+
+  native-arm64-consumer:
+    needs: [cross-linux-x64-producer, cross-windows-x64-producer]
+    name: Native ARM64 Consumer (Verify Digests & Execute)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Download cross-produced bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/bundles
+          pattern: cross-bundle-*
+      - name: Verify producer/consumer SHA256 digests and execute without rebuilding
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "aarch64"
+          for name in cross-bundle-linux-x64-to-arm64 cross-bundle-windows-x64-to-arm64; do
+            dir="${RUNNER_TEMP}/bundles/${name}"
+            test -d "$dir"
+            test -f "$dir/candidate-sha.txt"
+            test -f "$dir/producer-sha256.txt"
+            actual_sha=$(tr -d '\r\n ' < "$dir/candidate-sha.txt")
+            test "$actual_sha" = "${{ github.sha }}"
+            (cd "$dir" && sha256sum --check producer-sha256.txt)
+            python3 -IB scripts/test_bundle_runner.py "$dir/manifest.json" \
+              --verify-digests "$dir/producer-sha256.txt" \
+              --out "${RUNNER_TEMP}/results-${name}.json"
+          done
+      - name: Upload consumer test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-consumer-results
+          path: ${{ runner.temp }}/results-*.json
+          if-no-files-found: error

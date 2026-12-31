@@ -3826,7 +3826,7 @@ fn main(): i32 {
         manifest=app/'agni.toml'
         base=manifest.read_text()
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         library='user32' if windows else 'm'
         # The twin: user32 `MessageBeep` (Windows) / libm `cos` (Linux, G4 leg), called through a
         # `@link::name` rename so the source spelling differs from the symbol.
@@ -3898,7 +3898,7 @@ fn main(): i32 {
         source.write_text('int %s(void) { return %d; }\n'%(symbol,value))
         obj=directory/(name+'.o')
         clang=str(vendor_c.find_tool(None,['clang']))
-        triple='x86_64-pc-windows-msvc' if windows else 'x86_64-unknown-linux-gnu'
+        triple='x86_64-pc-windows-msvc' if windows else ('aarch64-unknown-linux-gnu' if platform.machine().lower() in ('aarch64','arm64') else 'x86_64-unknown-linux-gnu')
         subprocess.run([clang,'-c','-O1',*([] if windows else ['-fPIC']),*extra,'-target',triple,str(source),'-o',str(obj)],check=True,capture_output=True,timeout=120*SLOW)
         archive=directory/((name+'.lib') if windows else ('lib'+name+'.a'))
         archive.unlink(missing_ok=True)
@@ -3936,7 +3936,7 @@ fn main(): i32 {
         runs; `check` ignores link inputs; its digest keys the link (rebuilt -> relink from cached
         objects, revert -> the old program, then a no-op hit) and the lock (`--locked` -> PKG0007)."""
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         app=self.project_lib_app('proj-libs')
         manifest=app/'agni.toml'
         manifest.write_text(manifest.read_text()+'\n[target.'+alias+']\nlibrary-dirs = ["native/out"]\n'
@@ -4065,7 +4065,7 @@ fn main(): i32 {
         junctions resolve (dir and file); bad shapes, counts and lengths are PKG0001 before compiler,
         the value never echoed."""
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         app=self.project_lib_app('proj-libs-bad')
         manifest=app/'agni.toml'
         base=manifest.read_text()
@@ -4292,7 +4292,7 @@ fn main(): i32 {
         """CI.2: a dependency's `library-dirs` resolve against its own root; the application
         names none and links the dependency's archive."""
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         dep=self.new('proj-dep',True)
         (dep/'src/lib.agni').write_text('module lib;\nextern C fn dep_native(): c_int;\n'
                                       'pub fn value(): i32 { var r: c_int = 0; unsafe { r = dep_native(); } return r as i32; }\n')
@@ -4312,7 +4312,7 @@ fn main(): i32 {
         file, or a file in one and a system library in the other, is PKG0001 naming both uses
         (package + index), never the library name. The same system name in both links."""
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         dep=self.new('proj-conf-dep',True)
         (dep/'src/lib.agni').write_text('module lib;\nextern C fn thoth_value(): c_int;\n'
                                       'pub fn value(): i32 { var r: c_int = 0; unsafe { r = thoth_value(); } return r as i32; }\n')
@@ -4359,7 +4359,7 @@ fn main(): i32 {
         drops its row; a removed member's rows are pruned. (A single package drops a row nothing
         names: test_project_link_library_lock_rows_validated.)"""
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         apps={}
         for member,value in (('wa',3),('wb',5)):
             app=self.project_lib_app(member)
@@ -4466,32 +4466,39 @@ fn main(): i32 {
         app=self.new('cpu-app')
         manifest=app/'agni.toml'
         base=manifest.read_text()
-        alias='windows-x64' if os.name=='nt' else 'linux-x64'
+        arm64 = os.name != 'nt' and platform.machine().lower() in ('aarch64', 'arm64')
+        alias = 'windows-x64' if os.name == 'nt' else ('linux-arm64' if arm64 else 'linux-x64')
+        feat = 'dotprod' if arm64 else 'avx2'
+        cpu_cfg = 'cpu = "apple-m1"\nfeatures = ["-rcpc"]\n' if arm64 else 'cpu = "x86-64-v3"\nfeatures = ["-fma"]\n'
         (app/'src/main.agni').write_text('module main;\n'
-            '@target::feature("avx2") fn level(): i32 { return 3; }\n'
-            '@target::not(feature("avx2")) fn level(): i32 { return 1; }\n'
+            f'@target::feature("{feat}") fn level(): i32 {{ return 3; }}\n'
+            f'@target::not(feature("{feat}")) fn level(): i32 {{ return 1; }}\n'
             'fn main(): i32 { return level(); }\n')
         hit=lambda report:any(p['name']=='input_manifest' and p.get('cache_hit') for p in report['phases'])
         build=lambda expected=0:self.invoke('build','--manifest-path',manifest,'--offline',expected=expected)
         exe=app/'.agni/build/dev'/('cpu-app'+('.exe' if os.name=='nt' else ''))
         self.assertFalse(hit(build()))
         self.assertEqual(subprocess.run([str(exe)]).returncode,1)
-        manifest.write_text(base+'\n[target.'+alias+']\ncpu = "x86-64-v3"\nfeatures = ["-fma"]\n')
+        manifest.write_text(base+'\n[target.'+alias+']\n'+cpu_cfg)
         self.assertFalse(hit(build()))
         if os.name=='nt':
             import ctypes
-            avx2=bool(ctypes.windll.kernel32.IsProcessorFeaturePresent(40))
+            has_feat=bool(ctypes.windll.kernel32.IsProcessorFeaturePresent(40))
+        elif arm64:
+            has_feat='asimddp' in Path('/proc/cpuinfo').read_text()
         else:
-            avx2='avx2' in Path('/proc/cpuinfo').read_text()
-        if avx2: # v3 code runs only on an AVX2 host
+            has_feat='avx2' in Path('/proc/cpuinfo').read_text()
+        if has_feat: # feature-gated code runs only on a host with that feature
             self.assertEqual(subprocess.run([str(exe)]).returncode,3)
         self.assertTrue(hit(build()))
         manifest.write_text(base)
         self.assertFalse(hit(build())) # reverted: the no-op key changes again (one slot)
         self.assertEqual(subprocess.run([str(exe)]).returncode,1)
-        for text in ('cpu = "pentium9"','cpu = 3','features = ["+avx9"]','features = ["avx2"]',
-                     'features = ["-sse2"]', # the ABI floor cannot be removed
-                     'features = "+avx2"','features = ['+','.join('"+avx"' for _ in range(257))+']'):
+        floor = '-neon' if arm64 else '-sse2'
+        valid_feat = '+crc' if arm64 else '+avx'
+        for text in ('cpu = "pentium9"','cpu = 3','features = ["+avx9"]',f'features = ["{feat}"]',
+                     f'features = ["{floor}"]', # the ABI floor cannot be removed
+                     f'features = "+{feat}"','features = ['+','.join(f'"{valid_feat}"' for _ in range(257))+']'):
             with self.subTest(text=text[:40]):
                 manifest.write_text(base+'\n[target.'+alias+']\n'+text+'\n')
                 failed=build(expected=1)
@@ -4506,8 +4513,9 @@ fn main(): i32 {
                 self.assertIn('cannot be removed',failed['diagnostics'][0]['message'])
         manifest.write_text(base)
         library=self.new('cpu-lib',True)
+        dep_cpu = 'apple-m1' if arm64 else 'x86-64-v2'
         (library/'agni.toml').write_text((library/'agni.toml').read_text()+
-                                         '\n[target.'+alias+']\ncpu = "x86-64-v2"\n')
+                                         '\n[target.'+alias+']\ncpu = "'+dep_cpu+'"\n')
         self.invoke('add','cpu_lib','--path',library,'--manifest-path',manifest,'--offline')
         failed=build(expected=1)
         self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
@@ -4625,7 +4633,7 @@ fn main(): i32 {
         app=self.new('h55-app')
         manifest=app/'agni.toml'
         base=manifest.read_text()
-        alias='windows-x64' if os.name=='nt' else 'linux-x64'
+        alias='windows-x64' if os.name=='nt' else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         check=lambda expected:self.invoke('build','--manifest-path',manifest,'--offline',expected=expected)
         over=[
             '[features]\n'+''.join('f%d = []\n'%i for i in range(1025)),
@@ -4856,7 +4864,8 @@ fn main(): i32 {
         self.assertEqual(caps['sanitizers'],configured,caps.get('sanitizers'))
         self.assertEqual(caps['debug_info'],['none','lines','full']) # H1.7
         self.assertIn('symbolize',caps['commands'])
-        self.assertEqual(self.invoke('capabilities','--target','linux-arm64')['sanitizers'],[]) # not native here
+        non_native='linux-x64' if (os.name!='nt' and platform.machine().lower() in ('aarch64','arm64')) else 'linux-arm64'
+        self.assertEqual(self.invoke('capabilities','--target',non_native)['sanitizers'],[]) # not native here
         if 'address' not in configured:
             failed=self.invoke('build','--manifest-path',self.new('sanitize-none')/'agni.toml','--offline',
                                '--sanitize=address',expected=1)
@@ -5719,7 +5728,7 @@ fn main(): i32 {
         app = self.new('native-cpu-app')
         manifest = app / 'agni.toml'
         base = manifest.read_text()
-        alias = 'windows-x64' if os.name == 'nt' else 'linux-x64'
+        alias = 'windows-x64' if os.name == 'nt' else ('linux-arm64' if platform.machine().lower() in ('aarch64', 'arm64') else 'linux-x64')
         (app / 'src/main.agni').write_text(
             'module main;\n'
             'fn main(): i32 { return 7; }\n'
@@ -5757,9 +5766,10 @@ fn main(): i32 {
         self.assertFalse(hit_data['llvm_loaded'])
 
         # Cross-target cpu = "native" is rejected by agni with PKG0001 before compilation starts.
-        manifest.write_text(base + '\n[target.linux-arm64]\ncpu = "native"\n')
+        cross_alias = 'linux-x64' if alias == 'linux-arm64' else 'linux-arm64'
+        manifest.write_text(base + f'\n[target.{cross_alias}]\ncpu = "native"\n')
         bad = self.invoke('check', '--manifest-path', manifest, '--offline',
-                          '--target', 'linux-arm64', expected=1)
+                          '--target', cross_alias, expected=1)
         self.assertEqual(bad['diagnostics'][0]['code'], 'PKG0001', bad)
         self.assertNotIn('compiler_report_json', bad)
 

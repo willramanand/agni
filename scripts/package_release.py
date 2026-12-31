@@ -16,7 +16,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
+import io
 import os
 from pathlib import Path
 import platform
@@ -27,9 +29,18 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release_payload import staged_files, verify_archive  # noqa: E402
+import build_target_sdk  # noqa: E402
+from release_payload import (  # noqa: E402
+    SUPPORTED_HOST_TARGETS,
+    host_archive_name,
+    staged_files,
+    target_is_windows,
+    target_sdk_archive_name,
+    verify_archive,
+)
 import stage_install  # noqa: E402
 import vendor_c  # noqa: E402
+import verify_target_sdk  # noqa: E402
 
 
 def detect_target() -> str:
@@ -62,23 +73,30 @@ def normalize_version(raw: str) -> str:
 def write_zip(archive_path: Path, entries: list[tuple[Path, str]]) -> None:
     with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for src_path, arcname in entries:
-            zf.write(src_path, arcname=arcname)
+            info = zipfile.ZipInfo(filename=arcname, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o100644 << 16
+            zf.writestr(info, src_path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
 
 def write_tar_gz(archive_path: Path, entries: list[tuple[Path, str]]) -> None:
-    with tarfile.open(archive_path, "w:gz", dereference=True) as tf:
-        for src_path, arcname in entries:
-            info = tf.gettarinfo(str(src_path), arcname=arcname)
-            info.uid = 0
-            info.gid = 0
-            info.uname = "root"
-            info.gname = "root"
-            if arcname.startswith("bin/"):
-                info.mode = 0o755
-            else:
-                info.mode = 0o755 if os.access(src_path, os.X_OK) else 0o644
-            with src_path.open("rb") as fh:
-                tf.addfile(info, fileobj=fh)
+    with archive_path.open("wb") as raw_out:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw_out, compresslevel=9, mtime=0) as gz:
+            with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf:
+                for src_path, arcname in entries:
+                    data = src_path.read_bytes()
+                    info = tarfile.TarInfo(name=arcname)
+                    info.size = len(data)
+                    info.mtime = 0
+                    info.uid = 0
+                    info.gid = 0
+                    info.uname = "root"
+                    info.gname = "root"
+                    if arcname.startswith("bin/"):
+                        info.mode = 0o755
+                    else:
+                        info.mode = 0o755 if os.access(src_path, os.X_OK) else 0o644
+                    tf.addfile(info, io.BytesIO(data))
 
 
 def sha256_file(path: Path) -> str:
@@ -105,7 +123,7 @@ def update_checksums(checksum_path: Path, filename: str, digest: str) -> None:
     checksum_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
-def verify_install(candidate: Path, windows: bool, version: str) -> None:
+def verify_install(candidate: Path, windows: bool, version: str, target: str) -> None:
     """Smoke-test the already verified archive outside the build and staging trees."""
     with tempfile.TemporaryDirectory(prefix="agni release ") as scratch:
         work = Path(scratch)
@@ -116,18 +134,27 @@ def verify_install(candidate: Path, windows: bool, version: str) -> None:
         else:
             with tarfile.open(candidate, "r:gz") as archive:
                 archive.extractall(prefix, filter="data")
-        stage_install.verify(prefix, work, native=True, expected_version=version)
+        stage_install.verify(prefix, work, native=True, expected_version=version, target=target)
         print(f"Verified relocated {candidate.name}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Package a staged Agni toolchain release archive.")
-    parser.add_argument("staged_pos", nargs="?", help="Path to staged install directory")
-    parser.add_argument("--staged-dir", dest="staged_flag", help="Path to staged install directory")
+    parser.add_argument("staged_pos", nargs="?", help="Path to staged install or SDK directory")
+    parser.add_argument("--staged-dir", dest="staged_flag", help="Path to staged install or SDK directory")
     parser.add_argument("--version", required=True, help="Release version (e.g. 0.5.0 or v0.5.0)")
-    parser.add_argument("--target", default="", help="Target triple (windows-x64, linux-x64, macos-arm64, macos-x64)")
+    parser.add_argument(
+        "--target",
+        default="",
+        help=f"Target profile ({', '.join(SUPPORTED_HOST_TARGETS)})",
+    )
+    parser.add_argument("--kind", choices=("host", "target-sdk"), default="host",
+                        help="Archive kind: host toolchain distribution or relocatable target SDK")
+    parser.add_argument("--sdk-abi", default="gnu", help="Target SDK ABI tag (default: gnu)")
     parser.add_argument("--out-dir", default=".", help="Output directory for archive and SHA256SUMS.txt")
     parser.add_argument("--checksum-file", default="", help="Checksum file path (default: <out-dir>/SHA256SUMS.txt)")
+    parser.add_argument("--verify-machine", action="store_true",
+                        help="require executable header machine type to strictly match --target")
     parser.add_argument("--verify-install", action="store_true",
                         help="run a trusted, native archive in a fresh prefix and check its release version")
     args = parser.parse_args()
@@ -143,19 +170,52 @@ def main() -> int:
 
     version = normalize_version(args.version)
     target = args.target.strip() or detect_target()
-    if args.verify_install and target != detect_target():
-        parser.error("--verify-install requires a native target")
-    is_windows = target.startswith("windows-")
-
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    ext = "zip" if is_windows else "tar.gz"
-    archive_name = f"agni-{version}-{target}.{ext}"
+    if args.kind == "target-sdk":
+        if args.verify_install:
+            parser.error("--verify-install applies only to --kind host")
+        try:
+            report = verify_target_sdk.verify_sdk(staged_dir, run_probe=False)
+            if report["profile"] != target:
+                raise ValueError(
+                    f"target SDK profile mismatch: staged SDK is {report['profile']!r}, requested {target!r}"
+                )
+            archive_name = target_sdk_archive_name(version, target, args.sdk_abi)
+            archive_path = out_dir / archive_name
+            with tempfile.TemporaryDirectory(dir=out_dir) as scratch:
+                candidate = Path(scratch) / archive_name
+                build_target_sdk.write_deterministic_tar_gz(staged_dir, candidate)
+                candidate.replace(archive_path)
+            digest = sha256_file(archive_path)
+            checksum_path = Path(args.checksum_file).resolve() if args.checksum_file else (out_dir / "SHA256SUMS.txt")
+            update_checksums(checksum_path, archive_name, digest)
+            print(f"Packaged target SDK {archive_path} ({report['fileCount']} files)")
+            print(f"SHA256 {digest}  {archive_name} -> {checksum_path}")
+            return 0
+        except (OSError, ValueError, verify_target_sdk.SdkVerifyError, tarfile.TarError) as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            return 2
+
+    if target not in SUPPORTED_HOST_TARGETS:
+        sys.stderr.write(
+            f"error: unsupported host target {target!r} (expected one of {', '.join(SUPPORTED_HOST_TARGETS)})\n"
+        )
+        return 2
+    if args.verify_install and target != detect_target():
+        parser.error("--verify-install requires a native target")
+    is_windows = target_is_windows(target)
+    archive_name = host_archive_name(version, target)
     archive_path = out_dir / archive_name
 
     try:
-        entries = staged_files(staged_dir, is_windows)
+        entries = staged_files(
+            staged_dir,
+            is_windows,
+            target=target,
+            require_binary=args.verify_machine or args.verify_install,
+        )
         with tempfile.TemporaryDirectory(dir=out_dir) as scratch:
             candidate = Path(scratch) / archive_name
             if is_windows:
@@ -164,7 +224,7 @@ def main() -> int:
                 write_tar_gz(candidate, entries)
             verify_archive(candidate, entries, is_windows)
             if args.verify_install:
-                verify_install(candidate, is_windows, version)
+                verify_install(candidate, is_windows, version, target)
             candidate.replace(archive_path)
     except (OSError, ValueError, vendor_c.Refused, zipfile.BadZipFile, tarfile.TarError, subprocess.SubprocessError) as exc:
         sys.stderr.write(f"error: {exc}\n")

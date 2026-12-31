@@ -200,11 +200,16 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
     }
     if (!m_Build.m_Checking)
     {
+        const std::string_view k_TargetExeSuffix = k_WindowsTarget ? ".exe" : "";
+        const bool k_IsForeignTarget = std::string_view(m_Build.m_Selected.m_Name) != Agni::HostTarget().m_Name;
+        const Fs::path k_TargetBuildRoot = k_IsForeignTarget
+                                               ? (m_Build.m_EffectiveBuildRoot / m_Build.m_Selected.m_Name)
+                                               : m_Build.m_EffectiveBuildRoot;
         if (m_Task.m_Destination.empty() && !m_LibraryKind.empty())
         {
             const auto& stem = m_Entry.m_LibName.empty() ? m_Entry.m_Name : m_Entry.m_LibName;
             const bool k_Shared = m_LibraryKind == "shared" || m_LibraryKind == "reloadable";
-            m_Task.m_Destination = m_Build.m_EffectiveBuildRoot /
+            m_Task.m_Destination = k_TargetBuildRoot /
                                    (m_Build.m_ProfileChain.empty() ? (m_Options.m_Build.m_Release ? "release" : "dev")
                                                                    : m_Build.m_ProfileChain.front()) /
                                    ((k_WindowsTarget ? "" : "lib") + stem +
@@ -212,17 +217,16 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
         }
         else if (m_Task.m_Destination.empty() && m_Fuzz)
         {
-            m_Task.m_Destination = m_Build.m_EffectiveBuildRoot /
-                                   (m_Options.m_Build.m_Release ? "fuzz-release" : "fuzz-dev") /
-                                   (m_Build.m_FuzzDirectory + k_ExecutableSuffix);
+            m_Task.m_Destination = k_TargetBuildRoot / (m_Options.m_Build.m_Release ? "fuzz-release" : "fuzz-dev") /
+                                   (m_Build.m_FuzzDirectory + std::string(k_TargetExeSuffix));
         }
         else if (m_Task.m_Destination.empty())
         {
             // H5.3a slice 2: a custom profile builds into its own directory.
-            m_Task.m_Destination = m_Build.m_EffectiveBuildRoot /
+            m_Task.m_Destination = k_TargetBuildRoot /
                                    (m_Build.m_ProfileChain.empty() ? (m_Options.m_Build.m_Release ? "release" : "dev")
                                                                    : m_Build.m_ProfileChain.front()) /
-                                   (m_Entry.m_Name + k_ExecutableSuffix);
+                                   (m_Entry.m_Name + std::string(k_TargetExeSuffix));
         }
         const auto k_AbsDest = Fs::absolute(m_Task.m_Destination, ec);
         if (ec)
@@ -500,6 +504,15 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     request.m_DevSharedDeps = m_EffectiveDevSharedDeps;
     request.m_SharedDepPackages = m_SharedDepPackages;
     request.m_TestFilter = m_Task.m_TestFilter;
+    request.m_Cpu = m_Cpu;
+    request.m_TargetFeatures = m_TargetFeatures;
+    request.m_RelocationModel = "pic";
+    request.m_CodeModel = "default";
+    request.m_Pic = true;
+    request.m_RuntimeAbi = "1";
+    request.m_RuntimeVariant = Agni::ResolveRuntimeVariantKey(option, false, m_SanitizeKey);
+    request.m_SdkRoot = m_Options.m_Build.m_TargetSdk;
+    request.m_LinkFlags = m_LinkLibraries;
     const auto& jobs = m_Options.m_Build.m_Jobs;
     const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
     request.m_Jobs = jobs.empty() ? 0 : Agni::ParseCount(jobs).value_or(0);
@@ -615,6 +628,14 @@ auto BuildPlan::CheckCachedCheck(const std::string& option, const std::string& b
     request.m_Noop.m_Backend = backendKey;
     request.m_Noop.m_DevSharedDeps = false;
     request.m_Noop.m_Jobs = 0;
+    request.m_Noop.m_Cpu = m_Cpu;
+    request.m_Noop.m_TargetFeatures = m_TargetFeatures;
+    request.m_Noop.m_RelocationModel = "pic";
+    request.m_Noop.m_CodeModel = "default";
+    request.m_Noop.m_Pic = true;
+    request.m_Noop.m_RuntimeAbi = "1";
+    request.m_Noop.m_RuntimeVariant = Agni::ResolveRuntimeVariantKey(option, false, m_SanitizeKey);
+    request.m_Noop.m_SdkRoot = m_Options.m_Build.m_TargetSdk;
     const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
     if (!borrowScale.empty())
     {
@@ -871,6 +892,10 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
                                      m_CacheRoot.string(),
                                      "--target",
                                      m_Build.m_Selected.m_Name};
+    if (!m_Options.m_Build.m_TargetSdk.empty())
+    {
+        command.push_back("--target-sdk=" + m_Options.m_Build.m_TargetSdk);
+    }
     const Agni::LanguageMode k_EffectiveLanguage = m_Options.m_Build.m_LanguageMode.value_or(m_Entry.m_LanguageMode);
     if (k_EffectiveLanguage != Agni::LanguageMode::Legacy || m_Options.m_Build.m_LanguageMode.has_value() ||
         m_Entry.m_LanguageModeExplicit)
@@ -1141,9 +1166,15 @@ auto BuildPlan::PublishAndRun(CompileResult& out) const -> std::expected<void, P
         out.m_ExitCode = 0;
         return {}; // L3 / G1b / test-bundle: caller drives the binary
     }
-    const ProgramRun k_Run{m_Build.m_Command,    m_Build.m_Json,
-                           m_Task.m_Destination, m_Options.m_ProgramArguments,
-                           m_Build.m_Root,       m_Build.m_FuzzDirectory};
+    const ProgramRun k_Run{m_Build.m_Command,
+                           m_Build.m_Json,
+                           m_Task.m_Destination,
+                           m_Options.m_ProgramArguments,
+                           m_Build.m_Root,
+                           m_Build.m_FuzzDirectory,
+                           &m_Build.m_Selected,
+                           m_Options.m_Build.m_TargetSdk,
+                           m_Options.m_Build.m_Runner};
     const auto k_Code = k_Run.Execute(out);
     if (!k_Code)
     {

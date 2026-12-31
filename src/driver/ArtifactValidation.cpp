@@ -36,7 +36,9 @@
 #include "driver/PartitionStrategy.hpp"
 #include "driver/SnapshotPlan.hpp"
 #include "driver/WarmRecheck.hpp"
+#include "link/CrossLinkPlan.hpp"
 #include "link/DevDeps.hpp"
+#include "link/ElfInspection.hpp"
 #include "link/VendorNotices.hpp"
 #include "model/BodySummaries.hpp"
 #include "model/Function.hpp"
@@ -619,6 +621,64 @@ struct ValidationPass final : ArtifactValidation
     }
 };
 } // namespace
+
+auto ValidateLinkedArtifact(const Fs::path& stagedOutput, const TargetDescription& target, std::string_view libraryKind,
+                            bool isTestBuild, bool isCrossLink, std::string_view expectedSoname,
+                            const std::vector<std::string>& forbiddenSubstrings) -> std::expected<void, std::string>
+{
+    if (std::string_view(target.m_Os) != "linux")
+    {
+        return {};
+    }
+    const std::uint16_t k_ExpectedMachine = ElfMachineForArch(target.m_Arch);
+    if (k_ExpectedMachine == 0)
+    {
+        return std::unexpected("unsupported ELF target architecture '" + std::string(target.m_Arch) + "'");
+    }
+    auto bytesRes = TryReadWholeFile(stagedOutput);
+    if (!bytesRes)
+    {
+        return std::unexpected("cannot inspect staged artifact '" + stagedOutput.string() + "': " + bytesRes.error());
+    }
+    if (libraryKind == "static")
+    {
+        auto memberRes = ValidateArchiveMachine(*bytesRes, k_ExpectedMachine, stagedOutput.string(), true);
+        if (!memberRes)
+        {
+            return std::unexpected(memberRes.error());
+        }
+        return {};
+    }
+    ElfValidationExpectations expected;
+    if (libraryKind == "shared" || libraryKind == "reloadable")
+    {
+        expected.m_ProductKind = std::string(libraryKind);
+        expected.m_ExpectedSoname = std::string(expectedSoname);
+    }
+    else if (isTestBuild)
+    {
+        expected.m_ProductKind = "test";
+        expected.m_ExpectedInterpreter = DefaultDynamicInterpreter(target.m_Arch);
+        expected.m_RequirePie = isCrossLink;
+    }
+    else
+    {
+        expected.m_ProductKind = "executable";
+        expected.m_ExpectedInterpreter = DefaultDynamicInterpreter(target.m_Arch);
+        expected.m_RequirePie = isCrossLink;
+    }
+    expected.m_ExpectedMachine = k_ExpectedMachine;
+    expected.m_RequireBuildId = isCrossLink;
+    expected.m_ForbidAbsoluteRunpath = isCrossLink;
+    expected.m_ForbiddenSubstrings = forbiddenSubstrings;
+    auto infoRes = ValidateElfArtifact(*bytesRes, expected);
+    if (!infoRes)
+    {
+        return std::unexpected("linked artifact validation failed for '" + stagedOutput.string() +
+                               "': " + infoRes.error());
+    }
+    return {};
+}
 
 auto ArtifactValidation::Run(const CHeader& libraryHeader, UnitInputs& unitInput, bool requireNotices,
                              const BodySummaries* summaries, const WarmRecheck& warm, bool isRetry) const

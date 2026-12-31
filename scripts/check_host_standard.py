@@ -488,10 +488,14 @@ MODULES = {
         'ProjectRequest.hpp': 'cpp_header',
         'Relay.cpp': 'cpp_source',
         'Relay.hpp': 'cpp_header',
+        'Runner.cpp': 'cpp_source',
+        'Runner.hpp': 'cpp_header',
         'SymbolizeCommand.cpp': 'cpp_source',
         'SymbolizeCommand.hpp': 'cpp_header',
         'SymbolizeSupport.cpp': 'cpp_source',
         'SymbolizeSupport.hpp': 'cpp_header',
+        'TargetDoctor.cpp': 'cpp_source',
+        'TargetDoctor.hpp': 'cpp_header',
         'TerminalMenu.cpp': 'cpp_source',
         'TerminalMenu.hpp': 'cpp_header',
         'TestBundle.cpp': 'cpp_source',
@@ -660,6 +664,8 @@ MODULES = {
         'WarmRecheck.hpp': 'cpp_header',
         'WarmStore.cpp': 'cpp_source',
         'WarmStore.hpp': 'cpp_header',
+        'link/ToolchainResolver.cpp': 'cpp_source',
+        'link/ToolchainResolver.hpp': 'cpp_header',
     },
     'src/ffi': {
         'CHeader.cpp': 'cpp_source',
@@ -748,6 +754,8 @@ MODULES = {
         'CoffBytes.hpp': 'cpp_header',
         'CoffInspection.cpp': 'cpp_source',
         'CoffInspection.hpp': 'cpp_header',
+        'CrossLinkPlan.cpp': 'cpp_source',
+        'CrossLinkPlan.hpp': 'cpp_header',
         'DevDeps.cpp': 'cpp_source',
         'DevDeps.hpp': 'cpp_header',
         'DevIndex.cpp': 'cpp_source',
@@ -756,6 +764,8 @@ MODULES = {
         'DevPartition.hpp': 'cpp_header',
         'DevRetention.cpp': 'cpp_source',
         'DevRetention.hpp': 'cpp_header',
+        'ElfInspection.cpp': 'cpp_source',
+        'ElfInspection.hpp': 'cpp_header',
         'FlagMatch.hpp': 'cpp_header',
         'LinkOptions.cpp': 'cpp_source',
         'LinkOptions.hpp': 'cpp_header',
@@ -1573,6 +1583,10 @@ MODULES = {
     },
     'src/target': {
         'ObjectFormat.hpp': 'cpp_header',
+        'TargetPlan.cpp': 'cpp_source',
+        'TargetPlan.hpp': 'cpp_header',
+        'TargetSdkManifest.cpp': 'cpp_source',
+        'TargetSdkManifest.hpp': 'cpp_header',
         'arch_intrinsics.inc': 'inc_fragment',
         'arch_intrinsics_aarch64.inc': 'inc_fragment',
     },
@@ -1606,6 +1620,7 @@ MODULES = {
         'ResolutionSpansTests.cpp': 'cpp_test',
         'RuntimeEmbedTests.cpp': 'cpp_test',
         'TargetModelTests.cpp': 'cpp_test',
+        'TargetPlanTests.cpp': 'cpp_test',
         'TestImpactTests.cpp': 'cpp_test',
         'Utf8ProbeTests.cpp': 'cpp_test',
         'Utf8Tests.cpp': 'cpp_test',
@@ -1841,7 +1856,7 @@ RULES = {"readability-identifier-naming", "readability-inconsistent-declaration-
 
 CPP_SUFFIXES = {".h", ".hpp", ".hh", ".hxx", ".c", ".cc", ".cpp", ".cxx", ".inc", ".def"}
 NON_HOST_SUBDIRS = {
-    "tests": ("host", "bind_c", "ergonomics", "std_os", "vendor"),
+    "tests": ("abi_probes", "host", "bind_c", "ergonomics", "std_os", "vendor"),
     "tests/fuzz": ("bind_c",),
 }
 PLATFORM_ONLY_SOURCES = {

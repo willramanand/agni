@@ -1,7 +1,9 @@
 #include "driver/LinkRuntime.hpp"
 
 #include <algorithm>
+#include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -115,9 +117,11 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
 {
     const auto& vendorNeeded = linkDemands.m_VendorNeeded;
     StageScope runtimeStage("runtime_stage");
-    m_LinkedRuntime = Materialize(fileRequest.m_CacheRoot, cacheState.m_StatIndex, usePersistentLinkCache,
-                                  stagedRuntime, "rt-" + buildIdentity.m_RuntimeFp + ".o", filePlan.m_RuntimeBytes,
-                                  buildIdentity.m_RuntimeFp, source);
+    m_LinkedRuntime = !filePlan.m_ExternalRuntimePath.empty()
+                          ? filePlan.m_ExternalRuntimePath
+                          : Materialize(fileRequest.m_CacheRoot, cacheState.m_StatIndex, usePersistentLinkCache,
+                                        stagedRuntime, "rt-" + buildIdentity.m_RuntimeFp + ".o",
+                                        filePlan.m_RuntimeBytes, buildIdentity.m_RuntimeFp, source);
     if (m_LinkedRuntime.empty())
     {
         m_Ok = false;
@@ -130,7 +134,14 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
     // to a build without vendored C.
     if (!vendorNeeded.empty())
     {
-        const auto k_VendorDirRes = TryVendorRoot();
+        const std::string_view k_TargetName = filePlan.m_Selected->m_Name;
+        std::error_code sdkVendorEc;
+        const std::optional<Fs::path> k_SdkVendor =
+            (filePlan.m_VerifiedSdk && Fs::is_directory(filePlan.m_VerifiedSdk->m_Root / "vendor", sdkVendorEc))
+                ? std::optional<Fs::path>(filePlan.m_VerifiedSdk->m_Root / "vendor")
+                : std::nullopt;
+        const auto k_VendorDirRes =
+            k_SdkVendor ? std::expected<Fs::path, std::string>(*k_SdkVendor) : TryVendorRoot(k_TargetName);
         if (!k_VendorDirRes)
         {
             RecordFailure(source, Diagnostic{"E9000", k_VendorDirRes.error(), {0, 0}, source.Locate({0, 0})});
@@ -143,7 +154,7 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
     {
         m_VendorDir.clear();
     }
-    m_Vendored = VendorLinkInputs(vendorNeeded, m_VendorDir);
+    m_Vendored = VendorLinkInputs(vendorNeeded, m_VendorDir, filePlan.m_Selected->m_Name);
     if (!m_Vendored.m_Error.empty())
     {
         RecordFailure(
@@ -155,9 +166,11 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
     // R1d step 2 (D531): the 128-bit helpers, after every object that may call
     // them (an archive resolves only earlier references) and before the
     // toolchain's own libraries, so ours win over libgcc / clang_rt.
-    m_LinkedInt128 = Materialize(fileRequest.m_CacheRoot, cacheState.m_StatIndex, usePersistentLinkCache, stagedInt128,
-                                 "builtins-" + buildIdentity.m_Int128Fp + ".a", filePlan.m_Int128Bytes,
-                                 buildIdentity.m_Int128Fp, source);
+    m_LinkedInt128 = !filePlan.m_ExternalBuiltinsPath.empty()
+                         ? filePlan.m_ExternalBuiltinsPath
+                         : Materialize(fileRequest.m_CacheRoot, cacheState.m_StatIndex, usePersistentLinkCache,
+                                       stagedInt128, "builtins-" + buildIdentity.m_Int128Fp + ".a",
+                                       filePlan.m_Int128Bytes, buildIdentity.m_Int128Fp, source);
     if (m_LinkedInt128.empty())
     {
         m_Ok = false;

@@ -260,6 +260,14 @@ add_executable(agni-target-tests tests/TargetModelTests.cpp)
 target_link_libraries(agni-target-tests PRIVATE agni_noop)
 agni_host_core(agni-target-tests)
 add_test(NAME target-model COMMAND agni-target-tests)
+add_executable(agni-target-plan-tests tests/TargetPlanTests.cpp src/driver/link/ToolchainResolver.cpp)
+target_link_libraries(agni-target-plan-tests PRIVATE agni_frontend)
+if(WIN32)
+  target_link_options(agni-target-plan-tests PRIVATE "LINKER:/STACK:8388608")
+endif()
+agni_host_core(agni-target-plan-tests)
+add_test(NAME target-plan COMMAND agni-target-plan-tests "${CMAKE_CURRENT_BINARY_DIR}/test-target-plan")
+set_tests_properties(target-plan PROPERTIES LABELS fast)
 # Cancellation polls in recover() and the loader (D212, R3c.1 carry).
 add_executable(agni-cancel-tests tests/AnalysisCancelTests.cpp)
 target_link_libraries(agni-cancel-tests PRIVATE agni_frontend)
@@ -994,7 +1002,7 @@ endif()
 
 if(WIN32 AND NOT AGNI_FUZZ)
   # Each executable running frontend code reserves the 8 MiB main stack (src/Stack.hpp).
-  set(AGNI_STACK_CHECKED agni_bootstrap agni agni-fuzz-formatter-inject agni-type-tests agni-target-tests
+  set(AGNI_STACK_CHECKED agni_bootstrap agni agni-fuzz-formatter-inject agni-type-tests agni-target-tests agni-target-plan-tests
       agni-summary-tests agni-panic-graph-tests agni-verdict-dependency-tests agni-generics-partition-tests agni-lowering-query-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-daemon-budget-tests agni-program-tables-tests agni-snapshot-format-tests agni-package-dag-tests agni-test-session-tests agni-test-worker
       agni-syntax-codec-wire-tests agni-ast-codec-tests agni-ir-failure-tests agni-lowering-tests agni-ir-builder-tests agni-llvm-smoke agni-llvm-sink-tests agni-layout-probe)
   foreach(stage IN LISTS AGNI_FUZZ_STAGES)

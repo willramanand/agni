@@ -8,7 +8,7 @@
 
 auto main() -> int
 {
-    const unsigned _BitInt(256) k_Bit = 1;
+    const Agni::UnsignedWide k_Bit = 1;
     const Agni::Wide k_Minimum = -static_cast<Agni::Wide>(k_Bit << 127U);
     const Agni::Wide k_Maximum = static_cast<Agni::Wide>((k_Bit << 128U) - 1);
     if (Agni::WideDecimal(k_Minimum) != "-170141183460469231731687303715884105728" ||

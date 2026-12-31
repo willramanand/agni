@@ -1,17 +1,55 @@
 #!/usr/bin/env bash
-# Linux x64 Release build and one Fast shard, or the independent C++ quality gate.
+# Linux Release build and one Fast shard (x86_64 or aarch64), bootstrap/extended lanes,
+# or the independent C++ quality gate.
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 mode=${2:-fast}
 case "$mode" in
-  fast|--quality) ;;
-  *) echo 'Usage: ci-linux.sh shard-0|shard-1|release|VERSION [--quality]' >&2; exit 2 ;;
+  fast|bootstrap|extended|--quality) ;;
+  *) echo 'Usage: ci-linux.sh shard-0|shard-1|release|VERSION [fast|bootstrap|extended|--quality]' >&2; exit 2 ;;
 esac
+
+host_arch=$(uname -m)
+case "$host_arch" in
+  x86_64)
+    arch_label="x64"
+    llvm_arch="X64"
+    ;;
+  aarch64|arm64)
+    host_arch="aarch64"
+    arch_label="arm64"
+    llvm_arch="ARM64"
+    ;;
+  *)
+    echo "Unsupported Linux host architecture: $host_arch" >&2
+    exit 2
+    ;;
+esac
+
 pin=$(python3 -IB "$repo/scripts/host_toolchain.py" Linux "${1:-}")
 read -r version digest shard <<< "$pin"
-pwsh=$(command -v pwsh) || { echo 'PowerShell 7 is required for the gate tests' >&2; exit 1; }
-work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/agni-ci.XXXXXXXX")
-echo "Linux x64 Release, Clang $version, $mode in $work"
+if [[ "$host_arch" == "aarch64" ]]; then
+  arm_digest=$(python3 -IB - "$repo/cmake/HostToolchains.json" "$version" <<'PY'
+import json, pathlib, sys
+pins = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+entry = pins.get("versions", {}).get(sys.argv[2], {})
+print(entry.get("linux_arm64_sha256", ""))
+PY
+)
+  digest="${AGNI_CI_LLVM_SHA256:-$arm_digest}"
+  if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Missing pinned SHA256 for LLVM $version Linux ARM64 (set AGNI_CI_LLVM_SHA256 or linux_arm64_sha256 in HostToolchains.json)" >&2
+    exit 2
+  fi
+fi
+
+if [[ "$host_arch" == "aarch64" && ( "$mode" == "bootstrap" || "$mode" == "extended" ) ]]; then
+  pwsh=$(command -v pwsh || true)
+else
+  pwsh=$(command -v pwsh) || { echo 'PowerShell 7 is required for the gate tests' >&2; exit 1; }
+fi
+work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/agni-ci-${arch_label}.XXXXXXXX")
+echo "Linux ${arch_label} (${host_arch}) Release, Clang $version, $mode in $work"
 cd "$work"
 
 # A local archive directory permits a repeat without another download. Always
@@ -27,14 +65,73 @@ fetch() {
   echo "$hash  $name" | sha256sum --check -
 }
 
-bundle="LLVM-$version-Linux-X64"
+# Verify CTest inventory (-N): fail on zero discovery or missing required IDs.
+check_ctest_inventory() {
+  local build_dir=$1
+  local required_csv=${AGNI_REQUIRED_TEST_IDS:-}
+  python3 -IB - "$build_dir" "$required_csv" <<'PY'
+import pathlib, re, subprocess, sys
+
+build_dir = sys.argv[1]
+required = [x.strip() for x in sys.argv[2].split(",") if x.strip()]
+proc = subprocess.run(
+    ["ctest", "--test-dir", build_dir, "-N"],
+    capture_output=True, text=True, check=True,
+)
+names = []
+for line in proc.stdout.splitlines():
+    m = re.match(r"^\s*Test\s+#\d+:\s+(\S+)\s*$", line)
+    if m:
+        names.append(m.group(1))
+total_match = re.search(r"Total Tests:\s+(\d+)", proc.stdout)
+total = int(total_match.group(1)) if total_match else len(names)
+if total == 0 or not names:
+    raise SystemExit("CTest inventory check failed: zero tests discovered")
+if len(names) != len(set(names)):
+    raise SystemExit("CTest inventory check failed: duplicate test IDs discovered")
+name_set = set(names)
+missing = sorted(r for r in required if r not in name_set)
+if missing:
+    raise SystemExit(f"CTest inventory check failed: missing required IDs: {missing}")
+print(f"CTest inventory OK: {total} tests discovered", flush=True)
+PY
+}
+
+# Reject any skipped test not explicitly listed in AGNI_APPROVED_SKIPS.
+check_unapproved_skips() {
+  local log_file=$1
+  local approved_csv=${AGNI_APPROVED_SKIPS:-}
+  python3 -IB - "$log_file" "$approved_csv" <<'PY'
+import pathlib, re, sys
+
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+approved = {x.strip() for x in sys.argv[2].split(",") if x.strip()}
+skipped = set()
+for line in text.splitlines():
+    # Match CTest summary lines such as: "12/158 Test #12: editor-grammars ...***Skipped   0.01 sec"
+    m = re.search(r"Test\s+#\d+:\s+(\S+)\s+.*\*\*\*Skipped\b", line)
+    if m:
+        skipped.add(m.group(1))
+    # Match indented skip list lines under "The following tests did not run:" / "Skipped:"
+    m2 = re.match(r"^\s+\d+\s+-\s+(\S+)\s+\(Skipped\)\s*$", line)
+    if m2:
+        skipped.add(m2.group(1))
+unapproved = sorted(skipped - approved)
+if unapproved:
+    raise SystemExit(f"Unapproved skipped tests detected: {unapproved}")
+if skipped:
+    print(f"Approved skips observed: {sorted(skipped)}", flush=True)
+PY
+}
+
+bundle="LLVM-$version-Linux-${llvm_arch}"
 if [[ "$mode" == --quality ]]; then
   mkdir -p build/.cmake/api/v1/query
   touch build/.cmake/api/v1/query/codemodel-v2
 fi
 
 toolchain_cache="${AGNI_CI_TOOLCHAIN_CACHE:-}"
-toolchain_key="${version}-${digest}-${mode}"
+toolchain_key="${host_arch}-${version}-${digest}-${mode}"
 toolchain_root=""
 if [[ -n "$toolchain_cache" ]] \
   && [[ -f "$toolchain_cache/.ready" ]] \
@@ -48,9 +145,9 @@ else
   if [[ "$mode" == --quality ]]; then
     extra=("$bundle/bin/clang-format" "$bundle/bin/clang-tidy")
   fi
-  fetch "llvm-$version.tar.zst" \
+  fetch "llvm-${arch_label}-${version}.tar.zst" \
     "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/$bundle.tar.zst" "$digest"
-  zstd -dc --long=30 "llvm-$version.tar.zst" | tar -xf - --wildcards \
+  zstd -dc --long=30 "llvm-${arch_label}-${version}.tar.zst" | tar -xf - --wildcards \
     "${extra[@]}" \
     "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld,lldb,lldb-server,lldb-argdumper} \
     "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer,dwarfdump,objdump,objcopy,readobj,profdata} \
@@ -71,11 +168,20 @@ else
 
   # LLDB's embedded interpreter requires 3.14. Isolate it from the system Python
   # that runs CTest and the vendor recipes.
-  fetch python.tar.gz \
-    'https://github.com/actions/python-versions/releases/download/3.14.11-48195171397/python-3.14.11-linux-24.04-x64.tar.gz' \
-    ded22299dc644bb22b77e27ab224515d19b8488b8bae5693b1504c1fe0926636
+  if [[ "$host_arch" == "x86_64" ]]; then
+    py_url="${AGNI_CI_PYTHON_URL:-https://github.com/actions/python-versions/releases/download/3.14.11-48195171397/python-3.14.11-linux-24.04-x64.tar.gz}"
+    py_hash="${AGNI_CI_PYTHON_SHA256:-ded22299dc644bb22b77e27ab224515d19b8488b8bae5693b1504c1fe0926636}"
+  else
+    py_url="${AGNI_CI_PYTHON_URL:-https://github.com/actions/python-versions/releases/download/3.14.11-48195171397/python-3.14.11-linux-24.04-arm64.tar.gz}"
+    py_hash="${AGNI_CI_PYTHON_SHA256:-f6f26630891d5a650add41f63b3a080bfae99a60c178c564cedc2d6440081f5e}"
+    if [[ -z "$py_url" || ! "$py_hash" =~ ^[0-9a-f]{64}$ ]]; then
+      echo "Missing pinned Python 3.14 archive URL/SHA256 for Linux ARM64 (set AGNI_CI_PYTHON_URL and AGNI_CI_PYTHON_SHA256)" >&2
+      exit 2
+    fi
+  fi
+  fetch "python-${arch_label}.tar.gz" "$py_url" "$py_hash"
   mkdir python
-  tar -xzf python.tar.gz -C python
+  tar -xzf "python-${arch_label}.tar.gz" -C python
   toolchain_root="$work"
 
   if [[ -n "$toolchain_cache" ]]; then
@@ -120,7 +226,11 @@ print_ccache_stats() {
   fi
 }
 
-cmake -S "$repo" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAGNI_PWSH="$pwsh" \
+cmake_pwsh=()
+if [[ -n "$pwsh" ]]; then
+  cmake_pwsh=(-DAGNI_PWSH="$pwsh")
+fi
+cmake -S "$repo" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "${cmake_pwsh[@]}" \
   "${cmake_launcher[@]}" \
   -DCMAKE_CXX_COMPILER="$AGNI_CXX" -DAGNI_CLANG="$AGNI_CLANG" -DAGNI_LLVM_VERSION="$version" \
   -DAGNI_LLVM_AR="$AGNI_LLVM_AR" -DAGNI_LLVM_NM="$AGNI_LLVM_NM" \
@@ -194,20 +304,47 @@ if [[ "$mode" == --quality ]]; then
     python3 -IB "$repo/scripts/check_cpp.py" "${check_cpp_args[@]}"
   elif [[ "$shard_kind" == "host-standard" ]]; then
     cmake --build build --parallel "$AGNI_BUILD_JOBS" --target quality-inputs
-    python3 -IB "$repo/scripts/check_host_standard.py" --build-dir build --config Release \
-      --shard "$shard_spec" \
+    host_args=(
+      --build-dir build
+      --config Release
+      --shard "$shard_spec"
       --report "build/host-coverage-Release-shard-${shard_index}.json"
+    )
+    if [[ -n "${AGNI_TIDY_CHANGED_SINCE:-}" ]]; then
+      host_args+=(--changed-since "$AGNI_TIDY_CHANGED_SINCE")
+    fi
+    python3 -IB "$repo/scripts/check_host_standard.py" "${host_args[@]}"
   else
     cmake --build build --parallel "$AGNI_BUILD_JOBS" --target quality-inputs
-    python3 -IB "$repo/scripts/check_cpp.py" --build-dir build --config Release --tidy-only \
-      --shard "$shard_spec" \
+    check_cpp_args=(
+      --build-dir build
+      --config Release
+      --tidy-only
+      --shard "$shard_spec"
       --coverage-report "build/quality-coverage-Release-shard-${shard_index}.json"
+    )
+    if [[ -n "${AGNI_TIDY_CHANGED_SINCE:-}" ]]; then
+      check_cpp_args+=(--changed-since "$AGNI_TIDY_CHANGED_SINCE")
+    fi
+    python3 -IB "$repo/scripts/check_cpp.py" "${check_cpp_args[@]}"
   fi
+  exit 0
+fi
+
+if [[ "$mode" == bootstrap ]]; then
+  cmake --build build --parallel "$AGNI_BUILD_JOBS" --target \
+    agni agni-target-tests agni-target-plan-tests agni-runtime-embed-tests agni-c-abi-type-tests agni-c-abi-probe
+  print_ccache_stats
+  check_ctest_inventory "$work/build"
+  ctest --test-dir "$work/build" -R '^(target-model|target-plan|runtime-embed|c-abi-types|c-abi-ir|std-policy)$' \
+    --no-tests=error --output-on-failure 2>&1 | tee "$work/ctest-bootstrap.log"
+  check_unapproved_skips "$work/ctest-bootstrap.log"
   exit 0
 fi
 
 cmake --build build --parallel "$AGNI_BUILD_JOBS"
 print_ccache_stats
+check_ctest_inventory "$work/build"
 
 vendor_stage_cache="${AGNI_VENDOR_STAGE_CACHE:-}"
 used_cached_vendor_stage=0
@@ -251,9 +388,23 @@ fi
 
 python3 -IB "$repo/scripts/test_site_examples.py" "$work/build/agni"
 python3 -IB "$repo/scripts/test_release_plan.py"
-python3 -I "$repo/scripts/ci_linux_fast.py" "$work/build" "$shard"
+if [[ "$mode" == extended ]]; then
+  ctest --test-dir "$work/build" -C Release -L '^fast$' -j "$(nproc)" --no-tests=error --output-on-failure \
+    2>&1 | tee "$work/ctest-extended.log"
+  check_unapproved_skips "$work/ctest-extended.log"
+  ctest --test-dir "$work/build" -R '^(std-policy|perf-gate)$' --no-tests=error --output-on-failure \
+    2>&1 | tee "$work/ctest-gates.log"
+  check_unapproved_skips "$work/ctest-gates.log"
+  exit 0
+fi
+python3 -I "$repo/scripts/ci_linux_fast.py" "$work/build" "$shard" 2>&1 | tee "$work/ctest-fast.log"
+check_unapproved_skips "$work/ctest-fast.log"
 if [[ "$shard" == 1 ]]; then
-  ctest --test-dir "$work/build" -R '^std-policy$' --no-tests=error --output-on-failure
+  ctest --test-dir "$work/build" -R '^std-policy$' --no-tests=error --output-on-failure \
+    2>&1 | tee "$work/ctest-policy.log"
+  check_unapproved_skips "$work/ctest-policy.log"
 fi
 # Check the exact counters against the original upstream LLVM reference.
-ctest --test-dir "$work/build" -R '^perf-gate$' --no-tests=error --output-on-failure
+ctest --test-dir "$work/build" -R '^perf-gate$' --no-tests=error --output-on-failure \
+  2>&1 | tee "$work/ctest-perf.log"
+check_unapproved_skips "$work/ctest-perf.log"

@@ -13,8 +13,6 @@ namespace Agni
 
 namespace
 {
-using UnsignedWide = unsigned _BitInt(256);
-
 auto WidePow2(int shift) -> Wide
 {
     return static_cast<Wide>(UnsignedWide{1} << static_cast<unsigned>(shift));

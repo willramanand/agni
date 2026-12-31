@@ -6,6 +6,10 @@
 namespace Agni
 {
 const char k_CompilerBuildId[] = AGNI_BUILD_ID;
+auto BuildIdentityRecordTag() noexcept -> std::string_view
+{
+    return "agni-id-v2";
+}
 } // namespace Agni
 
 // The installed tool and bootstrap carry this fixed read-only section.

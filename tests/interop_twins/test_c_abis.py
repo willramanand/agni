@@ -30,13 +30,18 @@ import vendor_c  # noqa: E402
 
 EXE = ".exe" if os.name == "nt" else ""
 WINDOWS = os.name == "nt"
+ARM64 = __import__("platform").machine().lower() in ("aarch64", "arm64")
 
 # (Crux ABI name, C prefix, clang attribute, records by value)
-ABIS = [("win64", "w", "__attribute__((ms_abi))", True),
-        ("sysv64", "s", "__attribute__((sysv_abi))", True),
-        ("efiapi", "e", "__attribute__((ms_abi))", True)]
-if WINDOWS:
-    ABIS.append(("vectorcall", "v", "__vectorcall", True))
+if ARM64:
+    # AArch64: win64 / sysv64 / vectorcall are x86-64-only (E0608); efiapi maps to C (AAPCS64).
+    ABIS = [("efiapi", "e", "", True)]
+else:
+    ABIS = [("win64", "w", "__attribute__((ms_abi))", True),
+            ("sysv64", "s", "__attribute__((sysv_abi))", True),
+            ("efiapi", "e", "__attribute__((ms_abi))", True)]
+    if WINDOWS:
+        ABIS.append(("vectorcall", "v", "__vectorcall", True))
 
 C_HEADER = r"""
 #include <stdint.h>

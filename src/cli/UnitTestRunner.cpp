@@ -23,6 +23,7 @@
 #include "cli/ProjectOptions.hpp"
 #include "cli/ProjectReport.hpp"
 #include "cli/Relay.hpp"
+#include "cli/Runner.hpp"
 #include "cli/SymbolizeSupport.hpp"
 #include "DiagnosticRender.hpp"
 #include "package/Error.hpp"
@@ -190,11 +191,16 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
     const auto& entry = report.m_Graph->m_Packages.at(report.m_Graph->m_Entry);
     const bool k_FilteredUnitBuild = !filter.empty() && !opts.m_List && !opts.m_Affected && !opts.m_Failed &&
                                      (selection == nullptr || selection->m_AllowedUnitIds == nullptr);
+    const std::string_view k_TargetExeSuffix = std::string_view(build.m_Selected.m_Os) == "windows" ? ".exe" : "";
     const std::string k_BinName =
-        k_FilteredUnitBuild ? (entry.m_Name + "-tests-" + Agni::HashHex(filter).substr(0, 8) + k_ExecutableSuffix)
-                            : (entry.m_Name + "-tests" + k_ExecutableSuffix);
+        k_FilteredUnitBuild
+            ? (entry.m_Name + "-tests-" + Agni::HashHex(filter).substr(0, 8) + std::string(k_TargetExeSuffix))
+            : (entry.m_Name + "-tests" + std::string(k_TargetExeSuffix));
+    const bool k_IsForeignTarget = std::string_view(build.m_Selected.m_Name) != Agni::HostTarget().m_Name;
+    const Fs::path k_TargetBuildRoot =
+        k_IsForeignTarget ? (build.m_EffectiveBuildRoot / build.m_Selected.m_Name) : build.m_EffectiveBuildRoot;
     const auto k_Binary =
-        build.m_EffectiveBuildRoot / (build.m_Options.m_Build.m_Release ? "release" : "dev") / "tests" / k_BinName;
+        k_TargetBuildRoot / (build.m_Options.m_Build.m_Release ? "release" : "dev") / "tests" / k_BinName;
     const auto k_BuiltRes =
         build.CompilePrimary(report, features, k_Binary, CompileKind::UnitTests, k_FilteredUnitBuild ? filter : "");
     if (!k_BuiltRes)
@@ -220,6 +226,14 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         }
     }
     report.m_Compiler.reset();
+    if (selection != nullptr && selection->m_BuiltBinary != nullptr)
+    {
+        *selection->m_BuiltBinary = k_Binary;
+    }
+    if (selection != nullptr && selection->m_NoRun)
+    {
+        return 0;
+    }
     report.m_UnitRan = true;
 
     const auto k_DiscoveryStart = std::chrono::steady_clock::now();
@@ -239,7 +253,10 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
     }
     if (!discoveryCacheHit)
     {
-        const auto k_Listing = Agni::TryCaptureProcess({k_Binary.string(), "--agni-test-list"}, k_ProgramOutputLimit);
+        const auto k_ListArgv = (selection != nullptr && selection->m_ExecutionPlan != nullptr)
+                                    ? BuildRunnerArgv(*selection->m_ExecutionPlan, k_Binary, {"--agni-test-list"})
+                                    : std::vector<std::string>{k_Binary.string(), "--agni-test-list"};
+        const auto k_Listing = Agni::TryCaptureProcess(k_ListArgv, k_ProgramOutputLimit);
         if (!k_Listing)
         {
             return std::unexpected(Cp::Error("PKG0010", "test binary did not list its tests: " + k_Listing.error()));
@@ -546,7 +563,12 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
                 length += index.size() + 3; // quotes + separator
                 run.push_back(std::move(index));
             }
-            auto result = Agni::TryCaptureProcess(run, k_ProgramOutputLimit, false, 0, nullptr, nullptr, nullptr,
+            const std::vector<std::string> k_ExecArgv =
+                (selection != nullptr && selection->m_ExecutionPlan != nullptr)
+                    ? BuildRunnerArgv(*selection->m_ExecutionPlan, k_Binary,
+                                      std::vector<std::string>(run.begin() + 1, run.end()))
+                    : run;
+            auto result = Agni::TryCaptureProcess(k_ExecArgv, k_ProgramOutputLimit, false, 0, nullptr, nullptr, nullptr,
                                                   k_Live ? &k_Watch : nullptr, false, true);
             if (!result)
             {

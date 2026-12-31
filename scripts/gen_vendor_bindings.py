@@ -1,8 +1,8 @@
 """Generate or verify committed std vendored-C binding leaves via `agni bind-c --cimport`.
 
 Usage:
-  python -I scripts/gen_vendor_bindings.py <lib>|--all --built-root DIR [--agni PATH] [--cimport-cache DIR] [--target TRIPLE] [--check]
-  python -I scripts/gen_vendor_bindings.py <lib> --built DIR [--agni PATH] [--cimport-cache DIR] [--out PATH] [--target TRIPLE] [--check]
+  python -I scripts/gen_vendor_bindings.py <lib>|--all --built-root DIR [--agni PATH] [--cimport-cache DIR] [--target PROFILE|TRIPLE] [--sysroot DIR] [--check]
+  python -I scripts/gen_vendor_bindings.py <lib> --built DIR [--agni PATH] [--cimport-cache DIR] [--out PATH] [--target PROFILE|TRIPLE] [--sysroot DIR] [--check]
 """
 import difflib
 import os
@@ -284,7 +284,8 @@ def find_cached_cimport_output(cache_dir, target_profile, module_name, stdout_te
     return chosen_source
 
 
-def render_lib(name, built_dir, agni, cimport_cache_root=None, target_profile="linux-x64"):
+def render_lib(name, built_dir, agni, cimport_cache_root=None, target_profile="linux-x64", sysroot=None):
+    target_profile, target_triple = vendor_c.normalize_target(target_profile)
     directory = VENDOR / name
     manifest = vendor_c.read_manifest(directory)
     recipe = vendor_c.read_recipe(directory)
@@ -314,6 +315,15 @@ def render_lib(name, built_dir, agni, cimport_cache_root=None, target_profile="l
     lib_cache_dir = cache_root / name
     lib_cache_dir.mkdir(parents=True, exist_ok=True)
 
+    sysroot_args = []
+    if sysroot:
+        sysroot_path = Path(sysroot).resolve()
+        if not sysroot_path.is_dir():
+            raise SystemExit(f"gen_vendor_bindings: --sysroot is not a directory: {sysroot}")
+        # Validate target include roots exist in sysroot before invoking bind-c.
+        vendor_c.sysroot_include_dirs(sysroot_path, target_triple)
+        sysroot_args = ["--sysroot", str(sysroot_path)]
+
     cmd = [
         agni,
         "bind-c",
@@ -331,6 +341,7 @@ def render_lib(name, built_dir, agni, cimport_cache_root=None, target_profile="l
         "--include",
         str(include_dir),
         *(arg for p in dep_include_dirs for arg in ("--include", str(p))),
+        *sysroot_args,
         "--system-include",
         str(BIND_SYS),
         "--strip-prefix",
@@ -374,6 +385,14 @@ def render_lib(name, built_dir, agni, cimport_cache_root=None, target_profile="l
             missing.append(f"{label}: {', '.join(diff)}")
     if missing:
         raise SystemExit(f"gen_vendor_bindings: {name}: allow-listed items not emitted: {'; '.join(missing)}")
+
+    # Validate per-target allowlist: also check target-specific archive symbol prefix & format if built archive present.
+    expected_archives = [f"{name}-{entry['name']}-{manifest['version']}.a" for entry in recipe.get("archive", [])]
+    expected_archives.append(f"{name}-{manifest['version']}.a")
+    for arch_name in expected_archives:
+        arch_path = built_path / arch_name
+        if arch_path.is_file():
+            vendor_c.archive_info(arch_path, expected_target=target_triple)
 
     plain_types = compute_plain_types(selected)
     need_cstr = any(kind == "constant" and ": CStr =" in block for kind, _, block in selected)
@@ -428,6 +447,7 @@ def main(argv):
     out_override = pop_opt("--out")
     cimport_cache = pop_opt("--cimport-cache")
     target_profile = pop_opt("--target") or "linux-x64"
+    sysroot = pop_opt("--sysroot")
     if args == ["--all"]:
         all_specs = sorted(p.parent.name for p in VENDOR.glob("*/bind.toml"))
         if include_all_recipes or out_override:
@@ -452,7 +472,7 @@ def main(argv):
         lib_built = Path(built) if built else (Path(built_root) / lib if built_root else None)
         if not lib_built:
             raise SystemExit("gen_vendor_bindings: pass --built DIR or --built-root DIR")
-        out_path, rendered = render_lib(lib, lib_built, agni, cimport_cache, target_profile)
+        out_path, rendered = render_lib(lib, lib_built, agni, cimport_cache, target_profile, sysroot=sysroot)
         if out_override:
             out_path = Path(out_override)
         label = str(out_path.relative_to(REPO)) if out_path.is_relative_to(REPO) else str(out_path)

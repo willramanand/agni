@@ -78,15 +78,41 @@ auto HostLinkOs() -> std::string_view
 namespace
 {
 auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<std::string>& objects,
-                    const Fs::path& output, const Fs::path& responseFile, const std::vector<std::string>& extra)
-    -> std::expected<std::vector<std::string>, std::string>;
+                    const Fs::path& output, const Fs::path& responseFile, const std::vector<std::string>& extra,
+                    std::string_view targetTriple) -> std::expected<std::vector<std::string>, std::string>;
 } // namespace
 
+auto NativeHostTriple() -> std::string_view
+{
+#if defined(_WIN32)
+#if defined(_M_ARM64) || defined(__aarch64__)
+    return "aarch64-pc-windows-msvc";
+#else
+    return "x86_64-pc-windows-msvc";
+#endif
+#elif defined(__linux__)
+#if defined(__aarch64__) || defined(__arm64__)
+    return "aarch64-unknown-linux-gnu";
+#else
+    return "x86_64-unknown-linux-gnu";
+#endif
+#elif defined(__APPLE__)
+#if defined(__aarch64__) || defined(__arm64__)
+    return "arm64-apple-darwin";
+#else
+    return "x86_64-apple-darwin";
+#endif
+#else
+    return "";
+#endif
+}
+
 auto LinkCommand(const std::vector<std::string>& objects, const Fs::path& output, const Fs::path& responseFile,
-                 const std::vector<std::string>& extra) -> std::expected<std::vector<std::string>, std::string>
+                 const std::vector<std::string>& extra, std::string_view targetTriple)
+    -> std::expected<std::vector<std::string>, std::string>
 {
     static const char* const k_Captured[] = {AGNI_LINK_ARGUMENTS nullptr};
-    return ExpandLinkLine(k_Captured, false, objects, output, responseFile, extra);
+    return ExpandLinkLine(k_Captured, false, objects, output, responseFile, extra, targetTriple);
 }
 
 auto SharedLinkAvailable() -> bool
@@ -96,10 +122,11 @@ auto SharedLinkAvailable() -> bool
 }
 
 auto SharedLinkCommand(const std::vector<std::string>& objects, const Fs::path& output, const Fs::path& responseFile,
-                       const std::vector<std::string>& extra) -> std::expected<std::vector<std::string>, std::string>
+                       const std::vector<std::string>& extra, std::string_view targetTriple)
+    -> std::expected<std::vector<std::string>, std::string>
 {
     static const char* const k_Captured[] = {AGNI_LINK_SHARED_ARGUMENTS nullptr};
-    return ExpandLinkLine(k_Captured, true, objects, output, responseFile, extra);
+    return ExpandLinkLine(k_Captured, true, objects, output, responseFile, extra, targetTriple);
 }
 
 auto ArchiveAvailable() -> bool
@@ -121,9 +148,15 @@ auto ImportLibFromDefCommand(const Fs::path& defPath, std::string_view arch, con
     };
 }
 
-auto ArchiveCommand(const std::vector<std::string>& members, const Fs::path& output, const Fs::path& responseFile)
-    -> std::expected<std::vector<std::string>, std::string>
+auto ArchiveCommand(const std::vector<std::string>& members, const Fs::path& output, const Fs::path& responseFile,
+                    std::string_view targetTriple) -> std::expected<std::vector<std::string>, std::string>
 {
+    const std::string_view k_HostTriple = NativeHostTriple();
+    if (!targetTriple.empty() && !k_HostTriple.empty() && targetTriple != k_HostTriple)
+    {
+        return std::unexpected("cannot replay host native archive command for foreign target '" +
+                               std::string(targetTriple) + "'; use CrossLinkPlan with llvm-ar");
+    }
     const auto k_Archiver = NativeTools::Archiver();
     if (k_Archiver.empty())
     {
@@ -134,21 +167,30 @@ auto ArchiveCommand(const std::vector<std::string>& members, const Fs::path& out
     // lld-link's llvm-lib mode (deterministic, no timestamps): archive inputs are
     // flattened into the output's members.
     arguments.insert(arguments.end(), {"/lib", "/nologo", "/out:" + output.string()});
+    const ResponseFileFlavor k_Flavor = ResponseFileFlavor::Windows;
 #else
     // q + L: append the members, an archive input's members flattened; D: no
     // timestamps / ids.
     arguments.insert(arguments.end(), {"qcsDL", output.string()});
+    const ResponseFileFlavor k_Flavor = ResponseFileFlavor::Gnu;
 #endif
     arguments.insert(arguments.end(), members.begin(), members.end());
-    return WithResponseFile(std::move(arguments), responseFile);
+    return WithResponseFile(std::move(arguments), responseFile, k_Flavor);
 }
 
 namespace
 {
 auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<std::string>& objects,
-                    const Fs::path& output, const Fs::path& responseFile, const std::vector<std::string>& extra)
-    -> std::expected<std::vector<std::string>, std::string>
+                    const Fs::path& output, const Fs::path& responseFile, const std::vector<std::string>& extra,
+                    std::string_view targetTriple) -> std::expected<std::vector<std::string>, std::string>
 {
+    const std::string_view k_HostTriple = NativeHostTriple();
+    const std::string_view k_ResolvedTriple = targetTriple.empty() ? k_HostTriple : targetTriple;
+    if (!k_HostTriple.empty() && !k_ResolvedTriple.empty() && k_ResolvedTriple != k_HostTriple)
+    {
+        return std::unexpected("cannot replay host captured link command for foreign target '" +
+                               std::string(k_ResolvedTriple) + "'; use CrossLinkPlan with an explicit SDK/sysroot");
+    }
     const std::string_view k_Input = AGNI_LINK_INPUT_PLACEHOLDER;
     const std::string_view k_Placeholder = AGNI_LINK_OUTPUT_PLACEHOLDER;
     const auto k_Linker = NativeTools::Linker();
@@ -258,12 +300,17 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
         const auto k_Root = NativeTools::ResourceRoot();
         if (!k_Root.empty())
         {
-            for (const auto* subdir : {"x86_64-pc-windows-msvc", "windows"})
+            const std::string k_TripleDir(k_ResolvedTriple);
+            for (const std::string_view k_Subdir : {std::string_view(k_TripleDir), std::string_view("windows")})
             {
-                std::error_code ec;
-                if (Fs::is_directory(k_Root / subdir, ec))
+                if (k_Subdir.empty())
                 {
-                    arguments.push_back("/libpath:" + (k_Root / subdir).string());
+                    continue;
+                }
+                std::error_code ec;
+                if (Fs::is_directory(k_Root / k_Subdir, ec))
+                {
+                    arguments.push_back("/libpath:" + (k_Root / k_Subdir).string());
                 }
             }
         }
@@ -417,7 +464,7 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
         }
         std::vector<std::string> driver{k_Clang.string(),
                                         "--no-default-config",
-                                        "--target=x86_64-unknown-linux-gnu",
+                                        "--target=" + std::string(k_ResolvedTriple),
                                         "-fuse-ld=lld",
                                         "--ld-path=" + k_Linker.string(),
                                         "-o",
@@ -438,7 +485,7 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
             }
             driver.push_back(std::move(arg));
         }
-        return WithResponseFile(std::move(driver), responseFile);
+        return WithResponseFile(std::move(driver), responseFile, ResponseFileFlavor::Gnu);
     }
 #endif
     return WithResponseFile(std::move(arguments), responseFile);

@@ -45,6 +45,13 @@ LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvmContext, const std::s
     auto* i32 = m_Api.m_LlvmIntTypeInContext(m_Context, 32);
     auto* i64 = m_Api.m_LlvmIntTypeInContext(m_Context, 64);
     auto* none = m_Api.m_LlvmVoidTypeInContext(m_Context);
+    if (m_IsArm64)
+    {
+        // AArch64 ELF: emit async unwind tables (.eh_frame) even on nounwind functions so
+        // _Unwind_Backtrace, lldb bt, and O2 prologue scheduling stay deterministic.
+        m_Api.m_LlvmAddModuleFlag(m_Resources.m_Module, LLVMModuleFlagBehaviorWarning, "uwtable", 7,
+                                  m_Api.m_LlvmValueAsMetadata(m_Api.m_LlvmConstInt(i32, 2, 0)));
+    }
     const auto k_DeclareRuntime = [&](const char* functionName, LLVMTypeRef result, std::vector<LLVMTypeRef> params)
     {
         return m_Api.m_LlvmAddFunction(

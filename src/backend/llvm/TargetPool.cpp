@@ -36,16 +36,22 @@ void DisposeMachine(const LlvmApi& api, PooledMachine machine)
 }
 struct TargetMachinePool
 {
+    struct Bucket
+    {
+        std::vector<PooledMachine> m_Machines;
+        uint64_t m_LastUsed = 0;
+    };
     std::mutex m_Mu;
-    std::unordered_map<std::string, std::vector<PooledMachine>> m_Buckets;
+    std::unordered_map<std::string, Bucket> m_Buckets;
     std::array<std::vector<LLVMPassBuilderOptionsRef>, 16> m_PassOptions;
     size_t m_Total = 0;
     size_t m_TotalPassOpts = 0;
-    static constexpr size_t k_MaxPerKey = 32;
-    static constexpr size_t k_MaxTotal = 128;
+    uint64_t m_Clock = 0;
+    static constexpr size_t k_MaxPerKey = 16;
+    static constexpr size_t k_MaxTotal = 64;
     // Phase 8B: bound non-daemon CLI exit teardown to at most 16 pooled
-    // machines/options while keeping the full 32/128 multi-target capacity in the
-    // resident daemon.
+    // machines/options while keeping the multi-target capacity in the
+    // resident daemon (bounded LRU prevents leaks across alternating targets).
     static constexpr size_t k_CliMaxTotal = 16;
 
     static auto EffectivePerKey(bool resident) noexcept -> size_t
@@ -68,35 +74,87 @@ struct TargetMachinePool
     {
         const std::lock_guard<std::mutex> k_Lock(m_Mu);
         const auto k_It = m_Buckets.find(key);
-        if (k_It == m_Buckets.end() || k_It->second.empty())
+        if (k_It == m_Buckets.end() || k_It->second.m_Machines.empty())
         {
             return {};
         }
-        PooledMachine pm = k_It->second.back();
-        k_It->second.pop_back();
+        PooledMachine pm = k_It->second.m_Machines.back();
+        k_It->second.m_Machines.pop_back();
         --m_Total;
+        k_It->second.m_LastUsed = ++m_Clock;
+        if (k_It->second.m_Machines.empty())
+        {
+            m_Buckets.erase(k_It);
+        }
         return pm;
     }
     void Release(const LlvmApi& llvm, const std::string& key, PooledMachine pm, bool resident)
     {
-        if (!pm.m_Tm)
+        if (!pm.m_Tm || !pm.m_DataLayout)
         {
+            DisposeMachine(llvm, pm);
             return;
         }
+        PooledMachine evicted{};
+        bool stored = false;
         {
             const std::lock_guard<std::mutex> k_Lock(m_Mu);
-            if (m_Total < EffectiveTotal(resident))
+            const size_t k_PerKeyLimit = EffectivePerKey(resident);
+            const size_t k_TotalLimit = EffectiveTotal(resident);
+            if (const auto k_Existing = m_Buckets.find(key);
+                k_Existing != m_Buckets.end() && k_Existing->second.m_Machines.size() >= k_PerKeyLimit)
             {
-                auto& vec = m_Buckets[key];
-                if (vec.size() < EffectivePerKey(resident))
+                // Bucket already full for this exact construction tuple.
+            }
+            else if (m_Total < k_TotalLimit)
+            {
+                auto& bucket = m_Buckets[key];
+                bucket.m_Machines.push_back(pm);
+                bucket.m_LastUsed = ++m_Clock;
+                ++m_Total;
+                stored = true;
+            }
+            else
+            {
+                // Evict least-recently-used machine from another bucket so alternating
+                // or varying targets never leak memory or accumulate dead buckets.
+                auto victimIt = m_Buckets.end();
+                for (auto it = m_Buckets.begin(); it != m_Buckets.end(); ++it)
                 {
-                    vec.push_back(pm);
+                    if (it->first == key || it->second.m_Machines.empty())
+                    {
+                        continue;
+                    }
+                    if (victimIt == m_Buckets.end() || it->second.m_LastUsed < victimIt->second.m_LastUsed)
+                    {
+                        victimIt = it;
+                    }
+                }
+                if (victimIt != m_Buckets.end())
+                {
+                    evicted = victimIt->second.m_Machines.back();
+                    victimIt->second.m_Machines.pop_back();
+                    --m_Total;
+                    if (victimIt->second.m_Machines.empty())
+                    {
+                        m_Buckets.erase(victimIt);
+                    }
+                    auto& bucket = m_Buckets[key];
+                    bucket.m_Machines.push_back(pm);
+                    bucket.m_LastUsed = ++m_Clock;
                     ++m_Total;
-                    return;
+                    stored = true;
                 }
             }
         }
-        DisposeMachine(llvm, pm);
+        if (evicted.m_Tm || evicted.m_DataLayout)
+        {
+            DisposeMachine(llvm, evicted);
+        }
+        if (!stored)
+        {
+            DisposeMachine(llvm, pm);
+        }
     }
     auto AcquirePassOptions(const OptRecipe& recipe) -> LLVMPassBuilderOptionsRef
     {
@@ -154,7 +212,7 @@ struct TargetMachinePool
             {
                 for (const auto& bucket : doomed)
                 {
-                    for (const auto& pm : bucket.second)
+                    for (const auto& pm : bucket.second.m_Machines)
                     {
                         DisposeMachine(**k_Llvm, pm);
                     }

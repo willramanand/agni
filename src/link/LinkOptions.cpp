@@ -153,53 +153,83 @@ auto ProfileRuntimeLinkArguments(std::string_view os) -> std::expected<std::vect
 
 auto ReleaseLinkArguments(int optLevel) -> std::vector<std::string>
 {
+#ifdef _WIN32
+    return ReleaseLinkArguments("windows", optLevel);
+#elif defined(__APPLE__)
+    return ReleaseLinkArguments("macos", optLevel);
+#else
+    return ReleaseLinkArguments("linux", optLevel);
+#endif
+}
+
+auto ReleaseLinkArguments(std::string_view os, int optLevel) -> std::vector<std::string>
+{
     if (optLevel > 1)
     {
         return {};
     }
     static const char* const k_Base[] = {AGNI_LINK_ARGUMENTS nullptr};
 #ifdef _WIN32
-    auto asciiIequals = [](std::string_view a, std::string_view b)
+    constexpr std::string_view k_HostOs = "windows";
+#elif defined(__APPLE__)
+    constexpr std::string_view k_HostOs = "macos";
+#else
+    constexpr std::string_view k_HostOs = "linux";
+#endif
+    if (os == "windows")
     {
-        if (a.size() != b.size())
+        if (k_HostOs != "windows")
         {
-            return false;
+            return {"/OPT:NOICF"};
         }
-        for (std::size_t i = 0; i < a.size(); ++i)
+        auto asciiIequals = [](std::string_view a, std::string_view b)
         {
-            const auto k_Ca = static_cast<unsigned char>(a[i]);
-            const auto k_Cb = static_cast<unsigned char>(b[i]);
-            const char k_La =
-                (k_Ca >= 'A' && k_Ca <= 'Z') ? static_cast<char>(k_Ca + ('a' - 'A')) : static_cast<char>(k_Ca);
-            const char k_Lb =
-                (k_Cb >= 'A' && k_Cb <= 'Z') ? static_cast<char>(k_Cb + ('a' - 'A')) : static_cast<char>(k_Cb);
-            if (k_La != k_Lb)
+            if (a.size() != b.size())
             {
                 return false;
             }
+            for (std::size_t i = 0; i < a.size(); ++i)
+            {
+                const auto k_Ca = static_cast<unsigned char>(a[i]);
+                const auto k_Cb = static_cast<unsigned char>(b[i]);
+                const char k_La =
+                    (k_Ca >= 'A' && k_Ca <= 'Z') ? static_cast<char>(k_Ca + ('a' - 'A')) : static_cast<char>(k_Ca);
+                const char k_Lb =
+                    (k_Cb >= 'A' && k_Cb <= 'Z') ? static_cast<char>(k_Cb + ('a' - 'A')) : static_cast<char>(k_Cb);
+                if (k_La != k_Lb)
+                {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const bool k_HasIcf = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
+                                          [&](const char* a)
+                                          {
+                                              return asciiIequals(a, "/OPT:ICF") || asciiIequals(a, "-OPT:ICF");
+                                          });
+        if (k_HasIcf)
+        {
+            return {"/OPT:NOICF"};
         }
-        return true;
-    };
-    const bool k_HasIcf = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
-                                      [&](const char* a)
-                                      {
-                                          return asciiIequals(a, "/OPT:ICF") || asciiIequals(a, "-OPT:ICF");
-                                      });
-    if (k_HasIcf)
-    {
-        return {"/OPT:NOICF"};
+        return {};
     }
-#else
-    const bool k_HasIcf = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
-                                      [](const char* a)
-                                      {
-                                          return std::string_view(a) == "--icf=safe";
-                                      });
-    if (k_HasIcf)
+    if (os == "linux")
     {
-        return {"--icf=none"};
+        if (k_HostOs != "linux")
+        {
+            return {"--icf=none"};
+        }
+        const bool k_HasIcf = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
+                                          [](const char* a)
+                                          {
+                                              return std::string_view(a) == "--icf=safe";
+                                          });
+        if (k_HasIcf)
+        {
+            return {"--icf=none"};
+        }
     }
-#endif
     return {};
 }
 

@@ -27,7 +27,7 @@ function(agni_identity_inputs)
   set(context "agni-build-id-1\n")
   foreach(setting IN ITEMS CMAKE_SYSTEM_NAME CMAKE_SYSTEM_PROCESSOR CMAKE_VERSION CMAKE_GENERATOR
           CMAKE_SYSROOT CMAKE_SYSROOT_COMPILE CMAKE_SYSROOT_LINK CMAKE_LINKER CMAKE_LINKER_TYPE
-          CMAKE_AR CMAKE_RANLIB CMAKE_MSVC_RUNTIME_LIBRARY
+          CMAKE_AR CMAKE_RANLIB CMAKE_MSVC_RUNTIME_LIBRARY AGNI_HOST_ARCH
           AGNI_CLANG AGNI_LLVM_VERSION AGNI_LINKER AGNI_SELECTED_LLD AGNI_ARCHIVER AGNI_LLVM_AR
           AGNI_RUNTIME_TRIPLE AGNI_RUNTIME_VARIANTS AGNI_RUNTIME_INCLUDES AGNI_HOST_INCLUDE
           AGNI_HOST_LIB AGNI_SANITIZE AGNI_SANITIZE_THREAD AGNI_FUZZ)
@@ -43,7 +43,7 @@ function(agni_identity_inputs)
   endforeach()
 
   # Installation, quality gates and test registration do not build the compiler.
-  set(inputs CMakeLists.txt cmake/Toolchain.cmake cmake/Runtime.cmake
+  set(inputs CMakeLists.txt cmake/Toolchain.cmake cmake/Runtime.cmake cmake/RuntimeRecipe.cmake
       cmake/CompilerTargets.cmake cmake/FormatterBootstrap.cmake cmake/ToolTargets.cmake
       scripts/build_id.cmake scripts/compiler_identity.cmake
       scripts/find_libclang.cmake scripts/link_command.cmake scripts/embed_runtime.cmake
