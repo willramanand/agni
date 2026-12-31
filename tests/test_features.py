@@ -43,7 +43,7 @@ def manual_programs():
 
 def program(name, want, programs, cwd):
     if name.endswith(".agni"):
-        return ROOT / name
+        return ROOT / name, []
     matches = programs.get(name, [])
     require(len(matches) == 1, f"expected one example with module {name}, found {len(matches)}")
     group = matches[0]
@@ -55,7 +55,15 @@ def program(name, want, programs, cwd):
         entry.parent.mkdir(exist_ok=True, parents=True)
         entry.write_text(block.code, encoding="utf-8", newline="\n")
     require(group[-1].attrs.get("expect-error") == want, "inventory and manual disagree on expected code")
-    return entry
+    extra = []
+    if "arch" in group[-1].attrs:
+        want_arch = group[-1].attrs["arch"] or ""
+        host_machine = platform.machine().lower()
+        host_arch = "x86_64" if host_machine in ("x86_64", "amd64") else ("aarch64" if host_machine in ("aarch64", "arm64") else host_machine)
+        if want_arch != host_arch:
+            cross_target = "linux-x64" if want_arch == "x86_64" else ("linux-arm64" if want_arch == "aarch64" else want_arch)
+            extra = ["--target", cross_target]
+    return entry, extra
 
 
 def invoke(cwd, *args, exit_code=0, stdin=b""):
@@ -329,7 +337,7 @@ def cli_probe(name, want, cwd, tool, programs):
                        encoding="utf-8")
         report(cwd, tool, "build", src, want=want)
     elif name == "@host_c":
-        entry = program("interop::abs", None, programs, cwd)
+        entry, _ = program("interop::abs", None, programs, cwd)
         invoke(cwd, tool, "run", entry, exit_code=7)
     elif name == "@unsafe_host_c":
         src.write_text("module main; extern C fn abs(v: c_int): c_int; fn main(): i32 { return abs(-7); }",
@@ -385,8 +393,8 @@ def evidence(inventory, root, tool):
             if name.startswith("@"):
                 cli_probe(name, want, cwd, tool, programs)
             else:
-                src = program(name, want, programs, cwd)
-                report(cwd, tool, "check", src, "--module-root", src.parent, "--cache-root", root / "cache", want=want)
+                src, extra = program(name, want, programs, cwd)
+                report(cwd, tool, "check", src, "--module-root", src.parent, "--cache-root", root / "cache", *extra, want=want)
         except (AssertionError, ValueError, KeyError, OSError, subprocess.TimeoutExpired) as error:
             print(f"{', '.join(keys)} ({name}): {error}", flush=True)
             failures += 1

@@ -3826,7 +3826,7 @@ fn main(): i32 {
         manifest=app/'agni.toml'
         base=manifest.read_text()
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         library='user32' if windows else 'm'
         # The twin: user32 `MessageBeep` (Windows) / libm `cos` (Linux, G4 leg), called through a
         # `@link::name` rename so the source spelling differs from the symbol.
@@ -3898,7 +3898,7 @@ fn main(): i32 {
         source.write_text('int %s(void) { return %d; }\n'%(symbol,value))
         obj=directory/(name+'.o')
         clang=str(vendor_c.find_tool(None,['clang']))
-        triple='x86_64-pc-windows-msvc' if windows else 'x86_64-unknown-linux-gnu'
+        triple='x86_64-pc-windows-msvc' if windows else ('aarch64-unknown-linux-gnu' if platform.machine().lower() in ('aarch64','arm64') else 'x86_64-unknown-linux-gnu')
         subprocess.run([clang,'-c','-O1',*([] if windows else ['-fPIC']),*extra,'-target',triple,str(source),'-o',str(obj)],check=True,capture_output=True,timeout=120*SLOW)
         archive=directory/((name+'.lib') if windows else ('lib'+name+'.a'))
         archive.unlink(missing_ok=True)
@@ -3936,7 +3936,7 @@ fn main(): i32 {
         runs; `check` ignores link inputs; its digest keys the link (rebuilt -> relink from cached
         objects, revert -> the old program, then a no-op hit) and the lock (`--locked` -> PKG0007)."""
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         app=self.project_lib_app('proj-libs')
         manifest=app/'agni.toml'
         manifest.write_text(manifest.read_text()+'\n[target.'+alias+']\nlibrary-dirs = ["native/out"]\n'
@@ -4065,7 +4065,7 @@ fn main(): i32 {
         junctions resolve (dir and file); bad shapes, counts and lengths are PKG0001 before compiler,
         the value never echoed."""
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         app=self.project_lib_app('proj-libs-bad')
         manifest=app/'agni.toml'
         base=manifest.read_text()
@@ -4359,7 +4359,7 @@ fn main(): i32 {
         drops its row; a removed member's rows are pruned. (A single package drops a row nothing
         names: test_project_link_library_lock_rows_validated.)"""
         windows=os.name=='nt'
-        alias='windows-x64' if windows else 'linux-x64'
+        alias='windows-x64' if windows else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         apps={}
         for member,value in (('wa',3),('wb',5)):
             app=self.project_lib_app(member)
@@ -4625,7 +4625,7 @@ fn main(): i32 {
         app=self.new('h55-app')
         manifest=app/'agni.toml'
         base=manifest.read_text()
-        alias='windows-x64' if os.name=='nt' else 'linux-x64'
+        alias='windows-x64' if os.name=='nt' else ('linux-arm64' if platform.machine().lower() in ('aarch64','arm64') else 'linux-x64')
         check=lambda expected:self.invoke('build','--manifest-path',manifest,'--offline',expected=expected)
         over=[
             '[features]\n'+''.join('f%d = []\n'%i for i in range(1025)),
@@ -4856,7 +4856,8 @@ fn main(): i32 {
         self.assertEqual(caps['sanitizers'],configured,caps.get('sanitizers'))
         self.assertEqual(caps['debug_info'],['none','lines','full']) # H1.7
         self.assertIn('symbolize',caps['commands'])
-        self.assertEqual(self.invoke('capabilities','--target','linux-arm64')['sanitizers'],[]) # not native here
+        non_native='linux-x64' if (os.name!='nt' and platform.machine().lower() in ('aarch64','arm64')) else 'linux-arm64'
+        self.assertEqual(self.invoke('capabilities','--target',non_native)['sanitizers'],[]) # not native here
         if 'address' not in configured:
             failed=self.invoke('build','--manifest-path',self.new('sanitize-none')/'agni.toml','--offline',
                                '--sanitize=address',expected=1)
@@ -5719,7 +5720,7 @@ fn main(): i32 {
         app = self.new('native-cpu-app')
         manifest = app / 'agni.toml'
         base = manifest.read_text()
-        alias = 'windows-x64' if os.name == 'nt' else 'linux-x64'
+        alias = 'windows-x64' if os.name == 'nt' else ('linux-arm64' if platform.machine().lower() in ('aarch64', 'arm64') else 'linux-x64')
         (app / 'src/main.agni').write_text(
             'module main;\n'
             'fn main(): i32 { return 7; }\n'

@@ -427,7 +427,7 @@ def run_case(agni, work):
             .replace("__attribute__((sysv_abi))", ""),
             encoding="utf-8",
         )
-        gen = bind(agni, hdr, app / "shapes.agni", "--target", HOST)
+        gen = bind(agni, hdr, app / "shapes.agni", target=HOST)
         expect(f"bind-c {HOST} exits 0 for host run", gen.returncode == 0, gen.stdout + gen.stderr)
         golden = (app / "shapes.agni").read_text(encoding="utf-8")
         foreign_abi = "C"

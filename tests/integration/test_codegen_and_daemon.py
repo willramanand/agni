@@ -7687,10 +7687,11 @@ extern C fn getenv(name: const u8*): (const u8*)?;
             # 2. Misaligned pointer access check (P0008.alignment): enforced on fast_x64, LLVM -O0,
             # and LLVM -O2 with explicit `--unsafe-checks=on` (no silent check drop when enabled).
             misalign_backends = [
-                ("fast_x64", ["--backend=fast", "--opt-level=0"], True),
                 ("llvm_debug", ["--backend=llvm", "--opt-level=0"], False),
                 ("llvm_opt_unsafe_on", ["--backend=llvm", "--release", "--unsafe-checks=on"], False),
             ]
+            if is_x64:
+                misalign_backends.insert(0, ("fast_x64", ["--backend=fast", "--opt-level=0"], True))
             for backend_label, flags, expect_fast in misalign_backends:
                 exe, actual_backend, counters = self.build_cell("misaligned_access", backend_label, flags, expect_fast)
                 ok_run = self.run_binary(exe, bad=False)
