@@ -27,6 +27,9 @@ struct UnitOrigin
     uintmax_t m_Size = 0;
     std::filesystem::file_time_type m_Time;
 };
+// Replay a loader observation, including the current editor overlays.
+auto EditorProbeAnswer(const InputProbe& probe, const SourceProvider& sources) -> std::string;
+
 // Origins of every unit but units[0] (index i - 1 for units[i]).
 auto UnitOrigins(const Program& program, const SourceProvider& sources) -> std::vector<UnitOrigin>;
 

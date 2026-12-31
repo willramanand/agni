@@ -1,5 +1,6 @@
 // The workspace index (history.md#editor-tooling-r3 R3c.3, D245-D249).
 #include "lsp/Workspace.hpp"
+#include "lsp/WorkspaceCache.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -154,17 +155,7 @@ void Scan(const Fs::path& folder, std::vector<Fs::path>& manifests, std::vector<
         }
     }
 }
-// One indexed root: a package source root (with its plan) or a standalone
-// module root, and the logical module names of its files.
-struct Root
-{
-    Fs::path m_Path;
-    std::unique_ptr<SourcePlan> m_Plan; // null: standalone
-    std::vector<std::string> m_Modules; // '.'-joined, as Import::path holds them
-    Fs::path m_Entry{};                 // the package's own entry file (empty: standalone)
-    std::vector<Fs::path> m_Files{};    // the file of each `modules` entry
-    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
-};
+using Root = WorkspaceRoot;
 // `file`'s logical name under `root` (`a/b.agni` -> `a.b`); empty when a part
 // is no identifier.
 auto LogicalName(const Fs::path& file, const Fs::path& root) -> std::string
@@ -186,7 +177,8 @@ auto LogicalName(const Fs::path& file, const Fs::path& root) -> std::string
 class Builder
 {
 public:
-    explicit Builder(const WorkspaceJob& job) : m_Job(job), m_Index(std::make_shared<WorkspaceIndex>())
+    Builder(const WorkspaceJob& job, WorkspaceCache& cache)
+        : m_Job(job), m_Cache(cache), m_Index(std::make_shared<WorkspaceIndex>())
     {
         m_Index->m_Generation = job.m_Generation;
         m_Index->m_Versions = job.m_Versions;
@@ -267,7 +259,7 @@ public:
                 }
                 else
                 {
-                    Build(root);
+                    IndexRoot(root);
                 }
                 if (CurrentThreadBail() == ThreadBailKind::Cancelled)
                 {
@@ -281,6 +273,7 @@ public:
 
 private:
     const WorkspaceJob& m_Job;
+    WorkspaceCache& m_Cache;
     std::shared_ptr<WorkspaceIndex> m_Index;
     std::unordered_map<std::string, std::string> m_Keys; // path -> path_key
     std::unordered_map<std::string, uint32_t> m_FileIds; // path key -> index->files
@@ -461,6 +454,70 @@ private:
         m_FileIds.emplace(fileKey, k_Id);
         return k_Id;
     }
+    // Each root has independent file numbering. Merge in scan order so a
+    // warm result has the same identities and ordering as a cold one.
+    void IndexRoot(Root& root)
+    {
+        Builder part(m_Job, m_Cache);
+        auto& index = *part.m_Index;
+        if (!m_Cache.Restore(root, m_Job, index))
+        {
+            if (CurrentThreadBail() == ThreadBailKind::Cancelled)
+            {
+                return;
+            }
+            ++m_Index->m_Rebuilt;
+            part.Build(root);
+        }
+        if (CurrentThreadBail() == ThreadBailKind::Cancelled)
+        {
+            return;
+        }
+        m_Index->m_Programs += index.m_Programs;
+        m_Index->m_DiskHits += index.m_DiskHits;
+        m_Index->m_MemoryHits += index.m_MemoryHits;
+        m_Index->m_Writes += index.m_Writes;
+        for (auto& file : index.m_Degraded)
+        {
+            m_Index->m_Degraded.push_back(std::move(file));
+        }
+        std::vector<uint32_t> ids;
+        for (auto& file : index.m_Files)
+        {
+            const auto [k_At, k_Added] =
+                m_FileIds.try_emplace(file.m_Key, static_cast<uint32_t>(m_Index->m_Files.size()));
+            ids.push_back(k_At->second);
+            if (k_Added)
+            {
+                m_Index->m_Files.push_back(std::move(file));
+            }
+        }
+        for (auto& [k_Name, sites] : index.m_References)
+        {
+            if (PollCancellationNonThrowing())
+            {
+                RecordThreadCancelled();
+                return;
+            }
+            auto& output = m_Index->m_References[k_Name];
+            for (auto& site : sites)
+            {
+                site.m_File = ids[site.m_File];
+                output.push_back(site);
+            }
+        }
+        std::set<uint32_t> contributed;
+        for (auto& symbol : index.m_Symbols)
+        {
+            symbol.m_File = ids[symbol.m_File];
+            if (!m_SymbolsDone.contains(symbol.m_File))
+            {
+                contributed.insert(symbol.m_File);
+                m_Index->m_Symbols.push_back(std::move(symbol));
+            }
+        }
+        m_SymbolsDone.merge(contributed);
+    }
     // The files of `root` the load dropped (a syntax error, a misplaced import:
     // their import in the synthetic entry failed): their uses are not indexed, so
     // a rename must not apply a site set without them (D-C111). Checking errors
@@ -513,24 +570,8 @@ private:
             import.m_Span = {k_Start, text.size() - 1};
             module.m_Imports.push_back(std::move(import));
         }
-        struct Entry final : SourceProvider
-        {
-            const Overlays& m_Base;
-            std::string m_Key;
-            const std::string& m_EntryText;
-            Entry(const Overlays& overlays, std::string entryKey, const std::string& body)
-                : m_Base(overlays), m_Key(std::move(entryKey)), m_EntryText(body)
-            {
-            }
-            [[nodiscard]]
-            auto Text(const Fs::path& path) const -> const std::string* override
-            {
-                const auto k_Key = PathKey(path);
-                return k_Key == m_Key ? &m_EntryText : m_Base.TextByKey(k_Key);
-            }
-        };
         Source entry{k_EntryPath.string(), text, {}};
-        const Entry k_Sources(*m_Job.m_Overlays, PathKey(k_EntryPath), entry.m_Text);
+        const WorkspaceEntry k_Sources(*m_Job.m_Overlays, PathKey(k_EntryPath), entry.m_Text);
         std::optional<PackageSpellingScope> spelling;
         if (root.m_Plan)
         {
@@ -538,6 +579,7 @@ private:
         }
         ResolutionIndex resolution;
         std::optional<Program> program;
+        bool complete = false;
         BuildConfig build{m_Job.m_Target};
         build.m_TestBuild = m_Job.m_TestBuild;
         program.emplace(LoadProgramWithMode(entry, std::move(module), root.m_Path, root.m_Plan.get(), build, k_Sources,
@@ -553,12 +595,20 @@ private:
         }
         else
         {
+            // Loader recovery can discard a dependency without a unit whose
+            // contents could be checked on replay. Do not persist that result.
+            const bool k_Loaded = std::all_of(program->m_Units.begin(), program->m_Units.end(),
+                                              [](const auto& unit)
+                                              {
+                                                  return unit->m_Source && unit->m_Source->m_Diagnostics.empty();
+                                              });
             program->m_Resolutions = &resolution;
             Check(*program, false);
             if (CurrentThreadBail() == ThreadBailKind::Cancelled)
             {
                 return;
             }
+            complete = k_Loaded && !HasThreadBail() && program->m_PhasesComplete;
             if (HasThreadBail())
             {
                 ClearThreadBail();
@@ -602,6 +652,10 @@ private:
         for (size_t i = 1; i < program->m_Units.size(); ++i)
         {
             Declarations(*program->m_Units[i], root.m_Plan.get(), root.m_Entry);
+        }
+        if (complete && m_Index->m_Degraded.empty() && !HasThreadBail())
+        {
+            m_Cache.Save(root, m_Job, *program, *m_Index);
         }
     }
     // Declarations of `unit` once, from its own package's program (spelled as
@@ -700,7 +754,7 @@ private:
     }
 };
 } // namespace
-auto BuildWorkspace(const WorkspaceJob& job) -> std::shared_ptr<WorkspaceIndex>
+auto BuildWorkspace(const WorkspaceJob& job, WorkspaceCache& cache) -> std::shared_ptr<WorkspaceIndex>
 {
     ClearThreadBail();
     if (PollCancellationNonThrowing())
@@ -708,6 +762,8 @@ auto BuildWorkspace(const WorkspaceJob& job) -> std::shared_ptr<WorkspaceIndex>
         RecordThreadCancelled();
         return nullptr;
     }
-    return Builder(job).Run();
+    auto result = Builder(job, cache).Run();
+    cache.EndBuild();
+    return result;
 }
 } // namespace Agni::Lsp

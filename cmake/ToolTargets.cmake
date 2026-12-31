@@ -100,8 +100,10 @@ add_library(agni_lsp STATIC
   src/lsp/Transport.cpp
   src/lsp/Worker.cpp
   src/lsp/Workspace.cpp
+  src/lsp/WorkspaceCache.cpp
+  src/lsp/storage/IndexStorage.cpp
 )
-target_link_libraries(agni_lsp PUBLIC agni_doc agni_package PRIVATE agni_veyl_navigation)
+target_link_libraries(agni_lsp PUBLIC agni_doc agni_package PRIVATE agni_veyl_navigation agni_cache_key)
 agni_host_core(agni_lsp)
 
 target_link_libraries(agni_tool PUBLIC agni_lsp agni_package)
