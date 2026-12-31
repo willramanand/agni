@@ -76,15 +76,14 @@ namespace
 {
 
 auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::string_view pkgIdFilter,
-                         bool strictCompleteness) -> size_t
+                         bool strictCompleteness, const PackageUnitBucket* targetBucket = nullptr) -> size_t
 {
     auto hydration = std::move(program.m_SnapshotHydration);
     program.m_SnapshotHydration.reset();
 
-    const bool k_PkgMode = !pkgIdFilter.empty();
+    const bool k_PkgMode = targetBucket != nullptr || !pkgIdFilter.empty();
     std::optional<PackageUnitIndex> pkgUnitIndex;
-    const PackageUnitBucket* targetBucket = nullptr;
-    if (k_PkgMode)
+    if (k_PkgMode && targetBucket == nullptr)
     {
         pkgUnitIndex = PackageUnitIndex::Build(program);
         targetBucket = pkgUnitIndex->FindPackage(pkgIdFilter);
@@ -302,7 +301,7 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
         }
     }
 
-    SnapshotInternal::HydrateContext ctx{program, pkgIdFilter, liveByMod, undoSteps, {}};
+    SnapshotInternal::HydrateContext ctx{program, pkgIdFilter, k_PkgMode, liveByMod, undoSteps, {}};
     if (!SnapshotInternal::ApplyUnitFixups(ctx, *hydration))
     {
         return k_AbortAll();
@@ -410,6 +409,21 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
 auto HydrateStdSnapshotProgram(Program& program, const StdSnapshot& snapshot) -> size_t
 {
     return HydrateSnapshotImpl(program, snapshot, {}, false);
+}
+
+auto HydrateStandaloneImports(Program& program, const StdSnapshot& snapshot) -> size_t
+{
+    PackageUnitBucket imports;
+    for (size_t i = 1; i < program.m_Units.size(); ++i)
+    {
+        const auto& unit = *program.m_Units[i];
+        if (unit.m_SnapshotHydrated && !unit.m_ShippedStd && unit.m_PackageId.empty())
+        {
+            imports.m_UnitIndices.push_back(i);
+            imports.m_HydratedIndices.push_back(i);
+        }
+    }
+    return HydrateSnapshotImpl(program, snapshot, {}, true, &imports);
 }
 
 auto HydratePackageSnapshotProgram(

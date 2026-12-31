@@ -24,6 +24,7 @@ struct HydrateContext
 {
     Program& m_Program;
     std::string_view m_PkgIdFilter;
+    bool m_PackageMode;
     StringUnorderedMap<size_t>& m_LiveByMod;
     std::vector<std::function<void()>>& m_UndoSteps;
     std::string m_AbortWhy;
@@ -31,8 +32,7 @@ struct HydrateContext
     [[nodiscard]]
     auto IsTargetUnit(size_t idx, const Unit& u) const -> bool
     {
-        return !m_PkgIdFilter.empty() ? (!u.m_ShippedStd && u.m_PackageId == m_PkgIdFilter)
-                                      : (u.m_ShippedStd && idx > 0);
+        return m_PackageMode ? (!u.m_ShippedStd && u.m_PackageId == m_PkgIdFilter) : (u.m_ShippedStd && idx > 0);
     }
 
     [[nodiscard]]
