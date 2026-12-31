@@ -1,13 +1,44 @@
 # Incremental LSP workspace indexing
 
-> Status — implemented. Reviewed at `b83b54d80`.
+> Status — implemented.
 
 The analysis worker builds a synthetic program for each package source root
 and standalone module root. Each completed program produces an independent
 record of declarations, references and file identities. The worker merges
 records in scan order and remaps file numbers into the current workspace.
-Workspace symbols, references, call hierarchy and rename continue to use the
-same merged index.
+A full index can serve workspace symbols, references, call hierarchy and
+rename. Two narrower queries can finish before full semantic indexing.
+
+## Cold queries
+
+For workspaces with at least 32 discovered sources, background indexing
+and `workspace/symbol` build a declaration catalog. The worker resolves
+the package roots and language modes, lexes each local source and uses
+the compiler's declaration parser and target selection. Eligible function
+bodies remain spans. The catalog uses the same declaration collector,
+ranking and result limit as a full index. Body errors may coexist with
+searchable declarations. Smaller trees keep the complete index.
+
+The server keeps this catalog in memory for one workspace generation.
+It cannot answer semantic queries or write semantic cache records.
+An existing full index can satisfy a symbol request. Both forms check
+the generation and open document versions before returning a result.
+
+For a direct module-qualified call or a public function declaration,
+prepare-rename and rename can resolve a smaller set of programs. The
+worker scans workspace sources with open buffers taking precedence.
+It parses candidate modules and follows the relevant import and public
+re-export bindings. A qualified use must be a direct call in the syntax
+tree. Definitions and re-exports must match the compiler's declaration
+links. Files are grouped by canonical defining path and declaration span.
+The declaration must be present and every edited file must be editable.
+A reference query may reuse these sites after checking the same identity.
+
+Ambiguous uses, alternate spellings, interpolation containing the name,
+failed parses or a possible collision defer to checked analysis. The same
+applies if more than 16 files or 8 MiB of candidate source mention the
+spelling. These bounds limit speculative work only. A scoped result
+cannot satisfy general workspace requests.
 
 ## Reuse and invalidation
 
@@ -42,7 +73,7 @@ later root without publishing a partial workspace.
 
 The analysis worker scans each level of the directory tree, resolves
 manifests and assigns source files to roots using the compiler's frontend
-thread pool. It sorts and deduplicates paths before assigning ownership.
+thread pool with up to eight workers. It sorts and deduplicates paths before assigning ownership.
 For a file inside nested packages the deepest matching source root wins.
 
 On a workspace cache miss, up to four independent programs can be checked
@@ -130,9 +161,10 @@ as well as the persistent workspace records.
 
 With `initializationOptions.agni.testing` enabled, `agni/stats` reports
 `workspace_rebuilt`, `workspace_memory_hits`, `workspace_disk_hits` and
-`workspace_writes` for the latest completed build. The existing
-`workspace_programs` counts successfully indexed programs regardless of
-where they came from. The subset of hits updated from a current document
+`workspace_writes` for the latest completed build. `catalog_fresh` reports a current declaration catalog.
+`qualified_rename` reports a current direct function result.
+`workspace_programs` counts indexed programs or, for the declaration
+catalog, nonempty source roots. The subset of hits updated from a current document
 check is reported as `workspace_patched`. A second request in the same unchanged
 session can use the merged index without triggering another build.
 
@@ -144,8 +176,9 @@ document analyses within one server process.
 
 To measure persistence, start two fresh `agni lsp --stdio` processes in
 sequence with the same workspace and an initially empty, isolated cache
-directory. Send the same `workspace/symbol` query after initialization in
-both processes. Compare the complete responses and check the counters.
+directory. On a small workspace, send the same `workspace/symbol` query in
+both processes. For a large workspace use a full semantic request such as
+call hierarchy incoming calls to exercise persistent records. Compare the complete responses and check the counters.
 Then edit a single open document, repeat the query, close it without saving
 and query again. The tests named `test_index_*` in `tests/test_lsp.py`
 exercise these transitions through real protocol messages.
