@@ -29,6 +29,7 @@ struct FilePlan
     void ResolveNativeCpu();
 
     bool m_Library;
+    bool m_HotReload = false;
     bool m_Ok = true;
     bool m_Optimize = false;
     bool m_ThinLto = false;

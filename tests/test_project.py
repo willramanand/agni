@@ -51,7 +51,7 @@ class ProjectTests(unittest.TestCase):
         run=subprocess.run([str(tool),*map(str,args),'--format','json'],cwd=self.root,capture_output=True,text=True,timeout=timeout*SLOW,env=env)
         self.assertEqual(run.returncode,expected,run.stdout+run.stderr)
         data=json.loads(run.stdout)
-        self.assertEqual(data['schema_version'],'2.0' if args[0]=='capabilities' and expected==0 else '1.0')
+        self.assertEqual(data['schema_version'],'2.1' if args[0]=='capabilities' and expected==0 else '1.0')
         self.assertEqual(data['component'],'agni')
         if expected==0 and data.get('compiler_report_json'):
             compiler=json.loads(data['compiler_report_json'])

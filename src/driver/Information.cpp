@@ -72,43 +72,65 @@ void PrintCapabilities(const TargetDescription& selected, std::string_view expli
     const std::string k_TargetsJson = TargetCapabilities(selected, explicitSdkPath, anyCrossSdk);
     std::cout << '{';
     Inventory::Write(std::cout);
-    std::cout << ",\"component\":\"agni\",\"compiler\":\"agni\""
-                 ",\"tool_version\":\"" AGNI_COMPILER_VERSION "\",\"compiler_version\":\"" AGNI_COMPILER_VERSION
-                 "\",\"language_version\":\"" AGNI_LANGUAGE_VERSION
-                 "\",\"syntax_addendum_version\":\"" AGNI_SYNTAX_ADDENDUM_VERSION
-                 "\",\"llvm_version\":\"" AGNI_LLVM_VERSION "\",\"host\":"
-              << Agni::Support::JsonString(HostTarget().m_Name)
-              << ",\"formatter\":{\"command\":\"agni "
-                 "fmt\",\"engine\":\"shared_frontend\","
-                 "\"syntax\":\"implemented_parser_subset\",\"semantic_checking\":"
-                 "false},"
-                 "\"cross_target_checking\":true,\"cross_compilation\":"
-              << Agni::Support::JsonString(anyCrossSdk ? "available" : "sdk_required")
-              << ",\"target_model\":" << TargetDescriptionJson(selected)
-              << ",\"builtin_annotations\":" << Annotations::CapabilitiesJson() << ",\"targets\":"
-              << k_TargetsJson
-              // H1.5 slice 5c: the --sanitize= sets this compiler builds for the
-              // selected target.
-              << ",\"sanitizers\":"
-              << SanitizersJson(selected)
-              // H1.7: the --debug= levels (H1.1-H1.3; DWARF on ELF, CodeView +
-              // PDB on Windows).
-              << ",\"debug_info\":[\"none\",\"lines\",\"full\"],"
-                 // H2.4a (D581): --unsafe-checks settings and which P0008 checks
-                 // they cover.
-                 "\"unsafe_checks\":{\"settings\":[\"on\",\"off\"],\"default\":{"
-                 "\"O0\":\"on\",\"O2\":"
-                 "\"off\"},\"checks\":[\"alignment\",\"zero_address\",\"address_"
-                 "overflow\","
-                 "\"overlap\",\"slice_length\"]},"
-                 "\"diagnostics_versions\":[\"1.1\",\"1.2\"],"
-                 "\"ownership_analysis\":\"intraprocedural_loans_resource_moves_"
-                 "and_cleanup\","
-                 "\"conservative_analysis_diagnostic\":\"E0902\",\"parser_"
-                 "recovery\":\"statements_and_"
-                 "declarations\",\"semantic_recovery\":\"declarations\",\"cache_"
-                 "scope\":\"whole_local_"
-                 "module_graph\"}\n";
+    std::cout
+        << ",\"component\":\"agni\",\"compiler\":\"agni\""
+           ",\"tool_version\":\"" AGNI_COMPILER_VERSION "\",\"compiler_version\":\"" AGNI_COMPILER_VERSION
+           "\",\"language_version\":\"" AGNI_LANGUAGE_VERSION
+           "\",\"syntax_addendum_version\":\"" AGNI_SYNTAX_ADDENDUM_VERSION "\",\"llvm_version\":\"" AGNI_LLVM_VERSION
+           "\",\"host\":"
+        << Agni::Support::JsonString(HostTarget().m_Name)
+        << ",\"formatter\":{\"command\":\"agni "
+           "fmt\",\"engine\":\"shared_frontend\","
+           "\"syntax\":\"implemented_parser_subset\",\"semantic_checking\":"
+           "false},"
+           "\"cross_target_checking\":true,\"cross_compilation\":"
+        << Agni::Support::JsonString(anyCrossSdk ? "available" : "sdk_required")
+        << ",\"target_model\":" << TargetDescriptionJson(selected)
+        << ",\"builtin_annotations\":" << Annotations::CapabilitiesJson() << ",\"targets\":"
+        << k_TargetsJson
+        // H1.5 slice 5c: the --sanitize= sets this compiler builds for the
+        // selected target.
+        << ",\"sanitizers\":"
+        << SanitizersJson(selected)
+        // H1.7: the --debug= levels (H1.1-H1.3; DWARF on ELF, CodeView +
+        // PDB on Windows).
+        << ",\"debug_info\":[\"none\",\"lines\",\"full\"],"
+           // H2.4a (D581): --unsafe-checks settings and which P0008 checks
+           // they cover.
+           "\"unsafe_checks\":{\"settings\":[\"on\",\"off\"],\"default\":{"
+           "\"O0\":\"on\",\"O2\":"
+           "\"off\"},\"checks\":[\"alignment\",\"zero_address\",\"address_"
+           "overflow\","
+           "\"overlap\",\"slice_length\"]},"
+           "\"diagnostics_versions\":[\"1.1\",\"1.2\"],"
+           "\"emit_kinds\":[\"mir\",\"llvm-ir\",\"asm\",\"obj\",\"dylib\"],"
+           "\"coverage_formats\":[\"json\",\"lcov\",\"summary\"],"
+           "\"cli_schemas\":{"
+           "\"emit_json\":{\"version\":\"1.0\",\"fields\":[\"schema_version\",\"kind\",\"target\",\"opt_level\","
+           "\"blocks\"]},"
+           "\"test_json\":{\"version\":\"1.0\",\"fields\":[\"schema_version\",\"results\",\"summary\"]},"
+           "\"coverage_json\":{\"version\":\"1.0\",\"fields\":[\"schema_version\",\"files\",\"total_line_pct\",\"total_"
+           "branch_pct\"]},"
+           "\"inspect_symbol\":{\"version\":\"1.0\",\"fields\":[\"schema_version\",\"kind\",\"symbol\",\"signature\","
+           "\"fields\",\"variants\",\"is_copy\",\"fails\",\"visibility\",\"import_path\",\"doc\",\"span\"]},"
+           "\"inspect_layout\":{\"version\":\"1.0\",\"fields\":[\"schema_version\",\"target_triple\",\"types\"]},"
+           "\"inspect_ownership\":{\"version\":\"1.0\",\"fields\":[\"schema_version\",\"file\",\"events\"]},"
+           "\"audit_orphans\":{\"version\":\"1.0\",\"fields\":[\"schema_version\",\"unreachable_pub\",\"field_"
+           "anomalies\",\"unused_dependencies\",\"circular_imports\"]},"
+           "\"context_slice\":{\"version\":\"1.0\",\"fields\":[\"schema_version\",\"target\",\"token_budget\","
+           "\"estimated_tokens\",\"enclosing\",\"referenced_contracts\",\"diagnostics\",\"verification_command\"]},"
+           "\"debug_probe\":{\"version\":\"1.0\",\"fields\":[\"schema_version\",\"target\",\"stop_reason\","
+           "\"location\",\"locals\",\"eval\",\"registers\",\"memory\",\"stack\"]},"
+           "\"flight_recorder\":{\"version\":\"1.0\",\"env\":\"AGNI_FLIGHT_RECORDER\",\"fields\":[\"schema_version\","
+           "\"signal\",\"panic_message\",\"process_id\",\"thread_id\",\"threads\",\"frames\"]}"
+           "},"
+           "\"ownership_analysis\":\"intraprocedural_loans_resource_moves_"
+           "and_cleanup\","
+           "\"conservative_analysis_diagnostic\":\"E0902\",\"parser_"
+           "recovery\":\"statements_and_"
+           "declarations\",\"semantic_recovery\":\"declarations\",\"cache_"
+           "scope\":\"whole_local_"
+           "module_graph\"}\n";
 }
 } // namespace
 

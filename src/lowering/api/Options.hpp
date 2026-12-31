@@ -82,6 +82,8 @@ struct LoweringOptions
     // of a direct DATA reference to `@agni_cpu_features`, preventing Rule 1 from kicking
     // `agni_runtime` out of `--dev-shared-deps` DLLs.
     bool m_UseCpuDetectCall = false;
+    bool m_Coverage = false;
+    bool m_HotReload = false;
     std::optional<bool> m_OptBounds;
     std::optional<bool> m_OptAggregate;
     std::optional<bool> m_OptInduction;

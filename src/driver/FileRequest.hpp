@@ -36,9 +36,24 @@ struct FileRequest
                m_ExplainInlining || m_ExplainVectorization;
     }
 
+    [[nodiscard]]
+    auto HasEmitKind(std::string_view kind) const -> bool
+    {
+        for (const auto& k : m_EmitKinds)
+        {
+            if (k == kind)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool m_Json = false, m_Release = false, m_TraceResources = false, m_ErrorTraces = false, m_EmitLlvm = false,
          m_EmitObj = false, m_DocCheck = false, m_CheckConventions = false, m_LintCheck = false, m_StrictBuild = false,
-         m_DenyWarnings = false;
+         m_DenyWarnings = false, m_EmitStdout = false, m_HotReload = false, m_Coverage = false, m_IncludeFixes = false;
+    std::vector<std::string> m_EmitKinds;
+    std::filesystem::path m_EmitDir;
     bool m_HumanFormat = false, m_HtmlFormat = false, m_DocCommand = false;
     bool m_LinkCpp = false;
     // L3 (D639): `--test` builds the test runner executable

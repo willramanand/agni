@@ -104,6 +104,7 @@ struct ProjectReport : ProjectReportOptions
     std::optional<Project::UpgradeResult> m_UpgradeResult;
     std::vector<std::pair<std::string, std::string>> m_OwnersList;
     bool m_OwnersListed = false;
+    bool m_IncludeFixes = false;
 
     void Emit(int code, const std::string& diagnostic = {}, const std::string& message = {}) const;
 };

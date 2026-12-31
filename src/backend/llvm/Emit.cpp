@@ -23,6 +23,7 @@
 #include "backend/llvm/ModuleSections.hpp"
 #include "backend/llvm/Optimization.hpp"
 #include "backend/llvm/Ownership.hpp"
+#include "backend/llvm/SinkCoverage.hpp"
 #include "backend/llvm/TargetPool.hpp"
 #include "backend/llvm/Targets.hpp"
 #include "platform/Crash.hpp"
@@ -648,6 +649,7 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
     // slot), sancov first.
     std::string pipeline = k_Recipe.m_Pipeline;
     bool pgoUse = false;
+    bool instrProfAdded = false;
     if (options.m_Optimize)
     {
         switch (options.m_PgoMode)
@@ -657,6 +659,7 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
         case PgoMode::Generate:
             AddPgoProfileFilenameGlobal(api, module, k_ObjectFormat, options.m_PgoPath);
             pipeline.insert(0, "pgo-instr-gen,instrprof,");
+            instrProfAdded = true;
             break;
         case PgoMode::Use:
             result.m_Error = InitializePgoProfileFile(api, options.m_PgoPath);
@@ -667,6 +670,18 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
             pipeline.insert(0, "pgo-instr-use,");
             pgoUse = true;
             break;
+        }
+    }
+    if (options.m_Coverage)
+    {
+        if (std::string covErr = EmitSourceCoverageMapping(api, module, k_ObjectFormat); !covErr.empty())
+        {
+            result.m_Error = std::move(covErr);
+            return result;
+        }
+        if (!instrProfAdded)
+        {
+            pipeline.insert(0, "instrprof,");
         }
     }
     if (options.m_FuzzerCoverage)

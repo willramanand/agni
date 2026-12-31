@@ -31,7 +31,12 @@ def _text(value):
 
 
 def _tag(value):
-    tag = value.GetNonSyntheticValue().GetChildMemberWithName("tag")
+    raw = value.GetNonSyntheticValue()
+    if raw is None or not raw.IsValid():
+        return 0, None
+    tag = raw.GetChildMemberWithName("tag")
+    if tag is None or not tag.IsValid():
+        return 0, None
     return tag.GetValueAsUnsigned(0), tag.GetValue()
 
 
@@ -47,10 +52,11 @@ class ViewProvider:
 
     def update(self):
         raw = self.value.GetNonSyntheticValue()
-        self.ptr = raw.GetChildMemberWithName("ptr")
-        self.len = raw.GetChildMemberWithName(self.LEN).GetValueAsUnsigned(0)
-        self.element = self.ptr.GetType().GetPointeeType()
-        self.size = self.element.GetByteSize()
+        self.ptr = raw.GetChildMemberWithName("ptr") if raw and raw.IsValid() else None
+        len_member = raw.GetChildMemberWithName(self.LEN) if raw and raw.IsValid() else None
+        self.len = len_member.GetValueAsUnsigned(0) if len_member and len_member.IsValid() else 0
+        self.element = self.ptr.GetType().GetPointeeType() if self.ptr and self.ptr.IsValid() else None
+        self.size = self.element.GetByteSize() if self.element and self.element.IsValid() else 0
         return False
 
     def num_children(self, max_count=None):
@@ -65,9 +71,12 @@ class ViewProvider:
             return -1
 
     def get_child_at_index(self, index):
-        if index < 0 or index >= self.len or self.size == 0:
+        if index < 0 or index >= self.len or self.size == 0 or not self.ptr or not self.ptr.IsValid():
             return None
-        address = self.ptr.GetValueAsUnsigned(0) + index * self.size
+        base = self.ptr.GetValueAsUnsigned(0)
+        if base == 0:
+            return None
+        address = base + index * self.size
         return self.value.CreateValueFromAddress(f"[{index}]", address, self.element)
 
     def has_children(self):
@@ -76,7 +85,8 @@ class ViewProvider:
 
 def view_summary(value, internal_dict):
     raw = value.GetNonSyntheticValue()
-    return f"len={raw.GetChildMemberWithName('len').GetValueAsUnsigned(0)}"
+    member = raw.GetChildMemberWithName("len") if raw and raw.IsValid() else None
+    return f"len={member.GetValueAsUnsigned(0)}" if member and member.IsValid() else "len=?"
 
 
 class ListProvider(ViewProvider):
@@ -87,7 +97,8 @@ class ListProvider(ViewProvider):
 
 def list_summary(value, internal_dict):
     raw = value.GetNonSyntheticValue()
-    return f"len={raw.GetChildMemberWithName('count').GetValueAsUnsigned(0)}"
+    member = raw.GetChildMemberWithName("count") if raw and raw.IsValid() else None
+    return f"len={member.GetValueAsUnsigned(0)}" if member and member.IsValid() else "len=?"
 
 
 TEXT_LIMIT = 256  # bytes of a String shown; longer text ends in an ellipsis
@@ -96,11 +107,20 @@ TEXT_LIMIT = 256  # bytes of a String shown; longer text ends in an ellipsis
 def string_summary(value, internal_dict):
     """std::string::String {bytes: ArrayList<u8>}: the text, quoted (R5.5c). It is always well-formed
     UTF-8, so only the TEXT_LIMIT cut can split a scalar (shown as U+FFFD)."""
-    raw = value.GetNonSyntheticValue().GetChildMemberWithName("bytes")
-    pointer = raw.GetChildMemberWithName("ptr").GetValueAsUnsigned(0)
-    count = raw.GetChildMemberWithName("count").GetValueAsUnsigned(0)
+    outer = value.GetNonSyntheticValue()
+    raw = outer.GetChildMemberWithName("bytes") if outer and outer.IsValid() else None
+    if raw is None or not raw.IsValid():
+        return "<invalid>"
+    ptr_member = raw.GetChildMemberWithName("ptr")
+    count_member = raw.GetChildMemberWithName("count")
+    if ptr_member is None or not ptr_member.IsValid() or count_member is None or not count_member.IsValid():
+        return "<invalid>"
+    pointer = ptr_member.GetValueAsUnsigned(0)
+    count = count_member.GetValueAsUnsigned(0)
     if count == 0:
         return '""'
+    if pointer == 0:
+        return "<null>"
     process = value.GetProcess()
     error = lldb.SBError()
     data = process.ReadMemory(pointer, min(count, TEXT_LIMIT), error)
@@ -187,7 +207,8 @@ def is_payload_enum(sbtype, internal_dict):
     if sbtype.GetNumberOfFields() < 1:
         return False
     first = sbtype.GetFieldAtIndex(0)
-    return first.GetName() == "tag" and first.GetType().GetName().endswith("::tag")
+    type_name = first.GetType().GetName() or ""
+    return first.GetName() == "tag" and type_name.endswith("::tag")
 
 
 class EnumProvider:

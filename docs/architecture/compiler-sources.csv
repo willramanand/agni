@@ -1445,3 +1445,24 @@ src/cli/TargetDoctor.hpp,src/cli/TargetDoctor.hpp,cli,src/cli/TargetDoctor.hpp,7
 src/cli/TargetDoctor.cpp,src/cli/TargetDoctor.cpp,cli,src/cli/TargetDoctor.cpp,7,all,agni_compiler,target doctor SDK manifest verifier and capabilities probe
 src/cli/Runner.hpp,src/cli/Runner.hpp,cli,src/cli/Runner.hpp,7,all,,explicit qemu-user runner adapter and test transport manifest v1
 src/cli/Runner.cpp,src/cli/Runner.cpp,cli,src/cli/Runner.cpp,7,all,agni_compiler,explicit qemu-user runner adapter and test transport manifest v1
+src/driver/EmitSourceMap.hpp,src/driver/EmitSourceMap.hpp,driver,src/driver/EmitSourceMap.hpp,7,all,,source-line JSON map for emitted MIR LLVM IR and assembly
+src/driver/EmitSourceMap.cpp,src/driver/EmitSourceMap.cpp,driver,src/driver/EmitSourceMap.cpp,7,all,agni_compiler,source-line JSON map for emitted MIR LLVM IR and assembly
+src/driver/DiagnosticFixes.hpp,src/driver/DiagnosticFixes.hpp,driver,src/driver/DiagnosticFixes.hpp,7,all,,machine-applicable byte-span diagnostic fix synthesis
+src/driver/DiagnosticFixes.cpp,src/driver/DiagnosticFixes.cpp,driver,src/driver/DiagnosticFixes.cpp,7,all,agni_compiler,machine-applicable byte-span diagnostic fix synthesis
+src/backend/llvm/SinkCoverage.hpp,src/backend/llvm/SinkCoverage.hpp,backend/llvm,src/backend/llvm/SinkCoverage.hpp,7,all,,LLVM source-based coverage mapping and counter emission
+src/backend/llvm/SinkCoverage.cpp,src/backend/llvm/SinkCoverage.cpp,backend/llvm,src/backend/llvm/SinkCoverage.cpp,7,all,agni_llvm,LLVM source-based coverage mapping and counter emission
+src/cli/CoverageReport.hpp,src/cli/CoverageReport.hpp,cli,src/cli/CoverageReport.hpp,7,all,,source-based coverage profdata merge and JSON LCOV summary export
+src/cli/CoverageReport.cpp,src/cli/CoverageReport.cpp,cli,src/cli/CoverageReport.cpp,7,all,agni,source-based coverage profdata merge and JSON LCOV summary export
+src/cli/InspectCommand.hpp,src/cli/InspectCommand.hpp,cli,src/cli/InspectCommand.hpp,7,all,,inspect CLI for symbol contracts type layouts and ownership maps
+src/cli/InspectCommand.cpp,src/cli/InspectCommand.cpp,cli,src/cli/InspectCommand.cpp,7,all,agni,inspect CLI for symbol contracts type layouts and ownership maps
+src/cli/AuditCommand.hpp,src/cli/AuditCommand.hpp,cli,src/cli/AuditCommand.hpp,7,all,,audit CLI for unreachable pub items field anomalies unused deps and import cycles
+src/cli/AuditCommand.cpp,src/cli/AuditCommand.cpp,cli,src/cli/AuditCommand.cpp,7,all,agni,audit CLI for unreachable pub items field anomalies unused deps and import cycles
+src/cli/DebugProbeCommand.hpp,src/cli/DebugProbeCommand.hpp,cli,src/cli/DebugProbeCommand.hpp,7,all,,non-interactive one-shot LLDB/DAP debug-probe CLI
+src/cli/DebugProbeCommand.cpp,src/cli/DebugProbeCommand.cpp,cli,src/cli/DebugProbeCommand.cpp,7,all,agni,non-interactive one-shot LLDB/DAP debug-probe CLI
+src/lsp/FeaturesTypeHierarchy.hpp,src/lsp/FeaturesTypeHierarchy.hpp,lsp,src/lsp/FeaturesTypeHierarchy.hpp,7,all,,LSP typeHierarchy prepare supertypes and subtypes
+src/lsp/FeaturesTypeHierarchy.cpp,src/lsp/FeaturesTypeHierarchy.cpp,lsp,src/lsp/FeaturesTypeHierarchy.cpp,7,all,agni_lsp,LSP typeHierarchy prepare supertypes and subtypes
+src/lsp/FeaturesCodeLens.hpp,src/lsp/FeaturesCodeLens.hpp,lsp,src/lsp/FeaturesCodeLens.hpp,7,all,,LSP codeLens for references runnable tests and interface conformances
+src/lsp/FeaturesCodeLens.cpp,src/lsp/FeaturesCodeLens.cpp,lsp,src/lsp/FeaturesCodeLens.cpp,7,all,agni_lsp,LSP codeLens for references runnable tests and interface conformances
+src/lowering/TextEmission.hpp,src/lowering/TextEmission.hpp,lowering,src/lowering/TextEmission.hpp,7,all,,MIR textual emission and source-line span mapping declarations
+src/lsp/ActionsRefactor.hpp,src/lsp/ActionsRefactor.hpp,lsp,src/lsp/ActionsRefactor.hpp,7,all,,LSP compiler-backed refactor action declarations
+src/lsp/FeaturesHierarchy.hpp,src/lsp/FeaturesHierarchy.hpp,lsp,src/lsp/FeaturesHierarchy.hpp,7,all,,LSP call hierarchy handler declarations

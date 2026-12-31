@@ -13,6 +13,7 @@
 #include "DiagnosticRender.hpp"
 #include "package/Features.hpp"
 #include "Progress.hpp"
+#include "protocol/Json.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "support/ToolName.hpp"
 #include "Target.hpp"
@@ -268,9 +269,37 @@ void ProjectReport::Emit(int code, const std::string& diagnostic, const std::str
         std::cout << ']';
     }
     std::cout << ",\"diagnostics\":[";
+    bool diagFirst = true;
+    if (m_Compiler && !m_Compiler->m_Out.empty())
+    {
+        const auto k_Parsed = Agni::Protocol::TryParseJson(m_Compiler->m_Out);
+        if (k_Parsed.m_Value && k_Parsed.m_Value->IsObject())
+        {
+            if (const auto* diags = k_Parsed.m_Value->Get("diagnostics"); diags && diags->IsArray())
+            {
+                bool hasEdits = false;
+                for (const auto& item : diags->Items())
+                {
+                    if (item.IsObject() && item.Get("edits") != nullptr)
+                    {
+                        hasEdits = true;
+                        break;
+                    }
+                }
+                if (m_IncludeFixes || hasEdits)
+                {
+                    for (const auto& item : diags->Items())
+                    {
+                        std::cout << (diagFirst ? "" : ",") << item.Dump();
+                        diagFirst = false;
+                    }
+                }
+            }
+        }
+    }
     if (!diagnostic.empty())
     {
-        std::cout << "{\"code\":" << Agni::Support::JsonString(diagnostic)
+        std::cout << (diagFirst ? "" : ",") << "{\"code\":" << Agni::Support::JsonString(diagnostic)
                   << ",\"message\":" << Agni::Support::JsonString(message) << '}';
     }
     std::cout << "]}\n";

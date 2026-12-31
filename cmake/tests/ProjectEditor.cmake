@@ -25,6 +25,9 @@ foreach(shard RANGE 3)
   set_tests_properties(lsp-${shard} PROPERTIES TIMEOUT 300 ENVIRONMENT AGNI_TEST_SHARD=${shard}/4)
   list(APPEND AGNI_FAST_SHARDS lsp-${shard})
 endforeach()
+add_test(NAME ide-agentic COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ide_agentic.py" "$<TARGET_FILE:agni>")
+set_tests_properties(ide-agentic PROPERTIES TIMEOUT 300)
+list(APPEND AGNI_FAST_SHARDS ide-agentic)
 # C bench 8: the real bounds.hpp semantic token cap (200000), ~10 s Debug -> full tier only.
 add_test(NAME lsp-semantic-cap COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lsp.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-lsp-semantic-cap-work"
   LspTests.test_semantic_tokens_cut_at_the_real_cap)

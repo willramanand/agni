@@ -77,6 +77,8 @@ add_library(agni_lsp STATIC
   src/lsp/CompletionCandidates.cpp
   src/lsp/FeaturesFormat.cpp
   src/lsp/FeaturesHierarchy.cpp
+  src/lsp/FeaturesTypeHierarchy.cpp
+  src/lsp/FeaturesCodeLens.cpp
   src/lsp/FeaturesHints.cpp
   src/lsp/FeaturesNavigation.cpp
   src/lsp/NavigationConformance.cpp
@@ -161,6 +163,10 @@ add_executable(agni src/cli/Main.cpp src/cli/DaemonCommand.cpp src/cli/Symbolize
   src/cli/TestBundle.cpp
   src/cli/TestImpact.cpp
   src/cli/TestCommand.cpp
+  src/cli/CoverageReport.cpp
+  src/cli/InspectCommand.cpp
+  src/cli/AuditCommand.cpp
+  src/cli/DebugProbeCommand.cpp
   src/cli/ManifestBindings.cpp
   src/cli/CInterop.cpp
   src/cli/DocCommand.cpp

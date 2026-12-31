@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -12,11 +13,13 @@
 #include "base/Digest.hpp"
 #include "ir/Builder.hpp"
 #include "lowering/api/Lower.hpp"
+#include "model/SummaryStale.hpp"
 
 namespace Agni
 {
 struct FileRequest;
 struct FilePlan;
+struct FileSession;
 class IrFaultPlan;
 struct Program;
 struct Partition;
@@ -42,6 +45,7 @@ struct CguOutcome
     bool m_RemarksAvailable = false;
     std::string m_Assembly;
     std::string m_OptIr;
+    std::string m_Object;
 };
 
 struct UnitEmission
@@ -58,6 +62,7 @@ struct UnitEmission
     bool m_CheckSinksEnabled = false;
     std::size_t m_CrashCgu = 0;
     bool m_CaptureOptIr = false;
+    bool m_CaptureObject = false;
 
     auto EmitLlvm(std::size_t cgu, const LoweringOptions& options, bool runSlowSpin, CguOutcome& outcome) const -> bool;
 };
@@ -68,4 +73,15 @@ inline auto ElapsedMs(std::chrono::steady_clock::time_point since) -> double
 void RunSlowIrHook();
 auto ObjectName(std::size_t index) -> std::string;
 auto IrName(std::size_t index) -> std::string;
+
+auto CollectHotReloadExports(const Program& program) -> std::vector<std::string>;
+auto WriteHotReloadSidecar(const FileRequest& fileRequest, const FilePlan& filePlan, const Program& program)
+    -> std::expected<void, std::string>;
+[[nodiscard]]
+auto PublishRequestedEmitArtifacts(FileSession& session, const FilePlan& filePlan, const Program& program,
+                                   const Partition& cgus, const LoweringOptions& loweringOptions,
+                                   const std::vector<CguOutcome>& outcomes) -> std::expected<bool, SummaryStale>;
+[[nodiscard]]
+auto EmitCheckArtifacts(FileSession& session, const FilePlan& filePlan, Program& program)
+    -> std::expected<int, SummaryStale>;
 } // namespace Agni

@@ -193,6 +193,69 @@ auto FileRequest::ParseReportOption(const Argument& option, Source& source, bool
     {
         m_EmitObj = true;
     }
+    else if (arg == "--emit" || arg.starts_with("--emit="))
+    {
+        const auto k_Value = arg == "--emit" ? option.Value(source) : std::optional<std::string>(arg.substr(7));
+        if (!k_Value)
+        {
+            return false;
+        }
+        if (k_Value->empty())
+        {
+            return RecordRequestFailure(source, "E0005",
+                                        "--emit requires one or more of mir, llvm-ir, asm, obj, dylib");
+        }
+        std::size_t pos = 0;
+        while (pos <= k_Value->size())
+        {
+            const std::size_t k_Comma = std::min(k_Value->find(',', pos), k_Value->size());
+            const std::string k_Part = k_Value->substr(pos, k_Comma - pos);
+            if (k_Part != "mir" && k_Part != "llvm-ir" && k_Part != "asm" && k_Part != "obj" && k_Part != "dylib")
+            {
+                return RecordRequestFailure(source, "E0005",
+                                            "unknown --emit kind '" + k_Part +
+                                                "' (expected mir, llvm-ir, asm, obj, or dylib)");
+            }
+            if (!HasEmitKind(k_Part))
+            {
+                m_EmitKinds.push_back(k_Part);
+            }
+            if (k_Comma == k_Value->size())
+            {
+                break;
+            }
+            pos = k_Comma + 1;
+        }
+    }
+    else if (arg == "--emit-dir" || arg.starts_with("--emit-dir="))
+    {
+        const auto k_Value = arg == "--emit-dir" ? option.Value(source) : std::optional<std::string>(arg.substr(11));
+        if (!k_Value)
+        {
+            return false;
+        }
+        if (k_Value->empty())
+        {
+            return RecordRequestFailure(source, "E0005", "--emit-dir requires a directory path");
+        }
+        m_EmitDir = *k_Value;
+    }
+    else if (arg == "--emit-stdout")
+    {
+        m_EmitStdout = true;
+    }
+    else if (arg == "--hot-reload")
+    {
+        m_HotReload = true;
+    }
+    else if (arg == "--coverage")
+    {
+        m_Coverage = true;
+    }
+    else if (arg == "--include-fixes")
+    {
+        m_IncludeFixes = true;
+    }
     else if (arg == "--explain-inlining")
     {
         m_ExplainInlining = true;
@@ -1079,17 +1142,38 @@ auto FileRequest::ValidateCompilation(Source& source) -> bool
 
 auto FileRequest::ValidateBuildOptions(Source& source) const -> bool
 {
-    if (m_Command == "check" && m_DebugLevel != LoweringOptions::Debug::None)
+    const bool k_CheckWithEmit = m_Command == "check" && !m_EmitKinds.empty();
+    if (m_Command == "check" && !k_CheckWithEmit && m_DebugLevel != LoweringOptions::Debug::None)
     {
         return RecordRequestFailure(source, "E0005", "--debug is a build option (check emits no code)");
     }
-    if (m_Command == "check" && m_OptLevel >= 0)
+    if (m_Command == "check" && !k_CheckWithEmit && m_OptLevel >= 0)
     {
         return RecordRequestFailure(source, "E0005", "--opt-level is a build option (check emits no code)");
     }
-    if (m_Command == "check" && !m_Lto.empty())
+    if (m_Command == "check" && !k_CheckWithEmit && !m_Lto.empty())
     {
         return RecordRequestFailure(source, "E0005", "--lto is a build option (check emits no code)");
+    }
+    if (!m_EmitKinds.empty() && m_Command != "build" && m_Command != "check")
+    {
+        return RecordRequestFailure(source, "E0005", "--emit is supported on build and check");
+    }
+    if ((!m_EmitDir.empty() || m_EmitStdout) && m_EmitKinds.empty())
+    {
+        return RecordRequestFailure(source, "E0005", "--emit-dir and --emit-stdout require --emit");
+    }
+    if (m_HotReload && m_Command != "build")
+    {
+        return RecordRequestFailure(source, "E0005", "--hot-reload is a build option");
+    }
+    if (m_Coverage && m_Command != "build" && m_Command != "run")
+    {
+        return RecordRequestFailure(source, "E0005", "--coverage is a build/run option");
+    }
+    if (m_IncludeFixes && m_Command != "check" && m_Command != "build")
+    {
+        return RecordRequestFailure(source, "E0005", "--include-fixes is a check/build option");
     }
     if (m_Command == "check" && m_BackendFlagSet)
     {

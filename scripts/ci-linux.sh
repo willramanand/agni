@@ -131,12 +131,13 @@ if [[ "$mode" == --quality ]]; then
 fi
 
 toolchain_cache="${AGNI_CI_TOOLCHAIN_CACHE:-}"
-toolchain_key="${host_arch}-${version}-${digest}-${mode}"
+toolchain_key="${host_arch}-${version}-${digest}-${mode}-cov-dap"
 toolchain_root=""
 if [[ -n "$toolchain_cache" ]] \
   && [[ -f "$toolchain_cache/.ready" ]] \
   && [[ "$(< "$toolchain_cache/.ready")" == "$toolchain_key" ]] \
   && [[ -f "$toolchain_cache/$bundle/lib/libLLVM-23.so" ]] \
+  && [[ -x "$toolchain_cache/$bundle/bin/llvm-cov" ]] \
   && [[ -x "$toolchain_cache/python/bin/python3" ]]; then
   toolchain_root="$toolchain_cache"
   echo "Reusing cached LLVM and Python toolchain ($toolchain_key) from $toolchain_cache"
@@ -149,8 +150,9 @@ else
     "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/$bundle.tar.zst" "$digest"
   zstd -dc --long=30 "llvm-${arch_label}-${version}.tar.zst" | tar -xf - --wildcards \
     "${extra[@]}" \
-    "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld,lldb,lldb-server,lldb-argdumper} \
-    "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer,dwarfdump,objdump,objcopy,readobj,profdata} \
+    "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld} \
+    "$bundle"/bin/lldb* \
+    "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer,dwarfdump,objdump,objcopy,readobj,profdata,cov} \
     "$bundle"/lib/{'libLLVM*.a','libPolly*.a','libclang.so*','liblldb.so*','python3.14/*','clang/*'}
   bin="$work/$bundle/bin"
   lib="$work/$bundle/lib"
@@ -209,9 +211,20 @@ export PATH="$bin:$PATH"
 } > "$work/lldb"
 chmod +x "$work/lldb"
 "$work/lldb" -b -o "script import lldb,sys;print(sys.version)" -o quit
+export AGNI_LLDB="$work/lldb"
+if [[ -x "$bin/lldb-dap" ]]; then
+  {
+    echo '#!/usr/bin/env bash'
+    printf 'export PYTHONHOME=%q LD_LIBRARY_PATH=%q\n' "$py_home" "$py_home/lib"
+    printf "exec %q \"\$@\"\n" "$bin/lldb-dap"
+  } > "$work/lldb-dap"
+  chmod +x "$work/lldb-dap"
+  export AGNI_LLDB_DAP="$work/lldb-dap"
+fi
 
 export AGNI_CLANG="$bin/clang" AGNI_CXX="$bin/clang++" AGNI_LLVM_VERSION="$version"
 export AGNI_LLVM_AR="$bin/llvm-ar" AGNI_LLVM_NM="$bin/llvm-nm"
+export AGNI_LLVM_COV="$bin/llvm-cov" AGNI_LLVM_PROFDATA="$bin/llvm-profdata"
 ci_jobs=$(nproc 2>/dev/null || echo 2)
 (( ci_jobs > 4 )) && ci_jobs=4
 export AGNI_BUILD_JOBS="${AGNI_BUILD_JOBS:-$ci_jobs}" AGNI_TIDY_JOBS="${AGNI_TIDY_JOBS:-$ci_jobs}" AGNI_VENDOR_CACHE="$work/build/vendor-cache"

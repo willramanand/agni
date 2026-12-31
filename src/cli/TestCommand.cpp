@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <cstddef>
@@ -26,6 +27,7 @@
 #include "base/concurrency/WorkerPool.hpp"
 #include "base/Hash.hpp"
 #include "cli/CompilerTransport.hpp"
+#include "cli/CoverageReport.hpp"
 #include "cli/ProgramRun.hpp"
 #include "cli/ProjectBuild.hpp"
 #include "cli/ProjectOptions.hpp"
@@ -38,6 +40,7 @@
 #include "cli/TestImpact.hpp"
 #include "cli/TestInputs.hpp"
 #include "cli/UnitTestRunner.hpp"
+#include "config.hpp"
 #include "Daemon.hpp"
 #include "DiagnosticRender.hpp"
 #include "driver/IdentityRecord.hpp"
@@ -101,7 +104,378 @@ void PrintProgramOutcome(const ProjectReport& report, const IntegrationOutcome& 
     std::cerr.flush();
 }
 
-auto RunBundledProgram(const Fs::path& executable, size_t slot, const ExecutionPlan* executionPlan = nullptr)
+struct ScopedProfileEnvGuard
+{
+    bool m_Active = false;
+    std::optional<std::string> m_Previous;
+
+    ScopedProfileEnvGuard() = default;
+    ~ScopedProfileEnvGuard()
+    {
+        if (!m_Active)
+        {
+            return;
+        }
+        if (m_Previous.has_value())
+        {
+            const Agni::ProcessVariable k_Restore("LLVM_PROFILE_FILE", *m_Previous);
+            (void)k_Restore.Apply();
+        }
+        else
+        {
+            const Agni::ProcessVariable k_Unset("LLVM_PROFILE_FILE");
+            (void)k_Unset.Apply();
+        }
+    }
+    ScopedProfileEnvGuard(const ScopedProfileEnvGuard&) = delete;
+    auto operator=(const ScopedProfileEnvGuard&) -> ScopedProfileEnvGuard& = delete;
+
+    void Set(const std::string& pattern)
+    {
+        if (!m_Active)
+        {
+            if (const auto k_Prev = Agni::TryEnvironmentValue("LLVM_PROFILE_FILE"); k_Prev && k_Prev->has_value())
+            {
+                m_Previous = **k_Prev;
+            }
+            m_Active = true;
+        }
+        const Agni::ProcessVariable k_Var("LLVM_PROFILE_FILE", pattern);
+        (void)k_Var.Apply();
+    }
+};
+
+struct ParsedPanic
+{
+    std::string m_File;
+    uint64_t m_Line = 0u;
+    std::string m_Message;
+};
+
+auto ParseU64Digits(std::string_view text) -> std::optional<uint64_t>
+{
+    if (text.empty())
+    {
+        return std::nullopt;
+    }
+    uint64_t value = 0u;
+    const auto [k_Ptr, k_Ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (k_Ec != std::errc{} || k_Ptr != text.data() + text.size())
+    {
+        return std::nullopt;
+    }
+    return value;
+}
+
+auto IsPanicCodeToken(std::string_view tok) -> bool
+{
+    if (tok.size() != 5u || tok[0] != 'P')
+    {
+        return false;
+    }
+    for (size_t i = 1u; i < 5u; ++i)
+    {
+        if (tok[i] < '0' || tok[i] > '9')
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Parses `<file>:<line>:<col>: <message>` or `<file>:<line>: <message>`, safe for Windows drive letters.
+auto ParseLocationPrefix(std::string_view line, ParsedPanic& out) -> bool
+{
+    const size_t k_ColonSpace = line.find(": ");
+    if (k_ColonSpace == std::string_view::npos)
+    {
+        return false;
+    }
+    const std::string_view k_Head = line.substr(0, k_ColonSpace);
+    const std::string_view k_Tail = line.substr(k_ColonSpace + 2u);
+    const size_t k_LastColon = k_Head.rfind(':');
+    if (k_LastColon == std::string_view::npos)
+    {
+        return false;
+    }
+    const auto k_NumA = ParseU64Digits(k_Head.substr(k_LastColon + 1u));
+    if (!k_NumA)
+    {
+        return false;
+    }
+    const std::string_view k_BeforeLast = k_Head.substr(0, k_LastColon);
+    const size_t k_PrevColon = k_BeforeLast.rfind(':');
+    if (k_PrevColon != std::string_view::npos)
+    {
+        if (const auto k_NumB = ParseU64Digits(k_BeforeLast.substr(k_PrevColon + 1u)))
+        {
+            const std::string_view k_File = k_BeforeLast.substr(0, k_PrevColon);
+            if (!k_File.empty())
+            {
+                out.m_File = std::string(k_File);
+                out.m_Line = *k_NumB;
+                out.m_Message = std::string(k_Tail);
+                return true;
+            }
+        }
+    }
+    if (!k_BeforeLast.empty())
+    {
+        out.m_File = std::string(k_BeforeLast);
+        out.m_Line = *k_NumA;
+        out.m_Message = std::string(k_Tail);
+        return true;
+    }
+    return false;
+}
+
+auto ParsePanicFromStderr(std::string_view err, std::string_view fallbackMsg) -> std::optional<ParsedPanic>
+{
+    size_t pos = 0u;
+    std::optional<ParsedPanic> parsed;
+    while (pos <= err.size())
+    {
+        const size_t k_Nl = err.find('\n', pos);
+        std::string_view line = (k_Nl == std::string_view::npos) ? err.substr(pos) : err.substr(pos, k_Nl - pos);
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.remove_suffix(1u);
+        }
+        if (const size_t k_At = line.find("panicked at "); k_At != std::string_view::npos)
+        {
+            ParsedPanic candidate;
+            if (ParseLocationPrefix(line.substr(k_At + 12u), candidate))
+            {
+                return candidate;
+            }
+        }
+        if (!parsed)
+        {
+            ParsedPanic candidate;
+            if (ParseLocationPrefix(line, candidate))
+            {
+                const std::string_view k_Msg = candidate.m_Message;
+                if (k_Msg.starts_with('P') && k_Msg.size() >= 5u && IsPanicCodeToken(k_Msg.substr(0, 5u)))
+                {
+                    return candidate;
+                }
+                parsed = std::move(candidate);
+            }
+        }
+        if (!parsed &&
+            (line.find("panic[P") != std::string_view::npos || line.find("panicked") != std::string_view::npos))
+        {
+            ParsedPanic candidate;
+            candidate.m_Message = std::string(line);
+            parsed = std::move(candidate);
+        }
+        if (k_Nl == std::string_view::npos)
+        {
+            break;
+        }
+        pos = k_Nl + 1u;
+    }
+    if (parsed)
+    {
+        return parsed;
+    }
+    if (!fallbackMsg.empty())
+    {
+        return ParsedPanic{"", 0u, std::string(fallbackMsg)};
+    }
+    return std::nullopt;
+}
+
+void EmitTestJsonReport(const ProjectReport& report, const std::string& packageName, int code,
+                        const std::string& diagnostic, const std::string& message,
+                        const std::vector<uint64_t>& unitDurationsMs, const std::vector<uint64_t>& progDurationsMs,
+                        uint64_t totalDurationMs, const CoverageSummary* coverage, bool includeCoverageTopLevel)
+{
+    Agni::Progress::Stop();
+    std::cout << "{\"schema_version\":\"1.0\",\"component\":" << Agni::Support::JsonString(Agni::k_ToolName)
+              << ",\"tool_version\":"
+                 "\"" AGNI_COMPILER_VERSION "\",\"command\":"
+              << Agni::Support::JsonString(report.m_Command)
+              << ",\"status\":" << Agni::Support::JsonString(code == 0 ? "success" : "error")
+              << ",\"exit_code\":" << code << ",\"offline\":" << (report.m_Offline ? "true" : "false")
+              << ",\"target_model\":" << Agni::TargetDescriptionJson(*report.m_Target)
+              << ",\"locked\":" << (report.m_Locked ? "true" : "false") << ",\"phases\":[";
+    bool first = true;
+    for (const auto& phase : report.m_Phases)
+    {
+        if (!first)
+        {
+            std::cout << ',';
+        }
+        first = false;
+        std::cout << "{\"name\":" << Agni::Support::JsonString(phase.m_Name)
+                  << ",\"milliseconds\":" << phase.m_Milliseconds
+                  << ",\"cache_hit\":" << (phase.m_CacheHit ? (*phase.m_CacheHit ? "true" : "false") : "null") << '}';
+    }
+    std::cout << "],\"packages\":" << (report.m_Graph ? Project::RenderGraphJson(*report.m_Graph) : "[]");
+    if (report.m_Compiler)
+    {
+        std::cout << ",\"compiler_report_json\":" << Agni::Support::JsonString(report.m_Compiler->m_Out)
+                  << ",\"compiler_stderr\":" << Agni::Support::JsonString(report.m_Compiler->m_Err)
+                  << ",\"compiler_output_truncated\":" << (report.m_Compiler->m_Truncated ? "true" : "false");
+    }
+    if (report.m_Program)
+    {
+        std::cout << ",\"program_stdout\":" << Agni::Support::JsonString(report.m_Program->m_Out)
+                  << ",\"program_stderr\":" << Agni::Support::JsonString(report.m_Program->m_Err)
+                  << ",\"program_output_truncated\":" << (report.m_Program->m_Truncated ? "true" : "false");
+    }
+    std::cout << ",\"tests\":[";
+    first = true;
+    for (const auto& test : report.m_Tests)
+    {
+        if (!first)
+        {
+            std::cout << ',';
+        }
+        first = false;
+        std::cout << "{\"path\":" << Agni::Support::JsonString(test.m_Path) << ",\"exit_code\":" << test.m_ExitCode
+                  << ",\"compiler_report_json\":" << Agni::Support::JsonString(test.m_CompilerJson)
+                  << ",\"stdout\":" << Agni::Support::JsonString(test.m_Out)
+                  << ",\"stderr\":" << Agni::Support::JsonString(test.m_Err)
+                  << ",\"output_truncated\":" << (test.m_OutputTruncated ? "true" : "false") << '}';
+    }
+    std::cout << ']';
+    if (report.m_UnitRan)
+    {
+        std::size_t passed = 0u;
+        std::size_t skipped = 0u;
+        std::cout << ",\"test_cases\":[";
+        first = true;
+        for (const auto& test : report.m_UnitTests)
+        {
+            passed += test.m_Status == "pass" ? 1u : 0u;
+            skipped += test.m_Status == "skipped" ? 1u : 0u;
+            std::cout << (first ? "" : ",") << "{\"module\":" << Agni::Support::JsonString(test.m_Module)
+                      << ",\"name\":" << Agni::Support::JsonString(test.m_Name) << ",\"expected_panic\":"
+                      << (test.m_ExpectedPanic.empty() ? "null" : Agni::Support::JsonString(test.m_ExpectedPanic))
+                      << ",\"serial\":" << (test.m_Serial ? "true" : "false") << ",\"tags\":[";
+            for (std::size_t ti = 0u; ti < test.m_Tags.size(); ++ti)
+            {
+                std::cout << (ti ? "," : "") << Agni::Support::JsonString(test.m_Tags[ti]);
+            }
+            std::cout << "],\"status\":" << Agni::Support::JsonString(test.m_Status)
+                      << ",\"message\":" << Agni::Support::JsonString(test.m_Message)
+                      << ",\"stdout\":" << Agni::Support::JsonString(test.m_Out)
+                      << ",\"stderr\":" << Agni::Support::JsonString(test.m_Err) << '}';
+            first = false;
+        }
+        std::cout << "],\"test_summary\":{\"passed\":" << passed
+                  << ",\"failed\":" << (report.m_UnitTests.size() - passed - skipped) << ",\"skipped\":" << skipped
+                  << ",\"filtered\":" << report.m_UnitFiltered << '}';
+    }
+
+    // Pillar 4b: structured `results` + `summary` covering both unit tests and integration programs.
+    std::size_t sumPassed = 0u;
+    std::size_t sumFailed = 0u;
+    std::size_t sumSkipped = 0u;
+    std::cout << ",\"results\":[";
+    first = true;
+    for (std::size_t i = 0u; i < report.m_UnitTests.size(); ++i)
+    {
+        const auto& u = report.m_UnitTests[i];
+        const std::string_view k_Status = u.m_Status == "pass"      ? "passed"
+                                          : u.m_Status == "skipped" ? "skipped"
+                                                                    : "failed";
+        if (k_Status == "passed")
+        {
+            ++sumPassed;
+        }
+        else if (k_Status == "skipped")
+        {
+            ++sumSkipped;
+        }
+        else
+        {
+            ++sumFailed;
+        }
+        const uint64_t k_DurMs = i < unitDurationsMs.size() ? unitDurationsMs[i] : 0u;
+        const std::optional<ParsedPanic> k_Panic =
+            k_Status == "failed" ? ParsePanicFromStderr(u.m_Err, u.m_Message) : std::nullopt;
+        std::cout << (first ? "" : ",") << "{\"package\":" << Agni::Support::JsonString(packageName)
+                  << ",\"module\":" << Agni::Support::JsonString(u.m_Module)
+                  << ",\"name\":" << Agni::Support::JsonString(u.m_Name)
+                  << ",\"status\":" << Agni::Support::JsonString(k_Status) << ",\"duration_ms\":" << k_DurMs
+                  << ",\"panic\":";
+        if (k_Panic)
+        {
+            std::cout << "{\"file\":" << Agni::Support::JsonString(k_Panic->m_File) << ",\"line\":" << k_Panic->m_Line
+                      << ",\"message\":" << Agni::Support::JsonString(k_Panic->m_Message) << '}';
+        }
+        else
+        {
+            std::cout << "null";
+        }
+        std::cout << ",\"stdout\":" << Agni::Support::JsonString(u.m_Out) << '}';
+        first = false;
+    }
+    for (std::size_t i = 0u; i < report.m_Tests.size(); ++i)
+    {
+        const auto& t = report.m_Tests[i];
+        const bool k_Passed = (t.m_ExitCode == 0);
+        if (k_Passed)
+        {
+            ++sumPassed;
+        }
+        else
+        {
+            ++sumFailed;
+        }
+        const uint64_t k_DurMs = i < progDurationsMs.size() ? progDurationsMs[i] : 0u;
+        const std::optional<ParsedPanic> k_Panic =
+            k_Passed ? std::nullopt : ParsePanicFromStderr(t.m_Err, "exited with code " + std::to_string(t.m_ExitCode));
+        const Fs::path k_Rel(t.m_Path);
+        std::cout << (first ? "" : ",") << "{\"package\":" << Agni::Support::JsonString(packageName)
+                  << ",\"module\":" << Agni::Support::JsonString(k_Rel.stem().string())
+                  << ",\"name\":" << Agni::Support::JsonString(t.m_Path)
+                  << ",\"status\":" << Agni::Support::JsonString(k_Passed ? "passed" : "failed")
+                  << ",\"duration_ms\":" << k_DurMs << ",\"panic\":";
+        if (k_Panic)
+        {
+            std::cout << "{\"file\":" << Agni::Support::JsonString(k_Panic->m_File) << ",\"line\":" << k_Panic->m_Line
+                      << ",\"message\":" << Agni::Support::JsonString(k_Panic->m_Message) << '}';
+        }
+        else
+        {
+            std::cout << "null";
+        }
+        std::cout << ",\"stdout\":" << Agni::Support::JsonString(t.m_Out) << '}';
+        first = false;
+    }
+    std::cout << "],\"summary\":{\"passed\":" << sumPassed << ",\"failed\":" << sumFailed
+              << ",\"skipped\":" << sumSkipped << ",\"duration_ms\":" << totalDurationMs << '}';
+
+    if (includeCoverageTopLevel && coverage != nullptr)
+    {
+        std::cout << ',' << FormatCoverageJsonFields(*coverage);
+    }
+
+    if (report.m_Graph && !report.m_Graph->m_Warnings.empty())
+    {
+        std::cout << ",\"warnings\":[";
+        for (std::size_t i = 0u; i < report.m_Graph->m_Warnings.size(); ++i)
+        {
+            std::cout << (i ? "," : "") << Agni::Support::JsonString(report.m_Graph->m_Warnings[i]);
+        }
+        std::cout << ']';
+    }
+    std::cout << ",\"diagnostics\":[";
+    if (!diagnostic.empty())
+    {
+        std::cout << "{\"code\":" << Agni::Support::JsonString(diagnostic)
+                  << ",\"message\":" << Agni::Support::JsonString(message) << '}';
+    }
+    std::cout << "]}\n";
+    std::cout.flush();
+}
+
+auto RunBundledProgram(const Fs::path& executable, size_t slot, const ExecutionPlan* executionPlan = nullptr,
+                       const std::optional<std::string>& profileFilePattern = std::nullopt)
     -> std::expected<CompileResult, Cp::Error>
 {
     CompileResult result;
@@ -109,8 +483,13 @@ auto RunBundledProgram(const Fs::path& executable, size_t slot, const ExecutionP
     const auto k_Argv = executionPlan != nullptr
                             ? BuildRunnerArgv(*executionPlan, executable, {"--agni-run-prog=" + std::to_string(slot)})
                             : std::vector<std::string>{executable.string(), "--agni-run-prog=" + std::to_string(slot)};
-    auto proc = Agni::TryCaptureProcess(k_Argv, Agni::Cli::k_ProgramOutputLimit, false, 0, nullptr, nullptr, nullptr,
-                                        nullptr, false, true);
+    std::vector<std::pair<std::string, std::string>> childEnv;
+    if (profileFilePattern.has_value())
+    {
+        childEnv.emplace_back("LLVM_PROFILE_FILE", *profileFilePattern);
+    }
+    auto proc = Agni::TryCaptureProcess(k_Argv, Agni::Cli::k_ProgramOutputLimit, false, 0, nullptr, nullptr,
+                                        childEnv.empty() ? nullptr : &childEnv, nullptr, false, true);
     if (!proc)
     {
         return std::unexpected(Cp::Error("PKG0002", proc.error()));
@@ -562,6 +941,115 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     const std::string k_PackageName =
         report.m_Graph ? report.m_Graph->m_Packages.at(report.m_Graph->m_Entry).m_Name : std::string{};
     const auto k_StartSnapOpt = SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr);
+    const bool k_CoverageActive = options.m_Test.m_Coverage && !options.m_Test.m_List && !options.m_Test.m_NoRun;
+    std::error_code covAbsEc;
+    const Fs::path k_CoverageDirRaw = projectBuild.m_EffectiveBuildRoot / "coverage";
+    const Fs::path k_CoverageDirAbs = Fs::absolute(k_CoverageDirRaw, covAbsEc);
+    const Fs::path k_CoverageDir = (covAbsEc ? k_CoverageDirRaw : k_CoverageDirAbs).lexically_normal();
+    std::optional<std::string> profileFilePattern;
+    ScopedProfileEnvGuard profileEnvGuard;
+    std::vector<Fs::path> coverageBinaries;
+    std::vector<uint64_t> unitDurationsMs;
+    std::vector<uint64_t> progDurationsMs;
+    if (k_CoverageActive)
+    {
+        if (const auto k_Prep = PrepareCoverageDir(k_CoverageDir); !k_Prep)
+        {
+            return std::unexpected(k_Prep.error());
+        }
+        profileFilePattern = (k_CoverageDir / "test_%m_%p.profraw").lexically_normal().string();
+        profileEnvGuard.Set(*profileFilePattern);
+    }
+    const auto k_TotalMsNow = [&]() -> uint64_t
+    {
+        return static_cast<uint64_t>(std::max(0.0, ElapsedMilliseconds(k_CmdStart)));
+    };
+    const auto k_EmitCoverageAndReport = [&](int finalCode, const std::string& diagCode, const std::string& diagMsg,
+                                             bool skipCoverage = false) -> std::expected<int, Cp::Error>
+    {
+        std::optional<CoverageSummary> covSummary;
+        std::string effectiveDiagMsg = diagMsg;
+        bool includeCoverageTopLevel = false;
+        if (k_CoverageActive && !skipCoverage)
+        {
+            if (coverageBinaries.empty())
+            {
+                covSummary.emplace();
+            }
+            else
+            {
+                auto covRes = CollectCoverageReport(k_CoverageDir, coverageBinaries, root);
+                if (!covRes)
+                {
+                    if (finalCode == 0)
+                    {
+                        return std::unexpected(covRes.error());
+                    }
+                    if (!report.m_Json)
+                    {
+                        std::cerr << Agni::k_ToolName << ": warning: " << covRes.error().what() << '\n';
+                    }
+                    else
+                    {
+                        effectiveDiagMsg += (effectiveDiagMsg.empty() ? "" : "; ") + std::string(covRes.error().what());
+                    }
+                }
+                else
+                {
+                    covSummary = std::move(*covRes);
+                }
+            }
+            if (covSummary)
+            {
+                const std::string k_Format =
+                    options.m_Test.m_CoverageFormat.empty() ? std::string("json") : options.m_Test.m_CoverageFormat;
+                const std::string k_Rendered = k_Format == "lcov"      ? FormatCoverageLcov(*covSummary)
+                                               : k_Format == "summary" ? FormatCoverageSummary(*covSummary)
+                                                                       : FormatCoverageJson(*covSummary);
+                if (!options.m_Test.m_CoverageOut.empty())
+                {
+                    std::error_code outEc;
+                    if (options.m_Test.m_CoverageOut.has_parent_path())
+                    {
+                        Fs::create_directories(options.m_Test.m_CoverageOut.parent_path(), outEc);
+                    }
+                    if (const auto k_Wr = Agni::TryReplaceFileContents(options.m_Test.m_CoverageOut, k_Rendered); !k_Wr)
+                    {
+                        return std::unexpected(
+                            Cp::Error("PKG0002", "failed to write coverage report: " + k_Wr.error()));
+                    }
+                }
+                else if (report.m_Json)
+                {
+                    if (k_Format == "json")
+                    {
+                        includeCoverageTopLevel = true;
+                    }
+                    else
+                    {
+                        std::cerr << k_Rendered;
+                        std::cerr.flush();
+                    }
+                }
+                else
+                {
+                    std::cout << k_Rendered;
+                    std::cout.flush();
+                }
+            }
+        }
+        if (report.m_Json)
+        {
+            EmitTestJsonReport(report, k_PackageName, finalCode, diagCode, effectiveDiagMsg, unitDurationsMs,
+                               progDurationsMs, k_TotalMsNow(), covSummary ? &*covSummary : nullptr,
+                               includeCoverageTopLevel);
+        }
+        else
+        {
+            report.Emit(finalCode, diagCode, effectiveDiagMsg);
+        }
+        return finalCode;
+    };
 
     std::optional<std::set<std::string>> allowedUnitIds;
     std::optional<std::set<std::string>> allowedProgramRels;
@@ -593,7 +1081,8 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
             }
             else
             {
-                report.Emit(0);
+                EmitTestJsonReport(report, k_PackageName, 0, {}, {}, unitDurationsMs, progDurationsMs, k_TotalMsNow(),
+                                   nullptr, false);
             }
             return 0;
         }
@@ -784,7 +1273,9 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     unitSel.m_ListedUnits = options.m_Test.m_List ? &listedUnits : nullptr;
     unitSel.m_ExecutionPlan = executionPlan ? &*executionPlan : nullptr;
     unitSel.m_NoRun = options.m_Test.m_NoRun;
-    unitSel.m_BuiltBinary = options.m_Test.m_NoRun ? &builtUnitBinary : nullptr;
+    unitSel.m_BuiltBinary = (options.m_Test.m_NoRun || k_CoverageActive) ? &builtUnitBinary : nullptr;
+    unitSel.m_UnitDurationsMs = report.m_Json ? &unitDurationsMs : nullptr;
+    unitSel.m_ProfileFilePattern = profileFilePattern;
 
     // A build failure stops the command. Failed unit tests allow the other
     // programs to run unless --fail-fast was requested.
@@ -798,6 +1289,10 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
         {
             return std::unexpected(k_UnitCode.error());
         }
+        if (k_CoverageActive && !builtUnitBinary.empty())
+        {
+            coverageBinaries.push_back(builtUnitBinary);
+        }
         if (*k_UnitCode)
         {
             if (options.m_Test.m_FailFast || !report.m_UnitRan)
@@ -806,6 +1301,17 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                 {
                     WriteTestTimingsReport(options.m_Build.m_Timings, report, options.m_Test.m_ProfileTests,
                                            ElapsedMilliseconds(k_CmdStart), *k_UnitCode);
+                }
+                if (report.m_Json && report.m_UnitRan)
+                {
+                    return k_EmitCoverageAndReport(
+                        *k_UnitCode, "PKG0010",
+                        std::to_string(std::count_if(report.m_UnitTests.begin(), report.m_UnitTests.end(),
+                                                     [](const auto& t)
+                                                     {
+                                                         return t.m_Status == "fail";
+                                                     })) +
+                            " test(s) failed");
                 }
                 return *k_UnitCode;
             }
@@ -1119,6 +1625,10 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
             return std::unexpected(k_BundleRes.error());
         }
         const auto& bundle = *k_BundleRes;
+        if (k_CoverageActive && !bundle.m_Executable.empty())
+        {
+            coverageBinaries.push_back(bundle.m_Executable);
+        }
         const size_t k_IntegrationWorkers = k_TestWorkers > 0
                                                 ? std::min(k_TestWorkers, std::max<size_t>(1, files.size()))
                                                 : Agni::DefaultWorkers(files.size());
@@ -1130,6 +1640,8 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                 : 1U;
         const bool k_TtyProgress = k_ParallelIntegration && Agni::Progress::CurrentMode() == Agni::Progress::Mode::Tty;
         std::vector<IntegrationOutcome> outcomes(files.size());
+        std::vector<Fs::path> standaloneBins(files.size());
+        std::vector<uint64_t> outcomeDurationsMs(files.size(), 0u);
         std::vector<std::string> labels;
         std::optional<Agni::Progress::Scope> stage;
         if (k_TtyProgress)
@@ -1166,75 +1678,91 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                 }
             }
         };
-        Agni::RunPool(k_IntegrationWorkers, files.size(),
-                      [&](size_t idx)
-                      {
-                          const auto& file = files[idx];
-                          if (k_TtyProgress)
-                          {
-                              Agni::Progress::WorkingOn(&labels[idx]);
-                          }
-                          auto& outcome = outcomes[idx];
-                          int code = 0;
-                          if (bundle.m_Slots[idx].has_value())
-                          {
-                              auto runRes = RunBundledProgram(bundle.m_Executable, *bundle.m_Slots[idx],
-                                                              executionPlan ? &*executionPlan : nullptr);
-                              if (!runRes)
-                              {
-                                  outcome.m_Error = runRes.error();
-                                  return false;
-                              }
-                              outcome.m_Result = std::move(*runRes);
-                              code = outcome.m_Result.m_ExitCode;
-                          }
-                          else
-                          {
-                              // RF1.h (F-001, D-B6): each tests/*.agni program is the entry of
-                              // its own package, a copy of the root package (source root,
-                              // profiles, libraries, features kept) that also depends on the root
-                              // package under its package name, so a test imports the library by
-                              // name (`import rhift;`) like a downstream consumer.
-                              const auto k_Graph = k_Tests.GraphFor(file);
-                              const auto k_Destination =
-                                  k_TestsDir / (file.stem().string() + Agni::Cli::k_ExecutableSuffix);
-                              const uint32_t k_PoolSlot =
-                                  k_DaemonPoolSize > 1 ? static_cast<uint32_t>(idx % k_DaemonPoolSize) : 0U;
-                              auto compiled = projectBuild.Compile({.m_Graph = k_Graph,
-                                                                    .m_ActiveFeatures = testFeatureSets,
-                                                                    .m_Destination = k_Destination,
-                                                                    .m_SuppressTtyProgress = k_TtyProgress,
-                                                                    .m_DaemonPoolSlot = k_PoolSlot});
-                              if (!compiled)
-                              {
-                                  outcome.m_Error = compiled.error();
-                                  return false;
-                              }
-                              outcome.m_Result = std::move(*compiled);
-                              code = outcome.m_Result.m_ExitCode;
-                          }
-                          {
-                              std::error_code relEc;
-                              const auto k_Rel = Fs::relative(file, root, relEc);
-                              outcome.m_RelPath = (relEc || k_Rel.empty() ? file : k_Rel).generic_string();
-                          }
-                          {
-                              const std::lock_guard<std::mutex> k_Lock(flushMu);
-                              outcome.m_Completed = true;
-                              if (k_TtyProgress)
-                              {
-                                  if (code != 0)
-                                  {
-                                      Agni::Progress::Add(Agni::Progress::g_State.m_Failed);
-                                  }
-                                  Agni::Progress::Advance();
-                              }
-                              k_FlushOrdered();
-                          }
-                          // A failed program stops the pool (no higher index starts) only with
-                          // `--fail-fast`; by default every program runs and is reported.
-                          return code == 0 || !options.m_Test.m_FailFast;
-                      });
+        Agni::RunPool(
+            k_IntegrationWorkers, files.size(),
+            [&](size_t idx)
+            {
+                const auto& file = files[idx];
+                if (k_TtyProgress)
+                {
+                    Agni::Progress::WorkingOn(&labels[idx]);
+                }
+                auto& outcome = outcomes[idx];
+                int code = 0;
+                if (bundle.m_Slots[idx].has_value())
+                {
+                    const auto k_Start = std::chrono::steady_clock::now();
+                    auto runRes = RunBundledProgram(bundle.m_Executable, *bundle.m_Slots[idx],
+                                                    executionPlan ? &*executionPlan : nullptr, profileFilePattern);
+                    outcomeDurationsMs[idx] = static_cast<uint64_t>(std::max(0.0, ElapsedMilliseconds(k_Start)));
+                    if (!runRes)
+                    {
+                        outcome.m_Error = runRes.error();
+                        return false;
+                    }
+                    outcome.m_Result = std::move(*runRes);
+                    code = outcome.m_Result.m_ExitCode;
+                }
+                else
+                {
+                    // RF1.h (F-001, D-B6): each tests/*.agni program is the entry of
+                    // its own package, a copy of the root package (source root,
+                    // profiles, libraries, features kept) that also depends on the root
+                    // package under its package name, so a test imports the library by
+                    // name (`import rhift;`) like a downstream consumer.
+                    const auto k_Graph = k_Tests.GraphFor(file);
+                    const auto k_Destination = k_TestsDir / (file.stem().string() + Agni::Cli::k_ExecutableSuffix);
+                    if (k_CoverageActive)
+                    {
+                        standaloneBins[idx] = k_Destination;
+                    }
+                    const uint32_t k_PoolSlot =
+                        k_DaemonPoolSize > 1 ? static_cast<uint32_t>(idx % k_DaemonPoolSize) : 0U;
+                    const auto k_Start = std::chrono::steady_clock::now();
+                    auto compiled = projectBuild.Compile({.m_Graph = k_Graph,
+                                                          .m_ActiveFeatures = testFeatureSets,
+                                                          .m_Destination = k_Destination,
+                                                          .m_SuppressTtyProgress = k_TtyProgress,
+                                                          .m_DaemonPoolSlot = k_PoolSlot});
+                    uint64_t execMs = static_cast<uint64_t>(std::max(0.0, ElapsedMilliseconds(k_Start)));
+                    if (!compiled)
+                    {
+                        outcome.m_Error = compiled.error();
+                        return false;
+                    }
+                    for (const auto& phase : compiled->m_Phases)
+                    {
+                        if (phase.m_Name == "execution")
+                        {
+                            execMs = static_cast<uint64_t>(std::max(0.0, phase.m_Milliseconds));
+                        }
+                    }
+                    outcomeDurationsMs[idx] = execMs;
+                    outcome.m_Result = std::move(*compiled);
+                    code = outcome.m_Result.m_ExitCode;
+                }
+                {
+                    std::error_code relEc;
+                    const auto k_Rel = Fs::relative(file, root, relEc);
+                    outcome.m_RelPath = (relEc || k_Rel.empty() ? file : k_Rel).generic_string();
+                }
+                {
+                    const std::lock_guard<std::mutex> k_Lock(flushMu);
+                    outcome.m_Completed = true;
+                    if (k_TtyProgress)
+                    {
+                        if (code != 0)
+                        {
+                            Agni::Progress::Add(Agni::Progress::g_State.m_Failed);
+                        }
+                        Agni::Progress::Advance();
+                    }
+                    k_FlushOrdered();
+                }
+                // A failed program stops the pool (no higher index starts) only with
+                // `--fail-fast`; by default every program runs and is reported.
+                return code == 0 || !options.m_Test.m_FailFast;
+            });
         stage.reset();
         // (index, exit code) of each failed program, in file order.
         std::vector<std::pair<size_t, int>> failures;
@@ -1246,6 +1774,11 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                 return std::unexpected(*outcome.m_Error);
             }
             auto& res = outcome.m_Result;
+            if (k_CoverageActive && !standaloneBins[idx].empty())
+            {
+                coverageBinaries.push_back(standaloneBins[idx]);
+            }
+            progDurationsMs.push_back(outcomeDurationsMs[idx]);
             report.m_Phases.insert(report.m_Phases.end(), std::make_move_iterator(res.m_Phases.begin()),
                                    std::make_move_iterator(res.m_Phases.end()));
             report.m_Tests.push_back({outcome.m_RelPath, res.m_ExitCode, res.m_Compiler ? res.m_Compiler->m_Out : "",
@@ -1264,8 +1797,8 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                 if (options.m_Test.m_FailFast)
                 {
                     k_PersistLedgers(res.m_ExitCode);
-                    report.Emit(res.m_ExitCode, "PKG0010", "test failed: " + files[idx].filename().string());
-                    return res.m_ExitCode;
+                    return k_EmitCoverageAndReport(res.m_ExitCode, "PKG0010",
+                                                   "test failed: " + files[idx].filename().string());
                 }
                 failures.emplace_back(idx, res.m_ExitCode);
             }
@@ -1307,8 +1840,7 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                 }
             }
             k_PersistLedgers(k_Code);
-            report.Emit(k_Code, "PKG0010", message);
-            return k_Code;
+            return k_EmitCoverageAndReport(k_Code, "PKG0010", message);
         }
     }
     else if (k_ProgramsFiltered && !report.m_Json)
@@ -1318,8 +1850,7 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     if (unitFailed)
     {
         k_PersistLedgers(1);
-        report.Emit(1, "PKG0010", std::to_string(unitFailed) + " test(s) failed");
-        return 1;
+        return k_EmitCoverageAndReport(1, "PKG0010", std::to_string(unitFailed) + " test(s) failed");
     }
     if (!testFilter.empty() && !options.m_Test.m_Failed && report.m_UnitTests.empty() && files.empty() &&
         (report.m_UnitFiltered > 0 || k_ProgramsFiltered > 0))
@@ -1328,12 +1859,10 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                                   std::to_string(report.m_UnitFiltered) + " unit test(s) and " +
                                   std::to_string(k_ProgramsFiltered) + " test program(s) filtered out)";
         k_PersistLedgers(1);
-        report.Emit(1, "PKG0010", k_Msg);
-        return 1;
+        return k_EmitCoverageAndReport(1, "PKG0010", k_Msg, true);
     }
     k_PersistLedgers(0);
-    report.Emit(0);
-    return 0;
+    return k_EmitCoverageAndReport(0, {}, {});
 }
 } // namespace
 

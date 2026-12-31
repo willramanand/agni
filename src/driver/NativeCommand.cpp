@@ -106,7 +106,8 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
         }
         linkExtra.insert(linkExtra.end(), k_Extra->begin(), k_Extra->end());
     }
-    if (m_FilePlan.m_PgoMode == PgoMode::Generate)
+    if ((m_FilePlan.m_PgoMode == PgoMode::Generate || m_FileRequest.m_Coverage) &&
+        m_FileRequest.m_LibraryKind != "static")
     {
         const auto k_Extra = ProfileRuntimeLinkArguments(m_FilePlan.m_Selected->m_Os);
         if (!k_Extra)
@@ -262,6 +263,11 @@ auto NativeCommandPlan::AddExports(Source& source, const SharedDependencies& sha
             {
                 script += "    agni_rt_bind_host;\n";
                 linkExtra.emplace_back("--undefined=agni_rt_bind_host");
+            }
+            if (m_FilePlan.m_HotReload || m_FileRequest.m_HotReload || m_FileRequest.HasEmitKind("dylib"))
+            {
+                script += "    agni_hot_reload_abi_version;\n";
+                script += "    agni_hot_reload_exports;\n";
             }
             script += "  local: *;\n};\n";
             const auto k_Exports = m_Staging.m_Path / "exports.map";

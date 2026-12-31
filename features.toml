@@ -6,12 +6,13 @@
 # Omit edition, minimum_compiler_version and per-feature since until assigned.
 
 [inventory]
-schema_version = "2.0"
+schema_version = "2.1"
 reserved_diagnostics = ["E0922"]
 
 [cli]
 commands = ["new", "add", "fetch", "check", "lint", "fix", "build", "run", "test", "bench",
-    "fuzz", "clean", "plan", "doc", "fmt", "lsp", "symbolize", "explain", "guide", "examples", "api", "search", "context", "bind-c", "update",
+    "fuzz", "clean", "plan", "doc", "fmt", "lsp", "symbolize", "explain", "guide", "examples", "api", "search", "context",
+    "inspect", "audit", "debug-probe", "bind-c", "update",
     "login", "logout", "publish", "yank", "owner", "upgrade", "daemon", "capabilities", "help", "ui"]
 # These lists describe the supplied historical fixtures. They do not define feature support.
 supported_seed_cases = ["scalar_arithmetic", "constant_overflow", "runtime_overflow", "contextual_struct_literal",
@@ -42,7 +43,8 @@ code_generation = false
 features = ["diagnostics", "document_symbols", "hover", "definition", "type_definition",
     "completion", "signature_help", "folding_ranges", "selection_ranges", "formatting",
     "range_formatting", "references", "document_highlight", "workspace_symbols", "rename",
-    "semantic_tokens", "inlay_hints", "call_hierarchy", "code_actions"]
+    "semantic_tokens", "inlay_hints", "call_hierarchy", "type_hierarchy", "code_lens",
+    "code_actions", "execute_command", "refactor_actions"]
 
 [stages.frontend]
 parser = "src/syntax/Parser.cpp"

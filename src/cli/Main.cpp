@@ -6,9 +6,12 @@
 #include <string>
 #include <string_view>
 
+#include "cli/AuditCommand.hpp"
 #include "cli/CliHelp.hpp"
 #include "cli/CommandRoute.hpp"
 #include "cli/DaemonCommand.hpp"
+#include "cli/DebugProbeCommand.hpp"
+#include "cli/InspectCommand.hpp"
 #include "cli/ProjectRequest.hpp"
 #include "cli/SymbolizeCommand.hpp"
 #include "cli/TerminalMenu.hpp"
@@ -91,6 +94,12 @@ auto main(int argc, char** argv) -> int
                 return Agni::Cli::RunSymbolizeCommand(argc, argv);
             case CommandRoute::Daemon:
                 return Agni::Cli::RunDaemonCommand(argc, argv);
+            case CommandRoute::Inspect:
+                return Agni::Cli::RunInspectCommand(argc, argv);
+            case CommandRoute::Audit:
+                return Agni::Cli::RunAuditCommand(argc, argv);
+            case CommandRoute::DebugProbe:
+                return Agni::Cli::RunDebugProbeCommand(argc, argv);
             case CommandRoute::Project:
                 return Agni::Cli::RunProject({projectArgs, k_Started});
             }

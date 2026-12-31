@@ -98,7 +98,7 @@ check("no-project-generated",not list(cwd.iterdir()))
 a,b=run("machine","capabilities","--format","json")
 j=json.loads(a)
 check("machine-clean",not b and "\033" not in a)
-check("inventory",j["commands"]==verbs and j["schema_version"]=="2.0")
+check("inventory",j["commands"]==verbs and j["schema_version"]=="2.1")
 a,b=run("machine-error","check","--help","--format","json",rc=1)
 check("machine-error-clean",not b and "\033" not in a and
       json.loads(a)["diagnostics"][0]["code"]=="PKG0001")

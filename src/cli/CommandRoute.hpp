@@ -17,6 +17,9 @@ enum class CommandRoute
     BindC,
     Symbolize,
     Daemon,
+    Inspect,
+    Audit,
+    DebugProbe,
 };
 
 // Classify without opening files or validating options. argc includes argv[0].

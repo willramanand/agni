@@ -53,7 +53,7 @@ def cli_contracts(key):
 
 def validate(data):
     meta = data["inventory"]
-    require(meta["schema_version"] == "2.0", "unexpected capability schema")
+    require(meta["schema_version"] == "2.1", "unexpected capability schema")
     registry = (ROOT / "src/diagnostic_index.inc").read_text(encoding="utf-8")
     codes = set(re.findall(r"^DIAGNOSTIC\((E\d{4}),", registry, re.M))
     reserved = set(re.findall(r'^DIAGNOSTIC\((E\d{4}), "reserved for ', registry, re.M))

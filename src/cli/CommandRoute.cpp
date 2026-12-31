@@ -62,6 +62,18 @@ auto RouteCommand(int argc, const char* const* argv) -> CommandRoute
     {
         return CommandRoute::Daemon;
     }
+    if (k_Command == "inspect")
+    {
+        return CommandRoute::Inspect;
+    }
+    if (k_Command == "audit")
+    {
+        return CommandRoute::Audit;
+    }
+    if (k_Command == "debug-probe")
+    {
+        return CommandRoute::DebugProbe;
+    }
     // --vendor generates imports for a package. Plain bind-c loads libclang.
     if (k_Command == "bind-c" && (argc < 3 || std::string_view(argv[2]) != "--vendor"))
     {
@@ -83,9 +95,13 @@ auto RouteCommand(int argc, const char* const* argv) -> CommandRoute
         "--cache-root",
         "--code",
         "--copy-to",
+        "--coverage-format",
+        "--coverage-out",
         "--diagnostics-json",
         "--diagnostics-version",
+        "--emit",
         "--emit-deps",
+        "--emit-dir",
         "--emit-header",
         "--emit-layout",
         "--error-limit",

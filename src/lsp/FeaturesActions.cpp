@@ -33,6 +33,7 @@
 #include "diagnostics/Diagnostic.hpp"
 #include "ImportInsertion.hpp"
 #include "lsp/ActionsInternal.hpp"
+#include "lsp/ActionsRefactor.hpp"
 #include "lsp/Documents.hpp"
 #include "lsp/Positions.hpp"
 #include "lsp/ReviewedEdit.hpp"
@@ -95,6 +96,21 @@ auto Server::CodeActions(Document& document, const Json& params) -> Json
     {
         return actions;
     }
+    std::vector<std::string> onlyKinds;
+    if (const auto* context = params.Get("context"); context && context->IsObject())
+    {
+        if (const auto* only = context->Get("only"); only && only->IsArray())
+        {
+            for (const auto& entry : only->Items())
+            {
+                if (entry.IsString() && !entry.Text().empty())
+                {
+                    onlyKinds.push_back(entry.Text());
+                }
+            }
+        }
+    }
+    const bool k_WantQuickFix = CodeActionKindAllowed(onlyKinds, "quickfix");
     std::optional<TextScan> scan; // lazily, once per request
     const Unit* root = nullptr;
     if (analysis->m_Program)
@@ -189,50 +205,57 @@ auto Server::CodeActions(Document& document, const Json& params) -> Json
         },
     };
     ReviewedEdits reviewed(source.m_Path, document.m_Text);
-    for (const auto& diagnostic : source.m_Diagnostics)
+    if (k_WantQuickFix)
     {
-        if (diagnostic.m_Location && PathKey(diagnostic.m_Location->m_File) != PathKey(source.m_Path))
+        for (const auto& diagnostic : source.m_Diagnostics)
         {
-            continue; // another module's error: its own document offers the fix
-        }
-        const auto k_Span = diagnostic.m_Span;
-        if (k_Span.m_End < *k_From || k_Span.m_Start > *k_To || k_Span.m_End > text.size())
-        {
-            continue;
-        }
-        const ReviewedFix* facade = nullptr;
-        if (diagnostic.m_Facts && !diagnostic.m_Facts->m_Reviews.empty())
-        {
-            for (const auto& fix : diagnostic.m_Facts->m_Reviews)
+            if (diagnostic.m_Location && PathKey(diagnostic.m_Location->m_File) != PathKey(source.m_Path))
             {
-                if (reviewed.Matches(fix))
-                {
-                    k_Action(fix.m_Title, fix.m_File, text, fix.m_Edits, false);
-                    if (diagnostic.m_Code == "E0100")
-                    {
-                        facade = &fix;
-                    }
-                }
+                continue; // another module's error: its own document offers the fix
             }
-            if (!facade)
+            const auto k_Span = diagnostic.m_Span;
+            if (k_Span.m_End < *k_From || k_Span.m_Start > *k_To || k_Span.m_End > text.size())
             {
                 continue;
             }
+            const ReviewedFix* facade = nullptr;
+            if (diagnostic.m_Facts && !diagnostic.m_Facts->m_Reviews.empty())
+            {
+                for (const auto& fix : diagnostic.m_Facts->m_Reviews)
+                {
+                    if (reviewed.Matches(fix))
+                    {
+                        k_Action(fix.m_Title, fix.m_File, text, fix.m_Edits, false);
+                        if (diagnostic.m_Code == "E0100")
+                        {
+                            facade = &fix;
+                        }
+                    }
+                }
+                if (!facade)
+                {
+                    continue;
+                }
+            }
+            EmitDiagnosticQuickFix(k_Sink, *analysis, document, root, diagnostic, facade, scan);
+            if (m_Interrupted)
+            {
+                return {};
+            }
         }
-        EmitDiagnosticQuickFix(k_Sink, *analysis, document, root, diagnostic, facade, scan);
+        EmitWarningActions(k_Sink, *analysis, *k_From, *k_To);
         if (m_Interrupted)
         {
             return {};
         }
     }
-    EmitWarningActions(k_Sink, *analysis, *k_From, *k_To);
-    if (m_Interrupted)
-    {
-        return {};
-    }
     if (root)
     {
-        EmitReceiverViewActions(k_Sink, *analysis, *root, *k_From, *k_To);
+        if (k_WantQuickFix)
+        {
+            EmitReceiverViewActions(k_Sink, *analysis, *root, *k_From, *k_To);
+        }
+        EmitEnterpriseRefactorActions(document, *analysis, *k_From, *k_To, onlyKinds, actions);
     }
     return actions;
 }

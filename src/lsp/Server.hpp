@@ -318,7 +318,9 @@ class Server
     bool m_CodeDescriptions = false; // client publishDiagnostics.codeDescriptionSupport (D344)
     bool m_OriginLocations = false;  // client publishDiagnostics.relatedInformation
     bool m_DocumentChanges = false;  // client workspaceEdit.documentChanges, else rename `changes`
+    bool m_ApplyEdit = false;        // client workspace.applyEdit support
     uint64_t m_HintRefreshes = 0;    // workspace/inlayHint/refresh requests sent (their ids)
+    uint64_t m_ApplyEditIds = 0;     // workspace/applyEdit requests sent (their ids)
     // Applies the hint switches the settings name; true when one changed.
     auto ApplyHintSettings(const Agni::Protocol::Json* settings) -> bool;
     auto InlayHints(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
@@ -327,6 +329,15 @@ class Server
     // ----- call hierarchy (R3c.6, D254) -----
     auto PrepareCallHierarchy(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
     auto CallHierarchy(const Agni::Protocol::Json& params, bool incoming) -> Agni::Protocol::Json;
+    // ----- type hierarchy -----
+    auto PrepareTypeHierarchy(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
+    auto TypeHierarchy(const Agni::Protocol::Json& params, bool supertypes) -> Agni::Protocol::Json;
+    // ----- code lens -----
+    auto CodeLens(Document& document) -> Agni::Protocol::Json;
+    // ----- execute command / refactors -----
+    auto ExecuteCommand(const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
+    void EmitEnterpriseRefactorActions(Document& document, const Analysis& analysis, size_t from, size_t to,
+                                       const std::vector<std::string>& onlyKinds, Agni::Protocol::Json& actions);
     auto StatsResult(const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
     // agni/dumpAnalysis (testing only, D244): the document's analysis as
     // comparable state; with `full`, a fresh full analysis of its current text

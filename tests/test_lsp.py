@@ -246,7 +246,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(capabilities['workspace'],
                          {'workspaceFolders':{'supported':True,'changeNotifications':True}})
         self.assertEqual(client.request('initialize',{'capabilities':{}})['error']['code'],-32600)
-        self.assertEqual(client.request('textDocument/codeLens',{})['error']['code'],-32601)
+        self.assertEqual(client.request('textDocument/moniker',{})['error']['code'],-32601)
         client.notify('agni/unknownNotification',{})
         client.notify('$/setTrace',{'value':'off'})
         self.assertIsNone(client.result('shutdown',None))
@@ -6256,7 +6256,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         def titles(start,end):
             got=client.result('textDocument/codeAction',{'textDocument':{'uri':uri(main)},
                 'range':{'start':position(text,start,False),'end':position(text,end,False)},
-                'context':{'diagnostics':[]}})
+                'context':{'diagnostics':[],'only':['quickfix']}})
             return sorted(a['title'] for a in got)
         take_call=text.index('step();', text.index('fn take'))
         self.assertEqual(titles(take_call,take_call+6),['Discard the result'])
@@ -6355,7 +6355,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 text=enum+body
                 main=self.write(f'm{i}/main.agni',text)
                 client=self.client()
-                self.assertEqual(client.capabilities['codeActionProvider'],{'codeActionKinds':['quickfix']})
+                self.assertEqual(client.capabilities['codeActionProvider'],
+                                 {'codeActionKinds':['quickfix','refactor','refactor.extract','refactor.inline','refactor.rewrite']})
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in client.diagnostics(main)['diagnostics']],['E0310'])
                 got=self.actions(client,main,text)

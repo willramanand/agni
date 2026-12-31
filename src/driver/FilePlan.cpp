@@ -66,8 +66,10 @@ FilePlan::FilePlan(FileRequest& request, Source& source)
     m_DebugName = request.m_DebugLevel == LoweringOptions::Debug::Full    ? "full"
                   : request.m_DebugLevel == LoweringOptions::Debug::Lines ? "lines"
                                                                           : "none";
+    const bool k_ForceLlvmEmit = request.m_EmitLlvm || request.m_Coverage || request.HasEmitKind("llvm-ir") ||
+                                 request.HasEmitKind("asm") || m_HotReload;
     m_BackendKey = ResolveBackendKey(request.m_Backend, m_Option, m_DebugName, !request.m_Sanitize.empty(),
-                                     request.m_LibraryKind, *m_Selected, request.m_EmitLlvm);
+                                     request.m_LibraryKind, *m_Selected, k_ForceLlvmEmit);
 
     for (const auto& [k_From, k_To] : request.m_Remap)
     {
@@ -93,6 +95,23 @@ auto FilePlan::ConfigureTarget(FileRequest& request, Source& source) -> BuildCon
     if (request.m_Profile == "release")
     {
         request.m_Release = true;
+    }
+    if (request.m_HotReload && request.m_Release)
+    {
+        return k_Fail("E0005", "--hot-reload is dev-only and cannot be used with --release");
+    }
+    m_HotReload = request.m_HotReload || request.HasEmitKind("dylib");
+    if (m_HotReload)
+    {
+        if (request.m_LibraryKind == "static")
+        {
+            return k_Fail("E0005", "--hot-reload / --emit=dylib cannot be combined with --lib static");
+        }
+        m_Library = true;
+        if (request.m_LibraryKind.empty())
+        {
+            request.m_LibraryKind = "reloadable";
+        }
     }
     if (request.m_OptLevel < 0)
     {
@@ -167,7 +186,7 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
                                        request.m_Target + "' on this compiler");
         }
     }
-    const bool k_CheckOrObj = request.m_Command == "check" || request.m_EmitObj;
+    const bool k_CheckOrObj = (request.m_Command == "check" && !request.HasEmitKind("dylib")) || request.m_EmitObj;
     const bool k_NeedsExternalSdk =
         !request.m_TargetSdk.empty() || (!k_CheckOrObj && !NativeTargetAvailable(*m_Selected));
     if (k_NeedsExternalSdk)
@@ -338,6 +357,14 @@ auto FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) -> 
         m_SanitizeKey +=
             (m_SanitizeKey.empty() ? "" : " ") + LibraryKey(request.m_LibraryKind, request.m_HeaderPath.string());
     }
+    if (m_HotReload)
+    {
+        m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + std::string("hot-reload");
+    }
+    if (request.m_Coverage)
+    {
+        m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + std::string("coverage");
+    }
     if (request.m_ErrorTraces)
     {
         m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + std::string("error-traces");
@@ -422,7 +449,7 @@ auto FilePlan::SelectRuntime(const FileRequest& request, Source& source) -> bool
 {
     // --emit-obj links nothing, so it needs no embedded runtime (any profile,
     // D919).
-    if (request.m_Command != "check" && !request.m_EmitObj)
+    if ((request.m_Command != "check" || request.HasEmitKind("dylib")) && !request.m_EmitObj)
     {
         if (m_HasExternalSdk && m_VerifiedSdk)
         {
