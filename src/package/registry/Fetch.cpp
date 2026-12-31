@@ -16,6 +16,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -261,10 +262,34 @@ auto ParseSparseNdjson(std::string_view raw, std::string_view expectedPkg)
     return out;
 }
 
-auto OriginMap() -> std::map<Fs::path, RegistryOrigin>&
+// Separate manifest resolutions can verify the same checkout concurrently.
+// Keep filesystem work outside the lock. Readers own an immutable origin
+// even when a later verification of this path publishes a replacement.
+struct Origins
 {
-    static std::map<Fs::path, RegistryOrigin> origins;
+    std::mutex m_Mutex;
+    std::map<Fs::path, std::shared_ptr<const RegistryOrigin>> m_Entries;
+};
+auto OriginMap() -> Origins&
+{
+    static Origins origins;
     return origins;
+}
+
+auto LookupOrigin(const Fs::path& path) -> std::shared_ptr<const RegistryOrigin>
+{
+    auto& origins = OriginMap();
+    const std::lock_guard k_Guard(origins.m_Mutex);
+    const auto k_It = origins.m_Entries.find(path);
+    return k_It == origins.m_Entries.end() ? nullptr : k_It->second;
+}
+
+void PublishOrigin(const Fs::path& path, RegistryOrigin origin)
+{
+    auto value = std::make_shared<const RegistryOrigin>(std::move(origin));
+    auto& origins = OriginMap();
+    const std::lock_guard k_Guard(origins.m_Mutex);
+    origins.m_Entries.insert_or_assign(path, std::move(value));
 }
 
 } // namespace
@@ -507,7 +532,7 @@ auto TryRegistryCheckout(const RegistryConfig& cfg, const std::string& pkgName, 
     if (RegistryMemoState* activeMemo = ActiveMemoSlot())
     {
         if (const auto k_Mit = activeMemo->m_VerifiedCheckouts.find(k_MemoKey);
-            k_Mit != activeMemo->m_VerifiedCheckouts.end() && OriginMap().contains(k_Mit->second))
+            k_Mit != activeMemo->m_VerifiedCheckouts.end() && LookupOrigin(k_Mit->second))
         {
             return k_Mit->second;
         }
@@ -548,7 +573,7 @@ auto TryRegistryCheckout(const RegistryConfig& cfg, const std::string& pkgName, 
                                            ") content does not match expected tree_checksum");
         }
         Fs::path outDir = k_CanonDir(k_FinalDir);
-        OriginMap()[outDir] = RegistryOrigin{cfg.m_CanonicalUrl, pkgName, version, expectedArchiveSha256, *k_GotSum};
+        PublishOrigin(outDir, RegistryOrigin{cfg.m_CanonicalUrl, pkgName, version, expectedArchiveSha256, *k_GotSum});
         if (RegistryMemoState* activeMemo = ActiveMemoSlot())
         {
             activeMemo->m_VerifiedCheckouts[k_MemoKey] = outDir;
@@ -646,7 +671,7 @@ auto TryRegistryCheckout(const RegistryConfig& cfg, const std::string& pkgName, 
     }
 
     Fs::path outDir = k_CanonDir(k_FinalDir);
-    OriginMap()[outDir] = RegistryOrigin{cfg.m_CanonicalUrl, pkgName, version, expectedArchiveSha256, *k_GotTree};
+    PublishOrigin(outDir, RegistryOrigin{cfg.m_CanonicalUrl, pkgName, version, expectedArchiveSha256, *k_GotTree});
     if (RegistryMemoState* activeMemo = ActiveMemoSlot())
     {
         activeMemo->m_VerifiedCheckouts[k_MemoKey] = outDir;
@@ -664,22 +689,15 @@ ScopedRegistryMemo::~ScopedRegistryMemo()
     ActiveMemoSlot() = m_Prev;
 }
 
-auto FindRegistryOrigin(const Fs::path& root) -> const RegistryOrigin*
+auto FindRegistryOrigin(const Fs::path& root) -> std::shared_ptr<const RegistryOrigin>
 {
-    if (const auto k_It = OriginMap().find(root); k_It != OriginMap().end())
+    if (auto found = LookupOrigin(root))
     {
-        return &k_It->second;
+        return found;
     }
     std::error_code ec;
     const Fs::path k_Canon = Fs::canonical(root, ec);
-    if (!ec && !k_Canon.empty())
-    {
-        if (const auto k_It = OriginMap().find(k_Canon); k_It != OriginMap().end())
-        {
-            return &k_It->second;
-        }
-    }
-    return nullptr;
+    return ec || k_Canon.empty() ? nullptr : LookupOrigin(k_Canon);
 }
 
 } // namespace Agni::Project

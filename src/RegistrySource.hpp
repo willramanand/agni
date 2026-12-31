@@ -140,7 +140,8 @@ auto TryReadCachedSparseIndex(const RegistryConfig& cfg, const std::string& pkgN
 auto TryRegistryCheckout(const RegistryConfig& cfg, const std::string& pkgName, const std::string& version,
                          const std::string& expectedArchiveSha256, const std::string& expectedTreeBlake3,
                          GitFetch fetch) -> std::expected<std::filesystem::path, Error>;
-auto FindRegistryOrigin(const std::filesystem::path& root) -> const RegistryOrigin*;
+// Retain an immutable version while another resolver refreshes this checkout.
+auto FindRegistryOrigin(const std::filesystem::path& root) -> std::shared_ptr<const RegistryOrigin>;
 
 // Deterministic .tar.gz builder & strict bounded extractor.
 [[nodiscard]]

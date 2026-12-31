@@ -1485,6 +1485,33 @@ def _section_registry_caching_hardening() -> list[tuple[str, type[unittest.TestC
             self.assertEqual(self.state.total_requests(), 0, f"unexpected HTTP requests: {self.state.requests}")
             self.assertEqual(self.state.accepted_connections, 0)
 
+        def test_parallel_workspace_with_shared_registry_checkouts(self) -> None:
+            from test_lsp import Client
+
+            app, _ = self._make_four_dep_app()
+            root = self.tmp / "workspace"
+            # Independent manifests all refresh the same four origin records.
+            for i in range(24):
+                shutil.copytree(app, root / f"project{i}")
+            self.state.reset_counters()
+            expected = None
+            for workers in (1, 4, 4):
+                client = Client(root, {**self._env(), "AGNI_FRONTEND_THREADS": str(workers)}, tool=AGNI)
+                try:
+                    client.initialize(folders=[root], options={"agni": {"testing": True}})
+                    symbols = client.result("workspace/symbol", {"query": "main"})
+                    stats = client.result("agni/stats", {})
+                    self.assertEqual(stats["workspace_discovery_workers"], workers)
+                    self.assertEqual(stats["workspace_programs"], 24)
+                    self.assertEqual(len(symbols), 24)
+                    if expected is None:
+                        expected = symbols
+                    self.assertEqual(symbols, expected)
+                    self.assertEqual(client.stop(), 0)
+                finally:
+                    client.close()
+            self.assertEqual(self.state.total_requests(), 0)
+
         def test_03_full_cache_build_and_test_zero_network(self) -> None:
             app, _ = self._make_four_dep_app()
             self.state.reset_counters()

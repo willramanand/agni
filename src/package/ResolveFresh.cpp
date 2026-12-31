@@ -1069,12 +1069,12 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                 partialChildRoot = k_Canonical;
                 return std::pair{std::string{}, false};
             }
-            if (const auto* reg = FindRegistryOrigin(k_Canonical))
+            if (const auto k_Reg = FindRegistryOrigin(k_Canonical))
             {
-                if (package->m_Name != reg->m_Package || package->m_Version != reg->m_Version)
+                if (package->m_Name != k_Reg->m_Package || package->m_Version != k_Reg->m_Version)
                 {
                     return PackageError("PKG0007", "registry archive manifest identity mismatch: expected " +
-                                                       reg->m_Package + " " + reg->m_Version + ", found " +
+                                                       k_Reg->m_Package + " " + k_Reg->m_Version + ", found " +
                                                        package->m_Name + " " + package->m_Version);
                 }
             }
