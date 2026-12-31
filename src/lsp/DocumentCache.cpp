@@ -355,7 +355,14 @@ auto Server::Collect() -> std::optional<AnalysisDone>
             m_Stats.m_WorkspaceFiles = static_cast<int64_t>(done->m_Workspace->m_Files.size());
             if (k_Flight->m_Generation == m_WorkspaceGeneration)
             {
-                m_Workspace = done->m_Workspace;
+                if (done->m_Workspace->m_Catalog)
+                {
+                    m_Catalog = done->m_Workspace;
+                }
+                else
+                {
+                    m_Workspace = done->m_Workspace;
+                }
             }
         }
         else

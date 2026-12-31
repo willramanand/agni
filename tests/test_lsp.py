@@ -4238,6 +4238,94 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertEqual(stats[key],1 if fault else workers,stats)
             self.assertEqual(client.stop(),0)
 
+    def test_index_cold_catalog_is_target_aware_and_never_serves_references(self):
+        for i in range(35):
+            self.write(f'file{i}.agni',f'module file{i};\npub fn value{i}() {{}}\n')
+        api=self.write('api.agni','module api;\npub fn answer(): i32 { return 7; }\n'
+                       '@target::os("linux") pub fn linux_name() {}\n')
+        text='module m;\nimport api;\nfn main(): i32 { return api::answer(); }\n'
+        main=self.write('m.agni',text)
+        self.write('bad.agni','module bad;\nfn value_bad( {\n')
+        client=self.index_client(target='windows-x64')
+        def query(name):
+            return [s['name'] for s in client.result('workspace/symbol',{'query':name})]
+        self.assertEqual(len(query('value')),35)
+        self.assertEqual(query('linux_name'),[])
+        stats=client.result('agni/stats',{})
+        self.assertTrue(stats['catalog_fresh'],stats)
+        self.assertFalse(stats['workspace_fresh'],stats)
+        self.assertEqual(stats['workspace_rebuilt'],0)
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni':{'target':'linux-x64'}}})
+        self.assertEqual(query('linux_name'),['linux_name'])
+        client.open(api,api.read_text()+'pub fn unsaved() {}\n')
+        self.assertEqual(query('unsaved'),['unsaved'])
+        client.open(main,text)
+        self.assertEqual(len(self.references(client,main,text,'answer')),2)
+        self.assertEqual(client.stop(),0)
+
+    def test_index_cold_qualified_rename_reexport_and_invalidation(self):
+        app,library,files=self.packages()
+        main=app/'src/main.agni'; facade=library/'src/lib.agni'
+        leaf=self.write('shared/src/leaf.agni','module leaf;\npub fn answer(): i32 { return 42; }\n')
+        facade.write_text('module lib;\npub import leaf::answer;\n')
+        (app/'src/helper.agni').write_text('module helper;\n')
+        text='module main;\nimport shared;\nfn main(): i32 { return shared::answer() + shared::answer(); }\n'
+        main.write_text(text)
+        client=self.index_client()
+        client.open(main,text)
+        def request(name):
+            return self.rename(client,main,text,'answer',name)
+        got=self.edits(request('renamed'))
+        self.assertEqual(set(got),{uri_key(uri(p)) for p in (main,facade,leaf)})
+        self.assertEqual(len(got[uri_key(uri(main))][1]),2)
+        self.assertEqual(got[uri_key(uri(main))][0],1)
+        self.assertTrue(client.result('agni/stats',{})['qualified_rename'])
+        self.assertEqual(self.edits(request('renamed')),got)
+        self.assertEqual(len(self.references(client,main,text,'answer')),4)
+        extra=self.write('app/src/extra.agni','module extra;\nimport shared;\n'
+                         'pub fn more(): i32 { return shared::answer(); }\n')
+        client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(extra),'type':1}]})
+        multiple=self.edits(request('renamed'))
+        self.assertEqual(set(multiple),{uri_key(uri(p)) for p in (main,facade,leaf,extra)})
+        self.assertTrue(client.result('agni/stats',{})['qualified_rename'])
+        client.open(leaf,leaf.read_text())
+        decl=self.edits(self.rename(client,leaf,leaf.read_text(),'answer','renamed'))
+        self.assertEqual({k:v[1] for k,v in decl.items()},{k:v[1] for k,v in multiple.items()})
+        self.assertTrue(client.result('agni/stats',{})['qualified_rename'])
+        self.refused(request('main'),'already names')
+        broken=self.write('app/src/broken.agni','module broken;\nfn bad( { shared::answer(); }\n')
+        client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(broken),'type':1}]})
+        self.refused(request('renamed'),'hide its uses')
+        self.assertEqual(client.stop(),0)
+
+    def test_index_qualified_rename_sees_interpolation_and_unsaved_uses(self):
+        app,library,files=self.packages()
+        main=app/'src/main.agni'; helper=app/'src/helper.agni'; lib=library/'src/lib.agni'
+        helper.write_text('module helper;\npub fn twice(): i32 { return 2; }\n')
+        client=self.index_client()
+        client.open(main,files[main])
+        def edits():
+            return self.edits(self.rename(client,main,files[main],'answer','result_value'))
+        self.assertEqual(set(edits()),{uri_key(uri(p)) for p in (main,lib)})
+        self.assertTrue(client.result('agni/stats',{})['qualified_rename'])
+        client.open(helper,'module helper;\nimport shared;\n'
+                           'pub fn twice(): i32 { let s = $"value {shared::answer()}"; return 2; }\n')
+        got=edits()
+        self.assertEqual(set(got),{uri_key(uri(p)) for p in (main,helper,lib)})
+        self.assertEqual(len(got[uri_key(uri(helper))][1]),1)
+        self.assertFalse(client.result('agni/stats',{})['qualified_rename'])
+        self.assertEqual(client.stop(),0)
+
+    def test_index_qualified_rename_falls_back_for_other_callers(self):
+        app,library,files=self.packages()
+        main=app/'src/main.agni'; helper=app/'src/helper.agni'; lib=library/'src/lib.agni'
+        client=self.index_client()
+        client.open(main,files[main])
+        got=self.edits(self.rename(client,main,files[main],'answer','result_value'))
+        self.assertEqual(set(got),{uri_key(uri(p)) for p in (main,helper,lib)})
+        self.assertFalse(client.result('agni/stats',{})['qualified_rename'])
+        self.assertEqual(client.stop(),0)
+
     def test_index_restarts_and_rebuilds_only_changed_programs(self):
         app,library,files=self.packages()
         lib=library/'src/lib.agni'; main=app/'src/main.agni'

@@ -3,6 +3,7 @@
 #include "lsp/WorkspaceCache.hpp"
 
 #include <algorithm>
+
 #include <atomic>
 #include <cctype>
 #include <cstddef>
@@ -33,11 +34,15 @@
 #include "modules/Load.hpp"
 #include "platform/Files.hpp"
 #include "sema/CheckProgram.hpp"
+#include "sema/NameLookup.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/ShippedStd.hpp"
 #include "source/SourceLimits.hpp"
 #include "source/Span.hpp"
 #include "syntax/PathSpans.hpp"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
+#include "syntax/Selection.hpp"
 #include "Target.hpp"
 
 namespace Agni::Lsp
@@ -239,7 +244,7 @@ public:
         std::vector<Fs::path> sources;
         // Walk a level at a time so a single folder also uses the pool.
         // Every worker owns one output slot. Sorting below fixes root order.
-        const size_t k_Limit = FrontendWorkers(4);
+        const size_t k_Limit = FrontendWorkers(8);
         auto dirs = m_Job.m_Folders;
         while (!dirs.empty())
         {
@@ -268,13 +273,31 @@ public:
         manifests.erase(std::unique(manifests.begin(), manifests.end()), manifests.end());
         std::sort(sources.begin(), sources.end());
         sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
+        if (m_Job.m_Rename && m_Job.m_Rename->m_Cursor)
+        {
+            m_Index->m_Rename = m_Job.m_Rename;
+            if (!TryCall(sources, k_Limit, *m_Job.m_Rename, *m_Job.m_Rename->m_Cursor))
+            {
+                if (PollCancellationNonThrowing())
+                {
+                    RecordThreadCancelled();
+                    return nullptr;
+                }
+                ClearThreadBail();
+                m_Index->m_CallIdentity.clear();
+            }
+            Finish();
+            return m_Index;
+        }
+        const bool k_Catalog = m_Job.m_Catalog && sources.size() >= 32;
         std::vector<Root> roots;
         std::vector<std::vector<WorkspacePackage>> packages(manifests.size());
         std::vector<std::string> notes(manifests.size());
         if (!Parallel(m_Job, manifests.size(), k_Limit, m_Index->m_DiscoveryWorkers,
                       [&](size_t i)
                       {
-                          packages[i] = WorkspacePackages(manifests[i], std::string(k_WorkspaceEntryName), notes[i]);
+                          packages[i] = WorkspacePackages(
+                              manifests[i], k_Catalog ? std::string{} : std::string(k_WorkspaceEntryName), notes[i]);
                       }))
         {
             return nullptr;
@@ -344,6 +367,12 @@ public:
             owner.m_Modules.push_back(std::move(item.m_Module));
             owner.m_Files.push_back(sources[i]);
         }
+        // Small workspaces benefit from retaining the whole semantic index.
+        // On larger trees keep the body checker off the symbol search path.
+        if (k_Catalog)
+        {
+            return Catalog(roots, k_Limit) ? m_Index : nullptr;
+        }
         std::vector<Root*> selected;
         for (auto& root : roots)
         {
@@ -364,7 +393,7 @@ public:
                 return nullptr;
             }
         }
-        if (!IndexRoots(selected, k_Limit))
+        if (!IndexRoots(selected, std::min<size_t>(4, k_Limit)))
         {
             return nullptr;
         }
@@ -387,6 +416,444 @@ private:
             found = m_Keys.emplace(path, PathKey(Fs::path(path))).first;
         }
         return found->second;
+    }
+    struct Candidate
+    {
+        std::unique_ptr<Source> m_Source;
+        std::vector<Token> m_Tokens;
+        std::vector<size_t> m_Names;
+        std::string m_Identity;
+        bool m_Declaration = false;
+        bool m_Failed = false;
+    };
+    void ReadCandidate(const Fs::path& file, Candidate& out, std::atomic<size_t>& bytes, const std::string& name) const
+    {
+        std::string text;
+        if (const auto* open = m_Job.m_Overlays->Text(file))
+        {
+            text = *open;
+        }
+        else
+        {
+            auto read = ReadBounded(file, SourceSizeLimit());
+            if (read.m_Status != BoundedRead::Status::Ok)
+            {
+                out.m_Failed = true;
+                return;
+            }
+            text = std::move(read.m_Text);
+        }
+        if (text.find(name) == std::string::npos)
+        {
+            return;
+        }
+        // Avoid retaining a whole workspace's tokens for common spellings.
+        constexpr size_t k_MaxInput = size_t{8} << 20U;
+        if (text.size() > k_MaxInput || bytes.fetch_add(text.size()) > k_MaxInput - text.size())
+        {
+            out.m_Failed = true;
+            return;
+        }
+        out.m_Source = std::make_unique<Source>(Source{file.string(), std::move(text), {}});
+        if (!out.m_Source->TryValidate() || !TryLex(*out.m_Source, out.m_Tokens) ||
+            !out.m_Source->m_Diagnostics.empty())
+        {
+            out.m_Failed = true;
+            return;
+        }
+        for (size_t i = 0; i < out.m_Tokens.size(); ++i)
+        {
+            const auto& token = out.m_Tokens[i];
+            // Interpolation holes have a separate token stream. The full
+            // checker handles names hidden inside these literals.
+            if (token.m_Kind == Token::Kind::Text && token.m_Span.m_Start < out.m_Source->m_Text.size() &&
+                out.m_Source->m_Text[token.m_Span.m_Start] == '$' &&
+                out.m_Source->m_Text.substr(token.m_Span.m_Start, token.m_Span.m_End - token.m_Span.m_Start)
+                        .find(name) != std::string::npos)
+            {
+                out.m_Failed = true;
+                return;
+            }
+            if (token.m_Kind == Token::Kind::Word && token.m_Text == name)
+            {
+                out.m_Names.push_back(i);
+            }
+        }
+    }
+
+    // Resolve a real source program, with the editor's build settings and
+    // overlays. Only module-qualified free functions are eligible here.
+    auto LoadCandidate(Candidate& item, const ProjectContext& context, const std::string& qualifier,
+                       const std::string& name) const -> std::optional<Program>
+    {
+        const auto k_Mode = m_Job.m_LanguageModeOverride.value_or(context.m_LanguageMode);
+        Module module;
+        auto& source = *item.m_Source;
+        if (!TryParse(source, item.m_Tokens, module, {.m_LanguageMode = k_Mode}) || !source.m_Diagnostics.empty())
+        {
+            return {};
+        }
+        if (!qualifier.empty())
+        {
+            // A module-qualified call resolves through exactly one import.
+            // Keep that edge and all its transitive dependencies. No unrelated
+            // caller import can contribute to this module's public surface.
+            std::erase_if(module.m_Imports,
+                          [&](const Import& itemImport)
+                          {
+                              return itemImport.m_Alias != qualifier;
+                          });
+            if (module.m_Imports.size() != 1 || module.m_Imports.front().m_PublicSymbol)
+            {
+                return {};
+            }
+        }
+        else
+        {
+            // For a definition or re-export only an import binding the
+            // requested spelling can participate. Alias spellings will
+            // fail the per-token declaration check and use full analysis.
+            std::erase_if(module.m_Imports,
+                          [&](const Import& candidate)
+                          {
+                              return candidate.m_Alias != name;
+                          });
+        }
+        if (LogicalName(Fs::path(source.m_Path), context.m_Root) != module.m_Name)
+        {
+            return {};
+        }
+        BuildConfig build{m_Job.m_Target};
+        build.m_TestBuild = m_Job.m_TestBuild;
+        auto program = LoadProgramWithMode(source, std::move(module), context.m_Root, context.m_Plan.get(), build,
+                                           *m_Job.m_Overlays, k_Mode, false);
+        if (HasThreadBail() || program.m_Units.empty() ||
+            !std::all_of(program.m_Units.begin(), program.m_Units.end(),
+                         [](const auto& unit)
+                         {
+                             return unit->m_Source && unit->m_Source->m_Diagnostics.empty();
+                         }))
+        {
+            return {};
+        }
+        return program;
+    }
+    // Every occurrence in this file must name one public free function.
+    // Bare calls, overloads, private names and aliases require full checking.
+    auto BindFunction(Candidate& item, const std::string& name) const -> bool
+    {
+        const auto& tokens = item.m_Tokens;
+        const auto& source = *item.m_Source;
+        const auto k_Context = ResolveProjectContext(source.m_Path);
+        if (!k_Context.m_Plan || k_Context.m_Navigation || k_Context.m_OutsideRoots || !k_Context.m_Note.empty())
+        {
+            return false;
+        }
+        std::string qualifier;
+        for (const auto k_At : item.m_Names)
+        {
+            if (k_At >= 2 && tokens[k_At - 1].m_Text == "::" && k_At + 1 < tokens.size() &&
+                tokens[k_At + 1].m_Text == "(")
+            {
+                if ((k_At >= 3 && (tokens[k_At - 3].m_Text == "::" || tokens[k_At - 3].m_Text == ".")) ||
+                    (!qualifier.empty() && qualifier != tokens[k_At - 2].m_Text))
+                {
+                    return false;
+                }
+                qualifier = tokens[k_At - 2].m_Text;
+            }
+        }
+        if (!qualifier.empty())
+        {
+            for (size_t i = 0; i + 1 < tokens.size(); ++i)
+            {
+                if (tokens[i].m_Kind == Token::Kind::Word && tokens[i].m_Text == qualifier &&
+                    tokens[i + 1].m_Text != "::" &&
+                    !(i && (tokens[i - 1].m_Text == "import" || tokens[i - 1].m_Text == "as") &&
+                      tokens[i + 1].m_Text == ";"))
+                {
+                    return false;
+                }
+            }
+        }
+        const PackageSpellingScope k_Spelling(BuildPackageSpellings(*k_Context.m_Plan));
+        const auto k_Key = PathKey(Fs::path(source.m_Path));
+        const auto k_Live = m_Job.m_Live.find(k_Key);
+        std::optional<Program> owned;
+        const Program* bound = nullptr;
+        if (k_Live == m_Job.m_Live.end())
+        {
+            owned = LoadCandidate(item, k_Context, qualifier, name);
+            if (!owned)
+            {
+                return false;
+            }
+            bound = &*owned;
+        }
+        else
+        {
+            const auto& live = *k_Live->second;
+            if (!live.m_Program || !live.m_Inactive.empty() || live.m_PlanIdentity != k_Context.m_Plan->m_Identity)
+            {
+                return false;
+            }
+            bound = &*live.m_Program;
+        }
+        const auto& program = *bound;
+        const auto& root = *program.m_Units.front();
+        if (root.m_Source->m_Text != source.m_Text || !root.m_InactiveSpans.empty() ||
+            PathKey(Fs::path(root.m_Source->m_Path)) != k_Key)
+        {
+            return false;
+        }
+        if (item.m_Names.empty())
+        {
+            // Even a comment mentioning the name in a broken caller must
+            // observe the degraded-file refusal.
+            return true;
+        }
+        const Unit* facade = &root;
+        if (!qualifier.empty())
+        {
+            const auto k_Binding = root.m_Imports.find(qualifier);
+            if (k_Binding == root.m_Imports.end())
+            {
+                return false;
+            }
+            facade = program.m_Units[k_Binding->second].get();
+            if (ExactUnit(program, root, qualifier) != facade)
+            {
+                return false;
+            }
+        }
+        const auto* defining = facade;
+        if (const auto k_Export = facade->m_ImportedSymbols.find(name); k_Export != facade->m_ImportedSymbols.end())
+        {
+            const auto& symbol = k_Export->second;
+            if (!symbol.m_Reexported || symbol.m_Kind != Unit::ImportedSymbol::Kind::Function || symbol.m_Name != name)
+            {
+                return false;
+            }
+            defining = program.m_Units[symbol.m_Unit].get();
+        }
+        const Function* target = nullptr;
+        for (const auto& fn : defining->m_Module.m_Functions)
+        {
+            if (fn.m_Name == name)
+            {
+                if (target || !fn.m_PublicSymbol || fn.m_PackageOnly || fn.m_Test)
+                {
+                    return false;
+                }
+                target = &fn;
+            }
+        }
+        if (!target || defining->m_ShippedStd)
+        {
+            return false;
+        }
+        const auto k_Decl = Describe(*defining, *target).m_Declaration;
+        const auto k_Target = PathKey(Fs::path(defining->m_Source->m_Path));
+        item.m_Identity = DeclarationIdentity(k_Target, k_Decl);
+        if (!qualifier.empty())
+        {
+            const auto k_Calls = DirectCallOffsets(root.m_Module, qualifier + "." + name);
+            return std::all_of(
+                item.m_Names.begin(), item.m_Names.end(),
+                [&](size_t at)
+                {
+                    return at >= 2 && tokens[at - 2].m_Text == qualifier && tokens[at - 1].m_Text == "::" &&
+                           at + 1 < tokens.size() && tokens[at + 1].m_Text == "(" &&
+                           std::binary_search(k_Calls.begin(), k_Calls.end(), tokens[at - 2].m_Span.m_Start);
+                });
+        }
+        ResolutionIndex links;
+        IndexDeclarations(program, 0, links);
+        for (const auto k_At : item.m_Names)
+        {
+            const auto k_Span = tokens[k_At].m_Span;
+            if (!std::any_of(links.m_References.begin(), links.m_References.end(),
+                             [&](const auto& ref)
+                             {
+                                 return ref.m_Kind == SymbolReference::Kind::Function &&
+                                        ref.m_Target == defining->m_Source->m_Path &&
+                                        ref.m_Declaration.m_Start == k_Decl.m_Start &&
+                                        ref.m_Declaration.m_End == k_Decl.m_End &&
+                                        ref.m_Span.m_Start == k_Span.m_Start && ref.m_Span.m_End == k_Span.m_End;
+                             }))
+            {
+                return false;
+            }
+            if (k_Key == k_Target && k_Span.m_Start == k_Decl.m_Start && k_Span.m_End == k_Decl.m_End)
+            {
+                item.m_Declaration = true;
+            }
+        }
+        return item.m_Names.size() == 1;
+    }
+    auto TryCall(const std::vector<Fs::path>& sources, size_t limit, const RenameScope& scope, size_t offset) -> bool
+    {
+        if (!m_Index->m_Notes.empty())
+        {
+            return false;
+        }
+        std::atomic<size_t> bytes{0};
+        std::vector<Candidate> candidates(sources.size());
+        if (!Parallel(m_Job, sources.size(), limit, m_Index->m_DiscoveryWorkers,
+                      [&](size_t i)
+                      {
+                          ReadCandidate(sources[i], candidates[i], bytes, scope.m_Name);
+                      }))
+        {
+            return false;
+        }
+        std::vector<Candidate*> files;
+        const Candidate* cursor = nullptr;
+        for (auto& item : candidates)
+        {
+            if (item.m_Failed)
+            {
+                return false;
+            }
+            if (!item.m_Source)
+            {
+                continue;
+            }
+            if (Key(item.m_Source->m_Path) == scope.m_TargetKey &&
+                std::any_of(item.m_Names.begin(), item.m_Names.end(),
+                            [&](size_t at)
+                            {
+                                return item.m_Tokens[at].m_Span.m_Start == offset;
+                            }))
+            {
+                cursor = &item;
+            }
+            files.push_back(&item);
+        }
+        // A high fan-out name is cheaper to resolve once per package using
+        // the ordinary semantic index.
+        if (!cursor || files.size() > 16)
+        {
+            return false;
+        }
+        std::atomic<bool> covered{true};
+        if (!Parallel(m_Job, files.size(), std::min<size_t>(limit, 4), m_Index->m_RootWorkers,
+                      [&](size_t i)
+                      {
+                          if (covered.load() && !BindFunction(*files[i], scope.m_Name))
+                          {
+                              covered.store(false);
+                          }
+                      }) ||
+            !covered.load())
+        {
+            return false;
+        }
+        bool declared = false;
+        for (const auto* item : files)
+        {
+            if (item->m_Identity != cursor->m_Identity)
+            {
+                continue;
+            }
+            declared = declared || item->m_Declaration;
+            const auto k_Id = FileId(*item->m_Source);
+            for (const auto k_At : item->m_Names)
+            {
+                m_Index->m_References[item->m_Identity].push_back(
+                    {k_Id, item->m_Tokens[k_At].m_Span, item->m_Declaration});
+            }
+        }
+        if (!declared)
+        {
+            return false;
+        }
+        m_Index->m_CallIdentity = cursor->m_Identity;
+        return true;
+    }
+    auto Catalog(const std::vector<Root>& roots, size_t limit) -> bool
+    {
+        struct File
+        {
+            const Root* m_Root;
+            size_t m_Number;
+        };
+        std::vector<File> files;
+        for (const auto& root : roots)
+        {
+            if (!root.m_Files.empty())
+            {
+                ++m_Index->m_Programs;
+            }
+            for (size_t i = 0; i < root.m_Files.size(); ++i)
+            {
+                files.push_back({&root, i});
+            }
+        }
+        std::vector<std::shared_ptr<WorkspaceIndex>> parts(files.size());
+        if (!Parallel(m_Job, files.size(), limit, m_Index->m_RootWorkers,
+                      [&](size_t i)
+                      {
+                          Builder part(m_Job, m_Cache);
+                          part.ReadDeclarations(*files[i].m_Root, files[i].m_Number);
+                          parts[i] = std::move(part.m_Index);
+                      }))
+        {
+            return false;
+        }
+        m_Index->m_Catalog = true;
+        for (const auto& part : parts)
+        {
+            if (PollCancellationNonThrowing())
+            {
+                RecordThreadCancelled();
+                return false;
+            }
+            Merge(*part);
+        }
+        return true;
+    }
+    void ReadDeclarations(const Root& root, size_t i)
+    {
+        const auto& file = root.m_Files[i];
+        Source source;
+        source.m_Path = file.string();
+        if (const auto* open = m_Job.m_Overlays->Text(file))
+        {
+            source.m_Text = *open;
+        }
+        else
+        {
+            auto read = ReadBounded(file, SourceSizeLimit());
+            if (read.m_Status != BoundedRead::Status::Ok)
+            {
+                return;
+            }
+            source.m_Text = std::move(read.m_Text);
+        }
+        Unit unit;
+        unit.m_Source = &source;
+        const auto k_Mode = m_Job.m_LanguageModeOverride.value_or(root.m_LanguageMode);
+        BuildConfig build{m_Job.m_Target};
+        build.m_TestBuild = m_Job.m_TestBuild;
+        // Retain spans instead of constructing eligible function bodies.
+        // Workspace declarations must also respect the reserved std surface.
+        std::vector<Token> tokens;
+        if (!source.TryValidate() || !TryLex(source, tokens) ||
+            !TryParseDeclOnly(source, tokens, unit.m_Module, {.m_LanguageMode = k_Mode}) ||
+            !source.m_Diagnostics.empty() || unit.m_Module.m_Name != root.m_Modules[i] ||
+            unit.m_Module.m_DeclaredStdRoot.m_End != 0 || !unit.m_Module.m_StdOnly.empty() ||
+            !TrySelectTarget(source, unit.m_Module, build, unit.m_InactiveSpans))
+        {
+            if (CurrentThreadBail() != ThreadBailKind::Cancelled)
+            {
+                ClearThreadBail();
+            }
+            return;
+        }
+        // Symbol search needs the declaring module's own spelling only.
+        // Leave the name unprefixed as it was written in the source.
+        Declarations(unit, nullptr, root.m_Entry);
     }
     // A plan can contain sibling packages. Only the transitive dependencies
     // of its entry package (and the implicit stdlib) can supply declarations.
@@ -536,16 +1003,16 @@ private:
         out.m_Root = std::move(root);
         out.m_Module = std::move(module);
     }
-    auto FileId(const Unit& unit) -> uint32_t
+    auto FileId(const Source& source) -> uint32_t
     {
-        const auto& path = unit.m_Source->m_Path;
+        const auto& path = source.m_Path;
         const auto& fileKey = Key(path);
         if (const auto k_Found = m_FileIds.find(fileKey); k_Found != m_FileIds.end())
         {
             return k_Found->second;
         }
         const auto k_Id = static_cast<uint32_t>(m_Index->m_Files.size());
-        m_Index->m_Files.push_back({path, fileKey, std::make_shared<const std::string>(unit.m_Source->m_Text)});
+        m_Index->m_Files.push_back({path, fileKey, std::make_shared<const std::string>(source.m_Text)});
         m_FileIds.emplace(fileKey, k_Id);
         return k_Id;
     }
@@ -807,7 +1274,7 @@ private:
             }
             const auto& targetKey = Key(reference.m_Target);
             WorkspaceIndex::Site site;
-            site.m_File = FileId(*k_Unit->second);
+            site.m_File = FileId(*k_Unit->second->m_Source);
             site.m_Span = reference.m_Span;
             site.m_Declaration = m_Index->m_Files[site.m_File].m_Key == targetKey &&
                                  reference.m_Span.m_Start == reference.m_Declaration.m_Start &&
@@ -842,7 +1309,7 @@ private:
         {
             return; // a dependency outside the workspace
         }
-        const auto k_File = FileId(unit);
+        const auto k_File = FileId(*unit.m_Source);
         if (!m_SymbolsDone.insert(k_File).second)
         {
             return;

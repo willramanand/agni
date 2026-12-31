@@ -185,7 +185,8 @@ class Server
     auto SubmitPrewarm(std::chrono::steady_clock::time_point now,
                        std::optional<std::chrono::steady_clock::time_point>& deadline, bool& backedOff) -> bool;
     // ----- workspace index (R3c.3, D245-D249) -----
-    std::vector<Fs::path> m_Folders;                   // normalized workspace folders, at most max_workspace_folders
+    std::vector<Fs::path> m_Folders; // normalized workspace folders, at most max_workspace_folders
+    std::shared_ptr<const WorkspaceIndex> m_Catalog;
     std::shared_ptr<const WorkspaceIndex> m_Workspace; // latest finished build
     // Bumped by every change a build reads (document text, disk events, target,
     // folders); a build serves only its own generation with the open versions it
@@ -198,9 +199,12 @@ class Server
     // stream does not restart it.
     std::chrono::milliseconds m_WorkspaceBackoff{0};
     void WorkspaceChanged();
+    auto CatalogFresh() const -> bool;
+    auto CurrentVersions(const WorkspaceIndex& index) const -> bool;
     auto WorkspaceFresh(const std::optional<RenameScope>& rename = std::nullopt) const -> bool;
-    void SubmitWorkspace(bool background, const std::optional<RenameScope>& rename = std::nullopt);
-    auto CurrentWorkspace(const std::optional<RenameScope>& rename = std::nullopt)
+    void SubmitWorkspace(bool background, const std::optional<RenameScope>& rename = std::nullopt,
+                         bool catalog = false);
+    auto CurrentWorkspace(const std::optional<RenameScope>& rename = std::nullopt, bool catalog = false)
         -> std::shared_ptr<const WorkspaceIndex>;
     auto WorkspaceDue(std::chrono::steady_clock::time_point now,
                       std::optional<std::chrono::steady_clock::time_point>& deadline) const -> bool;
@@ -239,6 +243,11 @@ class Server
     };
     auto FindRenameTarget(Document& document, const Agni::Protocol::Json& params) -> std::optional<RenameTarget>;
     auto Editable(const std::string& key) const -> bool;
+    auto CallIndex(Document& document, const Agni::Protocol::Json& params) -> std::shared_ptr<const WorkspaceIndex>;
+    auto CallRename(Document& document, const Agni::Protocol::Json& params, const std::string* replacement)
+        -> std::optional<Agni::Protocol::Json>;
+    auto RenameEdits(const std::vector<Site>& sites, const std::function<std::string(const Site&)>& replacement)
+        -> Agni::Protocol::Json;
     auto PrepareRename(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
     auto Rename(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
     auto DocumentHighlight(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;

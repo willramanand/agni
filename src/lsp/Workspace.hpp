@@ -26,6 +26,7 @@ struct RenameScope
 {
     std::string m_TargetKey;
     std::string m_Name;
+    std::optional<size_t> m_Cursor = std::nullopt; // direct function query in m_TargetKey
     auto operator==(const RenameScope&) const -> bool = default;
 };
 // Everything one build reads, copied at submission.
@@ -39,6 +40,7 @@ struct WorkspaceJob
     std::optional<LanguageMode> m_LanguageModeOverride;
     uint64_t m_Generation = 0;
     std::optional<RenameScope> m_Rename;
+    bool m_Catalog = false;
     // Open documents (path key -> version) whose overlay texts the build reads
     // (D246).
     std::map<std::string, int64_t> m_Versions;
@@ -50,7 +52,11 @@ struct WorkspaceIndex
 {
     uint64_t m_Generation = 0;
     std::optional<RenameScope> m_Rename;
+    bool m_Catalog = false;
     std::map<std::string, int64_t> m_Versions; // as in the job: requests check both (D246)
+    // Only present when every spelling was accounted for by import
+    // resolution. This result cannot satisfy a general reference query.
+    std::string m_CallIdentity;
     struct File
     {
         std::string m_Path, m_Key;
