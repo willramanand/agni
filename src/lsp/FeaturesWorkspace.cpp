@@ -483,7 +483,22 @@ auto Server::References(Document& document, const Json& params) -> Json
                                 text->substr(k_Name.m_Start, k_Name.m_End - k_Name.m_Start)};
         }
     }
-    const auto k_Index = k_LocalOnly ? nullptr : CurrentWorkspace(scope);
+    // A direct-call rename accounts for every spelling and rejects aliases.
+    // Reuse only after the checker has confirmed the exact same identity.
+    std::shared_ptr<const WorkspaceIndex> index;
+    if (scope && k_Found && !WorkspaceFresh(scope))
+    {
+        const auto k_Identity = DeclarationIdentity(scope->m_TargetKey, k_Found->m_Declaration);
+        if (m_Workspace && m_Workspace->m_CallIdentity == k_Identity && WorkspaceFresh(m_Workspace->m_Rename))
+        {
+            index = m_Workspace;
+        }
+        else if (auto projected = CallIndex(document, params); projected && projected->m_CallIdentity == k_Identity)
+        {
+            index = std::move(projected);
+        }
+    }
+    const auto k_Index = k_LocalOnly ? nullptr : index ? index : CurrentWorkspace(scope);
     if (m_Interrupted)
     {
         return {};

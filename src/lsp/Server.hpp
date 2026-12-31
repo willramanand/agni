@@ -243,6 +243,11 @@ class Server
     };
     auto FindRenameTarget(Document& document, const Agni::Protocol::Json& params) -> std::optional<RenameTarget>;
     auto Editable(const std::string& key) const -> bool;
+    auto CallIndex(Document& document, const Agni::Protocol::Json& params) -> std::shared_ptr<const WorkspaceIndex>;
+    auto CallRename(Document& document, const Agni::Protocol::Json& params, const std::string* replacement)
+        -> std::optional<Agni::Protocol::Json>;
+    auto RenameEdits(const std::vector<Site>& sites, const std::function<std::string(const Site&)>& replacement)
+        -> Agni::Protocol::Json;
     auto PrepareRename(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
     auto Rename(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
     auto DocumentHighlight(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;

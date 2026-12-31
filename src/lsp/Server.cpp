@@ -711,6 +711,8 @@ auto Server::StatsResult(const Json&) -> Json
         .Set("workspace_writes", Json::Number(m_Stats.m_WorkspaceWrites))
         .Set("workspace_programs", Json::Number(m_Stats.m_WorkspacePrograms))
         .Set("workspace_files", Json::Number(m_Stats.m_WorkspaceFiles))
+        .Set("qualified_rename", Json::Boolean(m_Workspace && !m_Workspace->m_CallIdentity.empty() &&
+                                               WorkspaceFresh(m_Workspace->m_Rename)))
         .Set("catalog_fresh", Json::Boolean(CatalogFresh()))
         .Set("workspace_fresh", Json::Boolean(WorkspaceFresh()))
         .Set("requests", std::move(requests))
