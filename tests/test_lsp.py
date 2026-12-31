@@ -4415,6 +4415,69 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertNotIn('error',got)
         self.assertEqual(client.stop(),0)
 
+    def test_rename_scope_keeps_transitive_callers_and_isolates_workspace_queries(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'
+        # A facade re-exports the declaration. The consumer's only edge is
+        # to the facade. A separate package has no path to the declaration.
+        consumer=self.root/'consumer'
+        unrelated=self.root/'unrelated'
+        for path in (consumer,unrelated):
+            subprocess.run([str(TOOL),'new',str(path)],check=True,capture_output=True,timeout=60*SCALE)
+        subprocess.run([str(TOOL),'add','app','--path',str(app),'--manifest-path',
+                        str(consumer/'agni.toml'),'--offline'],check=True,capture_output=True,timeout=60*SCALE)
+        facade=app/'src/main.agni'
+        facade.write_text('module main;\npub import shared::answer;\nfn main(): i32 { return answer(); }\n')
+        caller=consumer/'src/main.agni'
+        caller.write_text('module main;\nimport app;\nfn main(): i32 { return app::answer(); }\n')
+        other=unrelated/'src/main.agni'
+        other.write_text('module main;\nfn unrelated_value() {}\nfn main() {}\n')
+        # Hold the automatic full refresh long enough to observe the scoped result.
+        client=self.client(env={'AGNI_INTERNAL_ANALYSIS_STALL':'__agni_workspace__.agni:750'},
+                           folders=[self.root],options={'agni':{'testing':True}})
+        client.open(lib,files[lib])
+        self.assertEqual(client.diagnostics(lib)['diagnostics'],[])
+        self.wait_stats(client,lambda s: s['analyzing'] and not s['workspace_fresh'])
+        got=self.edits(self.rename(client,lib,files[lib],'answer','reckon'))
+        self.assertEqual(set(got),{uri_key(uri(p)) for p in (lib,app/'src/helper.agni',facade,caller)})
+        stats=client.result('agni/stats',{})
+        self.assertGreaterEqual(stats['cancelled_workspace_builds'],1,stats)
+        self.assertEqual(stats['workspace_programs'],3,stats)
+        self.assertFalse(stats['workspace_fresh'],stats)
+        symbols=client.result('workspace/symbol',{'query':'unrelated_value'})
+        self.assertEqual([uri_key(s['location']['uri']) for s in symbols],[uri_key(uri(other))])
+        self.assertTrue(client.result('agni/stats',{})['workspace_fresh'])
+        self.assertEqual(client.stop(),0)
+
+    def test_rename_scope_checks_unrelated_broken_overlay_for_each_spelling(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'
+        other=self.root/'other'
+        subprocess.run([str(TOOL),'new',str(other)],check=True,capture_output=True,timeout=60*SCALE)
+        broken=other/'src/main.agni'
+        broken.write_text('module main;\nfn main() {}\n')
+        client=self.client(folders=[self.root])
+        client.open(lib,files[lib])
+        client.open(broken,'module main;\nfn main() {}\nimport shared::answer;\n')
+        self.assertIn('E0003',[d['code'] for d in errors(client.diagnostics(broken))])
+        # Same target file, different spelling. The second request must see
+        # the unsaved error even when the first could skip the whole package.
+        self.assertTrue(self.edits(self.rename(client,lib,files[lib],'helper','assist')))
+        self.refused(self.rename(client,lib,files[lib],'answer','reckon'),'has errors that hide its uses')
+        self.assertEqual(client.stop(),0)
+
+    def test_rename_complete_local_needs_no_workspace_build(self):
+        text='module main;\nfn main(): i32 { let value = 1; return value; }\n'
+        path=self.write('main.agni',text)
+        client=self.client(env={'AGNI_INTERNAL_ANALYSIS_STALL':'__agni_workspace__.agni:1500'},
+                           folders=[self.root],options={'agni':{'testing':True}})
+        client.open(path,text)
+        self.assertEqual(client.diagnostics(path)['diagnostics'],[])
+        got=self.edits(self.rename(client,path,text,'value','amount'))
+        self.assertEqual(got,{uri_key(uri(path)):(1,{self.at(path,text,'value',i)[1:] for i in (0,1)},{'amount'})})
+        self.assertEqual(client.result('agni/stats',{})['workspace_builds'],0)
+        self.assertEqual(client.stop(),0)
+
     def test_rename_refuses_only_for_files_the_index_lost(self):
         # c-fmt-newline fix round 1 (D-C111): only a file whose load failed (E0003 misplaced
         # import) drops its uses from the workspace index. An unrelated checking error keeps the

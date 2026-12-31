@@ -188,9 +188,10 @@ class Server
     // stream does not restart it.
     std::chrono::milliseconds m_WorkspaceBackoff{0};
     void WorkspaceChanged();
-    auto WorkspaceFresh() const -> bool;
-    void SubmitWorkspace(bool background);
-    auto CurrentWorkspace() -> std::shared_ptr<const WorkspaceIndex>;
+    auto WorkspaceFresh(const std::optional<RenameScope>& rename = std::nullopt) const -> bool;
+    void SubmitWorkspace(bool background, const std::optional<RenameScope>& rename = std::nullopt);
+    auto CurrentWorkspace(const std::optional<RenameScope>& rename = std::nullopt)
+        -> std::shared_ptr<const WorkspaceIndex>;
     auto WorkspaceDue(std::chrono::steady_clock::time_point now,
                       std::optional<std::chrono::steady_clock::time_point>& deadline) const -> bool;
     void SetFolders(const Agni::Protocol::Json& params);

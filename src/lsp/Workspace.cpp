@@ -29,6 +29,7 @@
 #include "platform/Files.hpp"
 #include "sema/CheckProgram.hpp"
 #include "source/PackageSpelling.hpp"
+#include "source/ShippedStd.hpp"
 #include "source/SourceLimits.hpp"
 #include "source/Span.hpp"
 #include "syntax/PathSpans.hpp"
@@ -260,7 +261,14 @@ public:
         {
             if (!root.m_Modules.empty())
             {
-                Build(root);
+                if (m_Job.m_Rename && !MayAffectRename(root, *m_Job.m_Rename))
+                {
+                    m_Index->m_Rename = m_Job.m_Rename;
+                }
+                else
+                {
+                    Build(root);
+                }
                 if (CurrentThreadBail() == ThreadBailKind::Cancelled)
                 {
                     return nullptr;
@@ -285,6 +293,77 @@ private:
             found = m_Keys.emplace(path, PathKey(Fs::path(path))).first;
         }
         return found->second;
+    }
+    // A plan can contain sibling packages. Only the transitive dependencies
+    // of its entry package (and the implicit stdlib) can supply declarations.
+    // Keep standalone and uncertain roots on the ordinary indexing path.
+    auto MayAffectRename(const Root& root, const RenameScope& rename) -> bool
+    {
+        const auto k_ContainsTarget = [&](const Fs::path& dir)
+        {
+            const auto& key = Key(dir.string());
+            return key.empty() || rename.m_TargetKey.starts_with(key.ends_with('/') ? key : key + '/');
+        };
+        if (!root.m_Plan || (!ShippedStdRoot().empty() && k_ContainsTarget(ShippedStdRoot())))
+        {
+            return true;
+        }
+        const auto& plan = *root.m_Plan;
+        std::vector<std::string> pending{plan.m_EntryPackage};
+        std::set<std::string> visited;
+        while (!pending.empty())
+        {
+            if (PollCancellationNonThrowing())
+            {
+                RecordThreadCancelled();
+                return false;
+            }
+            const auto k_Id = std::move(pending.back());
+            pending.pop_back();
+            if (!visited.insert(k_Id).second)
+            {
+                continue;
+            }
+            const auto k_At = plan.m_Packages.find(k_Id);
+            if (k_At == plan.m_Packages.end())
+            {
+                return true;
+            }
+            const auto& package = k_At->second;
+            if (package.m_SourceRoot.empty() || k_ContainsTarget(package.m_SourceRoot) ||
+                (!package.m_Entry.empty() && Key(package.m_Entry.string()) == rename.m_TargetKey))
+            {
+                return true;
+            }
+            for (const auto& dependency : package.m_Dependencies)
+            {
+                pending.push_back(dependency.second);
+            }
+        }
+        // D-C111 also protects files in disjoint projects. Only skip a root
+        // if none of its files could trigger the degraded-file refusal.
+        for (const auto& file : root.m_Files)
+        {
+            if (PollCancellationNonThrowing())
+            {
+                RecordThreadCancelled();
+                return false;
+            }
+            if (const auto* open = m_Job.m_Overlays->Text(file))
+            {
+                if (open->find(rename.m_Name) != std::string::npos)
+                {
+                    return true;
+                }
+            }
+            else if (const auto k_Read = ReadBounded(file, SourceSizeLimit());
+                     k_Read.m_Status != BoundedRead::Status::Ok ||
+                     k_Read.m_Text.find(rename.m_Name) != std::string::npos)
+            {
+                return true;
+            }
+        }
+        return false;
     }
     // The file under the deepest package source root holding it, else a
     // standalone root derived from its `module` declaration (D249); files under a

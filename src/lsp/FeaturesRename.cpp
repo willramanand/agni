@@ -303,10 +303,19 @@ auto Server::Rename(Document& document, const Json& params) -> Json
     }
     const auto& analysis = *k_Renamed->m_Analysis;
     const auto& found = k_Renamed->m_Found;
-    const auto k_Index = CurrentWorkspace();
+    const auto k_TargetKey = PathKey(Fs::path(found.m_Target));
+    // A local's sites and collisions are confined to its enclosing item. Only
+    // trust the document alone when its complete program is available.
+    const bool k_LocalOnly = found.m_Kind == SymbolReference::Kind::Local && analysis.m_Program &&
+                             !analysis.m_SyntaxFailed && analysis.m_Complete && k_TargetKey == document.m_Key;
+    const auto k_Index = k_LocalOnly ? nullptr : CurrentWorkspace(RenameScope{k_TargetKey, k_Renamed->m_Name});
     if (m_Interrupted)
     {
         return {};
+    }
+    if (!k_LocalOnly && !m_Folders.empty() && !k_Index)
+    {
+        return k_Refuse("workspace analysis failed; cannot verify all uses");
     }
     // c-debt-batch5 nit BUG (D-C111): a file whose load failed (E0003 misplaced
     // import, a syntax error) has no uses in the workspace index, so a rename
@@ -365,7 +374,6 @@ auto Server::Rename(Document& document, const Json& params) -> Json
         }
         return known->second;
     };
-    const auto k_TargetKey = PathKey(Fs::path(found.m_Target));
     // Collect Edition 3 shorthand field sites (`{ x }`), synthesized default
     // call-site argument spans, and constant references inside parameter defaults.
     struct SpanKey
@@ -551,6 +559,10 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                 continue;
             }
             const auto& fileKey = k_KeyOf(unit->m_Source->m_Path);
+            if (k_LocalOnly && fileKey != k_TargetKey)
+            {
+                continue;
+            }
             currentPath = &unit->m_Source->m_Path;
             currentText = &unit->m_Source->m_Text;
             programUnitKeys.insert(fileKey);

@@ -117,10 +117,10 @@ void Server::WorkspaceChanged()
 // D246: a build serves only the generation it was submitted at, and only while
 // every open document is at the version it read (a second guard: every version
 // change bumps the generation).
-auto Server::WorkspaceFresh() const -> bool
+auto Server::WorkspaceFresh(const std::optional<RenameScope>& rename) const -> bool
 {
-    if (!m_Workspace || m_Workspace->m_Generation != m_WorkspaceGeneration ||
-        m_Workspace->m_Versions.size() != m_Documents.size())
+    if (!m_Workspace || (m_Workspace->m_Rename && m_Workspace->m_Rename != rename) ||
+        m_Workspace->m_Generation != m_WorkspaceGeneration || m_Workspace->m_Versions.size() != m_Documents.size())
     {
         return false;
     }
@@ -134,9 +134,10 @@ auto Server::WorkspaceFresh() const -> bool
     }
     return true;
 }
-void Server::SubmitWorkspace(bool background)
+void Server::SubmitWorkspace(bool background, const std::optional<RenameScope>& rename)
 {
     auto job = std::make_shared<WorkspaceJob>();
+    job->m_Rename = rename;
     job->m_Folders = m_Folders;
     CollectOverlays(*job->m_Overlays);
     job->m_Target = m_Target;
@@ -156,7 +157,7 @@ void Server::SubmitWorkspace(bool background)
 // The index for the current generation, built now when needed; the wait can be
 // cancelled by the served request (D212). Null without folders or when this
 // generation's build failed.
-auto Server::CurrentWorkspace() -> std::shared_ptr<const WorkspaceIndex>
+auto Server::CurrentWorkspace(const std::optional<RenameScope>& rename) -> std::shared_ptr<const WorkspaceIndex>
 {
     if (m_Folders.empty() || m_Interrupted)
     {
@@ -164,7 +165,7 @@ auto Server::CurrentWorkspace() -> std::shared_ptr<const WorkspaceIndex>
     }
     for (;;)
     {
-        if (WorkspaceFresh())
+        if (WorkspaceFresh(rename))
         {
             return m_Workspace;
         }
@@ -172,7 +173,9 @@ auto Server::CurrentWorkspace() -> std::shared_ptr<const WorkspaceIndex>
         {
             return nullptr;
         }
-        if (m_InFlight && (!m_InFlight->m_Workspace || m_InFlight->m_Generation != m_WorkspaceGeneration))
+        // A cold rename must not queue behind an unrelated full background scan.
+        if (m_InFlight && (!m_InFlight->m_Workspace || m_InFlight->m_Generation != m_WorkspaceGeneration ||
+                           (rename && m_InFlight->m_Background)))
         {
             // Another job: a document analysis reruns later, an outdated build is
             // dropped.
@@ -193,7 +196,7 @@ auto Server::CurrentWorkspace() -> std::shared_ptr<const WorkspaceIndex>
         }
         if (!m_InFlight)
         {
-            SubmitWorkspace(false);
+            SubmitWorkspace(false, rename);
         }
         if (!m_InFlight)
         {

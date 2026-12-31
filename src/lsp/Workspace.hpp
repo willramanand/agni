@@ -6,6 +6,8 @@
 // every `.agni` file of that root. Its references and declarations serve
 // textDocument/references and workspace/symbol. Built on the analysis worker
 // from an immutable job; the main thread only reads a finished index.
+#include <optional>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 
@@ -17,6 +19,14 @@ namespace Agni::Lsp
 // from disk; a real file of that name is not indexed (and
 // AGNI_INTERNAL_ANALYSIS_STALL may name it to hold a build in tests).
 inline constexpr std::string_view k_WorkspaceEntryName = "__agni_workspace__.agni";
+// A foreground rename can request a subset of the roots. Such an index
+// can only serve the same declaration file and spelling, never general queries.
+struct RenameScope
+{
+    std::string m_TargetKey;
+    std::string m_Name;
+    auto operator==(const RenameScope&) const -> bool = default;
+};
 // Everything one build reads, copied at submission.
 struct WorkspaceJob
 {
@@ -26,6 +36,7 @@ struct WorkspaceJob
     bool m_TestBuild = true;
     std::optional<LanguageMode> m_LanguageModeOverride;
     uint64_t m_Generation = 0;
+    std::optional<RenameScope> m_Rename;
     // Open documents (path key -> version) whose overlay texts the build reads
     // (D246).
     std::map<std::string, int64_t> m_Versions;
@@ -33,6 +44,7 @@ struct WorkspaceJob
 struct WorkspaceIndex
 {
     uint64_t m_Generation = 0;
+    std::optional<RenameScope> m_Rename;
     std::map<std::string, int64_t> m_Versions; // as in the job: requests check both (D246)
     struct File
     {
