@@ -377,7 +377,7 @@ jobs:
           zstd -dc --long=30 llvm.tar.zst | tar -xf - --wildcards \
             "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld} \
             "$bundle"/bin/llvm-{ar,ranlib,nm,readobj,readelf} \
-            "$bundle"/lib/{'clang/*'}
+            "$bundle"/lib/'clang/*'
           popd >/dev/null
           bin="${llvm_work}/${bundle}/bin"
 
