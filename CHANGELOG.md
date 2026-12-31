@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.0
+
+- feat(targets): Linux ARM64 native/cross toolchains, external SDK contract, and CI/benchmark qualification (#55) ([61781cb7f](https://github.com/willramanand/agni/commit/61781cb7fc8a46327ae8ec3d0e53ecb3ea4c8e93))
+
 ## 0.19.2
 
 - fix(stdlib,docs): add posix doc comments, fix awslc binding order, and mark manual erased::boxed example &#64;task::local ([ccc63c307](https://github.com/willramanand/agni/commit/ccc63c30730e5f84e7ead2b71208ad984a35706c))
