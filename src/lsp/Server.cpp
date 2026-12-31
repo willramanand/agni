@@ -711,6 +711,7 @@ auto Server::StatsResult(const Json&) -> Json
         .Set("workspace_writes", Json::Number(m_Stats.m_WorkspaceWrites))
         .Set("workspace_programs", Json::Number(m_Stats.m_WorkspacePrograms))
         .Set("workspace_files", Json::Number(m_Stats.m_WorkspaceFiles))
+        .Set("catalog_fresh", Json::Boolean(CatalogFresh()))
         .Set("workspace_fresh", Json::Boolean(WorkspaceFresh()))
         .Set("requests", std::move(requests))
         .Set("open_documents", Json::Number(static_cast<int64_t>(m_Documents.size())))

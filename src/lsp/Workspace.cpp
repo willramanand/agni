@@ -3,6 +3,7 @@
 #include "lsp/WorkspaceCache.hpp"
 
 #include <algorithm>
+
 #include <atomic>
 #include <cctype>
 #include <cstddef>
@@ -38,6 +39,9 @@
 #include "source/SourceLimits.hpp"
 #include "source/Span.hpp"
 #include "syntax/PathSpans.hpp"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
+#include "syntax/Selection.hpp"
 #include "Target.hpp"
 
 namespace Agni::Lsp
@@ -239,7 +243,7 @@ public:
         std::vector<Fs::path> sources;
         // Walk a level at a time so a single folder also uses the pool.
         // Every worker owns one output slot. Sorting below fixes root order.
-        const size_t k_Limit = FrontendWorkers(4);
+        const size_t k_Limit = FrontendWorkers(8);
         auto dirs = m_Job.m_Folders;
         while (!dirs.empty())
         {
@@ -268,13 +272,15 @@ public:
         manifests.erase(std::unique(manifests.begin(), manifests.end()), manifests.end());
         std::sort(sources.begin(), sources.end());
         sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
+        const bool k_Catalog = m_Job.m_Catalog && sources.size() >= 32;
         std::vector<Root> roots;
         std::vector<std::vector<WorkspacePackage>> packages(manifests.size());
         std::vector<std::string> notes(manifests.size());
         if (!Parallel(m_Job, manifests.size(), k_Limit, m_Index->m_DiscoveryWorkers,
                       [&](size_t i)
                       {
-                          packages[i] = WorkspacePackages(manifests[i], std::string(k_WorkspaceEntryName), notes[i]);
+                          packages[i] = WorkspacePackages(
+                              manifests[i], k_Catalog ? std::string{} : std::string(k_WorkspaceEntryName), notes[i]);
                       }))
         {
             return nullptr;
@@ -344,6 +350,12 @@ public:
             owner.m_Modules.push_back(std::move(item.m_Module));
             owner.m_Files.push_back(sources[i]);
         }
+        // Small workspaces benefit from retaining the whole semantic index.
+        // On larger trees keep the body checker off the symbol search path.
+        if (k_Catalog)
+        {
+            return Catalog(roots, k_Limit) ? m_Index : nullptr;
+        }
         std::vector<Root*> selected;
         for (auto& root : roots)
         {
@@ -364,7 +376,7 @@ public:
                 return nullptr;
             }
         }
-        if (!IndexRoots(selected, k_Limit))
+        if (!IndexRoots(selected, std::min<size_t>(4, k_Limit)))
         {
             return nullptr;
         }
@@ -387,6 +399,90 @@ private:
             found = m_Keys.emplace(path, PathKey(Fs::path(path))).first;
         }
         return found->second;
+    }
+    auto Catalog(const std::vector<Root>& roots, size_t limit) -> bool
+    {
+        struct File
+        {
+            const Root* m_Root;
+            size_t m_Number;
+        };
+        std::vector<File> files;
+        for (const auto& root : roots)
+        {
+            if (!root.m_Files.empty())
+            {
+                ++m_Index->m_Programs;
+            }
+            for (size_t i = 0; i < root.m_Files.size(); ++i)
+            {
+                files.push_back({&root, i});
+            }
+        }
+        std::vector<std::shared_ptr<WorkspaceIndex>> parts(files.size());
+        if (!Parallel(m_Job, files.size(), limit, m_Index->m_RootWorkers,
+                      [&](size_t i)
+                      {
+                          Builder part(m_Job, m_Cache);
+                          part.ReadDeclarations(*files[i].m_Root, files[i].m_Number);
+                          parts[i] = std::move(part.m_Index);
+                      }))
+        {
+            return false;
+        }
+        m_Index->m_Catalog = true;
+        for (const auto& part : parts)
+        {
+            if (PollCancellationNonThrowing())
+            {
+                RecordThreadCancelled();
+                return false;
+            }
+            Merge(*part);
+        }
+        return true;
+    }
+    void ReadDeclarations(const Root& root, size_t i)
+    {
+        const auto& file = root.m_Files[i];
+        Source source;
+        source.m_Path = file.string();
+        if (const auto* open = m_Job.m_Overlays->Text(file))
+        {
+            source.m_Text = *open;
+        }
+        else
+        {
+            auto read = ReadBounded(file, SourceSizeLimit());
+            if (read.m_Status != BoundedRead::Status::Ok)
+            {
+                return;
+            }
+            source.m_Text = std::move(read.m_Text);
+        }
+        Unit unit;
+        unit.m_Source = &source;
+        const auto k_Mode = m_Job.m_LanguageModeOverride.value_or(root.m_LanguageMode);
+        BuildConfig build{m_Job.m_Target};
+        build.m_TestBuild = m_Job.m_TestBuild;
+        // Retain spans instead of constructing eligible function bodies.
+        // Workspace declarations must also respect the reserved std surface.
+        std::vector<Token> tokens;
+        if (!source.TryValidate() || !TryLex(source, tokens) ||
+            !TryParseDeclOnly(source, tokens, unit.m_Module, {.m_LanguageMode = k_Mode}) ||
+            !source.m_Diagnostics.empty() || unit.m_Module.m_Name != root.m_Modules[i] ||
+            unit.m_Module.m_DeclaredStdRoot.m_End != 0 || !unit.m_Module.m_StdOnly.empty() ||
+            !TrySelectTarget(source, unit.m_Module, build, unit.m_InactiveSpans))
+        {
+            if (CurrentThreadBail() != ThreadBailKind::Cancelled)
+            {
+                ClearThreadBail();
+            }
+            return;
+        }
+        // Symbol search needs the declaring module's own spelling only.
+        // Leave the name unprefixed as it was written in the source.
+        Declarations(unit, nullptr, root.m_Entry);
     }
     // A plan can contain sibling packages. Only the transitive dependencies
     // of its entry package (and the implicit stdlib) can supply declarations.
@@ -536,16 +632,16 @@ private:
         out.m_Root = std::move(root);
         out.m_Module = std::move(module);
     }
-    auto FileId(const Unit& unit) -> uint32_t
+    auto FileId(const Source& source) -> uint32_t
     {
-        const auto& path = unit.m_Source->m_Path;
+        const auto& path = source.m_Path;
         const auto& fileKey = Key(path);
         if (const auto k_Found = m_FileIds.find(fileKey); k_Found != m_FileIds.end())
         {
             return k_Found->second;
         }
         const auto k_Id = static_cast<uint32_t>(m_Index->m_Files.size());
-        m_Index->m_Files.push_back({path, fileKey, std::make_shared<const std::string>(unit.m_Source->m_Text)});
+        m_Index->m_Files.push_back({path, fileKey, std::make_shared<const std::string>(source.m_Text)});
         m_FileIds.emplace(fileKey, k_Id);
         return k_Id;
     }
@@ -807,7 +903,7 @@ private:
             }
             const auto& targetKey = Key(reference.m_Target);
             WorkspaceIndex::Site site;
-            site.m_File = FileId(*k_Unit->second);
+            site.m_File = FileId(*k_Unit->second->m_Source);
             site.m_Span = reference.m_Span;
             site.m_Declaration = m_Index->m_Files[site.m_File].m_Key == targetKey &&
                                  reference.m_Span.m_Start == reference.m_Declaration.m_Start &&
@@ -842,7 +938,7 @@ private:
         {
             return; // a dependency outside the workspace
         }
-        const auto k_File = FileId(unit);
+        const auto k_File = FileId(*unit.m_Source);
         if (!m_SymbolsDone.insert(k_File).second)
         {
             return;

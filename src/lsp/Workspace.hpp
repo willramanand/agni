@@ -39,6 +39,7 @@ struct WorkspaceJob
     std::optional<LanguageMode> m_LanguageModeOverride;
     uint64_t m_Generation = 0;
     std::optional<RenameScope> m_Rename;
+    bool m_Catalog = false;
     // Open documents (path key -> version) whose overlay texts the build reads
     // (D246).
     std::map<std::string, int64_t> m_Versions;
@@ -50,6 +51,7 @@ struct WorkspaceIndex
 {
     uint64_t m_Generation = 0;
     std::optional<RenameScope> m_Rename;
+    bool m_Catalog = false;
     std::map<std::string, int64_t> m_Versions; // as in the job: requests check both (D246)
     struct File
     {

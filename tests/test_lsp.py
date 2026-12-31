@@ -4238,6 +4238,31 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertEqual(stats[key],1 if fault else workers,stats)
             self.assertEqual(client.stop(),0)
 
+    def test_index_cold_catalog_is_target_aware_and_never_serves_references(self):
+        for i in range(35):
+            self.write(f'file{i}.agni',f'module file{i};\npub fn value{i}() {{}}\n')
+        api=self.write('api.agni','module api;\npub fn answer(): i32 { return 7; }\n'
+                       '@target::os("linux") pub fn linux_name() {}\n')
+        text='module m;\nimport api;\nfn main(): i32 { return api::answer(); }\n'
+        main=self.write('m.agni',text)
+        self.write('bad.agni','module bad;\nfn value_bad( {\n')
+        client=self.index_client(target='windows-x64')
+        def query(name):
+            return [s['name'] for s in client.result('workspace/symbol',{'query':name})]
+        self.assertEqual(len(query('value')),35)
+        self.assertEqual(query('linux_name'),[])
+        stats=client.result('agni/stats',{})
+        self.assertTrue(stats['catalog_fresh'],stats)
+        self.assertFalse(stats['workspace_fresh'],stats)
+        self.assertEqual(stats['workspace_rebuilt'],0)
+        client.notify('workspace/didChangeConfiguration',{'settings':{'agni':{'target':'linux-x64'}}})
+        self.assertEqual(query('linux_name'),['linux_name'])
+        client.open(api,api.read_text()+'pub fn unsaved() {}\n')
+        self.assertEqual(query('unsaved'),['unsaved'])
+        client.open(main,text)
+        self.assertEqual(len(self.references(client,main,text,'answer')),2)
+        self.assertEqual(client.stop(),0)
+
     def test_index_restarts_and_rebuilds_only_changed_programs(self):
         app,library,files=self.packages()
         lib=library/'src/lib.agni'; main=app/'src/main.agni'

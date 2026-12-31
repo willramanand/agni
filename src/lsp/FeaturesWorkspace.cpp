@@ -106,6 +106,7 @@ public:
 } // namespace
 void Server::WorkspaceChanged()
 {
+    m_Catalog.reset();
     ++m_WorkspaceGeneration;
     // Never earlier than a backoff make_room set (D345): a change only debounces.
     m_WorkspaceReadyAt = std::max(m_WorkspaceReadyAt, std::chrono::steady_clock::now() + k_WorkspaceDebounce);
@@ -119,25 +120,33 @@ void Server::WorkspaceChanged()
 // change bumps the generation).
 auto Server::WorkspaceFresh(const std::optional<RenameScope>& rename) const -> bool
 {
-    if (!m_Workspace || (m_Workspace->m_Rename && m_Workspace->m_Rename != rename) ||
-        m_Workspace->m_Generation != m_WorkspaceGeneration || m_Workspace->m_Versions.size() != m_Documents.size())
+    return m_Workspace && (!m_Workspace->m_Rename || m_Workspace->m_Rename == rename) && CurrentVersions(*m_Workspace);
+}
+auto Server::CatalogFresh() const -> bool
+{
+    return m_Catalog && CurrentVersions(*m_Catalog);
+}
+auto Server::CurrentVersions(const WorkspaceIndex& index) const -> bool
+{
+    if (index.m_Generation != m_WorkspaceGeneration || index.m_Versions.size() != m_Documents.size())
     {
         return false;
     }
     for (const auto& [k_Key, k_Document] : m_Documents)
     {
-        const auto k_Found = m_Workspace->m_Versions.find(k_Key);
-        if (k_Found == m_Workspace->m_Versions.end() || k_Found->second != k_Document.m_Version)
+        const auto k_Found = index.m_Versions.find(k_Key);
+        if (k_Found == index.m_Versions.end() || k_Found->second != k_Document.m_Version)
         {
             return false;
         }
     }
     return true;
 }
-void Server::SubmitWorkspace(bool background, const std::optional<RenameScope>& rename)
+void Server::SubmitWorkspace(bool background, const std::optional<RenameScope>& rename, bool catalog)
 {
     auto job = std::make_shared<WorkspaceJob>();
     job->m_Rename = rename;
+    job->m_Catalog = background || catalog;
     job->m_Folders = m_Folders;
     CollectOverlays(*job->m_Overlays);
     job->m_Target = m_Target;
@@ -165,7 +174,8 @@ void Server::SubmitWorkspace(bool background, const std::optional<RenameScope>& 
 // The index for the current generation, built now when needed; the wait can be
 // cancelled by the served request (D212). Null without folders or when this
 // generation's build failed.
-auto Server::CurrentWorkspace(const std::optional<RenameScope>& rename) -> std::shared_ptr<const WorkspaceIndex>
+auto Server::CurrentWorkspace(const std::optional<RenameScope>& rename, bool catalog)
+    -> std::shared_ptr<const WorkspaceIndex>
 {
     if (m_Folders.empty() || m_Interrupted)
     {
@@ -176,6 +186,10 @@ auto Server::CurrentWorkspace(const std::optional<RenameScope>& rename) -> std::
         if (WorkspaceFresh(rename))
         {
             return m_Workspace;
+        }
+        if (catalog && CatalogFresh())
+        {
+            return m_Catalog;
         }
         if (m_WorkspaceFailed == m_WorkspaceGeneration)
         {
@@ -204,7 +218,7 @@ auto Server::CurrentWorkspace(const std::optional<RenameScope>& rename) -> std::
         }
         if (!m_InFlight)
         {
-            SubmitWorkspace(false, rename);
+            SubmitWorkspace(false, rename, catalog);
         }
         if (!m_InFlight)
         {
@@ -223,7 +237,7 @@ auto Server::CurrentWorkspace(const std::optional<RenameScope>& rename) -> std::
 auto Server::WorkspaceDue(std::chrono::steady_clock::time_point now,
                           std::optional<std::chrono::steady_clock::time_point>& deadline) const -> bool
 {
-    if (m_Folders.empty() || WorkspaceFresh() || m_WorkspaceFailed == m_WorkspaceGeneration)
+    if (m_Folders.empty() || WorkspaceFresh() || CatalogFresh() || m_WorkspaceFailed == m_WorkspaceGeneration)
     {
         return false;
     }
@@ -657,7 +671,7 @@ auto Server::DocumentHighlight(Document& document, const Json& params) -> Json
 auto Server::WorkspaceSymbols(const Json& params) -> Json
 {
     const auto k_Query = Lowered(*params.StringAt("query"));
-    const auto k_Index = CurrentWorkspace();
+    const auto k_Index = CurrentWorkspace(std::nullopt, true);
     if (m_Interrupted)
     {
         return {};
