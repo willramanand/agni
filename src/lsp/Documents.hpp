@@ -25,10 +25,7 @@ class Overlays final : public SourceProvider
 public:
     std::map<std::string, std::shared_ptr<const std::string>> m_Texts;
     [[nodiscard]]
-    auto Text(const Fs::path& path) const -> const std::string* override
-    {
-        return TextByKey(PathKey(path));
-    }
+    auto Text(const Fs::path& path) const -> const std::string* override;
     [[nodiscard]]
     auto TextByKey(const std::string& key) const -> const std::string*
     {

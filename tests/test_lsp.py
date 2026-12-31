@@ -4638,13 +4638,17 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.refused(self.rename(client,lib,files[lib],'answer','reckon'),'has errors that hide its uses')
         self.assertEqual(client.stop(),0)
 
-    def test_rename_complete_local_needs_no_workspace_build(self):
+    def test_references_and_rename_complete_local_need_no_workspace_build(self):
         text='module main;\nfn main(): i32 { let value = 1; return value; }\n'
         path=self.write('main.agni',text)
         client=self.client(env={'AGNI_INTERNAL_ANALYSIS_STALL':'__agni_workspace__.agni:1500'},
                            folders=[self.root],options={'agni':{'testing':True}})
         client.open(path,text)
         self.assertEqual(client.diagnostics(path)['diagnostics'],[])
+        self.assertEqual(self.sites(self.references(client,path,text,'value')),
+                         {self.at(path,text,'value',i) for i in (0,1)})
+        self.assertEqual(self.sites(self.references(client,path,text,'value',declaration=False)),
+                         {self.at(path,text,'value',1)})
         got=self.edits(self.rename(client,path,text,'value','amount'))
         self.assertEqual(got,{uri_key(uri(path)):(1,{self.at(path,text,'value',i)[1:] for i in (0,1)},{'amount'})})
         self.assertEqual(client.result('agni/stats',{})['workspace_builds'],0)

@@ -492,18 +492,27 @@ private:
                 m_Index->m_Files.push_back(std::move(file));
             }
         }
-        for (auto& [k_Name, sites] : index.m_References)
+        // Transfer the node (including its site allocation) for each new
+        // identity. Only shared dependencies need to append to an existing list.
+        auto& merged = m_Index->m_References;
+        while (!index.m_References.empty())
         {
             if (PollCancellationNonThrowing())
             {
                 RecordThreadCancelled();
                 return;
             }
-            auto& output = m_Index->m_References[k_Name];
-            for (auto& site : sites)
+            auto node = index.m_References.extract(index.m_References.begin());
+            for (auto& site : node.mapped())
             {
                 site.m_File = ids[site.m_File];
-                output.push_back(site);
+            }
+            auto inserted = merged.insert(std::move(node));
+            if (!inserted.inserted)
+            {
+                const auto& sites = inserted.node.mapped();
+                auto& output = inserted.position->second;
+                output.insert(output.end(), sites.begin(), sites.end());
             }
         }
         std::set<uint32_t> contributed;
@@ -682,7 +691,7 @@ private:
             return;
         }
         const auto k_Container = DisplayName(unit.m_Module.m_Name);
-        const bool k_Entry = !entryFile.empty() && PathKey(entryFile) == PathKey(k_Path);
+        const bool k_Entry = !entryFile.empty() && Key(entryFile.string()) == m_Index->m_Files[k_File].m_Key;
         const auto k_Add = [&](const std::string& name, const std::string& owner, int kind, Span span,
                                std::optional<bool> topLevel = std::nullopt, Span extent = {})
         {

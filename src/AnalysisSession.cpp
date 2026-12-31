@@ -5,13 +5,18 @@
 #include "syntax/Selection.hpp"
 
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
+#include <string_view>
+
+#include "base/Cancellation.hpp"
 
 namespace Agni
 {
 namespace Fs = std::filesystem;
 namespace
 {
-auto ProbePath(const std::string& bytes) -> Fs::path
+auto ProbePath(std::string_view bytes) -> Fs::path
 {
     std::u8string u8;
     u8.reserve(bytes.size());
@@ -21,24 +26,37 @@ auto ProbePath(const std::string& bytes) -> Fs::path
     }
     return {u8};
 }
-// The overlay the loader would read for the unit at `path`: the open document at the resolved
-// path, else one at a path the loader resolved to it (modules/open_unit.cc).
-auto LoaderOverlay(const Program& program, const std::string& path, const SourceProvider& sources) -> const std::string*
+// Collect alternate spellings once. Previously, each imported unit scanned
+// the entire loader log to find aliases.
+using Aliases = std::unordered_map<std::string_view, std::vector<std::string_view>>;
+auto LoaderAliases(const Program& program) -> Aliases
+{
+    Aliases aliases;
+    for (const auto& probe : program.m_InputsLog)
+    {
+        if (probe.m_Kind == InputProbe::Kind::Canonical && probe.m_Path != probe.m_Result)
+        {
+            aliases[probe.m_Result].push_back(probe.m_Path);
+        }
+    }
+    return aliases;
+}
+auto LoaderOverlay(const Aliases& aliases, const std::string& path, const SourceProvider& sources) -> const std::string*
 {
     if (const auto* text = sources.Text(Fs::path(path)))
     {
         return text;
     }
-    const auto k_UnitBytes = ProbePathBytes(Fs::path(path));
-    for (const auto& probe : program.m_InputsLog)
+    const auto k_Found = aliases.find(ProbePathBytes(Fs::path(path)));
+    if (k_Found == aliases.end())
     {
-        if (probe.m_Kind == InputProbe::Kind::Canonical && probe.m_Result == k_UnitBytes &&
-            probe.m_Path != probe.m_Result)
+        return nullptr;
+    }
+    for (const auto alias : k_Found->second)
+    {
+        if (const auto* text = sources.Text(ProbePath(alias)))
         {
-            if (const auto* text = sources.Text(ProbePath(probe.m_Path)))
-            {
-                return text;
-            }
+            return text;
         }
     }
     return nullptr;
@@ -57,19 +75,16 @@ auto LoaderAnswer(const InputProbe& probe, const SourceProvider& sources) -> std
     {
     case InputProbe::Kind::Exists:
     {
-        if (sources.Text(k_Path))
-        {
-            return "1";
-        }
-        return EvaluateProbe(probe);
+        const auto k_Disk = EvaluateProbe(probe);
+        return k_Disk != "1" && sources.Text(k_Path) ? "1" : k_Disk;
     }
     case InputProbe::Kind::Regular:
     {
-        if (sources.Text(k_Path))
+        const bool k_Value = Fs::is_regular_file(k_Path, error);
+        if (!k_Value && sources.Text(k_Path))
         {
             return "1";
         }
-        const bool k_Value = Fs::is_regular_file(k_Path, error);
         return error ? "!" : k_Flag(k_Value);
     }
     case InputProbe::Kind::Canonical:
@@ -80,7 +95,7 @@ auto LoaderAnswer(const InputProbe& probe, const SourceProvider& sources) -> std
             return "!";
         }
         const auto k_Value =
-            sources.Text(k_Path) && !k_Exists ? Fs::weakly_canonical(k_Path, error) : Fs::canonical(k_Path, error);
+            !k_Exists && sources.Text(k_Path) ? Fs::weakly_canonical(k_Path, error) : Fs::canonical(k_Path, error);
         return error ? "!" : ProbePathBytes(k_Value);
     }
     case InputProbe::Kind::Equivalent:
@@ -144,6 +159,7 @@ auto EditorProbeAnswer(const InputProbe& probe, const SourceProvider& sources) -
 
 auto UnitOrigins(const Program& program, const SourceProvider& sources) -> std::vector<UnitOrigin>
 {
+    const auto k_Aliases = LoaderAliases(program);
     std::vector<UnitOrigin> origins;
     for (size_t i = 1; i < program.m_Units.size(); ++i)
     {
@@ -152,7 +168,7 @@ auto UnitOrigins(const Program& program, const SourceProvider& sources) -> std::
         origin.m_Path = unit.m_Source->m_Path;
         // The loader's stamp around its read (equal before and after, size = the text's);
         // without one the stamp proves nothing (unstamped: the next edit runs full).
-        if (!LoaderOverlay(program, origin.m_Path, sources) && unit.m_Origin.m_DiskStamp)
+        if (!LoaderOverlay(k_Aliases, origin.m_Path, sources) && unit.m_Origin.m_DiskStamp)
         {
             origin.m_Stamped = true;
             origin.m_Size = unit.m_Origin.m_DiskStamp->m_Size;
@@ -181,11 +197,27 @@ auto BaseBlocker(const Program& program, const std::vector<UnitOrigin>& origins,
             return "import diagnostics";
         }
     }
+    const auto k_Aliases = LoaderAliases(program);
     // D272: with the disk and the open-document set unchanged, every probe answers as before.
+    // Repeat observations are common in import walks. Share identical
+    // answers within this validation only. A conflicting result still fails.
+    const auto k_Hash = [](const InputProbe* probe)
+    {
+        return std::hash<std::string>{}(probe->m_Path);
+    };
+    const auto k_Equal = [](const InputProbe* a, const InputProbe* b)
+    {
+        return *a == *b;
+    };
+    std::unordered_set<const InputProbe*, decltype(k_Hash), decltype(k_Equal)> seen;
     for (size_t i = 0; !trustDisk && i < program.m_InputsLog.size(); ++i)
     {
         const auto& probe = program.m_InputsLog[i];
-        if (LoaderAnswer(probe, sources) != probe.m_Result)
+        if (PollCancellationNonThrowing())
+        {
+            return "cancelled";
+        }
+        if (seen.insert(&probe).second && LoaderAnswer(probe, sources) != probe.m_Result)
         {
             return "inputs";
         }
@@ -198,7 +230,7 @@ auto BaseBlocker(const Program& program, const std::vector<UnitOrigin>& origins,
         {
             return "origins";
         }
-        if (const auto* open = LoaderOverlay(program, source.m_Path, sources))
+        if (const auto* open = LoaderOverlay(k_Aliases, source.m_Path, sources))
         {
             if (*open != source.m_Text)
             {

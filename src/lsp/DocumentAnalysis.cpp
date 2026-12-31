@@ -168,6 +168,11 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
     }
     if (auto why = BaseBlocker(program, base.m_Origins, overlays, trustDisk); !why.empty())
     {
+        if (PollCancellationNonThrowing())
+        {
+            RecordThreadCancelled();
+            return Recheck::Cancelled;
+        }
         return k_Refuse(std::move(why));
     }
     if (auto why = RootBlocker(program, module, context.m_Plan.get(), source.m_Text.size()); !why.empty())

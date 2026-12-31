@@ -442,7 +442,11 @@ auto Server::References(Document& document, const Json& params) -> Json
     const auto* context = params.Get("context");
     const auto* flag = context && context->IsObject() ? context->Get("includeDeclaration") : nullptr;
     const bool k_IncludeDeclaration = flag && flag->AsBoolean();
-    const auto k_Index = CurrentWorkspace();
+    // As in rename, a local cannot have uses outside its defining item.
+    const bool k_LocalOnly = k_Requirement.empty() && k_Found && k_Found->m_Kind == SymbolReference::Kind::Local &&
+                             k_Analysis->m_Program && !k_Analysis->m_SyntaxFailed && k_Analysis->m_Complete &&
+                             PathKey(Fs::path(k_Found->m_Target)) == document.m_Key;
+    const auto k_Index = k_LocalOnly ? nullptr : CurrentWorkspace();
     if (m_Interrupted)
     {
         return {};
