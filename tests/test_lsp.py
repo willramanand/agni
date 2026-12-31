@@ -26,9 +26,9 @@ TIMEOUT=30*SCALE # hang guard; shared-host load scales it (host_timing.py)
 
 def bound(name):
     """A `constexpr size_t name = N;` from src/lsp/Bounds.hpp, so tests track the real cap."""
-    text=(Path(__file__).resolve().parent.parent/'src'/'lsp'/'bounds.h').read_text(encoding='utf-8')
+    text=(Path(__file__).resolve().parent.parent/'src'/'lsp'/'Bounds.hpp').read_text(encoding='utf-8')
     found=re.search(r'constexpr\s+size_t\s+'+name+r"\s*=\s*([0-9']+)\s*;",text)
-    assert found,f'{name} not in bounds.h'
+    assert found,f'{name} not in Bounds.hpp'
     return int(found.group(1).replace("'",''))
 
 def uri(path):
@@ -4415,6 +4415,69 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertNotIn('error',got)
         self.assertEqual(client.stop(),0)
 
+    def test_rename_scope_keeps_transitive_callers_and_isolates_workspace_queries(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'
+        # A facade re-exports the declaration. The consumer's only edge is
+        # to the facade. A separate package has no path to the declaration.
+        consumer=self.root/'consumer'
+        unrelated=self.root/'unrelated'
+        for path in (consumer,unrelated):
+            subprocess.run([str(TOOL),'new',str(path)],check=True,capture_output=True,timeout=60*SCALE)
+        subprocess.run([str(TOOL),'add','app','--path',str(app),'--manifest-path',
+                        str(consumer/'agni.toml'),'--offline'],check=True,capture_output=True,timeout=60*SCALE)
+        facade=app/'src/main.agni'
+        facade.write_text('module main;\npub import shared::answer;\nfn main(): i32 { return answer(); }\n')
+        caller=consumer/'src/main.agni'
+        caller.write_text('module main;\nimport app;\nfn main(): i32 { return app::answer(); }\n')
+        other=unrelated/'src/main.agni'
+        other.write_text('module main;\nfn unrelated_value() {}\nfn main() {}\n')
+        # Hold the automatic full refresh long enough to observe the scoped result.
+        client=self.client(env={'AGNI_INTERNAL_ANALYSIS_STALL':'__agni_workspace__.agni:750'},
+                           folders=[self.root],options={'agni':{'testing':True}})
+        client.open(lib,files[lib])
+        self.assertEqual(client.diagnostics(lib)['diagnostics'],[])
+        self.wait_stats(client,lambda s: s['analyzing'] and not s['workspace_fresh'])
+        got=self.edits(self.rename(client,lib,files[lib],'answer','reckon'))
+        self.assertEqual(set(got),{uri_key(uri(p)) for p in (lib,app/'src/helper.agni',facade,caller)})
+        stats=client.result('agni/stats',{})
+        self.assertGreaterEqual(stats['cancelled_workspace_builds'],1,stats)
+        self.assertEqual(stats['workspace_programs'],3,stats)
+        self.assertFalse(stats['workspace_fresh'],stats)
+        symbols=client.result('workspace/symbol',{'query':'unrelated_value'})
+        self.assertEqual([uri_key(s['location']['uri']) for s in symbols],[uri_key(uri(other))])
+        self.assertTrue(client.result('agni/stats',{})['workspace_fresh'])
+        self.assertEqual(client.stop(),0)
+
+    def test_rename_scope_checks_unrelated_broken_overlay_for_each_spelling(self):
+        app,library,files=self.packages()
+        lib=library/'src/lib.agni'
+        other=self.root/'other'
+        subprocess.run([str(TOOL),'new',str(other)],check=True,capture_output=True,timeout=60*SCALE)
+        broken=other/'src/main.agni'
+        broken.write_text('module main;\nfn main() {}\n')
+        client=self.client(folders=[self.root])
+        client.open(lib,files[lib])
+        client.open(broken,'module main;\nfn main() {}\nimport shared::answer;\n')
+        self.assertIn('E0003',[d['code'] for d in errors(client.diagnostics(broken))])
+        # Same target file, different spelling. The second request must see
+        # the unsaved error even when the first could skip the whole package.
+        self.assertTrue(self.edits(self.rename(client,lib,files[lib],'helper','assist')))
+        self.refused(self.rename(client,lib,files[lib],'answer','reckon'),'has errors that hide its uses')
+        self.assertEqual(client.stop(),0)
+
+    def test_rename_complete_local_needs_no_workspace_build(self):
+        text='module main;\nfn main(): i32 { let value = 1; return value; }\n'
+        path=self.write('main.agni',text)
+        client=self.client(env={'AGNI_INTERNAL_ANALYSIS_STALL':'__agni_workspace__.agni:1500'},
+                           folders=[self.root],options={'agni':{'testing':True}})
+        client.open(path,text)
+        self.assertEqual(client.diagnostics(path)['diagnostics'],[])
+        got=self.edits(self.rename(client,path,text,'value','amount'))
+        self.assertEqual(got,{uri_key(uri(path)):(1,{self.at(path,text,'value',i)[1:] for i in (0,1)},{'amount'})})
+        self.assertEqual(client.result('agni/stats',{})['workspace_builds'],0)
+        self.assertEqual(client.stop(),0)
+
     def test_rename_refuses_only_for_files_the_index_lost(self):
         # c-fmt-newline fix round 1 (D-C111): only a file whose load failed (E0003 misplaced
         # import) drops its uses from the workspace index. An unrelated checking error keeps the
@@ -4603,9 +4666,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     @unittest.skipUnless(os.environ.get("AGNI_SLOW_TESTS"),"slow: its own ctest (lsp-rename-cap)")
     def test_rename_over_the_edit_cap_is_refused_whole(self):
-        # bounds.h kMaxRenameEdits (100000): the declaration + cap uses = cap + 1 sites
+        # Bounds.hpp k_MaxRenameEdits (100000): the declaration + cap uses = cap + 1 sites
         # (~8 s Debug, ~1.1 MiB doc -> full tier).
-        cap=bound('kMaxRenameEdits')
+        cap=bound('k_MaxRenameEdits')
         per_line=10; lines_per_fn=100
         fns=-(-cap//(per_line*lines_per_fn))
         line='    x = '+' + '.join(['f()']*per_line)+';\n'
@@ -4843,7 +4906,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def semantic_cap_case(self,functions,cap):
         # ~310 identifier references per generated fn -> the first `cap` in document order,
-        # counted + announced once per response; None = the real bounds.h cap.
+        # counted + announced once per response; None = the real Bounds.hpp cap.
         body='    var x = a;\n'+'    x = x + a;\n'*100+'    return x;\n'
         text='module main;\n\n'+''.join(f'fn g{i}(a: i32): i32 {{\n{body}}}\n' for i in range(functions))
         main=self.write('main.agni',text)
@@ -4851,7 +4914,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         client=self.client(options={'agni':agni})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
-        expected=bound('kMaxSemanticTokens') if cap is None else cap
+        expected=bound('k_MaxSemanticTokens') if cap is None else cap
         full=client.result('textDocument/semanticTokens/full',{'textDocument':{'uri':uri(main)}})
         self.assertEqual(len(full['data']),5*expected)
         last_line=sum(full['data'][0::5])
@@ -4871,7 +4934,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_semantic_tokens_cut_at_the_cap(self):
-        # bounds.h kMaxSemanticTokens (200000), lowered to 2000 by the test-only
+        # Bounds.hpp k_MaxSemanticTokens (200000), lowered to 2000 by the test-only
         # agni.semanticTokenCap (D343: the 1 MiB doc took ~10 s Debug); the real cap runs in
         # test_semantic_tokens_cut_at_the_real_cap (full tier).
         self.semantic_cap_case(14,2000)

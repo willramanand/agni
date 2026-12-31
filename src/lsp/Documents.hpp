@@ -27,7 +27,12 @@ public:
     [[nodiscard]]
     auto Text(const Fs::path& path) const -> const std::string* override
     {
-        const auto k_Found = m_Texts.find(PathKey(path));
+        return TextByKey(PathKey(path));
+    }
+    [[nodiscard]]
+    auto TextByKey(const std::string& key) const -> const std::string*
+    {
+        const auto k_Found = m_Texts.find(key);
         return k_Found == m_Texts.end() ? nullptr : k_Found->second.get();
     }
 };
