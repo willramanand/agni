@@ -2149,6 +2149,27 @@ class LspTests(unittest.TestCase):
         self.assertGreaterEqual(after['probe_rechecks']-before['probe_rechecks'],1)
         self.assertEqual(client.stop(),0)
 
+    def test_completion_resolved_module_call_reuses_checker_and_matches_probe(self):
+        self.write('api.agni','module api;\npub fn visible() {}\nfn hidden() {}\npub fn other() {}\n')
+        text='module main;\nimport api as lib;\nfn main() { lib::visible(); }\n'
+        path=self.write('main.agni',text)
+        client=self.client(options={'agni':{'testing':True,'prewarm':False}})
+        client.open(path,text)
+        def complete(source):
+            return client.result('textDocument/completion',
+                {'textDocument':{'uri':uri(path)},'position':position(source,source.index('lib::')+5,False)})
+        resolved=complete(text)
+        self.assertEqual(client.result('agni/stats',{})['probe_analyses'],0)
+        labels={item['label'] for item in resolved['items']}
+        self.assertIn('visible',labels)
+        self.assertIn('other',labels)
+        self.assertNotIn('hidden',labels)
+        unresolved=text.replace('visible','unknown')
+        self.change(client,path,2,unresolved)
+        self.assertEqual(complete(unresolved),resolved)
+        self.assertGreater(client.result('agni/stats',{})['probe_analyses'],0)
+        self.assertEqual(client.stop(),0)
+
     def test_completion_at_the_module_name_runs_no_probe(self):
         # D339 (C bench 5): the module declaration's name answers top-level keywords from the current
         # analysis, as the probe did; no probe analysis, and the next probe still finds a base it rechecks.
