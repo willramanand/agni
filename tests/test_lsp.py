@@ -26,9 +26,9 @@ TIMEOUT=30*SCALE # hang guard; shared-host load scales it (host_timing.py)
 
 def bound(name):
     """A `constexpr size_t name = N;` from src/lsp/Bounds.hpp, so tests track the real cap."""
-    text=(Path(__file__).resolve().parent.parent/'src'/'lsp'/'bounds.h').read_text(encoding='utf-8')
+    text=(Path(__file__).resolve().parent.parent/'src'/'lsp'/'Bounds.hpp').read_text(encoding='utf-8')
     found=re.search(r'constexpr\s+size_t\s+'+name+r"\s*=\s*([0-9']+)\s*;",text)
-    assert found,f'{name} not in bounds.h'
+    assert found,f'{name} not in Bounds.hpp'
     return int(found.group(1).replace("'",''))
 
 def uri(path):
@@ -4603,9 +4603,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     @unittest.skipUnless(os.environ.get("AGNI_SLOW_TESTS"),"slow: its own ctest (lsp-rename-cap)")
     def test_rename_over_the_edit_cap_is_refused_whole(self):
-        # bounds.h kMaxRenameEdits (100000): the declaration + cap uses = cap + 1 sites
+        # Bounds.hpp k_MaxRenameEdits (100000): the declaration + cap uses = cap + 1 sites
         # (~8 s Debug, ~1.1 MiB doc -> full tier).
-        cap=bound('kMaxRenameEdits')
+        cap=bound('k_MaxRenameEdits')
         per_line=10; lines_per_fn=100
         fns=-(-cap//(per_line*lines_per_fn))
         line='    x = '+' + '.join(['f()']*per_line)+';\n'
@@ -4843,7 +4843,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def semantic_cap_case(self,functions,cap):
         # ~310 identifier references per generated fn -> the first `cap` in document order,
-        # counted + announced once per response; None = the real bounds.h cap.
+        # counted + announced once per response; None = the real Bounds.hpp cap.
         body='    var x = a;\n'+'    x = x + a;\n'*100+'    return x;\n'
         text='module main;\n\n'+''.join(f'fn g{i}(a: i32): i32 {{\n{body}}}\n' for i in range(functions))
         main=self.write('main.agni',text)
@@ -4851,7 +4851,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         client=self.client(options={'agni':agni})
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
-        expected=bound('kMaxSemanticTokens') if cap is None else cap
+        expected=bound('k_MaxSemanticTokens') if cap is None else cap
         full=client.result('textDocument/semanticTokens/full',{'textDocument':{'uri':uri(main)}})
         self.assertEqual(len(full['data']),5*expected)
         last_line=sum(full['data'][0::5])
@@ -4871,7 +4871,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_semantic_tokens_cut_at_the_cap(self):
-        # bounds.h kMaxSemanticTokens (200000), lowered to 2000 by the test-only
+        # Bounds.hpp k_MaxSemanticTokens (200000), lowered to 2000 by the test-only
         # agni.semanticTokenCap (D343: the 1 MiB doc took ~10 s Debug); the real cap runs in
         # test_semantic_tokens_cut_at_the_real_cap (full tier).
         self.semantic_cap_case(14,2000)
