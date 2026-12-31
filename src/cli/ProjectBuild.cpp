@@ -175,14 +175,33 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
     }
     // RF2.a2: the root's `[lib]` kind on `agni build` (never the test/bench
     // runners).
+    const bool k_HasDylibEmit = std::find(m_Options.m_Build.m_EmitKinds.begin(), m_Options.m_Build.m_EmitKinds.end(),
+                                          "dylib") != m_Options.m_Build.m_EmitKinds.end();
+    if (m_Options.m_Build.m_HotReload && m_Options.m_Build.m_Release)
+    {
+        return std::unexpected(
+            Project::Error("PKG0001", "--hot-reload is dev-only and cannot be built with --release"));
+    }
     m_LibraryKind =
         m_Build.m_Command == "build" && m_Task.m_Kind == CompileKind::Program ? m_Entry.m_LibKind : std::string();
-    if (m_LibraryKind == "reloadable" && m_Options.m_Build.m_Release)
+    if (m_LibraryKind == "static" && (m_Options.m_Build.m_HotReload || k_HasDylibEmit))
+    {
+        return std::unexpected(
+            Project::Error("PKG0001", "--hot-reload / --emit=dylib cannot be combined with [lib] kind = \"static\""));
+    }
+    if (m_LibraryKind.empty() && m_Task.m_Kind == CompileKind::Program &&
+        ((m_Build.m_Command == "build" && m_Options.m_Build.m_HotReload) || k_HasDylibEmit))
+    {
+        m_LibraryKind = "reloadable";
+    }
+    if (m_LibraryKind == "reloadable" && m_Options.m_Build.m_Release &&
+        !(k_HasDylibEmit && !m_Options.m_Build.m_HotReload))
     {
         return std::unexpected(Project::Error("PKG0001", "[lib] kind = \"reloadable\" is dev-only and cannot be built "
                                                          "with --release"));
     }
     const bool k_WindowsTarget = std::string_view(m_Build.m_Selected.m_Os) == "windows";
+    const bool k_MacosTarget = std::string_view(m_Build.m_Selected.m_Os) == "macos";
     // RF2.b1: `[lib] header` (inside the package, project.cpp) ->
     // `--emit-header`.
     if (!m_LibraryKind.empty() && !m_Entry.m_LibHeader.empty())
@@ -213,7 +232,9 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
                                    (m_Build.m_ProfileChain.empty() ? (m_Options.m_Build.m_Release ? "release" : "dev")
                                                                    : m_Build.m_ProfileChain.front()) /
                                    ((k_WindowsTarget ? "" : "lib") + stem +
-                                    (k_WindowsTarget ? (k_Shared ? ".dll" : ".lib") : (k_Shared ? ".so" : ".a")));
+                                    (k_WindowsTarget ? (k_Shared ? ".dll" : ".lib")
+                                     : k_MacosTarget ? (k_Shared ? ".dylib" : ".a")
+                                                     : (k_Shared ? ".so" : ".a")));
         }
         else if (m_Task.m_Destination.empty() && m_Fuzz)
         {
@@ -440,6 +461,16 @@ auto BuildPlan::ResolveLinks() -> std::expected<void, Project::Error>
     if (!m_LibraryKind.empty())
     {
         m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + Agni::LibraryKey(m_LibraryKind, m_Header);
+    }
+    const bool k_HasDylibEmit = std::find(m_Options.m_Build.m_EmitKinds.begin(), m_Options.m_Build.m_EmitKinds.end(),
+                                          "dylib") != m_Options.m_Build.m_EmitKinds.end();
+    if (m_Options.m_Build.m_HotReload || k_HasDylibEmit)
+    {
+        m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + std::string("hot-reload");
+    }
+    if (m_Options.m_Build.m_Coverage)
+    {
+        m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + std::string("coverage");
     }
     const Agni::LanguageMode k_EffectiveLanguage = m_Options.m_Build.m_LanguageMode.value_or(m_Entry.m_LanguageMode);
     if (k_EffectiveLanguage != Agni::LanguageMode::Legacy)
@@ -741,9 +772,16 @@ auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::E
     {
         return std::unexpected(Project::Error("PKG0001", "--backend takes auto, fast or llvm"));
     }
+    const bool k_ForceLlvmEmit = m_Options.m_Build.m_Coverage || m_Options.m_Build.m_HotReload ||
+                                 std::find(m_Options.m_Build.m_EmitKinds.begin(), m_Options.m_Build.m_EmitKinds.end(),
+                                           "llvm-ir") != m_Options.m_Build.m_EmitKinds.end() ||
+                                 std::find(m_Options.m_Build.m_EmitKinds.begin(), m_Options.m_Build.m_EmitKinds.end(),
+                                           "asm") != m_Options.m_Build.m_EmitKinds.end() ||
+                                 std::find(m_Options.m_Build.m_EmitKinds.begin(), m_Options.m_Build.m_EmitKinds.end(),
+                                           "dylib") != m_Options.m_Build.m_EmitKinds.end();
     const std::string k_EffectiveBackendKey =
         Agni::ResolveBackendKey(k_EffectiveBackendArg, Agni::OptOption(m_Opt), m_DebugLevel, !m_SanitizeSet.empty(),
-                                m_LibraryKind, m_Build.m_Selected, false);
+                                m_LibraryKind, m_Build.m_Selected, k_ForceLlvmEmit);
     m_EffectiveDevSharedDeps = Agni::ResolveDevSharedDeps(m_Options.m_Build.m_DevSharedDepsFlag, m_Opt, m_LibraryKind,
                                                           m_SanitizeSet, m_Options.m_Build.m_NoIncremental,
                                                           m_Options.m_Build.m_VerifyIncremental, m_Build.m_Selected);
@@ -829,8 +867,10 @@ auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::E
         }
     }
     const bool k_PgoActive = !m_Options.m_Build.m_PgoGenerate.empty() || !m_Options.m_Build.m_PgoUse.empty();
+    const bool k_BypassCache = !m_Options.m_Build.m_EmitKinds.empty() || m_Options.m_Build.m_HotReload ||
+                               m_Options.m_Build.m_Coverage || m_Options.m_Check.m_IncludeFixes;
     if (m_Build.m_Checking && !m_Build.m_StrictBuild && !k_PanicGated && !m_Options.m_Build.m_NoIncremental &&
-        !m_Options.m_Build.m_VerifyIncremental &&
+        !m_Options.m_Build.m_VerifyIncremental && !k_BypassCache &&
         Agni::CompilerHasIdentity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
     {
         if (Agni::ParseCheckCacheMode() == Agni::CheckCacheMode::Use)
@@ -848,7 +888,7 @@ auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::E
         }
     }
     else if (!m_Build.m_Checking && !m_Build.m_StrictBuild && !k_PanicGated && !m_Options.m_Build.m_NoIncremental &&
-             !m_Options.m_Build.m_VerifyIncremental && !k_PgoActive &&
+             !m_Options.m_Build.m_VerifyIncremental && !k_PgoActive && !k_BypassCache &&
              Agni::CompilerHasIdentity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
     {
         if (auto hit = CheckCachedBuild(Agni::OptOption(m_Opt), k_EffectiveBackendKey);
@@ -935,11 +975,53 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
     {
         command.emplace_back("--release");
     }
-    if (m_Opt != m_DefaultOpt && !m_Build.m_Checking)
+    const bool k_CheckWithEmit = m_Build.m_Checking && !m_Options.m_Build.m_EmitKinds.empty();
+    const bool k_HasDylibEmit = std::find(m_Options.m_Build.m_EmitKinds.begin(), m_Options.m_Build.m_EmitKinds.end(),
+                                          "dylib") != m_Options.m_Build.m_EmitKinds.end();
+    if (m_Options.m_Check.m_IncludeFixes)
+    {
+        command.emplace_back("--include-fixes");
+    }
+    if (!m_Options.m_Build.m_EmitKinds.empty())
+    {
+        std::string joined;
+        for (const auto& kind : m_Options.m_Build.m_EmitKinds)
+        {
+            if (!joined.empty())
+            {
+                joined.push_back(',');
+            }
+            joined += kind;
+        }
+        command.push_back("--emit=" + joined);
+    }
+    if (!m_Options.m_Build.m_EmitDir.empty())
+    {
+        std::error_code ec;
+        const auto k_AbsEmitDir = Fs::absolute(m_Options.m_Build.m_EmitDir, ec);
+        if (ec)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot resolve --emit-dir path"));
+        }
+        command.push_back("--emit-dir=" + k_AbsEmitDir.lexically_normal().string());
+    }
+    if (m_Options.m_Build.m_EmitStdout)
+    {
+        command.emplace_back("--emit-stdout");
+    }
+    if (m_Options.m_Build.m_HotReload && !m_Build.m_Checking)
+    {
+        command.emplace_back("--hot-reload");
+    }
+    if (m_Options.m_Build.m_Coverage && !m_Build.m_Checking)
+    {
+        command.emplace_back("--coverage");
+    }
+    if (m_Opt != m_DefaultOpt && (!m_Build.m_Checking || k_CheckWithEmit))
     {
         command.push_back("--opt-level=" + std::to_string(m_Opt));
     }
-    if (!m_EffectiveLto.empty() && !m_Build.m_Checking)
+    if (!m_EffectiveLto.empty() && (!m_Build.m_Checking || k_CheckWithEmit))
     {
         command.push_back("--lto=" + m_EffectiveLto);
     }
@@ -994,7 +1076,7 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
     // The option gate rejects `check --debug`, but a manifest `[profile.dev]
     // debug` still reaches this branch on `agni check`, which rejects --debug
     // (E0005).
-    if (m_DebugLevel != "none" && !m_Build.m_Checking)
+    if (m_DebugLevel != "none" && (!m_Build.m_Checking || k_CheckWithEmit))
     {
         command.push_back("--debug=" + m_DebugLevel);
     }
@@ -1040,7 +1122,9 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
             }
         }
     }
-    if (!m_LibraryKind.empty())
+    if (!m_LibraryKind.empty() && !m_Build.m_Checking &&
+        !(m_LibraryKind == "reloadable" && m_Options.m_Build.m_Release && k_HasDylibEmit &&
+          !m_Options.m_Build.m_HotReload))
     {
         command.insert(command.end(), {"--lib", m_LibraryKind}); // RF2.a2
         if (!m_Header.empty())
@@ -1153,13 +1237,24 @@ auto BuildPlan::PublishAndRun(CompileResult& out) const -> std::expected<void, P
         out.m_ExitCode = out.m_Compiler->m_ExitCode;
         return {};
     }
-    if (const auto k_Ok = m_Publication.Publish(
-            m_Task.m_Destination, m_Header,
-            {m_Entry.m_Entry, m_CacheRoot, m_Opt, m_SanitizeKey, m_EffectiveLto, m_EffectiveDevSharedDeps},
-            out.m_CopiedArtifacts);
-        !k_Ok)
+    const bool k_HasDylibEmit = std::find(m_Options.m_Build.m_EmitKinds.begin(), m_Options.m_Build.m_EmitKinds.end(),
+                                          "dylib") != m_Options.m_Build.m_EmitKinds.end();
+    if (!m_Build.m_Json && m_Options.m_Build.m_EmitStdout && m_Options.m_Quiet && !out.m_Compiler->m_Out.empty())
     {
-        return k_Ok;
+        std::cout.write(out.m_Compiler->m_Out.data(), static_cast<std::streamsize>(out.m_Compiler->m_Out.size()));
+        std::cout.flush();
+        out.m_Compiler->m_Out.clear();
+    }
+    if (!(m_Build.m_Checking && !m_Options.m_Build.m_EmitKinds.empty() && !k_HasDylibEmit))
+    {
+        if (const auto k_Ok = m_Publication.Publish(
+                m_Task.m_Destination, m_Header,
+                {m_Entry.m_Entry, m_CacheRoot, m_Opt, m_SanitizeKey, m_EffectiveLto, m_EffectiveDevSharedDeps},
+                out.m_CopiedArtifacts);
+            !k_Ok)
+        {
+            return k_Ok;
+        }
     }
     if (m_Task.m_Kind != CompileKind::Program || m_Task.m_SkipRun)
     {

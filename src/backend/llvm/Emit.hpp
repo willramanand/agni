@@ -69,6 +69,8 @@ struct EmitOptions
     // Optional expected Clang data layout override; empty uses ExpectedDataLayoutForTriple(m_Triple).
     std::string m_ExpectedDataLayout = {};
     TargetCodeModel m_CodeModel = TargetCodeModel::Default;
+    // Source-based coverage mapping (__llvm_covmap / __llvm_covfun / instrprof).
+    bool m_Coverage = false;
 };
 struct EmitResult
 {

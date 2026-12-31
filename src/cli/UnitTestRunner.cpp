@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <functional>
@@ -240,7 +241,7 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
     std::vector<UnitTestResult> all;
     size_t preFilteredOut = 0;
     const Fs::path k_SidecarPath(k_Binary.string() + ".agni-test-list.v1");
-    const bool k_AllowDiscoveryCache = !opts.m_NoCache && !build.m_Options.m_Build.m_NoIncremental;
+    const bool k_AllowDiscoveryCache = !opts.m_NoCache && !opts.m_Coverage && !build.m_Options.m_Build.m_NoIncremental;
     std::string binaryDigest;
     bool discoveryCacheHit = false;
     if (k_AllowDiscoveryCache)
@@ -256,7 +257,13 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         const auto k_ListArgv = (selection != nullptr && selection->m_ExecutionPlan != nullptr)
                                     ? BuildRunnerArgv(*selection->m_ExecutionPlan, k_Binary, {"--agni-test-list"})
                                     : std::vector<std::string>{k_Binary.string(), "--agni-test-list"};
-        const auto k_Listing = Agni::TryCaptureProcess(k_ListArgv, k_ProgramOutputLimit);
+#ifdef _WIN32
+        const std::vector<std::pair<std::string, std::string>> k_ListEnv = {{"LLVM_PROFILE_FILE", "NUL"}};
+#else
+        const std::vector<std::pair<std::string, std::string>> k_ListEnv = {{"LLVM_PROFILE_FILE", "/dev/null"}};
+#endif
+        const auto k_Listing =
+            Agni::TryCaptureProcess(k_ListArgv, k_ProgramOutputLimit, false, 0, nullptr, nullptr, &k_ListEnv);
         if (!k_Listing)
         {
             return std::unexpected(Cp::Error("PKG0010", "test binary did not list its tests: " + k_Listing.error()));
@@ -390,15 +397,20 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
     size_t nextToPrint = 0;
     using Clock = std::chrono::steady_clock;
     const bool k_Live = Agni::Progress::Enabled();
+    const bool k_TrackTiming =
+        k_Live || (report.m_Json && selection != nullptr && selection->m_UnitDurationsMs != nullptr);
     std::vector<std::string> labels;
     std::vector<std::optional<Clock::time_point>> began;
     std::vector<std::optional<Clock::time_point>> ended;
-    if (k_Live)
+    if (k_TrackTiming)
     {
-        labels.reserve(all.size());
-        for (const auto& test : all)
+        if (k_Live)
         {
-            labels.push_back(test.m_Module + "::" + test.m_Name);
+            labels.reserve(all.size());
+            for (const auto& test : all)
+            {
+                labels.push_back(test.m_Module + "::" + test.m_Name);
+            }
         }
         began.resize(all.size());
         ended.resize(all.size());
@@ -533,14 +545,17 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
                     if (k_Index && *k_Index < all.size())
                     {
                         (k_Begin ? began : ended)[*k_Index] = Clock::now();
-                        const std::lock_guard<std::mutex> k_Lock(ioMu);
-                        if (k_Begin)
+                        if (k_Live)
                         {
-                            Agni::Progress::WorkingOn(&labels[*k_Index]);
-                        }
-                        else
-                        {
-                            Agni::Progress::Advance();
+                            const std::lock_guard<std::mutex> k_Lock(ioMu);
+                            if (k_Begin)
+                            {
+                                Agni::Progress::WorkingOn(&labels[*k_Index]);
+                            }
+                            else
+                            {
+                                Agni::Progress::Advance();
+                            }
                         }
                     }
                 }
@@ -568,8 +583,15 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
                     ? BuildRunnerArgv(*selection->m_ExecutionPlan, k_Binary,
                                       std::vector<std::string>(run.begin() + 1, run.end()))
                     : run;
-            auto result = Agni::TryCaptureProcess(k_ExecArgv, k_ProgramOutputLimit, false, 0, nullptr, nullptr, nullptr,
-                                                  k_Live ? &k_Watch : nullptr, false, true);
+            std::vector<std::pair<std::string, std::string>> childEnv;
+            if (selection != nullptr && selection->m_ProfileFilePattern.has_value())
+            {
+                childEnv.emplace_back("LLVM_PROFILE_FILE", *selection->m_ProfileFilePattern);
+            }
+            const auto k_BatchStart = Clock::now();
+            auto result = Agni::TryCaptureProcess(k_ExecArgv, k_ProgramOutputLimit, false, 0, nullptr, nullptr,
+                                                  childEnv.empty() ? nullptr : &childEnv,
+                                                  k_TrackTiming ? &k_Watch : nullptr, false, true);
             if (!result)
             {
                 for (; pos < sliceEnd; ++pos)
@@ -628,9 +650,13 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
                     output += line + '\n';
                 }
             }
-            if (k_Live && current && !ended[*current])
+            if (k_TrackTiming && current && !ended[*current])
             {
                 ended[*current] = k_RunEnded; // a skip or a panic ends the run inside the test
+            }
+            if (k_TrackTiming && current && !began[*current])
+            {
+                began[*current] = k_BatchStart;
             }
             if (current && skipReason && result->m_ExitCode == k_SkipStatus)
             {
@@ -721,8 +747,28 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         k_RunSlice(serialPending, 0, serialPending.size());
     }
     report.m_UnitTests.reserve(pending.size());
+    if (selection != nullptr && selection->m_UnitDurationsMs != nullptr)
+    {
+        selection->m_UnitDurationsMs->clear();
+        selection->m_UnitDurationsMs->reserve(pending.size());
+    }
     for (const size_t k_Index : pending)
     {
+        if (selection != nullptr && selection->m_UnitDurationsMs != nullptr)
+        {
+            uint64_t ms = 0u;
+            if (k_TrackTiming)
+            {
+                const auto& beginTime = began[k_Index];
+                const auto& endTime = ended[k_Index];
+                if (beginTime && endTime && *endTime >= *beginTime)
+                {
+                    ms = static_cast<uint64_t>(
+                        std::chrono::duration_cast<std::chrono::milliseconds>(*endTime - *beginTime).count());
+                }
+            }
+            selection->m_UnitDurationsMs->push_back(ms);
+        }
         report.m_UnitTests.push_back(std::move(all[k_Index]));
     }
     report.m_Phases.push_back({"unit_tests", ElapsedMilliseconds(k_Start), std::nullopt});
@@ -751,7 +797,7 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
     }
     if (failed)
     {
-        if (opts.m_FailFast)
+        if (opts.m_FailFast && !(report.m_Json && selection != nullptr && selection->m_UnitDurationsMs != nullptr))
         {
             report.Emit(1, "PKG0010", std::to_string(failed) + " test(s) failed");
         }

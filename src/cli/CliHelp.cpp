@@ -32,6 +32,10 @@ constexpr Topic k_Topics[] = {
      "  --doc-check        Check documentation.\n"
      "  --test             Include package tests in a project check.\n"
      "  --release          Check the release configuration.\n"
+     "  --emit=KIND[,...]  Emit mir, llvm-ir, asm, obj, or dylib.\n"
+     "  --emit-dir PATH    Directory for --emit outputs.\n"
+     "  --emit-stdout      Write --emit output to stdout.\n"
+     "  --include-fixes    Attach machine-applicable edits in JSON diagnostics.\n"
      "See agni help files, agni help projects and agni help output.",
      "agni check hello.agni --lint\nagni check --offline --locked"},
     {"build", "Compile a standalone file or the current package.", "build [FILE.agni] [--release] [-o PATH] [-j N]",
@@ -41,6 +45,10 @@ constexpr Topic k_Topics[] = {
      "  --lto=off|full     Enable full LLVM link-time optimization.\n"
      "  --pgo-generate=<dir> Emit PGO instrumentation writing .profraw to <dir>.\n"
      "  --pgo-use=<file>   Optimize using merged PGO profile <file>.\n"
+     "  --emit=KIND[,...]  Emit mir, llvm-ir, asm, obj, or dylib.\n"
+     "  --emit-dir PATH    Directory for --emit outputs.\n"
+     "  --emit-stdout      Write --emit output to stdout.\n"
+     "  --hot-reload       Build reloadable dynamic library with ABI patch table.\n"
      "  --timings PATH     Write timings as JSON.\n"
      "Strict project builds check lint and formatting without writing source.\n"
      "See agni help files for library and object output, agni help projects\n"
@@ -72,11 +80,16 @@ constexpr Topic k_Topics[] = {
      "  --test-jobs N          Limit concurrent test execution.\n"
      "  --fail-fast            Stop on the first failure.\n"
      "  --separate-test-bins   Build separate test executables.\n"
+     "  --format json          Emit structured per-test JSON results and summary.\n"
+     "  --coverage             Enable LLVM source-based line and branch coverage.\n"
+     "  --coverage-out PATH    Write coverage report to PATH.\n"
+     "  --coverage-format FMT  Select json, lcov, or summary coverage output.\n"
      "Parallel tests precede @test::serial tests and tests/*.agni programs.",
      "agni test --offline --locked\nagni test parser --fail-fast"},
     {"lint", "Check a package for compiler warnings.",
-     "lint [--test] [--deny-warnings] | lint --policy [FILE] [--json]",
+     "lint [--test] [--deny-warnings] [--format json --include-fixes] | lint --policy [FILE] [--json]",
      "Use --test to include tests. Use --deny-warnings to fail on warnings.\n"
+     "Use --format json --include-fixes for machine-applicable byte-span edits.\n"
      "Use --policy to inspect effective agni-lint.toml settings.\n"
      "Strict builds check lint and formatting without editing source.\n"
      "For a standalone file, use agni check FILE.agni --lint.",
@@ -183,15 +196,43 @@ constexpr Topic k_Topics[] = {
      "to select project and dependency APIs, --profile/--features for conditional\n"
      "items, and --limit/--offset to paginate.",
      "agni search \"read file\" --module std::fs --format json\nagni search \"ArrayList try_push\""},
-    {"context", "Inspect toolchain, project, and dependency context.",
+    {"context", "Inspect toolchain, project, and dependency context or a token-budgeted slice.",
      "context [--manifest-path PATH] [--target PROFILE]\n"
      "        [--profile P | --release] [--features F1,F2] [--all-features]\n"
      "        [--no-default-features] [--locked] [--offline]\n"
-     "        [--language legacy|2026] [--format text|json]",
+     "        [--language legacy|2026] [--format text|json|markdown]\n"
+     "context --for FILE:LINE --tokens N [--format json|markdown]",
      "Report read-only project and workspace discovery, effective language mode,\n"
      "profile chain, dependency aliases, lock state, and verification commands.\n"
+     "Use --for FILE:LINE --tokens N for a strict token-budgeted semantic slice\n"
+     "with enclosing item, referenced contracts, diagnostics and verify command.\n"
      "Never modifies files or rebuilds lockfiles.",
-     "agni context --format json\nagni context --manifest-path app/agni.toml --profile fast"},
+     "agni context --format json\nagni context --for src/main.agni:42 --tokens 1200 --format json"},
+    {"inspect", "Inspect exact symbol contracts, compiler type layouts, and ownership maps.",
+     "inspect <pkg::Symbol | FILE:LINE:COL> [--format json]\n"
+     "inspect --layout <Type | FILE> [--target PROFILE] [--format json]\n"
+     "inspect --ownership <FILE> [--format json]",
+     "Query exact compiler/LLVM ground truth without heuristics:\n"
+     "  SYMBOL / FILE:LINE:COL  Signature, fields, variants, Copy/move, fails, import, doc, span.\n"
+     "  --layout TYPE|FILE      Size, align, target triple, 64B cache-line crossings, enum niche,\n"
+     "                          and per-field offset/size/align/padding_before.\n"
+     "  --ownership FILE        Compiler-verified borrows, moves, heap allocs, and drop sites.",
+     "agni inspect src/main.agni:10:5 --format json\nagni inspect --layout src/types.agni --format json\nagni inspect "
+     "--ownership src/main.agni --format json"},
+    {"audit", "Audit package or workspace graphs for unreachable symbols, field anomalies, and cycles.",
+     "audit --orphans [--manifest-path PATH] [--format json]",
+     "Static whole-package/workspace audit reporting:\n"
+     "  --orphans          Report unreachable pub functions/modules, write-only or\n"
+     "                     read-only struct fields, unused dependencies, and circular imports.",
+     "agni audit --orphans --format json"},
+    {"debug-probe", "Run a non-interactive one-shot debug capture at a breakpoint or panic.",
+     "debug-probe <TARGET|FILE> --break FILE:LINE [--eval EXPR...] [--regs]\n"
+     "            [--mem EXPR:LEN] [--stack] [--timeout-ms N] --format json",
+     "Compiles with --debug=full, runs non-interactively under LLDB/DAP inside a\n"
+     "managed process tree, captures locals, evaluated expressions, registers,\n"
+     "hex memory and call stack on breakpoint or panic, terminates cleanly, and\n"
+     "emits one JSON document.",
+     "agni debug-probe main.agni --break main.agni:12 --eval x --stack --format json"},
     {"explain", "Look up a diagnostic code and its manual references.",
      "explain CODE [--format text|json] [--color=auto|always|never]",
      "Copy the code next to an error or warning. Use --format json for\n"
@@ -403,7 +444,8 @@ void PrintCliHelp(std::string_view colorFlag)
     k_Heading("Commands");
     k_Item("Project", "new  add  fetch  update  plan  clean");
     k_Item("Development", "check  lint  fix  build  run  test  fmt  doc");
-    k_Item("Analysis", "explain  guide  examples  api  search  context  symbolize  bench  fuzz");
+    k_Item("Analysis",
+           "explain  guide  examples  api  search  context  inspect  audit  debug-probe  symbolize  bench  fuzz");
     k_Item("Tools", "ui  help  daemon  bind-c  lsp  capabilities");
     k_Item("Registry", "login  logout  publish  yank  owner");
     k_Item("Installation", "upgrade  --version");

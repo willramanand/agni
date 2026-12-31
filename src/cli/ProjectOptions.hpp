@@ -34,6 +34,11 @@ struct ProjectBuildOptions
     std::string m_Target, m_TargetSdk, m_Runner, m_Profile, m_OptLevel, m_Debug, m_Lto, m_Backend, m_Sanitize;
     std::string m_ErrorLimit, m_Jobs, m_BorrowScale, m_CacheDir, m_BuildDir, m_CopyTo;
     std::string m_PgoGenerate, m_PgoUse;
+    std::vector<std::string> m_EmitKinds;
+    std::filesystem::path m_EmitDir;
+    bool m_EmitStdout = false;
+    bool m_HotReload = false;
+    bool m_Coverage = false;
     bool m_Release = false;
     bool m_NoDefaultFeatures = false;
     bool m_AllFeatures = false;
@@ -69,6 +74,9 @@ struct ProjectTestOptions
     bool m_ProfileTests = false;
     bool m_NoCache = false;
     bool m_NoRun = false;
+    bool m_Coverage = false;
+    std::filesystem::path m_CoverageOut;
+    std::string m_CoverageFormat;
 };
 
 struct ProjectBenchOptions
@@ -86,6 +94,7 @@ struct ProjectCheckOptions
     bool m_CheckConventions = false;
     bool m_CheckTests = false;
     bool m_DenyWarnings = false;
+    bool m_IncludeFixes = false;
 };
 
 struct ProjectFixOptions

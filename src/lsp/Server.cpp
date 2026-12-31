@@ -170,6 +170,8 @@ auto Server::Initialize(const Json& params) -> Json
         const auto* workspaceEdit = client ? client->Get("workspaceEdit") : nullptr;
         const auto* versioned = workspaceEdit ? workspaceEdit->Get("documentChanges") : nullptr;
         m_DocumentChanges = versioned && versioned->AsBoolean();
+        const auto* applyEdit = client ? client->Get("applyEdit") : nullptr;
+        m_ApplyEdit = applyEdit && applyEdit->AsBoolean();
         const auto* published = document ? document->Get("publishDiagnostics") : nullptr;
         const auto* described = published ? published->Get("codeDescriptionSupport") : nullptr;
         m_CodeDescriptions = described && described->AsBoolean();
@@ -258,8 +260,21 @@ auto Server::Initialize(const Json& params) -> Json
                                                .Set("full", Json::Object().Set("delta", Json::Boolean(true))))
             .Set("inlayHintProvider", Json::Object().Set("resolveProvider", Json::Boolean(false)))
             .Set("callHierarchyProvider", Json::Boolean(true))
+            .Set("typeHierarchyProvider", Json::Boolean(true))
+            .Set("codeLensProvider", Json::Object().Set("resolveProvider", Json::Boolean(false)))
             .Set("codeActionProvider",
-                 Json::Object().Set("codeActionKinds", Json::Array().Push(Json::String("quickfix"))))
+                 Json::Object().Set("codeActionKinds", Json::Array()
+                                                           .Push(Json::String("quickfix"))
+                                                           .Push(Json::String("refactor"))
+                                                           .Push(Json::String("refactor.extract"))
+                                                           .Push(Json::String("refactor.inline"))
+                                                           .Push(Json::String("refactor.rewrite"))))
+            .Set("executeCommandProvider",
+                 Json::Object().Set("commands", Json::Array()
+                                                    .Push(Json::String("agni.extractFunction"))
+                                                    .Push(Json::String("agni.inlineVariable"))
+                                                    .Push(Json::String("agni.changeSignature"))
+                                                    .Push(Json::String("agni.safeStructReorder"))))
             .Set("workspace",
                  Json::Object().Set("workspaceFolders", Json::Object()
                                                             .Set("supported", Json::Boolean(true))
@@ -286,6 +301,7 @@ enum class ParamShape
                // textDocument)
     Rename,    // Position + newName: string of at most max_rename_name_bytes
     Item,      // item: {uri: string, selectionRange: {start, end}} (no textDocument)
+    Command,   // command: string, optional arguments: array (no textDocument)
 };
 auto ValidPosition(const Json* position) -> bool
 {
@@ -327,6 +343,19 @@ auto ParamsProblem(ParamShape shape, const Json& params) -> std::string
         {
             return "params.item must hold uri: string and selectionRange: {start, "
                    "end}";
+        }
+        return {};
+    }
+    if (shape == ParamShape::Command)
+    {
+        const auto* command = params.StringAt("command");
+        if (!command || command->empty() || command->size() > k_MaxEchoedMethodBytes)
+        {
+            return "params.command must be a non-empty string";
+        }
+        if (const auto* args = params.Get("arguments"); args && !args->IsArray())
+        {
+            return "params.arguments must be an array";
         }
         return {};
     }
@@ -600,6 +629,41 @@ auto Server::RequestTable() -> const std::vector<Server::RequestSpec>&
              [](Server& server, const Json& params)
          {
              return server.CallHierarchy(params, false);
+         }},
+        {.m_Method = "textDocument/prepareTypeHierarchy",
+         .m_Params = ParamShape::Position,
+         .m_DocumentHandler =
+             [](Server& server, Document& document, const Json& params)
+         {
+             return server.PrepareTypeHierarchy(document, params);
+         }},
+        {.m_Method = "typeHierarchy/supertypes",
+         .m_Params = ParamShape::Item,
+         .m_Handler =
+             [](Server& server, const Json& params)
+         {
+             return server.TypeHierarchy(params, true);
+         }},
+        {.m_Method = "typeHierarchy/subtypes",
+         .m_Params = ParamShape::Item,
+         .m_Handler =
+             [](Server& server, const Json& params)
+         {
+             return server.TypeHierarchy(params, false);
+         }},
+        {.m_Method = "textDocument/codeLens",
+         .m_Params = ParamShape::Document,
+         .m_DocumentHandler =
+             [](Server& server, Document& document, const Json&)
+         {
+             return server.CodeLens(document);
+         }},
+        {.m_Method = "workspace/executeCommand",
+         .m_Params = ParamShape::Command,
+         .m_Handler =
+             [](Server& server, const Json& params)
+         {
+             return server.ExecuteCommand(params);
          }},
         {.m_Method = "workspace/symbol",
          .m_Params = ParamShape::Query,

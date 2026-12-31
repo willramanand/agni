@@ -9,8 +9,10 @@
 #include <utility>
 
 #include "Daemon.hpp"
+#include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/DaemonRequest.hpp"
+#include "driver/DiagnosticFixes.hpp"
 #include "driver/FileAttempt.hpp"
 #include "driver/FileExport.hpp"
 #include "driver/IdentityRecord.hpp"
@@ -84,6 +86,7 @@ auto StopDaemon() -> int
 auto RunCompilerCli(int argc, char** argv, const FileExporter& exporter) -> int
 {
     ClearThreadBail();
+    InitDiagnosticFixesHook();
     Agni::TuneProcess();
     if (argc >= 2)
     {
@@ -104,6 +107,7 @@ auto RunCompilerCli(int argc, char** argv, const FileExporter& exporter) -> int
     // Determine whether this invocation should transparently use the resident
     // daemon.
     std::optional<bool> cliDaemon;
+    bool includeFixes = false;
     for (int i = 1; i < argc; ++i)
     {
         const std::string_view k_Arg(argv[i]);
@@ -115,9 +119,13 @@ auto RunCompilerCli(int argc, char** argv, const FileExporter& exporter) -> int
         {
             cliDaemon = false;
         }
+        else if (k_Arg == "--include-fixes")
+        {
+            includeFixes = true;
+        }
     }
-    const bool k_UseDaemon =
-        cliDaemon.value_or(Agni::DaemonEnvEnabled().value_or(false)) && !Agni::DaemonShouldBypass(argc, argv);
+    const bool k_UseDaemon = !includeFixes && cliDaemon.value_or(Agni::DaemonEnvEnabled().value_or(false)) &&
+                             !Agni::DaemonShouldBypass(argc, argv);
     if (k_UseDaemon)
     {
         auto req = Agni::BuildDaemonCompileReq(argc, argv);
@@ -141,7 +149,7 @@ auto RunCompilerCli(int argc, char** argv, const FileExporter& exporter) -> int
         // or timeout.
     }
 
-    // P2 b8: `build --verify-incremental` (or AGNI_VERIFY_INCREMENTAL=1) runs
+    // P2 b8: `build --verify-incremental` (or AGNI_NO_INCREMENTAL=1) runs
     // this build and a clean shadow of it as child processes and compares them
     // (verify_incremental.hpp).
     if (auto verified = VerifyIncrementalArguments(argc, argv))
@@ -155,6 +163,20 @@ auto RunCompilerCli(int argc, char** argv, const FileExporter& exporter) -> int
     return Agni::RunOnFrontendStack(
         [&]
         {
+            struct IncludeFixesScope
+            {
+                bool m_Prev;
+                explicit IncludeFixesScope(bool enabled) : m_Prev(IncludeFixesEnabled())
+                {
+                    SetIncludeFixesEnabled(enabled);
+                }
+                IncludeFixesScope(const IncludeFixesScope&) = delete;
+                auto operator=(const IncludeFixesScope&) -> IncludeFixesScope& = delete;
+                ~IncludeFixesScope()
+                {
+                    SetIncludeFixesEnabled(m_Prev);
+                }
+            } const k_FixesScope(includeFixes);
             const auto k_Outcome = RunWithSummaryRetry(
                 [&](FileAttempt attempt) -> FileAttemptOutcome
                 {

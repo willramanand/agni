@@ -2,12 +2,15 @@
 
 #include <llvm-c/Analysis.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "backend/IrFailure.hpp"
 #include "backend/llvm/Emit.hpp"
@@ -21,8 +24,13 @@
 #include "driver/IrFaultPlan.hpp"
 #include "driver/LlvmSession.hpp"
 #include "lowering/api/Emit.hpp"
+#include "model/Function.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
 #include "model/SummaryStale.hpp"
+#include "model/Unit.hpp"
 #include "Noop.hpp"
+#include "partition/Partition.hpp"
 #include "platform/Crash.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
@@ -66,7 +74,95 @@ void SpinFor(std::uint64_t milliseconds)
     }
 }
 
+void EmitHotReloadMetadataGlobals(const LlvmApi& api, LLVMModuleRef module, const std::vector<std::string>& exports,
+                                  bool windowsOs)
+{
+    if (!module || api.m_LlvmGetNamedGlobal(module, "agni_hot_reload_abi_version"))
+    {
+        return;
+    }
+    LLVMContextRef context = api.m_LlvmGetModuleContext(module);
+    LLVMTypeRef i8 = api.m_LlvmIntTypeInContext(context, 8);
+    LLVMTypeRef i32 = api.m_LlvmIntTypeInContext(context, 32);
+    LLVMTypeRef ptrType = api.m_LlvmPointerTypeInContext(context, 0);
+
+    LLVMValueRef abiGlobal = api.m_LlvmAddGlobal(module, i32, "agni_hot_reload_abi_version");
+    api.m_LlvmSetInitializer(abiGlobal, api.m_LlvmConstInt(i32, 1, 0));
+    api.m_LlvmSetGlobalConstant(abiGlobal, 1);
+    api.m_LlvmSetLinkage(abiGlobal, LLVMExternalLinkage);
+    api.m_LlvmSetVisibility(abiGlobal, LLVMDefaultVisibility);
+    if (windowsOs)
+    {
+        api.m_LlvmSetDllStorageClass(abiGlobal, LLVMDLLExportStorageClass);
+    }
+
+    std::vector<LLVMValueRef> exportPtrs;
+    exportPtrs.reserve(exports.size() + 1);
+    for (std::size_t i = 0; i < exports.size(); ++i)
+    {
+        const std::string& sym = exports[i];
+        LLVMTypeRef strType = api.m_LlvmArrayType2(i8, sym.size() + 1);
+        LLVMValueRef strInit = api.m_LlvmConstStringInContext2(context, sym.data(), sym.size(), 0);
+        const std::string k_Name = ".agni.hr.sym." + std::to_string(i);
+        LLVMValueRef strGlobal = api.m_LlvmAddGlobal(module, strType, k_Name.c_str());
+        api.m_LlvmSetInitializer(strGlobal, strInit);
+        api.m_LlvmSetGlobalConstant(strGlobal, 1);
+        api.m_LlvmSetLinkage(strGlobal, LLVMPrivateLinkage);
+        exportPtrs.push_back(strGlobal);
+    }
+    exportPtrs.push_back(api.m_LlvmConstNull(ptrType));
+
+    LLVMTypeRef exportsType = api.m_LlvmArrayType2(ptrType, exportPtrs.size());
+    LLVMValueRef exportsGlobal = api.m_LlvmAddGlobal(module, exportsType, "agni_hot_reload_exports");
+    api.m_LlvmSetInitializer(exportsGlobal, api.m_LlvmConstArray2(ptrType, exportPtrs.data(), exportPtrs.size()));
+    api.m_LlvmSetGlobalConstant(exportsGlobal, 1);
+    api.m_LlvmSetLinkage(exportsGlobal, LLVMExternalLinkage);
+    api.m_LlvmSetVisibility(exportsGlobal, LLVMDefaultVisibility);
+    if (windowsOs)
+    {
+        api.m_LlvmSetDllStorageClass(exportsGlobal, LLVMDLLExportStorageClass);
+    }
+
+    std::vector<LLVMValueRef> used;
+    if (LLVMValueRef old = api.m_LlvmGetNamedGlobal(module, "llvm.used"))
+    {
+        if (LLVMValueRef oldInit = api.m_LlvmGetInitializer(old))
+        {
+            const int k_Count = api.m_LlvmGetNumOperands(oldInit);
+            for (int i = 0; i < k_Count; ++i)
+            {
+                used.push_back(api.m_LlvmGetOperand(oldInit, static_cast<unsigned>(i)));
+            }
+        }
+        api.m_LlvmDeleteGlobal(old);
+    }
+    used.push_back(abiGlobal);
+    used.push_back(exportsGlobal);
+    LLVMTypeRef usedType = api.m_LlvmArrayType2(ptrType, used.size());
+    LLVMValueRef usedGlobal = api.m_LlvmAddGlobal(module, usedType, "llvm.used");
+    api.m_LlvmSetInitializer(usedGlobal, api.m_LlvmConstArray2(ptrType, used.data(), used.size()));
+    api.m_LlvmSetLinkage(usedGlobal, LLVMAppendingLinkage);
+    api.m_LlvmSetSection(usedGlobal, "llvm.metadata");
+}
+
 } // namespace
+auto CollectHotReloadExports(const Program& program) -> std::vector<std::string>
+{
+    std::vector<std::string> exports;
+    for (const auto& unit : program.m_Units)
+    {
+        for (const auto& fn : unit->m_Module.m_Functions)
+        {
+            if (LibraryExport(program, *unit, fn))
+            {
+                exports.push_back(fn.m_LinkName);
+            }
+        }
+    }
+    std::sort(exports.begin(), exports.end());
+    exports.erase(std::unique(exports.begin(), exports.end()), exports.end());
+    return exports;
+}
 void RunSlowIrHook()
 {
     SpinFor(SlowLlvmIrMs());
@@ -139,6 +235,12 @@ auto UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options, boo
         {
             RunSlowIrHook();
         }
+        if (built->m_Module && options.m_HotReload && cgu < m_Cgus.m_Cgus.size() && m_Cgus.m_Cgus[cgu].m_Entry)
+        {
+            const bool k_WindowsOs =
+                m_FilePlan.m_Selected && std::string_view(m_FilePlan.m_Selected->m_Os) == "windows";
+            EmitHotReloadMetadataGlobals(api, built->m_Module, CollectHotReloadExports(m_Program), k_WindowsOs);
+        }
         if (built->m_Module)
         {
             char* message = nullptr;
@@ -151,7 +253,8 @@ auto UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options, boo
                 api.m_LlvmDisposeMessage(message);
             }
         }
-        if (m_FileRequest.m_EmitLlvm && outcome.m_ParseError.empty() && outcome.m_VerifyError.empty())
+        if (m_FileRequest.m_EmitLlvm && !m_StagedIrs.empty() && outcome.m_ParseError.empty() &&
+            outcome.m_VerifyError.empty())
         {
             if (m_FilePlan.m_AddressSanitizer || m_FilePlan.m_ThreadSanitizer)
             {
@@ -248,17 +351,32 @@ auto UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options, boo
     {
         AbortForTest();
     }
-    const bool k_EmitAsm = !m_FileRequest.m_EmitAsmPath.empty();
+    const bool k_EmitAsm = !m_FileRequest.m_EmitAsmPath.empty() || m_FileRequest.HasEmitKind("asm");
     const bool k_CaptureRemarks = m_FileRequest.m_ExplainInlining || m_FileRequest.m_ExplainVectorization ||
                                   !m_FileRequest.m_OptimizationReportPath.empty();
-    auto emitted =
-        EmitObject(built->m_Module,
-                   {m_FilePlan.m_Triple, m_FilePlan.m_Optimize, true, m_CheckSinksEnabled,
-                    m_FilePlan.m_AddressSanitizer, m_FilePlan.m_Fuzzer, m_FilePlan.m_ThreadSanitizer,
-                    LlvmTargetCpu(m_FilePlan.m_Build), LlvmTargetFeatures(m_FilePlan.m_Build), m_FileRequest.m_OptLevel,
-                    m_FilePlan.m_ThinLto, k_EmitAsm, m_CaptureOptIr, k_CaptureRemarks, m_FileRequest.m_ExplainInlining,
-                    m_FileRequest.m_ExplainVectorization, m_FilePlan.m_PgoMode, m_FilePlan.m_PgoPath},
-                   DriverLlvmPool());
+    auto emitted = EmitObject(built->m_Module,
+                              {m_FilePlan.m_Triple,
+                               m_FilePlan.m_Optimize,
+                               true,
+                               m_CheckSinksEnabled,
+                               m_FilePlan.m_AddressSanitizer,
+                               m_FilePlan.m_Fuzzer,
+                               m_FilePlan.m_ThreadSanitizer,
+                               LlvmTargetCpu(m_FilePlan.m_Build),
+                               LlvmTargetFeatures(m_FilePlan.m_Build),
+                               m_FileRequest.m_OptLevel,
+                               m_FilePlan.m_ThinLto,
+                               k_EmitAsm,
+                               m_CaptureOptIr,
+                               k_CaptureRemarks,
+                               m_FileRequest.m_ExplainInlining,
+                               m_FileRequest.m_ExplainVectorization,
+                               m_FilePlan.m_PgoMode,
+                               m_FilePlan.m_PgoPath,
+                               {},
+                               TargetCodeModel::Default,
+                               m_FileRequest.m_Coverage},
+                              DriverLlvmPool());
     outcome.m_LlvmPassesMs = emitted.m_LlvmPassesMs;
     outcome.m_LlvmMcEmitMs = emitted.m_LlvmMcEmitMs;
     outcome.m_RemarksAvailable = emitted.m_RemarksAvailable;
@@ -271,10 +389,17 @@ auto UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options, boo
     outcome.m_OptRemarks = std::move(emitted.m_Remarks);
     if (emitted.m_Error.empty())
     {
-        if (auto wr = TryWriteWholeFile(m_Staging / ObjectName(cgu), emitted.m_Object); !wr)
+        if (m_CaptureObject)
         {
-            outcome.m_InternalError = wr.error();
-            return false;
+            outcome.m_Object = emitted.m_Object;
+        }
+        if (!m_Staging.empty())
+        {
+            if (auto wr = TryWriteWholeFile(m_Staging / ObjectName(cgu), emitted.m_Object); !wr)
+            {
+                outcome.m_InternalError = wr.error();
+                return false;
+            }
         }
         outcome.m_Digest = ProductDigest(m_Secret, emitted.m_Object);
         outcome.m_Size = emitted.m_Object.size();

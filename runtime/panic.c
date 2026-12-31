@@ -360,6 +360,12 @@ typedef struct
     uint64_t thread_id;
 } AgniPanicInfo;
 
+// Pillar 5b: runtime flight recorder hooks (debug/dev -O0 builds; implemented in runtime/crash.c).
+#if !defined(__OPTIMIZE__)
+static void agni_flight_record_panic(const AgniPanicInfo* info);
+static void agni_rt_flight_recorder_auto_init(void);
+#endif
+
 typedef void (*AgniPanicHook)(const AgniPanicInfo*);
 typedef struct
 {
@@ -388,6 +394,9 @@ void agni_rt_bind_host(const AgniHostRt* host)
 void agni_rt_mark_executable(void)
 {
     agni_executable = 1;
+#if !defined(__OPTIMIZE__)
+    agni_rt_flight_recorder_auto_init();
+#endif
 }
 
 int agni_rt_is_executable(void)
@@ -497,6 +506,9 @@ _Noreturn void agni_panic(const char* category, const char* file, unsigned line,
         (uint64_t)column,
         self,
     };
+#if !defined(__OPTIMIZE__)
+    agni_flight_record_panic(&info);
+#endif
     if (agni_panic_hook)
     {
         agni_panic_hook(&info);

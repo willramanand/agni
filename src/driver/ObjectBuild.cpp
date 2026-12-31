@@ -103,12 +103,18 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
     };
     const auto k_TraceEnv = TryEnvironmentValue("AGNI_INTERNAL_OPT_TRACE");
     const bool k_OptTrace = k_TraceEnv && *k_TraceEnv && (**k_TraceEnv == "1" || **k_TraceEnv == "true");
+    const bool k_HotReload = filePlan.m_HotReload || fileRequest.m_HotReload || fileRequest.HasEmitKind("dylib");
+    LoweringOptions::Debug effectiveDebug = fileRequest.m_DebugLevel;
+    if (fileRequest.m_Coverage && effectiveDebug == LoweringOptions::Debug::None)
+    {
+        effectiveDebug = LoweringOptions::Debug::Lines;
+    }
     const LoweringOptions k_LoweringOptions{
         .m_Remap = fileRequest.m_Remap,
         .m_FuzzTarget = std::string(),
         .m_TestFilter = {},
         .m_AbiSymbol = {},
-        .m_Debug = fileRequest.m_DebugLevel,
+        .m_Debug = effectiveDebug,
         .m_TraceResources = fileRequest.m_TraceResources,
         .m_TypeFault = false,
         .m_WidthFault = false,
@@ -119,10 +125,12 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
         .m_UnsafeChecks = filePlan.m_UnsafeChecks,
         .m_Test = false,
         .m_Bench = false,
-        .m_DllExport = false,
+        .m_DllExport = k_HotReload && std::string_view(filePlan.m_Selected->m_Os) == "windows",
         .m_Optimize = filePlan.m_Optimize,
         .m_OptTrace = k_OptTrace,
         .m_UseCpuDetectCall = fileRequest.m_OptLevel <= 1 && std::string_view(filePlan.m_Selected->m_Os) == "windows",
+        .m_Coverage = fileRequest.m_Coverage,
+        .m_HotReload = k_HotReload,
         .m_OptBounds = k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
         .m_OptAggregate = k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
         .m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION"),
@@ -137,7 +145,7 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
                       "cannot create output directory " + fileRequest.m_Output.string() + ": " + dirEc.message());
     }
     SettleLoweringMemos(program);
-    const bool k_AllowFastObj = filePlan.m_BackendKey == "fast";
+    const bool k_AllowFastObj = filePlan.m_BackendKey == "fast" && !fileRequest.m_Coverage && !k_HotReload;
     // Same backend choice as the linking build, which sends every CGU through
     // LLVM under the sink check: the emitted objects stay byte-identical to the
     // stored ones.
@@ -249,9 +257,27 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
             built.m_Api.m_LlvmDisposeMessage(message);
         }
         const auto k_Emitted = EmitObject(built.m_Module,
-                                          {filePlan.m_Triple, filePlan.m_Optimize, true, k_CheckSinksObj, false, false,
-                                           false, LlvmTargetCpu(filePlan.m_Build), LlvmTargetFeatures(filePlan.m_Build),
-                                           fileRequest.m_OptLevel, filePlan.m_ThinLto},
+                                          {filePlan.m_Triple,
+                                           filePlan.m_Optimize,
+                                           true,
+                                           k_CheckSinksObj,
+                                           false,
+                                           false,
+                                           false,
+                                           LlvmTargetCpu(filePlan.m_Build),
+                                           LlvmTargetFeatures(filePlan.m_Build),
+                                           fileRequest.m_OptLevel,
+                                           filePlan.m_ThinLto,
+                                           false,
+                                           false,
+                                           false,
+                                           false,
+                                           false,
+                                           PgoMode::Off,
+                                           {},
+                                           {},
+                                           TargetCodeModel::Default,
+                                           fileRequest.m_Coverage},
                                           DriverLlvmPool());
         if (!k_Emitted.m_Error.empty())
         {

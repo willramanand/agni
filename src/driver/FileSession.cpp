@@ -203,7 +203,9 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     NoopProbe inputProbe(m_FileRequest, buildIdentity.m_Request, m_Timings, k_Fault);
     // Policy edits never invalidate native products. Validate before returning a
     // cached build.
-    if (inputProbe.m_Hit && !m_FileRequest.m_StrictBuild)
+    const bool k_BypassFastCache = !m_FileRequest.m_EmitKinds.empty() || m_FileRequest.m_HotReload ||
+                                   m_FileRequest.m_Coverage || m_FileRequest.m_IncludeFixes;
+    if (inputProbe.m_Hit && !m_FileRequest.m_StrictBuild && !k_BypassFastCache)
     {
         return ReuseOutput(*this, buildIdentity.m_Request, *inputProbe.m_Hit);
     }
@@ -217,7 +219,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         }
         return code;
     };
-    if (m_FileRequest.m_Command == "check")
+    if (m_FileRequest.m_Command == "check" && m_FileRequest.m_EmitKinds.empty() && !m_FileRequest.m_IncludeFixes)
     {
         const auto k_CheckCheckedEnv = TryEnvironmentValue("AGNI_INTERNAL_CHECK_CACHE_CHECKED");
         const bool k_CheckAlreadyChecked =
@@ -467,6 +469,12 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         warm.m_Pin.Release();
         return 130;
     }
+    const bool k_CheckWithEmit = m_FileRequest.m_Command == "check" && !m_FileRequest.m_EmitKinds.empty();
+    const std::string k_SavedCommand = m_FileRequest.m_Command;
+    if (k_CheckWithEmit)
+    {
+        m_FileRequest.m_Command = "check-emit";
+    }
     auto action = [&]
     {
         const StageScope k_CheckedScope("checked_actions");
@@ -474,6 +482,10 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                                  summaries ? &*summaries : nullptr,
                                  summaryPlan.m_FnReusePlan ? &*summaryPlan.m_FnReusePlan : nullptr);
     }();
+    if (k_CheckWithEmit)
+    {
+        m_FileRequest.m_Command = k_SavedCommand;
+    }
     if (!action)
     {
         return k_RetryStale(action.error());
@@ -482,8 +494,42 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     {
         return k_FinishVerify(**action);
     }
+    if (k_CheckWithEmit)
+    {
+        const bool k_DeniedWarnings =
+            m_FileRequest.m_DenyWarnings && std::any_of(m_Source.m_Warnings.begin(), m_Source.m_Warnings.end(),
+                                                        [](const auto& d)
+                                                        {
+                                                            return d.m_LintLevel != LintLevel::Info;
+                                                        });
+        if (k_DeniedWarnings)
+        {
+            Progress::Stop();
+            m_Source.Report(m_FileRequest.m_Json, m_Checks, "check", m_FileRequest.m_Target, std::cout, std::cerr, true,
+                            m_FileRequest.m_Version);
+            return 1;
+        }
+        if (!m_FileRequest.HasEmitKind("dylib"))
+        {
+            auto emitted = EmitCheckArtifacts(*this, filePlan, program);
+            if (!emitted)
+            {
+                return k_RetryStale(emitted.error());
+            }
+            return *emitted;
+        }
+    }
     m_Checks["code_generation"] = "not_run";
     m_Checks["link"] = "not_run";
+    if (m_FileRequest.m_Output.empty() && !m_FileRequest.m_EmitDir.empty() && m_FileRequest.HasEmitKind("dylib"))
+    {
+        const std::string_view k_TargetOs = filePlan.m_Selected->m_Os;
+        const std::string k_Stem = m_FileRequest.m_Input.stem().string();
+        const std::string k_DylibName = k_TargetOs == "windows" ? (k_Stem + ".dll")
+                                        : k_TargetOs == "macos" ? ("lib" + k_Stem + ".dylib")
+                                                                : ("lib" + k_Stem + ".so");
+        m_FileRequest.m_Output = m_FileRequest.m_EmitDir / k_DylibName;
+    }
     if (!PrepareBuildOutput(*this, filePlan, buildIdentity, program, outputGuard))
     {
         return 1;
@@ -583,14 +629,20 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         return k_Fail("E9000", *stagingScope->m_Error);
     }
     const auto& staging = *stagingScope;
-    const bool k_UseStore =
-        k_Fault == IrFault::None && !m_FileRequest.m_EmitLlvm && !m_FileRequest.WantsOptInspection();
+    const bool k_UseStore = k_Fault == IrFault::None && !m_FileRequest.m_EmitLlvm &&
+                            !m_FileRequest.WantsOptInspection() && m_FileRequest.m_EmitKinds.empty() &&
+                            !m_FileRequest.m_HotReload && !m_FileRequest.m_Coverage;
     auto cacheSecret = CacheState::ResolveSecret(m_FileRequest, inputProbe, snapshots, k_UseStore);
     if (!cacheSecret)
     {
         return k_Fail("E9000", cacheSecret.error());
     }
-    CacheState cacheState(m_FileRequest, k_Fault, *cacheSecret, k_Cache, k_ObjectDirectory);
+    FileRequest cacheRequest = m_FileRequest;
+    if (!k_UseStore)
+    {
+        cacheRequest.m_EmitLlvm = true;
+    }
+    CacheState cacheState(cacheRequest, k_Fault, *cacheSecret, k_Cache, k_ObjectDirectory);
     CguArtifacts artifacts(k_CguCount, k_Cgus.m_CrossUnitInline);
     // Reached extern C declarations' vendored and system link libraries (L5.1b,
     // D-C35): vendored archives linked on a miss; on a hit their notices file
@@ -835,6 +887,33 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             return k_Fail("E9000", published.error());
         }
         linked = *published;
+        if (filePlan.m_HotReload || m_FileRequest.m_HotReload || m_FileRequest.HasEmitKind("dylib"))
+        {
+            if (auto sidecar = WriteHotReloadSidecar(m_FileRequest, filePlan, program); !sidecar)
+            {
+                return k_Fail("E9000", sidecar.error());
+            }
+            if (!m_FileRequest.m_EmitDir.empty() && m_FileRequest.HasEmitKind("dylib"))
+            {
+                std::error_code ec;
+                Fs::create_directories(m_FileRequest.m_EmitDir, ec);
+                if (ec)
+                {
+                    return k_Fail("E9000",
+                                  "cannot create --emit-dir " + m_FileRequest.m_EmitDir.string() + ": " + ec.message());
+                }
+                const Fs::path k_Dst = m_FileRequest.m_EmitDir / m_FileRequest.m_Output.filename();
+                std::error_code eqEc;
+                if (!Fs::equivalent(m_FileRequest.m_Output, k_Dst, eqEc) || eqEc)
+                {
+                    Fs::copy_file(m_FileRequest.m_Output, k_Dst, Fs::copy_options::overwrite_existing, ec);
+                    if (ec)
+                    {
+                        return k_Fail("E9000", "cannot copy dylib to " + k_Dst.string() + ": " + ec.message());
+                    }
+                }
+            }
+        }
     }
     else
     {
@@ -947,8 +1026,21 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         }
     }
     Progress::Stop();
-    m_Source.Report(m_FileRequest.m_Json, m_Checks, "build", m_FileRequest.m_Target, std::cout, std::cerr, false,
-                    m_FileRequest.m_Version);
+    const bool k_WantsEmitSourceMapJson =
+        m_FileRequest.m_Json &&
+        (m_FileRequest.HasEmitKind("mir") || m_FileRequest.HasEmitKind("llvm-ir") || m_FileRequest.HasEmitKind("asm"));
+    const bool k_SuppressReportStdout =
+        (m_FileRequest.m_EmitStdout && !m_FileRequest.m_Json) || k_WantsEmitSourceMapJson;
+    if (!k_SuppressReportStdout)
+    {
+        m_Source.Report(m_FileRequest.m_Json, m_Checks, m_FileRequest.m_Command, m_FileRequest.m_Target, std::cout,
+                        std::cerr, false, m_FileRequest.m_Version);
+    }
+    else if (!m_Source.m_Warnings.empty())
+    {
+        m_Source.Report(false, m_Checks, m_FileRequest.m_Command, m_FileRequest.m_Target, std::cerr, std::cerr, false,
+                        m_FileRequest.m_Version);
+    }
     if (m_FileRequest.m_Command == "run")
     {
         if (!m_FileRequest.m_Runner.empty())
@@ -979,7 +1071,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         }
         return *k_RunRes;
     }
-    if (!m_FileRequest.m_Json)
+    if (!m_FileRequest.m_Json && !k_SuppressReportStdout && m_FileRequest.m_Command != "check")
     {
         std::cout << "Built " << m_FileRequest.m_Output.string() << (k_Hit ? " (cache hit)" : "") << '\n';
     }

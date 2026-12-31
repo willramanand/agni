@@ -600,6 +600,7 @@ auto RunProject(const ProjectRequest& invocation) -> int
         return k_EmitError(optionsRes.error());
     }
     ProjectOptions options = std::move(*optionsRes);
+    report.m_IncludeFixes = options.m_Check.m_IncludeFixes;
     if (report.m_Command == "help" || report.m_Command == "--help" || report.m_Command == "-h")
     {
         Agni::PrintCliHelp(report.m_Json ? "never" : options.m_ColorFlag);

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <filesystem>
 #include <iostream>
@@ -41,6 +42,18 @@ auto ParseDiagnosticVersion(std::string_view value) -> std::optional<DiagnosticV
 
 namespace
 {
+auto DiagnosticFixesHookSlot() -> std::atomic<DiagnosticFixesHook>&
+{
+    static std::atomic<DiagnosticFixesHook> hook{nullptr};
+    return hook;
+}
+
+auto IncludeFixesEnabledSlot() -> bool&
+{
+    thread_local bool enabled = false;
+    return enabled;
+}
+
 void WriteSpan(std::ostream& out, const Location& at)
 {
     out << "{\"file\":" << Agni::Support::JsonString(at.m_File) << ",\"start_byte\":" << at.m_Bytes.m_Start
@@ -69,38 +82,125 @@ void WriteFacts(std::ostream& out, const DiagnosticFacts& facts)
     }
     out << ']';
 }
+
+auto ValidEditBounds(const Source& source, const MachineFixEdit& edit) -> bool
+{
+    if (edit.m_StartByte > edit.m_EndByte)
+    {
+        return false;
+    }
+    if (!edit.m_File.empty() &&
+        (edit.m_File == source.m_Path || (!source.m_Path.empty() && SamePath(std::filesystem::path(edit.m_File),
+                                                                             std::filesystem::path(source.m_Path)))))
+    {
+        return edit.m_EndByte <= source.m_Text.size();
+    }
+    return true;
+}
+
+void WriteMachineEdits(std::ostream& out, const Source& source, const Diagnostic& d, const Location& location,
+                       const std::vector<MachineFixEdit>* hookedEdits)
+{
+    std::vector<MachineFixEdit> edits;
+    if (!d.m_MachineEdits.empty())
+    {
+        edits = d.m_MachineEdits;
+    }
+    else if (hookedEdits && !hookedEdits->empty())
+    {
+        edits = *hookedEdits;
+    }
+    else if (d.m_Fix)
+    {
+        const Span k_FixSpan = d.m_FixRange.m_End > d.m_FixRange.m_Start
+                                   ? d.m_FixRange
+                                   : (location.m_Bytes.m_End > location.m_Bytes.m_Start ? location.m_Bytes : d.m_Span);
+        edits.push_back({location.m_File, k_FixSpan.m_Start, k_FixSpan.m_End, *d.m_Fix, "machine-applicable"});
+    }
+    else if (d.m_Facts && !d.m_Facts->m_Reviews.empty())
+    {
+        const auto& review = d.m_Facts->m_Reviews.front();
+        const std::string k_App =
+            (d.m_Code == "E0205" && d.m_Facts->m_Reviews.size() == 1) ? "machine-applicable" : "maybe-incorrect";
+        for (const auto& [k_Bytes, k_Replacement] : review.m_Edits)
+        {
+            edits.push_back({review.m_File.empty() ? location.m_File : review.m_File, k_Bytes.m_Start, k_Bytes.m_End,
+                             k_Replacement, k_App});
+        }
+    }
+    out << ",\"edits\":[";
+    size_t written = 0;
+    for (const auto& edit : edits)
+    {
+        if (!ValidEditBounds(source, edit))
+        {
+            continue;
+        }
+        const std::string_view k_Applicability =
+            edit.m_Applicability == "machine-applicable" ? "machine-applicable" : "maybe-incorrect";
+        out << (written++ ? "," : "") << "{\"file\":" << Agni::Support::JsonString(edit.m_File)
+            << ",\"start_byte\":" << edit.m_StartByte << ",\"end_byte\":" << edit.m_EndByte
+            << ",\"replacement\":" << Agni::Support::JsonString(edit.m_Replacement)
+            << ",\"applicability\":" << Agni::Support::JsonString(k_Applicability) << '}';
+    }
+    out << ']';
+}
 } // namespace
 
-void Source::Report(bool json, const std::map<std::string, std::string>& checks, const std::string& command,
-                    const std::string& target, std::ostream& out, std::ostream& err, bool denyWarnings,
-                    DiagnosticVersion version) const
+void SetDiagnosticFixesHook(DiagnosticFixesHook hook)
 {
-    // The driver clears terminal progress before a final report. Buffered reports
-    // must leave progress running.
+    DiagnosticFixesHookSlot().store(hook, std::memory_order_release);
+}
+
+void SetIncludeFixesEnabled(bool enabled)
+{
+    IncludeFixesEnabledSlot() = enabled;
+}
+
+auto IncludeFixesEnabled() -> bool
+{
+    return IncludeFixesEnabledSlot();
+}
+
+void FormatJsonReport(const Source& source, const std::map<std::string, std::string>& checks,
+                      const std::string& command, const std::string& target, std::ostream& out, bool denyWarnings,
+                      DiagnosticVersion version, bool includeFixes)
+{
+    std::vector<std::vector<MachineFixEdit>> hookedDiagEdits;
+    std::vector<std::vector<MachineFixEdit>> hookedWarnEdits;
+    if (includeFixes)
+    {
+        if (const auto k_Hook = DiagnosticFixesHookSlot().load(std::memory_order_acquire))
+        {
+            k_Hook(source, hookedDiagEdits, hookedWarnEdits);
+        }
+    }
     // Errors first, then warnings (same shape, severity from the list).
-    std::vector<std::pair<const Diagnostic*, const char*>> all;
-    all.reserve(m_Diagnostics.size() + m_Warnings.size());
-    for (const auto& d : m_Diagnostics)
+    struct ReportEntry
     {
-        all.emplace_back(&d, "error");
-    }
-    for (const auto& d : m_Warnings)
+        const Diagnostic* m_Diag;
+        const char* m_Severity;
+        const std::vector<MachineFixEdit>* m_HookedEdits;
+    };
+    std::vector<ReportEntry> all;
+    all.reserve(source.m_Diagnostics.size() + source.m_Warnings.size());
+    for (size_t i = 0; i < source.m_Diagnostics.size(); ++i)
     {
-        all.emplace_back(&d, d.m_LintLevel == LintLevel::Info ? (json ? "note" : "info") : "warning");
+        const auto* hooked = i < hookedDiagEdits.size() ? &hookedDiagEdits[i] : nullptr;
+        all.push_back({&source.m_Diagnostics[i], "error", hooked});
     }
-    if (!json)
+    for (size_t i = 0; i < source.m_Warnings.size(); ++i)
     {
-        const bool k_ToCerr = &err == &std::cerr;
-        RenderDiagnosticsHuman(*this, all, err, k_ToCerr && DiagnosticColor(),
-                               k_ToCerr ? CurrentDiagnosticStyle() : DiagnosticStyle::Short, denyWarnings);
-        return;
+        const auto& d = source.m_Warnings[i];
+        const auto* hooked = i < hookedWarnEdits.size() ? &hookedWarnEdits[i] : nullptr;
+        all.push_back({&d, d.m_LintLevel == LintLevel::Info ? "note" : "warning", hooked});
     }
-    const bool k_Unsupported = std::any_of(m_Diagnostics.begin(), m_Diagnostics.end(),
+    const bool k_Unsupported = std::any_of(source.m_Diagnostics.begin(), source.m_Diagnostics.end(),
                                            [](const auto& d)
                                            {
                                                return d.m_Code == "E0901" || d.m_Code == "E0902";
                                            });
-    const bool k_DeniedWarnings = denyWarnings && std::any_of(m_Warnings.begin(), m_Warnings.end(),
+    const bool k_DeniedWarnings = denyWarnings && std::any_of(source.m_Warnings.begin(), source.m_Warnings.end(),
                                                               [](const auto& d)
                                                               {
                                                                   return d.m_LintLevel != LintLevel::Info;
@@ -110,9 +210,9 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
         << "\",\"language_version\":\"" AGNI_LANGUAGE_VERSION "\",\"compiler_version\":\"" AGNI_COMPILER_VERSION
            "\",\"command\":"
         << Agni::Support::JsonString(command) << ",\"status\":"
-        << Agni::Support::JsonString(m_Diagnostics.empty() && !k_DeniedWarnings ? "success"
-                                     : k_Unsupported                            ? "unsupported"
-                                                                                : "error")
+        << Agni::Support::JsonString(source.m_Diagnostics.empty() && !k_DeniedWarnings ? "success"
+                                     : k_Unsupported                                   ? "unsupported"
+                                                                                       : "error")
         << ",\"target\":" << Agni::Support::JsonString(target) << ",\"checks\":{";
     size_t count = 0;
     for (const auto& [k_Name, k_Status] : checks)
@@ -131,9 +231,10 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
         {
             return k_It->second.empty() ? nullptr : &k_It->second;
         }
-        if (file == m_Path || (!m_Path.empty() && SamePath(std::filesystem::path(file), std::filesystem::path(m_Path))))
+        if (file == source.m_Path ||
+            (!source.m_Path.empty() && SamePath(std::filesystem::path(file), std::filesystem::path(source.m_Path))))
         {
-            auto [it, ok] = fileShaCache.emplace(file, Sha256Hex(m_Text));
+            auto [it, ok] = fileShaCache.emplace(file, Sha256Hex(source.m_Text));
             (void)ok;
             return &it->second;
         }
@@ -149,12 +250,12 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
     };
     for (size_t i = 0; i < all.size(); ++i)
     {
-        const auto& d = *all[i].first;
-        auto location = d.m_Location.value_or(Locate(d.m_Span));
+        const auto& d = *all[i].m_Diag;
+        auto location = d.m_Location.value_or(source.Locate(d.m_Span));
         auto [line, col] = location.m_Start;
         auto [endline, endcol] = location.m_End;
         out << (i ? "," : "") << "{\"code\":" << Agni::Support::JsonString(d.m_Code) << ",\"severity\":\""
-            << all[i].second << "\",\"message\":"
+            << all[i].m_Severity << "\",\"message\":"
             << Agni::Support::JsonString(UserText(DiagnosticRules::DisplayMessage(d, k_Structured)))
             << ",\"primary_span\":{\"file\":" << Agni::Support::JsonString(location.m_File)
             << ",\"start_byte\":" << d.m_Span.m_Start << ",\"end_byte\":" << d.m_Span.m_End
@@ -224,9 +325,46 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
                 out << ",\"migration_id\":" << Agni::Support::JsonString(guide->Id());
             }
         }
+        if (includeFixes)
+        {
+            WriteMachineEdits(out, source, d, location, all[i].m_HookedEdits);
+        }
         out << '}';
     }
     out << "]}\n";
+}
+
+void PrintJsonReport(const Source& source, const std::map<std::string, std::string>& checks, const std::string& command,
+                     const std::string& target, std::ostream& out, bool denyWarnings, DiagnosticVersion version,
+                     bool includeFixes)
+{
+    FormatJsonReport(source, checks, command, target, out, denyWarnings, version, includeFixes);
+}
+
+void Source::Report(bool json, const std::map<std::string, std::string>& checks, const std::string& command,
+                    const std::string& target, std::ostream& out, std::ostream& err, bool denyWarnings,
+                    DiagnosticVersion version) const
+{
+    // The driver clears terminal progress before a final report. Buffered reports
+    // must leave progress running.
+    if (!json)
+    {
+        std::vector<std::pair<const Diagnostic*, const char*>> all;
+        all.reserve(m_Diagnostics.size() + m_Warnings.size());
+        for (const auto& d : m_Diagnostics)
+        {
+            all.emplace_back(&d, "error");
+        }
+        for (const auto& d : m_Warnings)
+        {
+            all.emplace_back(&d, d.m_LintLevel == LintLevel::Info ? "info" : "warning");
+        }
+        const bool k_ToCerr = &err == &std::cerr;
+        RenderDiagnosticsHuman(*this, all, err, k_ToCerr && DiagnosticColor(),
+                               k_ToCerr ? CurrentDiagnosticStyle() : DiagnosticStyle::Short, denyWarnings);
+        return;
+    }
+    FormatJsonReport(*this, checks, command, target, out, denyWarnings, version, IncludeFixesEnabled());
 }
 
 } // namespace Agni

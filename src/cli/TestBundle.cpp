@@ -493,7 +493,7 @@ auto BuildTestBundle(const ProjectBuild& build, const TestPackage& tests, const 
     const bool k_SeparateTestBins = build.m_Options.m_Test.m_SeparateBins || (!k_SepEnv.empty() && k_SepEnv != "0");
     TestBundle bundle;
     bundle.m_Slots.resize(files.size());
-    if (k_SeparateTestBins || files.size() < 2)
+    if (k_SeparateTestBins || build.m_Options.m_Test.m_Coverage || files.size() < 2)
     {
         return bundle;
     }

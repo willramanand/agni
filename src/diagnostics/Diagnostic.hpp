@@ -1,8 +1,11 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -81,6 +84,14 @@ enum class LintLevel
     Error,
     Forbid
 };
+struct MachineFixEdit
+{
+    std::string m_File;
+    std::size_t m_StartByte = 0;
+    std::size_t m_EndByte = 0;
+    std::string m_Replacement;
+    std::string m_Applicability; // "machine-applicable" or "maybe-incorrect"
+};
 struct Diagnostic
 {
     std::string m_Code, m_Message;
@@ -98,11 +109,33 @@ struct Diagnostic
     // Some fixes also remove punctuation outside the primary diagnostic.
     Span m_FixRange = {};
     LintLevel m_LintLevel = LintLevel::Warn;
+    std::vector<MachineFixEdit> m_MachineEdits = {};
     [[nodiscard]]
     auto EditRange(Span primary) const -> Span
     {
         return m_FixRange.m_Start < m_FixRange.m_End ? m_FixRange : primary;
     }
 };
+
+struct Source;
+
+using DiagnosticFixesHook = void (*)(const Source& source, std::vector<std::vector<MachineFixEdit>>& diagEdits,
+                                     std::vector<std::vector<MachineFixEdit>>& warnEdits);
+
+void SetDiagnosticFixesHook(DiagnosticFixesHook hook);
+void SetIncludeFixesEnabled(bool enabled);
+[[nodiscard]]
+auto IncludeFixesEnabled() -> bool;
+
+// Renders a JSON diagnostic report. When `includeFixes` is true, each diagnostic
+// object gains an `"edits":[...]` array containing byte-accurate edits.
+void FormatJsonReport(const Source& source, const std::map<std::string, std::string>& checks,
+                      const std::string& command, const std::string& target, std::ostream& out,
+                      bool denyWarnings = false, DiagnosticVersion version = DiagnosticVersion::V11,
+                      bool includeFixes = false);
+
+void PrintJsonReport(const Source& source, const std::map<std::string, std::string>& checks, const std::string& command,
+                     const std::string& target, std::ostream& out, bool denyWarnings = false,
+                     DiagnosticVersion version = DiagnosticVersion::V11, bool includeFixes = false);
 
 } // namespace Agni

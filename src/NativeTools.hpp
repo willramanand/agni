@@ -116,6 +116,78 @@ inline auto ProfData() -> Fs::path
     }
     return SelectTool("AGNI_LLVM_PROFDATA", "", "llvm-profdata.exe", "llvm-profdata");
 }
+inline auto LlvmCov() -> Fs::path
+{
+    if (const auto k_Requested = TryEnvironmentValue("AGNI_LLVM_COV");
+        k_Requested && *k_Requested && !(*k_Requested)->empty())
+    {
+        return Regular(**k_Requested, true);
+    }
+    if (Development())
+    {
+#ifdef _WIN32
+        constexpr const char* k_Name = "llvm-cov.exe";
+#else
+        constexpr const char* k_Name = "llvm-cov";
+#endif
+        if (const auto k_Clang = Regular(Clang()); !k_Clang.empty())
+        {
+            if (auto file = Regular(k_Clang.parent_path() / k_Name, true); !file.empty())
+            {
+                return file;
+            }
+        }
+    }
+    return SelectTool("AGNI_LLVM_COV", "", "llvm-cov.exe", "llvm-cov");
+}
+inline auto Lldb() -> Fs::path
+{
+    if (const auto k_Requested = TryEnvironmentValue("AGNI_LLDB");
+        k_Requested && *k_Requested && !(*k_Requested)->empty())
+    {
+        return Regular(**k_Requested, true);
+    }
+    if (Development())
+    {
+#ifdef _WIN32
+        constexpr const char* k_Name = "lldb.exe";
+#else
+        constexpr const char* k_Name = "lldb";
+#endif
+        if (const auto k_Clang = Regular(Clang()); !k_Clang.empty())
+        {
+            if (auto file = Regular(k_Clang.parent_path() / k_Name, true); !file.empty())
+            {
+                return file;
+            }
+        }
+    }
+    return SelectTool("AGNI_LLDB", "", "lldb.exe", "lldb");
+}
+inline auto LldbDap() -> Fs::path
+{
+    if (const auto k_Requested = TryEnvironmentValue("AGNI_LLDB_DAP");
+        k_Requested && *k_Requested && !(*k_Requested)->empty())
+    {
+        return Regular(**k_Requested, true);
+    }
+    if (Development())
+    {
+#ifdef _WIN32
+        constexpr const char* k_Name = "lldb-dap.exe";
+#else
+        constexpr const char* k_Name = "lldb-dap";
+#endif
+        if (const auto k_Clang = Regular(Clang()); !k_Clang.empty())
+        {
+            if (auto file = Regular(k_Clang.parent_path() / k_Name, true); !file.empty())
+            {
+                return file;
+            }
+        }
+    }
+    return SelectTool("AGNI_LLDB_DAP", "", "lldb-dap.exe", "lldb-dap");
+}
 
 inline auto Library(bool frontend, bool preserveLeaf = false) -> Fs::path
 {

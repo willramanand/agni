@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -25,6 +27,8 @@ struct UnitTestSelectionContext
     const ExecutionPlan* m_ExecutionPlan = nullptr;
     bool m_NoRun = false;
     std::filesystem::path* m_BuiltBinary = nullptr;
+    std::vector<uint64_t>* m_UnitDurationsMs = nullptr;
+    std::optional<std::string> m_ProfileFilePattern;
 };
 
 [[nodiscard]]

@@ -1023,6 +1023,126 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
         {
             opts.m_Check.m_DenyWarnings = true;
         }
+        else if (k_Arg == "--include-fixes")
+        {
+            opts.m_Check.m_IncludeFixes = true;
+        }
+        else if (k_Arg == "--emit" || k_Arg.starts_with("--emit="))
+        {
+            std::string raw;
+            if (k_Arg == "--emit")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                raw = *k_Val;
+            }
+            else
+            {
+                raw = k_Arg.substr(7);
+            }
+            if (raw.empty())
+            {
+                return k_Fail("--emit requires one or more of mir, llvm-ir, asm, obj, dylib");
+            }
+            for (std::size_t pos = 0; pos <= raw.size();)
+            {
+                const std::size_t k_Comma = std::min(raw.find(',', pos), raw.size());
+                const std::string k_Part = raw.substr(pos, k_Comma - pos);
+                if (k_Part != "mir" && k_Part != "llvm-ir" && k_Part != "asm" && k_Part != "obj" && k_Part != "dylib")
+                {
+                    return k_Fail("unknown --emit kind '" + k_Part + "' (expected mir, llvm-ir, asm, obj, or dylib)");
+                }
+                if (std::find(opts.m_Build.m_EmitKinds.begin(), opts.m_Build.m_EmitKinds.end(), k_Part) ==
+                    opts.m_Build.m_EmitKinds.end())
+                {
+                    opts.m_Build.m_EmitKinds.push_back(k_Part);
+                }
+                if (k_Comma == raw.size())
+                {
+                    break;
+                }
+                pos = k_Comma + 1;
+            }
+        }
+        else if (k_Arg == "--emit-dir" || k_Arg.starts_with("--emit-dir="))
+        {
+            std::string raw;
+            if (k_Arg == "--emit-dir")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                raw = *k_Val;
+            }
+            else
+            {
+                raw = k_Arg.substr(11);
+            }
+            if (raw.empty())
+            {
+                return k_Fail("--emit-dir takes a directory path");
+            }
+            opts.m_Build.m_EmitDir = raw;
+        }
+        else if (k_Arg == "--emit-stdout")
+        {
+            opts.m_Build.m_EmitStdout = true;
+        }
+        else if (k_Arg == "--hot-reload")
+        {
+            opts.m_Build.m_HotReload = true;
+        }
+        else if (k_Arg == "--coverage")
+        {
+            opts.m_Test.m_Coverage = true;
+            opts.m_Build.m_Coverage = true;
+        }
+        else if (k_Arg == "--coverage-out" || k_Arg.starts_with("--coverage-out="))
+        {
+            if (k_Arg == "--coverage-out")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Test.m_CoverageOut = *k_Val;
+            }
+            else
+            {
+                opts.m_Test.m_CoverageOut = k_Arg.substr(15);
+            }
+            if (opts.m_Test.m_CoverageOut.empty())
+            {
+                return k_Fail("--coverage-out takes a file path");
+            }
+        }
+        else if (k_Arg == "--coverage-format" || k_Arg.starts_with("--coverage-format="))
+        {
+            if (k_Arg == "--coverage-format")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Test.m_CoverageFormat = *k_Val;
+            }
+            else
+            {
+                opts.m_Test.m_CoverageFormat = k_Arg.substr(18);
+            }
+            if (opts.m_Test.m_CoverageFormat != "json" && opts.m_Test.m_CoverageFormat != "lcov" &&
+                opts.m_Test.m_CoverageFormat != "summary")
+            {
+                return k_Fail("--coverage-format takes json, lcov, or summary");
+            }
+        }
         else if (k_Arg == "--doc-check")
         {
             opts.m_Check.m_DocCheck = true;
@@ -1349,7 +1469,12 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
         ((!m_Build.m_DenyPanicFrom.empty() || !m_Build.m_PanicAllowlist.empty()) && !k_ExecutableCommand &&
          !k_CheckOrLint) ||
         (!m_Build.m_PanicAllowlist.empty() && m_Build.m_DenyPanicFrom.empty()) ||
-        ((m_Check.m_LintCheck || m_Check.m_DocCheck || m_Check.m_DenyWarnings) && !k_CheckOrLint) ||
+        ((m_Check.m_LintCheck || m_Check.m_DocCheck || m_Check.m_DenyWarnings || m_Check.m_IncludeFixes) &&
+         !k_CheckOrLint) ||
+        ((!m_Build.m_EmitKinds.empty() || !m_Build.m_EmitDir.empty() || m_Build.m_EmitStdout) &&
+         report.m_Command != "build" && report.m_Command != "check") ||
+        ((!m_Build.m_EmitDir.empty() || m_Build.m_EmitStdout) && m_Build.m_EmitKinds.empty()) ||
+        (m_Build.m_HotReload && report.m_Command != "build") ||
         (m_Check.m_CheckTests && !k_CheckOrLint && report.m_Command != "fix") ||
         (m_Check.m_CheckTests && m_Fix.m_HasMigrate) ||
         (!m_Fix.m_Codes.empty() && (report.m_Command != "fix" || m_Fix.m_HasMigrate)) ||
@@ -1384,8 +1509,9 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
          ((!m_Build.m_Profile.empty() || !m_Build.m_RequestedFeatures.empty() || m_Build.m_NoDefaultFeatures ||
            m_Build.m_AllFeatures || m_Build.m_LanguageMode.has_value()) &&
           report.m_Command == "clean") ||
-         ((!m_Build.m_Debug.empty() || !m_Build.m_Sanitize.empty() || !m_Build.m_OptLevel.empty() ||
-           !m_Build.m_Lto.empty() || !m_Build.m_Backend.empty() || !m_Build.m_PgoGenerate.empty() ||
+         ((((!m_Build.m_Debug.empty() || !m_Build.m_OptLevel.empty() || !m_Build.m_Lto.empty()) &&
+            !(report.m_Command == "check" && !m_Build.m_EmitKinds.empty())) ||
+           !m_Build.m_Sanitize.empty() || !m_Build.m_Backend.empty() || !m_Build.m_PgoGenerate.empty() ||
            !m_Build.m_PgoUse.empty() || m_Build.m_DevSharedDepsFlag.has_value() || !m_Build.m_SharedDeps.empty() ||
            !m_Build.m_NoSharedDeps.empty()) &&
           !k_ExecutableCommand && report.m_Command != "test" && !k_BenchCmd && !k_Fuzz)) ||
@@ -1400,7 +1526,8 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
           m_Test.m_SeparateBins || m_Test.m_List || m_Test.m_Affected || m_Test.m_ExplainAffected ||
           !m_Test.m_ImpactReport.empty() || m_Test.m_Seed.has_value() || m_Test.m_Cases.has_value() ||
           !m_Test.m_Replay.empty() || m_Test.m_NoShrink || m_Test.m_Failed || m_Test.m_Watch || m_Test.m_ProfileTests ||
-          m_Test.m_NoCache || m_Test.m_NoRun) &&
+          m_Test.m_NoCache || m_Test.m_NoRun || m_Test.m_Coverage || !m_Test.m_CoverageOut.empty() ||
+          !m_Test.m_CoverageFormat.empty()) &&
          report.m_Command != "test") ||
         (m_Build.m_ExplainCache && !k_ExecutableCommand && !k_CheckOrLint && report.m_Command != "test" &&
          !k_BenchCmd && !k_Fuzz))

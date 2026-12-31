@@ -10,6 +10,7 @@
 #include <expected>
 #include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -35,6 +36,8 @@
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/CguArtifacts.hpp"
+#include "driver/Dependencies.hpp"
+#include "driver/EmitSourceMap.hpp"
 #include "driver/EmitUnit.hpp"
 #include "driver/FilePlan.hpp"
 #include "driver/FileRequest.hpp"
@@ -42,18 +45,23 @@
 #include "driver/IrFaultPlan.hpp"
 #include "driver/LlvmSession.hpp"
 #include "driver/OutputPlan.hpp"
+#include "driver/PartitionPlan.hpp"
 #include "ffi/CHeader.hpp"
 #include "ir/ArrayPassing.hpp"
 #include "lowering/api/Emit.hpp"
+#include "lowering/api/ErrorTraces.hpp"
 #include "lowering/api/Options.hpp"
+#include "lowering/TextEmission.hpp"
 #include "model/Function.hpp"
 #include "model/Interface.hpp"
+#include "model/Program.hpp"
 #include "model/SummaryStale.hpp"
 #include "NativeTools.hpp"
 #include "Noop.hpp"
 #include "partition/CrossUnitCost.hpp"
 #include "partition/Partition.hpp"
 #include "partition/QueryIndex.hpp"
+#include "partition/Reachability.hpp"
 #include "platform/Crash.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
@@ -61,6 +69,7 @@
 #include "source/SourceFile.hpp"
 #include "StageTimer.hpp"
 #include "support/count/ParseCount.hpp"
+#include "support/json_escape/JsonEscape.hpp"
 #include "Target.hpp"
 
 namespace Agni
@@ -211,7 +220,526 @@ auto WriteArtifactOutputs(const std::filesystem::path& target, std::size_t cguCo
     writtenPaths.push_back(target.string());
     return {};
 }
+
+auto EmitStemFor(const FileRequest& req) -> std::string
+{
+    if (!req.m_Output.empty())
+    {
+        return req.m_Output.stem().string();
+    }
+    return req.m_Input.stem().string();
+}
+
+auto EmitBaseDirFor(const FileRequest& req) -> std::filesystem::path
+{
+    if (!req.m_EmitDir.empty())
+    {
+        return req.m_EmitDir;
+    }
+    if (!req.m_Output.empty())
+    {
+        const auto k_Parent = req.m_Output.parent_path();
+        if (!k_Parent.empty())
+        {
+            return k_Parent;
+        }
+    }
+    return std::filesystem::current_path();
+}
+
+auto ObjectExtFor(const FilePlan& filePlan) -> std::string_view
+{
+    return (filePlan.m_Selected && std::string_view(filePlan.m_Selected->m_Os) == "windows") ? ".obj" : ".o";
+}
+
+auto ParseOptToggleEnv(const char* name) -> std::optional<bool>
+{
+    const auto k_Env = TryEnvironmentValue(name);
+    if (!k_Env || !*k_Env || (*k_Env)->empty())
+    {
+        return std::nullopt;
+    }
+    std::string lower = **k_Env;
+    for (char& ch : lower)
+    {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    if (lower == "on" || lower == "1" || lower == "true")
+    {
+        return true;
+    }
+    if (lower == "off" || lower == "0" || lower == "false")
+    {
+        return false;
+    }
+    return std::nullopt;
+}
 } // namespace
+
+auto WriteHotReloadSidecar(const FileRequest& fileRequest, const FilePlan& filePlan, const Program& program)
+    -> std::expected<void, std::string>
+{
+    namespace Fs = std::filesystem;
+    const auto k_Exports = CollectHotReloadExports(program);
+    std::string json;
+    json += "{\"schema_version\":\"1.0\",\"abi_version\":1,\"library\":";
+    Support::AppendJsonString(json, fileRequest.m_Output.generic_string());
+    json += ",\"target\":";
+    Support::AppendJsonString(json, filePlan.m_Selected ? std::string_view(filePlan.m_Selected->m_Name)
+                                                        : std::string_view(fileRequest.m_Target));
+    json += ",\"exports\":[";
+    for (std::size_t i = 0; i < k_Exports.size(); ++i)
+    {
+        if (i != 0)
+        {
+            json.push_back(',');
+        }
+        Support::AppendJsonString(json, k_Exports[i]);
+    }
+    json += "]}\n";
+
+    const Fs::path k_Sidecar =
+        fileRequest.m_Output.parent_path() / (fileRequest.m_Output.stem().string() + ".hotreload.json");
+    if (auto wr = TryWriteWholeFile(k_Sidecar, json); !wr)
+    {
+        return std::unexpected(wr.error());
+    }
+    if (!fileRequest.m_EmitDir.empty())
+    {
+        std::error_code ec;
+        Fs::create_directories(fileRequest.m_EmitDir, ec);
+        if (ec)
+        {
+            return std::unexpected("cannot create --emit-dir " + fileRequest.m_EmitDir.string() + ": " + ec.message());
+        }
+        const Fs::path k_EmitSidecar =
+            fileRequest.m_EmitDir / (fileRequest.m_Output.stem().string() + ".hotreload.json");
+        std::error_code eqEc;
+        if (!Fs::equivalent(k_Sidecar, k_EmitSidecar, eqEc) || eqEc)
+        {
+            if (auto wr = TryWriteWholeFile(k_EmitSidecar, json); !wr)
+            {
+                return std::unexpected(wr.error());
+            }
+        }
+    }
+    return {};
+}
+
+auto PublishRequestedEmitArtifacts(FileSession& session, const FilePlan& filePlan, const Program& program,
+                                   const Partition& cgus, const LoweringOptions& loweringOptions,
+                                   const std::vector<CguOutcome>& outcomes) -> std::expected<bool, SummaryStale>
+{
+    namespace Fs = std::filesystem;
+    const auto& fileRequest = session.m_FileRequest;
+    auto& source = session.m_Source;
+    const auto k_Fail = [&](const std::string& message) -> bool
+    {
+        RecordFailure(source, Diagnostic{"E9000", message, {0, 0}, source.Locate({0, 0})});
+        return false;
+    };
+
+    const bool k_WantMir = fileRequest.HasEmitKind("mir");
+    const bool k_WantLlvmIr = fileRequest.HasEmitKind("llvm-ir");
+    const bool k_WantAsm = fileRequest.HasEmitKind("asm");
+    const bool k_WantObj = fileRequest.HasEmitKind("obj");
+    if (!k_WantMir && !k_WantLlvmIr && !k_WantAsm && !k_WantObj)
+    {
+        return true;
+    }
+
+    const std::size_t k_CguCount = cgus.m_Cgus.size();
+    const std::string k_Stem = EmitStemFor(fileRequest);
+    const Fs::path k_OutDir = EmitBaseDirFor(fileRequest);
+    const bool k_NeedDir =
+        !fileRequest.m_EmitDir.empty() || k_WantObj || (!fileRequest.m_EmitStdout && !fileRequest.m_Json);
+    if (k_NeedDir && !k_OutDir.empty())
+    {
+        std::error_code dirEc;
+        Fs::create_directories(k_OutDir, dirEc);
+        if (dirEc)
+        {
+            return k_Fail("cannot create emit directory " + k_OutDir.string() + ": " + dirEc.message());
+        }
+    }
+
+    std::vector<EmitArtifactBlocks> jsonArtifacts;
+    std::string mirText;
+    std::string llvmIrText;
+    std::string asmText;
+
+    const auto k_AppendText = [](std::string& dst, const std::string& chunk, std::size_t cgu, std::size_t count)
+    {
+        if (count > 1)
+        {
+            dst += "; === CGU " + std::to_string(cgu) + " ===\n";
+        }
+        dst += chunk;
+        if (!dst.empty() && dst.back() != '\n')
+        {
+            dst.push_back('\n');
+        }
+    };
+
+    for (const auto& kind : fileRequest.m_EmitKinds)
+    {
+        if (kind == "mir")
+        {
+            std::vector<EmitSourceBlock> blocks;
+            for (std::size_t cgu = 0; cgu < k_CguCount; ++cgu)
+            {
+                auto res = Lowering::EmitMirWithSourceMap(program, cgus, cgu, loweringOptions);
+                if (!res.Ok())
+                {
+                    if (res.SummaryStale())
+                    {
+                        return std::unexpected(SummaryStale{});
+                    }
+                    if (res.HasDiagnostic() && res.m_Diagnostic)
+                    {
+                        const auto& d = *res.m_Diagnostic;
+                        const Source& locSrc = d.m_Source ? *d.m_Source : source;
+                        RecordFailure(source, Diagnostic{d.m_Code, d.m_Message, d.m_Span, locSrc.Locate(d.m_Span)});
+                        return false;
+                    }
+                    return k_Fail(res.m_Message.empty() ? "MIR emission failed" : res.m_Message);
+                }
+                k_AppendText(mirText, res.m_Text, cgu, k_CguCount);
+                for (auto& b : res.m_Blocks)
+                {
+                    blocks.push_back(
+                        {std::move(b.m_File), b.m_Line, b.m_Col, std::move(b.m_Symbol), std::move(b.m_Text)});
+                }
+            }
+            if (fileRequest.m_Json)
+            {
+                jsonArtifacts.push_back({"mir", std::move(blocks)});
+            }
+        }
+        else if (kind == "llvm-ir")
+        {
+            std::vector<EmitSourceBlock> blocks;
+            for (std::size_t cgu = 0; cgu < k_CguCount && cgu < outcomes.size(); ++cgu)
+            {
+                k_AppendText(llvmIrText, outcomes[cgu].m_OptIr, cgu, k_CguCount);
+                if (fileRequest.m_Json)
+                {
+                    auto cguBlocks = ParseLlvmIrSourceMapBlocks(outcomes[cgu].m_OptIr);
+                    blocks.insert(blocks.end(), std::make_move_iterator(cguBlocks.begin()),
+                                  std::make_move_iterator(cguBlocks.end()));
+                }
+            }
+            if (fileRequest.m_Json)
+            {
+                jsonArtifacts.push_back({"llvm-ir", std::move(blocks)});
+            }
+        }
+        else if (kind == "asm")
+        {
+            std::vector<EmitSourceBlock> blocks;
+            for (std::size_t cgu = 0; cgu < k_CguCount && cgu < outcomes.size(); ++cgu)
+            {
+                k_AppendText(asmText, outcomes[cgu].m_Assembly, cgu, k_CguCount);
+                if (fileRequest.m_Json)
+                {
+                    auto cguBlocks = ParseAsmSourceMapBlocks(outcomes[cgu].m_Assembly);
+                    blocks.insert(blocks.end(), std::make_move_iterator(cguBlocks.begin()),
+                                  std::make_move_iterator(cguBlocks.end()));
+                }
+            }
+            if (fileRequest.m_Json)
+            {
+                jsonArtifacts.push_back({"asm", std::move(blocks)});
+            }
+        }
+        else if (kind == "obj")
+        {
+            const std::string_view k_Ext = ObjectExtFor(filePlan);
+            if (k_CguCount == 1 && !outcomes.empty() && !outcomes[0].m_Object.empty())
+            {
+                const Fs::path k_ObjPath = k_OutDir / (k_Stem + std::string(k_Ext));
+                if (auto wr = TryWriteWholeFile(k_ObjPath, outcomes[0].m_Object); !wr)
+                {
+                    return k_Fail(wr.error());
+                }
+            }
+            else
+            {
+                for (std::size_t cgu = 0; cgu < k_CguCount && cgu < outcomes.size(); ++cgu)
+                {
+                    if (outcomes[cgu].m_Object.empty())
+                    {
+                        continue;
+                    }
+                    const Fs::path k_ObjPath = k_OutDir / (k_Stem + ".cgu-" + std::to_string(cgu) + std::string(k_Ext));
+                    if (auto wr = TryWriteWholeFile(k_ObjPath, outcomes[cgu].m_Object); !wr)
+                    {
+                        return k_Fail(wr.error());
+                    }
+                }
+            }
+        }
+    }
+
+    if (fileRequest.m_Json && !jsonArtifacts.empty())
+    {
+        const std::string k_Json =
+            jsonArtifacts.size() == 1
+                ? FormatEmitSourceMapJson(jsonArtifacts[0].m_Kind, fileRequest.m_Target, fileRequest.m_OptLevel,
+                                          jsonArtifacts[0].m_Blocks)
+                : FormatMultiEmitSourceMapJson(fileRequest.m_Target, fileRequest.m_OptLevel, jsonArtifacts);
+        if (!fileRequest.m_EmitDir.empty())
+        {
+            const Fs::path k_JsonPath = k_OutDir / (k_Stem + ".json");
+            if (auto wr = TryWriteWholeFile(k_JsonPath, k_Json); !wr)
+            {
+                return k_Fail(wr.error());
+            }
+        }
+        std::cout.write(k_Json.data(), static_cast<std::streamsize>(k_Json.size()));
+        std::cout.flush();
+        return true;
+    }
+
+    if (fileRequest.m_EmitStdout)
+    {
+        const std::size_t k_TextCount = (k_WantMir ? std::size_t{1} : std::size_t{0}) +
+                                        (k_WantLlvmIr ? std::size_t{1} : std::size_t{0}) +
+                                        (k_WantAsm ? std::size_t{1} : std::size_t{0});
+        for (const auto& kind : fileRequest.m_EmitKinds)
+        {
+            const std::string* content = nullptr;
+            if (kind == "mir")
+            {
+                content = &mirText;
+            }
+            else if (kind == "llvm-ir")
+            {
+                content = &llvmIrText;
+            }
+            else if (kind == "asm")
+            {
+                content = &asmText;
+            }
+            if (!content)
+            {
+                continue;
+            }
+            if (k_TextCount > 1)
+            {
+                std::cout << "; === " << kind << " ===\n";
+            }
+            std::cout.write(content->data(), static_cast<std::streamsize>(content->size()));
+            if (!content->empty() && content->back() != '\n')
+            {
+                std::cout.put('\n');
+            }
+        }
+        std::cout.flush();
+        return true;
+    }
+
+    for (const auto& kind : fileRequest.m_EmitKinds)
+    {
+        if (kind == "mir")
+        {
+            if (auto wr = TryWriteWholeFile(k_OutDir / (k_Stem + ".mir"), mirText); !wr)
+            {
+                return k_Fail(wr.error());
+            }
+        }
+        else if (kind == "llvm-ir")
+        {
+            if (auto wr = TryWriteWholeFile(k_OutDir / (k_Stem + ".ll"), llvmIrText); !wr)
+            {
+                return k_Fail(wr.error());
+            }
+        }
+        else if (kind == "asm")
+        {
+            if (auto wr = TryWriteWholeFile(k_OutDir / (k_Stem + ".s"), asmText); !wr)
+            {
+                return k_Fail(wr.error());
+            }
+        }
+    }
+    return true;
+}
+
+auto EmitCheckArtifacts(FileSession& session, const FilePlan& filePlan, Program& program)
+    -> std::expected<int, SummaryStale>
+{
+    const auto& fileRequest = session.m_FileRequest;
+    auto& source = session.m_Source;
+    auto& timings = session.m_Timings;
+    const auto k_Fail = [&](std::string code, std::string message) -> int
+    {
+        RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0}, source.Locate({0, 0})});
+        return 1;
+    };
+
+    session.m_Active = "code_generation";
+    const Lowering::ErrorTraceScope k_ErrorTraceScope(fileRequest.m_ErrorTraces);
+    auto plannedCgus = TryPlanPartition(program, fileRequest.m_OptLevel, ReachabilityOptions{});
+    if (!plannedCgus)
+    {
+        if (plannedCgus.error().m_Kind == ReachabilityError::Kind::SummaryStale)
+        {
+            return std::unexpected(SummaryStale{});
+        }
+        return k_Fail("E9000", plannedCgus.error().m_Message);
+    }
+    if (!source.m_Diagnostics.empty())
+    {
+        return 1;
+    }
+    const auto k_Cgus = std::move(*plannedCgus);
+    const bool k_WantsLlvmIr = fileRequest.HasEmitKind("llvm-ir");
+    const bool k_WantsAsm = fileRequest.HasEmitKind("asm");
+    const bool k_WantsObj = fileRequest.HasEmitKind("obj");
+    const bool k_WantsMir = fileRequest.HasEmitKind("mir");
+    const bool k_NeedLlvm = k_WantsLlvmIr || k_WantsAsm || k_WantsObj;
+    const bool k_WantsSourceMapJson = fileRequest.m_Json && (k_WantsMir || k_WantsLlvmIr || k_WantsAsm);
+
+    LoweringOptions::Debug effectiveDebug = fileRequest.m_DebugLevel;
+    if ((fileRequest.m_Coverage || (k_WantsSourceMapJson && (k_WantsLlvmIr || k_WantsAsm))) &&
+        effectiveDebug == LoweringOptions::Debug::None)
+    {
+        effectiveDebug = LoweringOptions::Debug::Lines;
+    }
+    const auto k_TraceEnv = TryEnvironmentValue("AGNI_INTERNAL_OPT_TRACE");
+    const bool k_OptTrace = k_TraceEnv && *k_TraceEnv && (**k_TraceEnv == "1" || **k_TraceEnv == "true");
+    const LoweringOptions k_LoweringOptions{
+        .m_Remap = fileRequest.m_Remap,
+        .m_FuzzTarget = std::string(),
+        .m_TestFilter = {},
+        .m_AbiSymbol = {},
+        .m_Debug = effectiveDebug,
+        .m_TraceResources = fileRequest.m_TraceResources,
+        .m_TypeFault = false,
+        .m_WidthFault = false,
+        .m_VerifyFault = false,
+        .m_FatalFault = false,
+        .m_AddressSanitizer = filePlan.m_AddressSanitizer,
+        .m_ThreadSanitizer = filePlan.m_ThreadSanitizer,
+        .m_UnsafeChecks = filePlan.m_UnsafeChecks,
+        .m_Test = false,
+        .m_Bench = false,
+        .m_DllExport = false,
+        .m_Optimize = filePlan.m_Optimize,
+        .m_OptTrace = k_OptTrace,
+        .m_UseCpuDetectCall = fileRequest.m_OptLevel <= 1 && std::string_view(filePlan.m_Selected->m_Os) == "windows",
+        .m_Coverage = fileRequest.m_Coverage,
+        .m_HotReload = filePlan.m_HotReload,
+        .m_OptBounds = ParseOptToggleEnv("AGNI_INTERNAL_OPT_BOUNDS"),
+        .m_OptAggregate = ParseOptToggleEnv("AGNI_INTERNAL_OPT_AGGREGATE"),
+        .m_OptInduction = ParseOptToggleEnv("AGNI_INTERNAL_OPT_INDUCTION"),
+        .m_OptRangeProof = ParseOptToggleEnv("AGNI_INTERNAL_OPT_RANGE_PROOF"),
+        .m_OptAttrs = ParseOptToggleEnv("AGNI_INTERNAL_OPT_ATTRS"),
+        .m_OptAsync = ParseOptToggleEnv("AGNI_INTERNAL_OPT_ASYNC")};
+
+    SettleLoweringMemos(program);
+    std::vector<CguOutcome> outcomes(k_Cgus.m_Cgus.size());
+    if (k_NeedLlvm)
+    {
+        const auto k_ApiRes = TryGetLlvmApi();
+        if (!k_ApiRes)
+        {
+            return k_Fail("E9000", k_ApiRes.error());
+        }
+        const LlvmFatalScope k_FatalScope(**k_ApiRes);
+        if (!InitializeLlvmTarget(filePlan.m_Triple))
+        {
+            return k_Fail("E9001",
+                          "LLVM object generation failed: no LLVM target for " + std::string(filePlan.m_Triple));
+        }
+        const IrFaultPlan k_FaultPlan;
+        const std::filesystem::path k_EmptyPath;
+        const Digest k_EmptySecret{};
+        const UnitEmission k_Emission{fileRequest, filePlan,      k_FaultPlan, program,       k_Cgus,
+                                      k_EmptyPath, k_EmptyPath,   k_EmptyPath, k_EmptySecret, false,
+                                      0,           k_WantsLlvmIr, k_WantsObj};
+        for (std::size_t cgu = 0; cgu < k_Cgus.m_Cgus.size(); ++cgu)
+        {
+            (void)k_Emission.EmitLlvm(cgu, k_LoweringOptions, false, outcomes[cgu]);
+            if (outcomes[cgu].m_SummaryStale)
+            {
+                return std::unexpected(SummaryStale{});
+            }
+            if (const auto& diag = outcomes[cgu].m_Diagnostic)
+            {
+                const Source& locSrc = diag->m_Source ? *diag->m_Source : source;
+                RecordFailure(source,
+                              Diagnostic{diag->m_Code, diag->m_Message, diag->m_Span, locSrc.Locate(diag->m_Span)});
+                return 1;
+            }
+            if (const auto& internalError = outcomes[cgu].m_InternalError)
+            {
+                return k_Fail("E9000", *internalError);
+            }
+            if (!outcomes[cgu].m_VerifyError.empty())
+            {
+                return k_Fail("E9000", "internal compiler error: LLVM rejected the generated IR: " +
+                                           outcomes[cgu].m_VerifyError + "; please report");
+            }
+            if (!outcomes[cgu].m_EmitError.empty())
+            {
+                return k_Fail("E9001", "LLVM object generation failed: " + outcomes[cgu].m_EmitError);
+            }
+            timings.m_Stages["llvm_ir"] += outcomes[cgu].m_LlvmIrMs;
+            timings.m_Stages["object_generation"] += outcomes[cgu].m_ObjectGenerationMs;
+            timings.m_Stages["llvm_passes"] += outcomes[cgu].m_LlvmPassesMs;
+            timings.m_Stages["llvm_mc_emit"] += outcomes[cgu].m_LlvmMcEmitMs;
+            timings.m_Counters.m_FunctionsLowered += outcomes[cgu].m_Counts.m_Functions;
+            timings.m_Counters.m_IrInstructions += outcomes[cgu].m_Counts.m_Instructions;
+            ++timings.m_Counters.m_CgusBuilt;
+            ++timings.m_Counters.m_LlvmCgus;
+        }
+    }
+    const auto k_Pub = PublishRequestedEmitArtifacts(session, filePlan, program, k_Cgus, k_LoweringOptions, outcomes);
+    if (!k_Pub)
+    {
+        return std::unexpected(k_Pub.error());
+    }
+    if (!*k_Pub)
+    {
+        return 1;
+    }
+    session.m_Checks["code_generation"] = "passed";
+    if (!fileRequest.m_TimingsPath.empty())
+    {
+        const bool k_LlvmLoaded = NativeTools::IsLlvmMapped();
+        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, timings.Json(k_LlvmLoaded)); !wr)
+        {
+            return k_Fail("E9000", wr.error());
+        }
+        if (auto wr = timings.WriteCompanionDetail(fileRequest.m_TimingsPath, k_LlvmLoaded); !wr)
+        {
+            return k_Fail("E9000", wr.error());
+        }
+    }
+    if (!fileRequest.m_EmitDepsPath.empty())
+    {
+        if (auto dep = WriteDepfile(fileRequest, fileRequest.m_EmitDepsPath.string(),
+                                    CollectDependencies(fileRequest, program, session.m_Models != nullptr, {}));
+            !dep)
+        {
+            return k_Fail("E9000", dep.error());
+        }
+    }
+    Progress::Stop();
+    if (!(fileRequest.m_EmitStdout && !fileRequest.m_Json) && !k_WantsSourceMapJson)
+    {
+        source.Report(fileRequest.m_Json, session.m_Checks, "check", fileRequest.m_Target, std::cout, std::cerr,
+                      fileRequest.m_DenyWarnings, fileRequest.m_Version);
+    }
+    else if (!source.m_Warnings.empty())
+    {
+        source.Report(false, session.m_Checks, "check", fileRequest.m_Target, std::cerr, std::cerr,
+                      fileRequest.m_DenyWarnings, fileRequest.m_Version);
+    }
+    return 0;
+}
 
 auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& codegenStage) const
     -> std::expected<void, SummaryStale>
@@ -246,13 +774,25 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
     };
     const auto k_TraceEnv = TryEnvironmentValue("AGNI_INTERNAL_OPT_TRACE");
     const bool k_OptTrace = k_TraceEnv && *k_TraceEnv && (**k_TraceEnv == "1" || **k_TraceEnv == "true");
+    const bool k_WantsMirEmit = fileRequest.HasEmitKind("mir");
+    const bool k_WantsLlvmIrEmit = fileRequest.HasEmitKind("llvm-ir");
+    const bool k_WantsAsmEmit = fileRequest.HasEmitKind("asm");
+    const bool k_WantsObjEmit = fileRequest.HasEmitKind("obj");
+    const bool k_WantsEmitSourceMapJson = fileRequest.m_Json && (k_WantsMirEmit || k_WantsLlvmIrEmit || k_WantsAsmEmit);
+    const bool k_HotReload = m_FilePlan.m_HotReload || fileRequest.m_HotReload || fileRequest.HasEmitKind("dylib");
+    LoweringOptions::Debug effectiveDebug = fileRequest.m_DebugLevel;
+    if ((fileRequest.m_Coverage || (k_WantsEmitSourceMapJson && (k_WantsLlvmIrEmit || k_WantsAsmEmit))) &&
+        effectiveDebug == LoweringOptions::Debug::None)
+    {
+        effectiveDebug = LoweringOptions::Debug::Lines;
+    }
     const LoweringOptions k_LoweringOptions{
         .m_Remap = fileRequest.m_Remap,
         .m_FuzzTarget =
             m_FilePlan.m_Fuzzer ? FuzzTargetFunction(m_Program, fileRequest.m_FuzzTarget)->m_LinkName : std::string(),
         .m_TestFilter = fileRequest.m_TestFilter,
         .m_AbiSymbol = m_LibraryHeader.m_AbiSymbol,
-        .m_Debug = fileRequest.m_DebugLevel,
+        .m_Debug = effectiveDebug,
         .m_TraceResources = fileRequest.m_TraceResources,
         .m_TypeFault = k_Fault == IrFault::Type,
         .m_WidthFault = k_Fault == IrFault::Width,
@@ -263,11 +803,14 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         .m_UnsafeChecks = m_FilePlan.m_UnsafeChecks,
         .m_Test = fileRequest.m_TestBuild,
         .m_Bench = fileRequest.m_BenchBuild,
-        .m_DllExport = (fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable") &&
-                       std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",
+        .m_DllExport =
+            (fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable" || k_HotReload) &&
+            std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",
         .m_Optimize = m_FilePlan.m_Optimize,
         .m_OptTrace = k_OptTrace,
         .m_UseCpuDetectCall = fileRequest.m_OptLevel <= 1 && std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",
+        .m_Coverage = fileRequest.m_Coverage,
+        .m_HotReload = k_HotReload,
         .m_OptBounds = k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
         .m_OptAggregate = k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
         .m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION"),
@@ -277,7 +820,9 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
     const auto k_SinkCheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
     const bool k_CheckSinksEnabled = k_SinkCheckEnv && *k_SinkCheckEnv == std::optional<std::string>("1");
     const std::filesystem::path& optIrTarget = fileRequest.m_EmitOptIrPath;
-    const bool k_ForceLlvm = fileRequest.WantsOptInspection() || m_FilePlan.m_PgoMode != PgoMode::Off;
+    const bool k_CaptureOptIr = !optIrTarget.empty() || k_WantsLlvmIrEmit;
+    const bool k_ForceLlvm = fileRequest.WantsOptInspection() || m_FilePlan.m_PgoMode != PgoMode::Off ||
+                             k_WantsLlvmIrEmit || k_WantsAsmEmit || fileRequest.m_Coverage || k_HotReload;
     // A module LLVM rejects is a compiler bug (E9000): reported with a bounded
     // excerpt, its text (TextSink: the built module discards local names) kept,
     // bounded, as the slot's one failed-module.ll.
@@ -341,9 +886,9 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         options.m_FatalFault = LlvmFatalFault(k_Fault) && cgu == fatalCgu;
         return options;
     };
-    const UnitEmission k_Emission{fileRequest, m_FilePlan,          m_FaultPlan, m_Program,
-                                  m_Cgus,      m_Staging,           m_StagedIr,  m_StagedIrs,
-                                  m_Secret,    k_CheckSinksEnabled, crashCgu,    !optIrTarget.empty()};
+    const UnitEmission k_Emission{fileRequest, m_FilePlan,     m_FaultPlan,   m_Program, m_Cgus,
+                                  m_Staging,   m_StagedIr,     m_StagedIrs,   m_Secret,  k_CheckSinksEnabled,
+                                  crashCgu,    k_CaptureOptIr, k_WantsObjEmit};
     const auto k_BuildCgu = [&](std::size_t cgu, bool runSlowSpin)
     {
         return k_Emission.EmitLlvm(cgu, k_OptionsFor(cgu), runSlowSpin, outcomes[cgu]);
@@ -433,6 +978,10 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                                     outcome.m_InternalError = wr.error();
                                     return false;
                                 }
+                                if (k_WantsObjEmit)
+                                {
+                                    outcome.m_Object = res.m_Object;
+                                }
                                 outcome.m_Digest = ProductDigest(m_Secret, res.m_Object);
                                 outcome.m_Size = res.m_Object.size();
                                 outcome.m_Counts = std::move(res.m_Counts);
@@ -517,7 +1066,10 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                                               false,
                                               false,
                                               PgoMode::Off,
-                                              {}},
+                                              {},
+                                              {},
+                                              TargetCodeModel::Default,
+                                              fileRequest.m_Coverage},
                                              DriverLlvmPool());
                     }
                     // Codegen lowers recursive AST/ConstEval/Borrow/Type graphs sized for
@@ -945,6 +1497,23 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 const Progress::Hold k_Quiet;
                 std::cerr << FormatOptimizationExplainText(payload);
             }
+        }
+    }
+    if (!fileRequest.m_EmitKinds.empty())
+    {
+        const auto k_Pub =
+            PublishRequestedEmitArtifacts(session, m_FilePlan, m_Program, m_Cgus, k_LoweringOptions, outcomes);
+        if (!k_Pub)
+        {
+            fatalScope.reset();
+            crashGuard.reset();
+            return std::unexpected(k_Pub.error());
+        }
+        if (!*k_Pub)
+        {
+            fatalScope.reset();
+            crashGuard.reset();
+            return {};
         }
     }
     fatalScope.reset();
