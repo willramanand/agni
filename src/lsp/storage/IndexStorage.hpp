@@ -19,11 +19,16 @@ public:
     auto Read(const std::string& slot) -> std::optional<std::string>;
     auto Write(const std::string& slot, std::string_view bytes) -> bool;
 
+    void Trim();
+
 private:
+    bool m_Wrote = false;
     bool m_Initialized = false;
     std::filesystem::path m_Directory;
-    std::optional<Digest> m_Secret;
+    Digest m_Secret{};
+    bool m_Enabled = false;
     auto Ready() -> bool;
+    [[nodiscard]]
     auto Tag(std::string_view slot, std::string_view bytes) const -> std::string;
 };
 } // namespace Agni::Lsp

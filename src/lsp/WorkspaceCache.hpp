@@ -53,7 +53,12 @@ public:
 
 private:
     IndexStorage m_Storage;
-    std::unordered_map<std::string, std::string> m_Records;
+    struct Record
+    {
+        std::string m_Bytes;
+        std::vector<std::string> m_Unsaved;
+    };
+    std::unordered_map<std::string, Record> m_Records;
     size_t m_Bytes = 0;
     std::unordered_set<std::string> m_Validated;
     struct Input
@@ -62,7 +67,7 @@ private:
         std::string m_Key, m_Digest;
     };
     std::unordered_map<std::string, Input> m_Inputs;
-    void Remember(const std::string& slot, std::string bytes);
+    void Remember(const std::string& slot, Record record);
     auto Decode(std::string_view bytes, const WorkspaceJob& job, const WorkspaceEntry& sources, WorkspaceIndex& index)
         -> bool;
 };

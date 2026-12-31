@@ -1,5 +1,6 @@
 #include "lsp/WorkspaceCache.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cstdint>
 #include <unordered_map>
@@ -87,6 +88,7 @@ struct Writer
         Number(span.m_Start);
         Number(span.m_End);
     }
+    [[nodiscard]]
     auto Full() const -> bool
     {
         return m_Bytes.size() > IndexStorage::k_MaxRecord || Cancelled();
@@ -109,20 +111,22 @@ struct Reader
     auto Number() -> uint32_t
     {
         uint32_t value = 0;
-        const auto* end = m_Left.data() + m_Left.size();
-        const auto [k_Ptr, k_Ec] = std::from_chars(m_Left.data(), end, value);
+        const auto* begin = m_Left.data();
+        const auto* end = begin + m_Left.size();
+        const auto [k_Ptr, k_Ec] = std::from_chars(begin, end, value);
         if (k_Ec != std::errc{} || k_Ptr == end || *k_Ptr != ' ')
         {
             m_Ok = false;
             return 0;
         }
-        m_Left.remove_prefix(static_cast<size_t>(k_Ptr - m_Left.data()) + 1);
+        m_Left.remove_prefix(static_cast<size_t>(k_Ptr - begin) + 1);
         return value;
     }
     auto Range() -> Span
     {
         return {Number(), Number()};
     }
+    [[nodiscard]]
     auto Valid(const WorkspaceIndex& index, uint32_t id, Span span) const -> bool
     {
         return m_Ok && id < index.m_Files.size() && span.m_Start <= span.m_End &&
@@ -166,7 +170,7 @@ auto WriteIndex(Writer& out, const WorkspaceIndex& index) -> bool
     // Intern the prefix within this root. Preserve the exact span suffix.
     std::unordered_map<std::string_view, size_t> paths;
     out.Number(index.m_References.size());
-    for (const auto& [k_Identity, sites] : index.m_References)
+    for (const auto& [k_Identity, k_Sites] : index.m_References)
     {
         const auto k_Split = k_Identity.rfind('#');
         if (k_Split == std::string::npos)
@@ -181,8 +185,8 @@ auto WriteIndex(Writer& out, const WorkspaceIndex& index) -> bool
             out.Text(k_At->first);
         }
         out.Text(k_Key.substr(k_Split));
-        out.Number(sites.size());
-        for (const auto& site : sites)
+        out.Number(k_Sites.size());
+        for (const auto& site : k_Sites)
         {
             if (out.Full())
             {
@@ -250,18 +254,39 @@ void WorkspaceCache::EndBuild()
 {
     m_Validated.clear();
     m_Inputs.clear();
+    m_Storage.Trim();
 }
 
-void WorkspaceCache::Remember(const std::string& slot, std::string bytes)
+void WorkspaceCache::Remember(const std::string& slot, Record record)
 {
-    m_Bytes -= m_Records[slot].size();
-    if (m_Bytes + bytes.size() > k_MemoryBudget)
+    // Do not flush all earlier roots when a workspace exceeds the budget.
+    // Prefer live edits over records which already have a disk copy.
+    if (const auto k_Old = m_Records.find(slot); k_Old != m_Records.end())
     {
-        m_Records.clear();
-        m_Bytes = 0;
+        m_Bytes -= k_Old->second.m_Bytes.size();
+        m_Records.erase(k_Old);
     }
-    m_Bytes += bytes.size();
-    m_Records[slot] = std::move(bytes);
+    const size_t k_Size = record.m_Bytes.size();
+    if (!record.m_Unsaved.empty())
+    {
+        for (auto at = m_Records.begin(); at != m_Records.end() && m_Bytes + k_Size > k_MemoryBudget;)
+        {
+            if (at->second.m_Unsaved.empty())
+            {
+                m_Bytes -= at->second.m_Bytes.size();
+                at = m_Records.erase(at);
+            }
+            else
+            {
+                ++at;
+            }
+        }
+    }
+    if (m_Bytes + k_Size <= k_MemoryBudget)
+    {
+        m_Bytes += k_Size;
+        m_Records.emplace(slot, std::move(record));
+    }
 }
 
 auto WorkspaceCache::Restore(const WorkspaceRoot& root, const WorkspaceJob& job, WorkspaceIndex& index) -> bool
@@ -286,8 +311,27 @@ auto WorkspaceCache::Restore(const WorkspaceRoot& root, const WorkspaceJob& job,
         return true;
     };
     const auto k_Known = m_Records.find(k_Slot);
-    if (k_Known != m_Records.end() && k_Try(k_Known->second))
+    if (k_Known != m_Records.end() && k_Try(k_Known->second.m_Bytes))
     {
+        // didSave can leave every semantic input unchanged. Promote the
+        // memory-only record only after verifying the formerly dirty bytes.
+        auto& record = k_Known->second;
+        const auto k_Saved = [&](const std::string& path)
+        {
+            const auto k_At = m_Inputs.find(path);
+            if (k_At == m_Inputs.end() || Cancelled())
+            {
+                return false;
+            }
+            const auto k_Read = ReadBounded(Fs::path(path), SourceSizeLimit());
+            return k_Read.m_Status == BoundedRead::Status::Ok && k_Read.m_Text == *k_At->second.m_Text;
+        };
+        if (!record.m_Unsaved.empty() && std::all_of(record.m_Unsaved.begin(), record.m_Unsaved.end(), k_Saved) &&
+            m_Storage.Write(k_Slot, record.m_Bytes))
+        {
+            record.m_Unsaved.clear();
+            ++index.m_Writes;
+        }
         ++index.m_MemoryHits;
         return true;
     }
@@ -296,10 +340,10 @@ auto WorkspaceCache::Restore(const WorkspaceRoot& root, const WorkspaceJob& job,
         return false;
     }
     auto saved = m_Storage.Read(k_Slot);
-    if (saved && (k_Known == m_Records.end() || k_Known->second != *saved) && k_Try(*saved))
+    if (saved && (k_Known == m_Records.end() || k_Known->second.m_Bytes != *saved) && k_Try(*saved))
     {
         ++index.m_DiskHits;
-        Remember(k_Slot, std::move(*saved));
+        Remember(k_Slot, {std::move(*saved), {}});
         return true;
     }
     return false;
@@ -309,7 +353,7 @@ void WorkspaceCache::Save(const WorkspaceRoot& root, const WorkspaceJob& job, co
                           WorkspaceIndex& index)
 {
     Writer out{Context(root, job)};
-    bool persistent = true;
+    std::vector<std::string> unsaved;
     // Hash the actual loader inputs, including imports outside the folders.
     // Never store source text. A buffer differing from disk is memory-only.
     out.Number(program.m_Units.size() - 1);
@@ -321,10 +365,13 @@ void WorkspaceCache::Save(const WorkspaceRoot& root, const WorkspaceJob& job, co
         {
             return;
         }
-        if (persistent && job.m_Overlays->Text(Fs::path(source.m_Path)))
+        if (!job.m_Overlays->m_Texts.empty() && job.m_Overlays->Text(Fs::path(source.m_Path)))
         {
             const auto k_Read = ReadBounded(Fs::path(source.m_Path), SourceSizeLimit());
-            persistent = k_Read.m_Status == BoundedRead::Status::Ok && k_Read.m_Text == source.m_Text;
+            if (k_Read.m_Status != BoundedRead::Status::Ok || k_Read.m_Text != source.m_Text)
+            {
+                unsaved.push_back(source.m_Path);
+            }
         }
         out.Text(source.m_Path);
         out.Text(HashHex(source.m_Text));
@@ -367,11 +414,11 @@ void WorkspaceCache::Save(const WorkspaceRoot& root, const WorkspaceJob& job, co
         return;
     }
     const auto k_Slot = Slot(root);
-    if (persistent && m_Storage.Write(k_Slot, out.m_Bytes))
+    if (unsaved.empty() && m_Storage.Write(k_Slot, out.m_Bytes))
     {
         ++index.m_Writes;
     }
-    Remember(k_Slot, std::move(out.m_Bytes));
+    Remember(k_Slot, {std::move(out.m_Bytes), std::move(unsaved)});
 }
 
 auto WorkspaceCache::Decode(std::string_view bytes, const WorkspaceJob& job, const WorkspaceEntry& sources,
