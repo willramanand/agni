@@ -625,18 +625,20 @@ auto ExtractPortableArchiveChecked(const Fs::path& archivePath, const Fs::path& 
             }
             if (line.front() == '-')
             {
-                if (const auto k_Sz = ParseVerboseTarSize(line))
+                const auto k_Sz = ParseVerboseTarSize(line);
+                if (!k_Sz)
                 {
-                    if (*k_Sz > k_MaxPortableFileBytes)
-                    {
-                        return MakeError("PKG0007", "portable archive file exceeds per-file size limit");
-                    }
-                    if (*k_Sz > k_MaxPortableExpandedBytes - declaredExpanded)
-                    {
-                        return MakeError("PKG0007", "portable archive exceeds maximum expanded size limit");
-                    }
-                    declaredExpanded += *k_Sz;
+                    return MakeError("PKG0007", "cannot parse file size in portable archive listing");
                 }
+                if (*k_Sz > k_MaxPortableFileBytes)
+                {
+                    return MakeError("PKG0007", "portable archive file exceeds per-file size limit");
+                }
+                if (*k_Sz > k_MaxPortableExpandedBytes - declaredExpanded)
+                {
+                    return MakeError("PKG0007", "portable archive exceeds maximum expanded size limit");
+                }
+                declaredExpanded += *k_Sz;
             }
         }
     }
@@ -659,11 +661,10 @@ auto ExtractPortableArchiveChecked(const Fs::path& archivePath, const Fs::path& 
         return MakeError("PKG0007", "failed to extract portable release archive: " + Shown(k_ExtRes->m_Err));
     }
 
-    // 4. Re-verify extracted bytes, zero symlinks, and single enclosing root folder.
+    // 4. Re-verify extracted bytes, zero symlinks/hardlinks/reparse points, and single enclosing root folder.
     uint64_t actualExpanded = 0;
     size_t actualCount = 0;
-    for (Fs::recursive_directory_iterator it(extractDir, Fs::directory_options::skip_permission_denied, ec), end;
-         !ec && it != end; it.increment(ec))
+    for (Fs::recursive_directory_iterator it(extractDir, ec), end; !ec && it != end; it.increment(ec))
     {
         if (++actualCount > k_MaxPortableEntries)
         {
@@ -674,8 +675,20 @@ auto ExtractPortableArchiveChecked(const Fs::path& archivePath, const Fs::path& 
         {
             return MakeError("PKG0007", "extracted portable archive contains forbidden symbolic link");
         }
+#ifdef _WIN32
+        const auto k_Attrs = GetFileAttributesW(it->path().c_str());
+        if (k_Attrs == INVALID_FILE_ATTRIBUTES || (k_Attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+        {
+            return MakeError("PKG0007", "extracted portable archive contains forbidden reparse point");
+        }
+#endif
         if (k_St.type() == Fs::file_type::regular)
         {
+            const auto k_Links = Fs::hard_link_count(it->path(), ec);
+            if (ec || k_Links > 1)
+            {
+                return MakeError("PKG0007", "extracted portable archive contains forbidden hardlink");
+            }
             const uint64_t k_Sz = Fs::file_size(it->path(), ec);
             if (ec || k_Sz > k_MaxPortableFileBytes || k_Sz > k_MaxPortableExpandedBytes - actualExpanded)
             {
@@ -831,6 +844,26 @@ auto CheckPortablePayload(const Fs::path& payload, const Fs::path& tool) -> std:
         }
     }
 
+    if (const auto* mandatory = k_Tc->Get("mandatoryFeatures"))
+    {
+        if (!mandatory->IsArray())
+        {
+            return MakeError("PKG0007", "portable toolchain.json mandatoryFeatures must be an array");
+        }
+        for (const auto& feat : mandatory->Items())
+        {
+            if (!feat.IsString())
+            {
+                return MakeError("PKG0007", "portable toolchain.json mandatoryFeatures entry must be a string");
+            }
+            const std::string& name = feat.Text();
+            if (name != "native" && name != "c-import" && name != "c-source")
+            {
+                return MakeError("PKG0007", "unsupported mandatory feature in toolchain.json: " + Shown(name));
+            }
+        }
+    }
+
     const auto* targetsArr = k_Tc->Get("targets");
     if (!targetsArr || !targetsArr->IsArray() || targetsArr->Items().empty())
     {
@@ -845,11 +878,14 @@ auto CheckPortablePayload(const Fs::path& payload, const Fs::path& tool) -> std:
         const auto* profile = item.StringAt("profile");
         const auto* manifestRel = item.StringAt("manifest");
         const auto* manifestSha = item.StringAt("sha256");
-        if (!profile || profile->empty() || !manifestRel || !manifestSha || !IsHex64(*manifestSha))
+        if (!profile || profile->empty() || profile->find('/') != std::string::npos ||
+            profile->find('\\') != std::string::npos || !ValidatePortableRelPath(*profile) || !manifestRel ||
+            !manifestSha || !IsHex64(*manifestSha))
         {
             return MakeError("PKG0007", "portable toolchain.json contains invalid target entry");
         }
-        const std::string k_ExpectedManifest = "share/agni/targets/" + *profile + "/target-sdk.json";
+        const std::string k_SdkPrefix = "share/agni/targets/" + *profile + "/";
+        const std::string k_ExpectedManifest = k_SdkPrefix + "target-sdk.json";
         if (*manifestRel != k_ExpectedManifest)
         {
             return MakeError("PKG0007", "portable toolchain.json target manifest path mismatch for " + *profile);
@@ -863,9 +899,90 @@ auto CheckPortablePayload(const Fs::path& payload, const Fs::path& tool) -> std:
         {
             return MakeError("PKG0007", "portable target-sdk.json sha256 mismatch for " + *profile);
         }
-        if (const auto k_Ok = RequireAsset(payload / ("share/agni/targets/" + *profile + "/files.json")); !k_Ok)
+        const std::string k_SdkInvRel = k_SdkPrefix + "files.json";
+        if (const auto k_Ok = RequireAsset(payload / k_SdkInvRel); !k_Ok)
         {
             return k_Ok;
+        }
+        const auto k_SdkInv = ParseStrictJsonFile(payload / k_SdkInvRel, k_MaxPortableManifestBytes);
+        if (!k_SdkInv)
+        {
+            return std::unexpected(k_SdkInv.error());
+        }
+        const auto k_SdkSchema = k_SdkInv->IntegerAt("schema");
+        if (!k_SdkSchema || (*k_SdkSchema != 1 && *k_SdkSchema != 2))
+        {
+            return MakeError("PKG0007", "unsupported files.json schema for target " + *profile);
+        }
+        const auto* sdkFiles = k_SdkInv->Get("files");
+        if (!sdkFiles || !sdkFiles->IsArray())
+        {
+            return MakeError("PKG0007", "portable SDK files.json missing files array for " + *profile);
+        }
+        std::set<std::string> declaredSdk;
+        for (const auto& sf : sdkFiles->Items())
+        {
+            if (!sf.IsObject())
+            {
+                return MakeError("PKG0007", "portable SDK files.json entry must be an object");
+            }
+            const auto* srel = sf.StringAt("path");
+            const auto k_Ssize = sf.IntegerAt("size");
+            const auto* ssha = sf.StringAt("sha256");
+            if (!srel || !k_Ssize || *k_Ssize < 0 || !ssha || !IsHex64(*ssha))
+            {
+                return MakeError("PKG0007", "portable SDK files.json entry missing valid path/size/sha256");
+            }
+            const auto k_Snorm = ValidatePortableRelPath(*srel);
+            if (!k_Snorm || k_Snorm->empty())
+            {
+                return MakeError("PKG0007", "portable SDK files.json invalid path: " + Shown(*srel));
+            }
+            const Fs::path k_Spath = payload / (k_SdkPrefix + *k_Snorm);
+            if (!Fs::is_regular_file(Fs::symlink_status(k_Spath, ec)) || ec)
+            {
+                return MakeError("PKG0007", "portable SDK file missing on disk: " + *k_Snorm);
+            }
+            const auto k_ActualSize = Fs::file_size(k_Spath, ec);
+            if (ec || k_ActualSize != static_cast<uintmax_t>(*k_Ssize))
+            {
+                return MakeError("PKG0007", "portable SDK file size mismatch: " + *k_Snorm);
+            }
+            const auto k_FileSha = FileSha256HexBounded(k_Spath, k_MaxPortableFileBytes);
+            if (!k_FileSha || *k_FileSha != AsciiLower(*ssha))
+            {
+                return MakeError("PKG0007", "portable SDK file sha256 mismatch: " + *k_Snorm);
+            }
+            if (!declaredSdk.insert(*k_Snorm).second)
+            {
+                return MakeError("PKG0007", "duplicate path in portable SDK files.json: " + *k_Snorm);
+            }
+        }
+        const Fs::path k_SdkDir = payload / k_SdkPrefix;
+        for (Fs::recursive_directory_iterator it(k_SdkDir, ec), end; !ec && it != end; it.increment(ec))
+        {
+            const auto k_St = Fs::symlink_status(it->path(), ec);
+            if (ec || k_St.type() == Fs::file_type::symlink)
+            {
+                return MakeError("PKG0007", "portable SDK contains forbidden symbolic link");
+            }
+            if (k_St.type() != Fs::file_type::regular)
+            {
+                continue;
+            }
+            const std::string k_Srel = it->path().lexically_relative(k_SdkDir).generic_string();
+            if (k_Srel == "target-sdk.json" || k_Srel == "files.json")
+            {
+                continue;
+            }
+            if (!declaredSdk.contains(k_Srel))
+            {
+                return MakeError("PKG0007", "portable SDK contains unlisted file: " + k_Srel);
+            }
+        }
+        if (ec)
+        {
+            return MakeError("PKG0007", "failed to scan portable SDK directory for " + *profile);
         }
     }
 
@@ -2635,10 +2752,10 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
         // For portable check-only, ensure we never report a legacy-only release as a matching portable asset.
         if (k_IsPortable)
         {
+            bool foundPortable = false;
             const auto* assets = relJson.Get("assets");
             if (assets && assets->IsArray())
             {
-                bool foundPortable = false;
                 for (const auto& item : assets->Items())
                 {
                     if (item.IsObject())
@@ -2651,13 +2768,13 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
                         }
                     }
                 }
-                if (!foundPortable)
-                {
-                    result.m_UpdateAvailable = false;
-                    result.m_ActivationInstructions =
-                        "Release " + k_TagName + " does not contain matching portable asset '" + expectedAsset +
-                        "'. Legacy assets are intentionally excluded for portable installations.";
-                }
+            }
+            if (!foundPortable)
+            {
+                result.m_UpdateAvailable = false;
+                result.m_ActivationInstructions =
+                    "Release " + k_TagName + " does not contain matching portable asset '" + expectedAsset +
+                    "'. Legacy assets are intentionally excluded for portable installations.";
             }
         }
         return result;
@@ -2677,6 +2794,7 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
 
     std::string assetUrl;
     std::string altAssetUrl;
+    std::string portableSumsUrl;
     std::string sumsUrl;
     for (const auto& item : assets->Items())
     {
@@ -2701,10 +2819,18 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
         {
             altAssetUrl = *dl;
         }
+        else if (*name == "SHA256SUMS-portable.txt")
+        {
+            portableSumsUrl = *dl;
+        }
         else if (*name == "SHA256SUMS.txt")
         {
             sumsUrl = *dl;
         }
+    }
+    if (k_IsPortable && !portableSumsUrl.empty())
+    {
+        sumsUrl = portableSumsUrl;
     }
     if (assetUrl.empty() && !altAssetUrl.empty())
     {
@@ -2718,7 +2844,9 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
     }
     if (sumsUrl.empty())
     {
-        return MakeError("PKG0007", "release " + k_TagName + " does not contain SHA256SUMS.txt");
+        return MakeError("PKG0007", std::string("release ") + k_TagName +
+                                        (k_IsPortable ? " does not contain SHA256SUMS-portable.txt or SHA256SUMS.txt"
+                                                      : " does not contain SHA256SUMS.txt"));
     }
 
     const std::vector<std::pair<std::string, std::string>> k_DlHeaders = {

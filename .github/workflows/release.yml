@@ -501,6 +501,10 @@ jobs:
        (github.event_name == 'workflow_dispatch' && inputs.include_portable == true))
     name: Build & Package Portable (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     continue-on-error: ${{ matrix.experimental }}
     timeout-minutes: 90
     strategy:
@@ -614,17 +618,18 @@ jobs:
 
           llvm_stage="${RUNNER_TEMP}/host-llvm-stage"
           python3 -IB scripts/toolchain/stage_host_llvm.py \
-            --llvm-root "${llvm_work}/${bundle}" --out "$llvm_stage" --target "$TARGET_PROFILE"
+            --llvm-root "${llvm_work}/${bundle}" --stage "$llvm_stage" --target "$TARGET_PROFILE" \
+            --materialize-symlinks --patch-rpath --build-id "${CANDIDATE_SHA:0:12}"
 
           sdk_stage="${RUNNER_TEMP}/native-sdk-stage"
-          python3 -IB scripts/build_target_sdk.py --out "$sdk_stage" \
+          python3 -IB scripts/build_target_sdk.py --profile "$TARGET_PROFILE" --out "$sdk_stage" \
             --clang "${bin}/clang" --lld "${bin}/ld.lld" \
             --ar "${bin}/llvm-ar" --readelf "${bin}/llvm-readelf"
 
           python3 -I scripts/stage_install.py cmake build-portable stage-portable \
             --release --flavor portable --target "$TARGET_PROFILE" \
             --version "$RELEASE_VERSION" --compiler-build-id "${CANDIDATE_SHA:0:12}" \
-            --llvm-version "$llvm_ver" --llvm-stage "$llvm_stage" --target-sdk "$sdk_stage"
+            --llvm-version "$llvm_ver" --llvm-stage "${llvm_stage}/lib/agni/llvm" --target-sdk "$sdk_stage"
 
           mkdir -p dist-portable
           python3 -I scripts/package_release.py \
@@ -635,9 +640,9 @@ jobs:
 
           if [[ -f scripts/toolchain/sbom.py ]]; then
             python3 -IB scripts/toolchain/sbom.py \
-              --stage stage-portable \
-              --out-spdx "dist-portable/agni-${RELEASE_VERSION}-portable-${TARGET_PROFILE}-sbom.spdx.json" \
-              --out-csv "dist-portable/agni-${RELEASE_VERSION}-portable-${TARGET_PROFILE}-components.csv"
+              --out-dir dist-portable \
+              --release-id "${RELEASE_VERSION}-portable-${TARGET_PROFILE}" \
+              --target-sdk "$sdk_stage"
           fi
 
       - name: Package portable Windows UCRT (experimental gate)

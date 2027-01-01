@@ -518,6 +518,32 @@ class PortableDistribution(unittest.TestCase):
             payload.portable_staged_files(stage, "linux-x64")
         legacy_bin.unlink()
 
+        # Unknown mandatoryFeature fails.
+        tc_doc = json.loads(orig_tc.decode("utf-8"))
+        tc_doc["mandatoryFeatures"] = ["native", "quantum-magic"]
+        tc_path.write_bytes(json.dumps(tc_doc).encode("utf-8"))
+        with self.assertRaisesRegex(ValueError, "mandatory feature"):
+            payload.portable_staged_files(stage, "linux-x64")
+        tc_path.write_bytes(orig_tc)
+
+        # Missing resourceDir files on disk fails.
+        tc_doc = json.loads(orig_tc.decode("utf-8"))
+        tc_doc["llvm"]["resourceDir"] = "lib/agni/llvm/lib/clang/99"
+        tc_path.write_bytes(json.dumps(tc_doc).encode("utf-8"))
+        with self.assertRaisesRegex(ValueError, "resourceDir missing or empty"):
+            payload.portable_staged_files(stage, "linux-x64")
+        tc_path.write_bytes(orig_tc)
+
+        # SDK files.json omitting required size/sha256 fails.
+        sdk_inv_path = stage / "share/agni/targets/linux-x64/files.json"
+        orig_sdk_inv = sdk_inv_path.read_bytes()
+        bad_inv = json.loads(orig_sdk_inv.decode("utf-8"))
+        bad_inv["files"][0].pop("sha256")
+        sdk_inv_path.write_bytes(json.dumps(bad_inv).encode("utf-8"))
+        with self.assertRaisesRegex(ValueError, "missing valid sha256"):
+            payload.portable_staged_files(stage, "linux-x64")
+        sdk_inv_path.write_bytes(orig_sdk_inv)
+
     def test_release_plan_portable_paths(self):
         import release_plan
 

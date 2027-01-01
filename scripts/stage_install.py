@@ -518,8 +518,9 @@ def verify_portable(
 
     tool = prefix / "bin" / ("agni.exe" if windows else "agni")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("AGNI_")}
-    for name in ("LIB", "LIBPATH", "INCLUDE", "CPATH", "CPLUS_INCLUDE_PATH", "LIBRARY_PATH",
-                 "COMPILER_PATH", "GCC_EXEC_PREFIX", "LINK", "_LINK_",
+    for name in ("LIB", "LIBPATH", "INCLUDE", "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH",
+                 "OBJC_INCLUDE_PATH", "LIBRARY_PATH", "LD_LIBRARY_PATH", "COMPILER_PATH",
+                 "GCC_EXEC_PREFIX", "LINK", "_LINK_", "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR",
                  "VCToolsInstallDir", "WindowsSdkDir", "VCINSTALLDIR"):
         env.pop(name, None)
     env.update(
@@ -553,7 +554,7 @@ def verify_portable(
             encoding="utf-8",
         )
         out = work / ("portable_probe.exe" if windows else "portable_probe")
-        run("build", src, "-o", out, "--format", "json")
+        run("build", src, "--target", host_target, "-o", out, "--format", "json")
         prog = subprocess.run([out], cwd=work, env=env, stdin=subprocess.DEVNULL,
                               capture_output=True, timeout=30)
         if prog.returncode != 42:

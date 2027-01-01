@@ -613,7 +613,21 @@ def portable_staged_files(
     llvm_info = tc["llvm"]
     if not isinstance(llvm_info, dict) or not isinstance(llvm_info.get("resourceDir"), str):
         raise ValueError("toolchain.json llvm.resourceDir missing")
-    _validate_portable_rel_path(llvm_info["resourceDir"], "toolchain.json llvm.resourceDir")
+    res_dir = llvm_info["resourceDir"]
+    _validate_portable_rel_path(res_dir, "toolchain.json llvm.resourceDir")
+    if not any(n.startswith(res_dir + "/") for n in files):
+        raise ValueError(f"toolchain.json llvm.resourceDir missing or empty on disk: {res_dir}")
+    features = tc["features"]
+    if not isinstance(features, list) or not all(isinstance(f, str) for f in features):
+        raise ValueError("toolchain.json features must be a list of strings")
+    supported_features = frozenset({"native", "c-import", "c-source"})
+    if "mandatoryFeatures" in tc:
+        mandatory = tc["mandatoryFeatures"]
+        if not isinstance(mandatory, list) or not all(isinstance(f, str) for f in mandatory):
+            raise ValueError("toolchain.json mandatoryFeatures must be a list of strings")
+        for feat in mandatory:
+            if feat not in supported_features or feat not in features:
+                raise ValueError(f"unsupported or undeclared mandatory feature in toolchain.json: {feat!r}")
     tools_map = tc["tools"]
     if not isinstance(tools_map, dict) or not tools_map:
         raise ValueError("toolchain.json tools map must be non-empty object")
@@ -664,13 +678,19 @@ def portable_staged_files(
             if not isinstance(fitem, dict) or not isinstance(fitem.get("path"), str):
                 raise ValueError(f"invalid entry in {inv_rel}")
             _validate_portable_rel_path(fitem["path"], inv_rel)
+            fsize = fitem.get("size")
+            fsha = fitem.get("sha256")
+            if type(fsize) is not int or fsize < 0:
+                raise ValueError(f"SDK inventory entry missing valid size in {inv_rel}: {fitem['path']!r}")
+            if not isinstance(fsha, str) or len(fsha) != 64 or not all(c in "0123456789abcdef" for c in fsha):
+                raise ValueError(f"SDK inventory entry missing valid sha256 in {inv_rel}: {fitem['path']!r}")
             full_rel = expected_prefix + fitem["path"]
             if full_rel not in files:
                 raise ValueError(f"SDK inventory entry missing on disk: {full_rel}")
             declared_sdk.add(full_rel)
-            if "size" in fitem and files[full_rel].stat().st_size != fitem["size"]:
+            if files[full_rel].stat().st_size != fsize:
                 raise ValueError(f"SDK file size mismatch: {full_rel}")
-            if "sha256" in fitem and _sha256_file(files[full_rel]) != fitem["sha256"]:
+            if _sha256_file(files[full_rel]) != fsha:
                 raise ValueError(f"SDK file sha256 mismatch: {full_rel}")
         actual_sdk = {
             n for n in files if n.startswith(expected_prefix) and n not in (manifest_rel, inv_rel)

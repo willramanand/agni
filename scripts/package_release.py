@@ -120,7 +120,7 @@ def write_tar_gz(
                     if arcname.startswith("bin/") or arcname.startswith("lib/agni/llvm/bin/") or arcname in exec_set:
                         info.mode = 0o755
                     else:
-                        info.mode = 0o755 if os.access(src_path, os.X_OK) else 0o644
+                        info.mode = 0o755 if (os.name != "nt" and executable_paths is None and os.access(src_path, os.X_OK)) else 0o644
                     tf.addfile(info, io.BytesIO(data))
 
 
@@ -136,12 +136,24 @@ def _portable_exec_paths(staged_dir: Path) -> set[str]:
 
 
 def _collect_regular_entries(root: Path) -> list[tuple[Path, str]]:
+    import stat
+
     entries: list[tuple[Path, str]] = []
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames.sort()
         filenames.sort()
+        root_p = Path(dirpath)
+        for d in dirnames:
+            dp = root_p / d
+            if dp.is_symlink():
+                raise ValueError(f"symlink directory forbidden in SDK archive: {dp}")
         for name in filenames:
-            full = Path(dirpath) / name
+            full = root_p / name
+            st = full.lstat()
+            if not stat.S_ISREG(st.st_mode):
+                raise ValueError(f"symlink or non-regular entry forbidden in SDK archive: {full}")
+            if st.st_nlink > 1:
+                raise ValueError(f"hardlink forbidden in SDK archive: {full}")
             entries.append((full, full.relative_to(root).as_posix()))
     entries.sort(key=lambda pair: pair[1])
     return entries

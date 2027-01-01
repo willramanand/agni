@@ -143,27 +143,29 @@ jobs:
           cmake --build build --parallel 2 --target agni
           python3 -I scripts/stage_vendors.py build --fetch
 
+          ver="${RELEASE_VERSION#v}"
           llvm_stage="${RUNNER_TEMP}/host-llvm-stage"
           python3 -IB scripts/toolchain/stage_host_llvm.py \
-            --llvm-root "${llvm_work}/${bundle}" --out "$llvm_stage" --target "$TARGET_PROFILE"
+            --llvm-root "${llvm_work}/${bundle}" --stage "$llvm_stage" --target "$TARGET_PROFILE" \
+            --materialize-symlinks --patch-rpath --build-id "${candidate_sha:0:12}"
           sdk_stage="${RUNNER_TEMP}/native-sdk-stage"
-          python3 -IB scripts/build_target_sdk.py --out "$sdk_stage" \
+          python3 -IB scripts/build_target_sdk.py --profile "$TARGET_PROFILE" --out "$sdk_stage" \
             --clang "${bin}/clang" --lld "${bin}/ld.lld" \
             --ar "${bin}/llvm-ar" --readelf "${bin}/llvm-readelf"
 
           python3 -I scripts/stage_install.py cmake build stage \
             --release --flavor portable --target "$TARGET_PROFILE" \
-            --version "$RELEASE_VERSION" --compiler-build-id "${candidate_sha:0:12}" \
-            --llvm-version "$llvm_ver" --llvm-stage "$llvm_stage" --target-sdk "$sdk_stage"
+            --version "$ver" --compiler-build-id "${candidate_sha:0:12}" \
+            --llvm-version "$llvm_ver" --llvm-stage "${llvm_stage}/lib/agni/llvm" --target-sdk "$sdk_stage"
 
           mkdir -p candidate
           python3 -I scripts/package_release.py \
             --staged-dir stage --flavor portable --verify-install \
-            --version "$RELEASE_VERSION" --target "$TARGET_PROFILE" \
+            --version "$ver" --target "$TARGET_PROFILE" \
             --out-dir candidate \
             --checksum-file candidate/SHA256SUMS.txt
 
-          archive_name="agni-${RELEASE_VERSION}-portable-${TARGET_PROFILE}-gnu.tar.gz"
+          archive_name="agni-${ver}-portable-${TARGET_PROFILE}-gnu.tar.gz"
           archive_sha256=$(sha256sum "candidate/${archive_name}" | awk '{print $1}')
           echo "archive_name=${archive_name}" >> "$GITHUB_OUTPUT"
           echo "archive_sha256=${archive_sha256}" >> "$GITHUB_OUTPUT"
