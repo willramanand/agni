@@ -31,6 +31,16 @@ auto VendorLinkInputs(const std::vector<std::string>& needed, const std::filesys
 // when present so x64 archives are never reused by basename for ARM64.
 auto VendorLinkInputs(const std::vector<std::string>& needed, const std::filesystem::path& vendorRoot,
                       std::string_view targetProfile) -> VendorLink;
+// Authoritative SDK vendor mode (V07): NEVER falls back to any host vendor catalog.
+// Requires `TARGET` metadata matching `targetProfile` (plus `expectedTriple` / `expectedAbi`
+// when provided), rejects thin archives / nested archives / wrong-format / wrong-machine
+// objects / MSVC `/DEFAULTLIB:` directives copied into GNU/UCRT directories, enforces ordered
+// `ARCHIVES`, `DEPS`, and non-empty `NOTICE.txt`, and reports `providerIdentity` on failure.
+[[nodiscard]]
+auto VendorLinkInputsStrict(const std::vector<std::string>& needed, const std::filesystem::path& sdkVendorRoot,
+                            std::string_view targetProfile, std::string_view expectedTriple = {},
+                            std::string_view expectedAbi = {}, std::string_view providerIdentity = "sdk")
+    -> VendorLink;
 // `bin/../lib/agni/vendor` for a compiler at `compiler`.
 auto VendorRootFor(const std::filesystem::path& compiler) -> std::filesystem::path;
 // `bin/../lib/agni/vendor/<targetProfile>` for a compiler at `compiler`.

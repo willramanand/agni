@@ -27,6 +27,47 @@ namespace Agni
 {
 namespace Fs = std::filesystem;
 
+namespace
+{
+auto IsWindowsGnuTriple(std::string_view triple) -> bool
+{
+    return LinkInternal::AsciiIContains(triple, "windows-gnu") || LinkInternal::AsciiIContains(triple, "mingw");
+}
+
+void AppendGnuImplibArgs(std::vector<std::string>& extra, const Fs::path& implibPath)
+{
+    const std::string k_Implib = implibPath.generic_string();
+    if (k_Implib.find(',') == std::string::npos)
+    {
+        extra.push_back("-Wl,--out-implib," + k_Implib);
+    }
+    else
+    {
+        extra.emplace_back("-Xlinker");
+        extra.emplace_back("--out-implib");
+        extra.emplace_back("-Xlinker");
+        extra.push_back(k_Implib);
+    }
+}
+
+void AppendGnuVendorSysLibs(std::vector<std::string>& extra)
+{
+    for (const std::string_view k_LibName : {"ws2_32", "advapi32", "bcrypt", "crypt32"})
+    {
+        const std::string k_DashL = "-l" + std::string(k_LibName);
+        const std::string k_DotLib = std::string(k_LibName) + ".lib";
+        if (std::none_of(extra.begin(), extra.end(),
+                         [&](const std::string& a)
+                         {
+                             return a == k_DashL || LinkInternal::AsciiIContains(a, k_DotLib);
+                         }))
+        {
+            extra.push_back(k_DashL);
+        }
+    }
+}
+} // namespace
+
 auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const std::vector<std::string>& exportSymbols,
                     const Fs::path& runtimeObj, const Fs::path& int128Archive,
                     const std::vector<std::string>& systemLinkArgs, const Fs::path& cacheRoot,
@@ -76,9 +117,11 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         return std::nullopt;
     }
 
+    const bool k_GnuWindows = windowsOs && IsWindowsGnuTriple(input.m_Triple);
     const std::string k_Key32 = ToHex(DevDepsKey(secret, input)).substr(0, 32);
     const std::string k_DllName = windowsOs ? ("dev-deps-" + k_Key32 + ".dll") : ("libdevdeps-" + k_Key32 + ".so");
-    const std::string k_LibName = windowsOs ? ("dev-deps-" + k_Key32 + ".lib") : std::string();
+    const std::string k_LibExt = k_GnuWindows ? ".dll.a" : ".lib";
+    const std::string k_LibName = windowsOs ? ("dev-deps-" + k_Key32 + k_LibExt) : std::string();
     const std::string k_MetaName = k_Key32 + ".sha";
 
     if (!TryRequireNoLinks(k_DepsDir, Fs::path(k_DllName), "dev-deps shared library") ||
@@ -144,8 +187,9 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
     // process/invocation).
     const std::string k_Suffix = LinkInternal::BundleUniqueSuffix();
     const Fs::path k_StagedDll = k_DepsDir / ("." + k_Key32 + "-" + k_Suffix + (windowsOs ? ".dll" : ".so"));
-    const Fs::path k_StagedLib = windowsOs ? (k_DepsDir / ("." + k_Key32 + "-" + k_Suffix + ".lib")) : Fs::path();
-    const Fs::path k_StagedExp = windowsOs ? (k_DepsDir / ("." + k_Key32 + "-" + k_Suffix + ".exp")) : Fs::path();
+    const Fs::path k_StagedLib = windowsOs ? (k_DepsDir / ("." + k_Key32 + "-" + k_Suffix + k_LibExt)) : Fs::path();
+    const Fs::path k_StagedExp =
+        (windowsOs && !k_GnuWindows) ? (k_DepsDir / ("." + k_Key32 + "-" + k_Suffix + ".exp")) : Fs::path();
 
     const auto k_CleanupStaged = [&]()
     {
@@ -183,7 +227,7 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
     }
     if (!input.m_VendorMembers.empty())
     {
-        if (!windowsOs)
+        if (!windowsOs || k_GnuWindows)
         {
             dllInputs.emplace_back("--whole-archive");
         }
@@ -191,7 +235,7 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         {
             dllInputs.push_back(v.m_Path.string());
         }
-        if (!windowsOs)
+        if (!windowsOs || k_GnuWindows)
         {
             dllInputs.emplace_back("--no-whole-archive");
         }
@@ -216,11 +260,23 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         {
             return std::nullopt;
         }
-        dllExtra.push_back("/DEF:" + k_DefPath.string());
-        dllExtra.push_back("/IMPLIB:" + k_StagedLib.string());
-        if (!ctorObjPath.empty())
+        if (k_GnuWindows)
         {
-            dllExtra.emplace_back("/INCLUDE:agni_dev_deps_mark_exe_ctor");
+            dllInputs.push_back(k_DefPath.generic_string());
+            AppendGnuImplibArgs(dllExtra, k_StagedLib);
+            if (!ctorObjPath.empty())
+            {
+                dllExtra.emplace_back("-Wl,--undefined=agni_dev_deps_mark_exe_ctor");
+            }
+        }
+        else
+        {
+            dllExtra.push_back("/DEF:" + k_DefPath.string());
+            dllExtra.push_back("/IMPLIB:" + k_StagedLib.string());
+            if (!ctorObjPath.empty())
+            {
+                dllExtra.emplace_back("/INCLUDE:agni_dev_deps_mark_exe_ctor");
+            }
         }
     }
     else
@@ -232,7 +288,7 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
     dllExtra.insert(dllExtra.end(), k_Tuned.begin(), k_Tuned.end());
     const auto k_ThreadArgs = LinkerThreadArguments(windowsOs ? "windows" : "linux", linkThreads);
     dllExtra.insert(dllExtra.end(), k_ThreadArgs.begin(), k_ThreadArgs.end());
-    if (windowsOs)
+    if (windowsOs && !k_GnuWindows)
     {
         const auto k_CrtArgs = WindowsDevDepsDynamicCrtArgs();
         dllExtra.insert(dllExtra.end(), k_CrtArgs.begin(), k_CrtArgs.end());
@@ -240,19 +296,26 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
     dllExtra.insert(dllExtra.end(), systemLinkArgs.begin(), systemLinkArgs.end());
     if (windowsOs && !input.m_VendorMembers.empty())
     {
-        // Exporting all code symbols of a vendored C archive (e.g. aws-lc socket
-        // BIOs) can pull archive members that import standard Windows SDK
-        // libraries beyond what the user's current call graph reached; import
-        // libs add zero overhead when unreferenced.
-        for (const char* sdkLib : {"ws2_32.lib", "advapi32.lib", "bcrypt.lib", "crypt32.lib"})
+        if (k_GnuWindows)
         {
-            if (std::none_of(dllExtra.begin(), dllExtra.end(),
-                             [&](const std::string& a)
-                             {
-                                 return LinkInternal::AsciiIContains(a, sdkLib);
-                             }))
+            AppendGnuVendorSysLibs(dllExtra);
+        }
+        else
+        {
+            // Exporting all code symbols of a vendored C archive (e.g. aws-lc socket
+            // BIOs) can pull archive members that import standard Windows SDK
+            // libraries beyond what the user's current call graph reached; import
+            // libs add zero overhead when unreferenced.
+            for (const char* sdkLib : {"ws2_32.lib", "advapi32.lib", "bcrypt.lib", "crypt32.lib"})
             {
-                dllExtra.emplace_back(sdkLib);
+                if (std::none_of(dllExtra.begin(), dllExtra.end(),
+                                 [&](const std::string& a)
+                                 {
+                                     return LinkInternal::AsciiIContains(a, sdkLib);
+                                 }))
+                {
+                    dllExtra.emplace_back(sdkLib);
+                }
             }
         }
     }
@@ -290,7 +353,10 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         }
         libDigest = *k_Ld;
         std::error_code rmEc;
-        Fs::remove(k_StagedExp, rmEc);
+        if (!k_StagedExp.empty())
+        {
+            Fs::remove(k_StagedExp, rmEc);
+        }
     }
     const DevDepsMeta k_Meta{*k_DllDigest, libDigest};
     if (!LinkInternal::PublishBundleBestEffort(k_StagedDll, k_DllPath))
@@ -377,6 +443,8 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
         return std::nullopt;
     }
 
+    const bool k_GnuWindows = IsWindowsGnuTriple(combinedInput.m_Triple);
+    const std::string k_LibExt = k_GnuWindows ? ".dll.a" : ".lib";
     const std::string k_Key32 = ToHex(DevDepsKey(secret, combinedInput)).substr(0, 32);
     const std::size_t k_Count = shards.size();
     std::vector<std::string> dllNames(k_Count);
@@ -387,7 +455,7 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
     {
         const std::string k_Tag = k_Key32 + "-s" + std::to_string(s);
         dllNames[s] = "dev-deps-" + k_Tag + ".dll";
-        const std::string k_LibName = "dev-deps-" + k_Tag + ".lib";
+        const std::string k_LibName = "dev-deps-" + k_Tag + k_LibExt;
         const std::string k_MetaName = k_Tag + ".sha";
         if (!TryRequireNoLinks(k_DepsDir, Fs::path(dllNames[s]), "dev-deps shard library") ||
             !TryRequireNoLinks(k_DepsDir, Fs::path(k_LibName), "dev-deps shard import library") ||
@@ -501,8 +569,8 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
         stagedStem += '-';
         stagedStem += k_Suffix;
         stagedDlls[s] = k_DepsDir / (stagedStem + ".dll");
-        stagedLibs[s] = k_DepsDir / (stagedStem + ".lib");
-        stagedExps[s] = k_DepsDir / (stagedStem + ".exp");
+        stagedLibs[s] = k_DepsDir / (stagedStem + k_LibExt);
+        stagedExps[s] = k_GnuWindows ? Fs::path() : (k_DepsDir / (stagedStem + ".exp"));
 
         std::string defText = "LIBRARY \"" + dllNames[s] + "\"\nEXPORTS\n";
         for (const auto& sym : shards[s].m_ExportSymbols)
@@ -582,30 +650,52 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
         }
 
         std::vector<std::string> dllExtra;
-        dllExtra.push_back("/DEF:" + defPaths[s].string());
-        dllExtra.push_back("/IMPLIB:" + stagedLibs[s].string());
-        if (shard.m_IncludeRuntime && !ctorObjPath.empty())
+        if (k_GnuWindows)
         {
-            dllExtra.emplace_back("/INCLUDE:agni_dev_deps_mark_exe_ctor");
+            dllInputs.push_back(defPaths[s].generic_string());
+            AppendGnuImplibArgs(dllExtra, stagedLibs[s]);
+            if (shard.m_IncludeRuntime && !ctorObjPath.empty())
+            {
+                dllExtra.emplace_back("-Wl,--undefined=agni_dev_deps_mark_exe_ctor");
+            }
+        }
+        else
+        {
+            dllExtra.push_back("/DEF:" + defPaths[s].string());
+            dllExtra.push_back("/IMPLIB:" + stagedLibs[s].string());
+            if (shard.m_IncludeRuntime && !ctorObjPath.empty())
+            {
+                dllExtra.emplace_back("/INCLUDE:agni_dev_deps_mark_exe_ctor");
+            }
         }
         const auto k_Tuned = ReleaseLinkArguments(0);
         dllExtra.insert(dllExtra.end(), k_Tuned.begin(), k_Tuned.end());
         const auto k_ThreadArgs = LinkerThreadArguments("windows", linkThreads);
         dllExtra.insert(dllExtra.end(), k_ThreadArgs.begin(), k_ThreadArgs.end());
-        const auto k_CrtArgs = WindowsDevDepsDynamicCrtArgs();
-        dllExtra.insert(dllExtra.end(), k_CrtArgs.begin(), k_CrtArgs.end());
+        if (!k_GnuWindows)
+        {
+            const auto k_CrtArgs = WindowsDevDepsDynamicCrtArgs();
+            dllExtra.insert(dllExtra.end(), k_CrtArgs.begin(), k_CrtArgs.end());
+        }
         dllExtra.insert(dllExtra.end(), systemLinkArgs.begin(), systemLinkArgs.end());
         if (!shard.m_VendorMembers.empty())
         {
-            for (const char* sdkLib : {"ws2_32.lib", "advapi32.lib", "bcrypt.lib", "crypt32.lib"})
+            if (k_GnuWindows)
             {
-                if (std::none_of(dllExtra.begin(), dllExtra.end(),
-                                 [&](const std::string& a)
-                                 {
-                                     return LinkInternal::AsciiIContains(a, sdkLib);
-                                 }))
+                AppendGnuVendorSysLibs(dllExtra);
+            }
+            else
+            {
+                for (const char* sdkLib : {"ws2_32.lib", "advapi32.lib", "bcrypt.lib", "crypt32.lib"})
                 {
-                    dllExtra.emplace_back(sdkLib);
+                    if (std::none_of(dllExtra.begin(), dllExtra.end(),
+                                     [&](const std::string& a)
+                                     {
+                                         return LinkInternal::AsciiIContains(a, sdkLib);
+                                     }))
+                    {
+                        dllExtra.emplace_back(sdkLib);
+                    }
                 }
             }
         }
@@ -636,7 +726,10 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
             return std::nullopt;
         }
         std::error_code rmEc;
-        Fs::remove(stagedExps[s], rmEc);
+        if (!stagedExps[s].empty())
+        {
+            Fs::remove(stagedExps[s], rmEc);
+        }
         builtMetas[s] = DevDepsMeta{*k_DllDig, *k_LibDig};
     }
 

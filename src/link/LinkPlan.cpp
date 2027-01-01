@@ -79,7 +79,8 @@ namespace
 {
 auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<std::string>& objects,
                     const Fs::path& output, const Fs::path& responseFile, const std::vector<std::string>& extra,
-                    std::string_view targetTriple) -> std::expected<std::vector<std::string>, std::string>;
+                    std::string_view targetTriple, const Fs::path& linkerOverride)
+    -> std::expected<std::vector<std::string>, std::string>;
 } // namespace
 
 auto NativeHostTriple() -> std::string_view
@@ -108,11 +109,11 @@ auto NativeHostTriple() -> std::string_view
 }
 
 auto LinkCommand(const std::vector<std::string>& objects, const Fs::path& output, const Fs::path& responseFile,
-                 const std::vector<std::string>& extra, std::string_view targetTriple)
+                 const std::vector<std::string>& extra, std::string_view targetTriple, const Fs::path& linkerOverride)
     -> std::expected<std::vector<std::string>, std::string>
 {
     static const char* const k_Captured[] = {AGNI_LINK_ARGUMENTS nullptr};
-    return ExpandLinkLine(k_Captured, false, objects, output, responseFile, extra, targetTriple);
+    return ExpandLinkLine(k_Captured, false, objects, output, responseFile, extra, targetTriple, linkerOverride);
 }
 
 auto SharedLinkAvailable() -> bool
@@ -122,11 +123,11 @@ auto SharedLinkAvailable() -> bool
 }
 
 auto SharedLinkCommand(const std::vector<std::string>& objects, const Fs::path& output, const Fs::path& responseFile,
-                       const std::vector<std::string>& extra, std::string_view targetTriple)
-    -> std::expected<std::vector<std::string>, std::string>
+                       const std::vector<std::string>& extra, std::string_view targetTriple,
+                       const Fs::path& linkerOverride) -> std::expected<std::vector<std::string>, std::string>
 {
     static const char* const k_Captured[] = {AGNI_LINK_SHARED_ARGUMENTS nullptr};
-    return ExpandLinkLine(k_Captured, true, objects, output, responseFile, extra, targetTriple);
+    return ExpandLinkLine(k_Captured, true, objects, output, responseFile, extra, targetTriple, linkerOverride);
 }
 
 auto ArchiveAvailable() -> bool
@@ -134,10 +135,10 @@ auto ArchiveAvailable() -> bool
     return !NativeTools::Archiver().empty();
 }
 
-auto ImportLibFromDefCommand(const Fs::path& defPath, std::string_view arch, const Fs::path& output)
-    -> std::expected<std::vector<std::string>, std::string>
+auto ImportLibFromDefCommand(const Fs::path& defPath, std::string_view arch, const Fs::path& output,
+                             const Fs::path& archiverOverride) -> std::expected<std::vector<std::string>, std::string>
 {
-    const auto k_Archiver = NativeTools::Archiver();
+    const auto k_Archiver = archiverOverride.empty() ? NativeTools::Archiver() : archiverOverride;
     if (k_Archiver.empty())
     {
         return std::unexpected("missing native archiver (lld-link)");
@@ -149,7 +150,8 @@ auto ImportLibFromDefCommand(const Fs::path& defPath, std::string_view arch, con
 }
 
 auto ArchiveCommand(const std::vector<std::string>& members, const Fs::path& output, const Fs::path& responseFile,
-                    std::string_view targetTriple) -> std::expected<std::vector<std::string>, std::string>
+                    std::string_view targetTriple, const Fs::path& archiverOverride)
+    -> std::expected<std::vector<std::string>, std::string>
 {
     const std::string_view k_HostTriple = NativeHostTriple();
     if (!targetTriple.empty() && !k_HostTriple.empty() && targetTriple != k_HostTriple)
@@ -157,7 +159,7 @@ auto ArchiveCommand(const std::vector<std::string>& members, const Fs::path& out
         return std::unexpected("cannot replay host native archive command for foreign target '" +
                                std::string(targetTriple) + "'; use CrossLinkPlan with llvm-ar");
     }
-    const auto k_Archiver = NativeTools::Archiver();
+    const auto k_Archiver = archiverOverride.empty() ? NativeTools::Archiver() : archiverOverride;
     if (k_Archiver.empty())
     {
         return std::unexpected("missing native archiver (lld-link / llvm-ar)");
@@ -182,7 +184,8 @@ namespace
 {
 auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<std::string>& objects,
                     const Fs::path& output, const Fs::path& responseFile, const std::vector<std::string>& extra,
-                    std::string_view targetTriple) -> std::expected<std::vector<std::string>, std::string>
+                    std::string_view targetTriple, const Fs::path& linkerOverride)
+    -> std::expected<std::vector<std::string>, std::string>
 {
     const std::string_view k_HostTriple = NativeHostTriple();
     const std::string_view k_ResolvedTriple = targetTriple.empty() ? k_HostTriple : targetTriple;
@@ -193,7 +196,7 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
     }
     const std::string_view k_Input = AGNI_LINK_INPUT_PLACEHOLDER;
     const std::string_view k_Placeholder = AGNI_LINK_OUTPUT_PLACEHOLDER;
-    const auto k_Linker = NativeTools::Linker();
+    const auto k_Linker = linkerOverride.empty() ? NativeTools::Linker() : linkerOverride;
     if (k_Linker.empty())
     {
         return std::unexpected("missing linker (set AGNI_LLD to an absolute path)");

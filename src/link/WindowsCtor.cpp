@@ -9,13 +9,16 @@ namespace Agni
 
 namespace LinkInternal
 {
-// Synthesizes a minimal deterministic Win64 COFF object whose `.CRT$XCU`
-// constructor tail-jumps to `agni_rt_mark_executable()`. Linked ONLY into
-// `dev-deps-<key32>.dll` (which is exclusively used by executable builds, never
-// `--lib shared` DLLs), guaranteeing `agni_rt_is_executable() == 1` before
-// `main()` even when the program does not import `std::crash` /
-// `std::os::signal`.
-auto MakeWindowsMarkExecutableCtorObj() -> std::string
+// Synthesizes a minimal deterministic Win64 COFF object whose constructor
+// section (`.CRT$XCU`, honored by both MSVC CRT and MinGW-w64 UCRT `_initterm`
+// over `__xc_a..__xc_z` in LLD PE/COFF mode) tail-jumps to
+// `agni_rt_mark_executable()`. Linked ONLY into `dev-deps-<key32>.dll` (which
+// is exclusively used by executable builds, never `--lib shared` DLLs),
+// guaranteeing `agni_rt_is_executable() == 1` before `main()` even when the
+// program does not import `std::crash` / `std::os::signal`.
+namespace
+{
+auto MakeCoffMarkExecutableCtorObj(std::string_view ctorSection) -> std::string
 {
     const auto k_PushLe16 = [](std::string& s, std::uint16_t v)
     {
@@ -78,8 +81,11 @@ auto MakeWindowsMarkExecutableCtorObj() -> std::string
     k_PushLe32(obj,
                0x60500020U); // CNT_CODE | ALIGN_16BYTES | MEM_EXECUTE | MEM_READ
 
-    // Section 2: .CRT$XCU (40 bytes)
-    obj.append(".CRT$XCU", 8);
+    // Section 2: ctor section padded to 8 bytes (40 bytes)
+    std::string secName(8, '\0');
+    const std::size_t k_Copy = ctorSection.size() < 8U ? ctorSection.size() : 8U;
+    secName.replace(0, k_Copy, ctorSection.data(), k_Copy);
+    obj.append(secName.data(), 8);
     k_PushLe32(obj, 0U);            // VirtualSize
     k_PushLe32(obj, 0U);            // VirtualAddress
     k_PushLe32(obj, 8U);            // SizeOfRawData
@@ -100,10 +106,10 @@ auto MakeWindowsMarkExecutableCtorObj() -> std::string
     k_PushLe32(obj, 0U);
     k_PushLe16(obj, 4U);
 
-    // .CRT$XCU payload: 8-byte pointer slot
+    // Ctor payload: 8-byte pointer slot
     k_PushLe32(obj, 0U);
     k_PushLe32(obj, 0U);
-    // .CRT$XCU reloc: VirtualAddress=0, SymbolTableIndex=1,
+    // Ctor reloc: VirtualAddress=0, SymbolTableIndex=1,
     // Type=IMAGE_REL_AMD64_ADDR64 (1)
     k_PushLe32(obj, 0U);
     k_PushLe32(obj, 1U);
@@ -127,17 +133,23 @@ auto MakeWindowsMarkExecutableCtorObj() -> std::string
     obj.push_back(static_cast<char>(3U)); // IMAGE_SYM_CLASS_STATIC
     obj.push_back('\0');
 
-    // Symbol 2: extern agni_dev_deps_mark_exe_ctor (.CRT$XCU + 0)
+    // Symbol 2: extern agni_dev_deps_mark_exe_ctor (section 2 + 0)
     k_PushLe32(obj, 0U);
     k_PushLe32(obj, k_Sym2Off);
     k_PushLe32(obj, 0U);
-    k_PushLe16(obj, 2U); // section 2 (.CRT$XCU)
+    k_PushLe16(obj, 2U); // section 2 (ctor section)
     k_PushLe16(obj, 0U);
     obj.push_back(static_cast<char>(2U)); // IMAGE_SYM_CLASS_EXTERNAL
     obj.push_back('\0');
 
     obj += strtab;
     return obj;
+}
+} // namespace
+
+auto MakeWindowsMarkExecutableCtorObj() -> std::string
+{
+    return MakeCoffMarkExecutableCtorObj(".CRT$XCU");
 }
 } // namespace LinkInternal
 

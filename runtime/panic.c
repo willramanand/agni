@@ -49,7 +49,10 @@ static void agni_hex(const unsigned char* bytes, size_t size)
 #include <windows.h>
 // std::sync / std::thread futex waits (R8.4): WaitOnAddress / WakeByAddress* live in
 // Synchronization.lib. An import library adds nothing to a program that never calls them.
+// Guarded so GNU/MinGW targets never emit MSVC /DEFAULTLIB directives in .drectve.
+#if defined(_MSC_VER) && !defined(__MINGW32__)
 #pragma comment(lib, "synchronization.lib")
+#endif
 extern IMAGE_DOS_HEADER __ImageBase;
 int agni_rt_is_executable(void);
 __attribute__((noinline)) static void agni_trace(unsigned skip)
