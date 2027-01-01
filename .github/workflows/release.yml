@@ -13,6 +13,11 @@ on:
         description: Existing source version to publish or retry
         required: true
         type: string
+      include_portable:
+        description: Also build and publish portable self-contained archives
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -487,3 +492,298 @@ jobs:
           files: |
             release-assets/agni-*
             release-assets/SHA256SUMS.txt
+
+  build-portable:
+    needs: [prepare, verify-arm64-gate]
+    if: >-
+      needs.prepare.outputs.ship == 'true' &&
+      (vars.AGNI_ENABLE_PORTABLE_RELEASE == 'true' ||
+       (github.event_name == 'workflow_dispatch' && inputs.include_portable == true))
+    name: Build & Package Portable (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    continue-on-error: ${{ matrix.experimental }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x64
+            experimental: false
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+            experimental: false
+          - os: windows-latest
+            target: windows-x64-gnu
+            experimental: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check distribution contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -I tests/test_release_payload.py
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -I tests/test_install_payload.py Windows
+          else
+            python -I tests/test_install_payload.py Posix
+          fi
+
+      - name: Install portable build dependencies (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build cmake zstd curl ca-certificates xz-utils libxml2 patchelf
+
+      - name: Build, stage, and package portable Linux archive
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          CANDIDATE_SHA: ${{ needs.prepare.outputs.sha }}
+          TARGET_PROFILE: ${{ matrix.target }}
+          AGNI_LLVM_ARM64_SHA256: ${{ vars.AGNI_LLVM_ARM64_SHA256 }}
+        run: |
+          set -euo pipefail
+          pin=$(python3 -IB scripts/host_toolchain.py Linux release)
+          read -r llvm_ver digest shard <<< "$pin"
+          host_arch=$(uname -m)
+          case "$host_arch" in
+            x86_64) llvm_arch="X64" ;;
+            aarch64|arm64)
+              llvm_arch="ARM64"
+              arm_digest=$(python3 -IB - cmake/HostToolchains.json "$llvm_ver" <<'PY'
+          import json, pathlib, sys
+          pins = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          print(pins.get("versions", {}).get(sys.argv[2], {}).get("linux_arm64_sha256", ""))
+          PY
+          )
+              digest="${AGNI_LLVM_ARM64_SHA256:-$arm_digest}"
+              if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+                echo "Missing pinned SHA256 for LLVM ${llvm_ver} Linux ARM64" >&2
+                exit 1
+              fi
+              ;;
+            *) echo "Unsupported Linux arch: $host_arch" >&2; exit 1 ;;
+          esac
+          bundle="LLVM-${llvm_ver}-Linux-${llvm_arch}"
+          llvm_work="${RUNNER_TEMP}/llvm-portable"
+          mkdir -p "$llvm_work"
+          pushd "$llvm_work" >/dev/null
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --max-time 600 --output "llvm.tar.zst" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-${llvm_ver}/${bundle}.tar.zst"
+          echo "${digest}  llvm.tar.zst" | sha256sum --check -
+          zstd -dc --long=30 llvm.tar.zst | tar -xf - --wildcards \
+            "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld} \
+            "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer,dwarfdump,objdump,objcopy,readobj,readelf} \
+            "$bundle"/lib/{'libLLVM*.a','libPolly*.a','libclang.so*','clang/*'}
+          bin="${llvm_work}/${bundle}/bin"
+          lib="${llvm_work}/${bundle}/lib"
+          export PATH="${bin}:${PATH}"
+          "${bin}/llvm-config" --link-static --libnames > components
+          read -r -a libraries < components
+          "${bin}/clang++" -fuse-ld=lld -shared -Wl,-z,defs \
+            -Wl,--whole-archive "${libraries[@]/#/$lib/}" -Wl,--no-whole-archive \
+            -lrt -ldl -lm -l:libz.so.1 -l:libzstd.so.1 -l:libxml2.so.2 -o "${lib}/libLLVM-23.so"
+          popd >/dev/null
+
+          cmake -S . -B build-portable -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER="${bin}/clang++" \
+            -DAGNI_CLANG="${bin}/clang" \
+            -DAGNI_LLVM_VERSION="${llvm_ver}" \
+            -DAGNI_LLVM_AR="${bin}/llvm-ar" \
+            -DAGNI_LLVM_NM="${bin}/llvm-nm" \
+            -DAGNI_LLVM_SYMBOLIZER="${bin}/llvm-symbolizer" \
+            -DAGNI_LLD="${bin}/ld.lld" \
+            -DAGNI_LLVM_LIBRARY="${lib}/libLLVM-23.so" \
+            -DAGNI_LIBCLANG_LIBRARY="${lib}/libclang.so"
+          cmake --build build-portable --parallel 2 --target agni
+          python3 -I scripts/stage_vendors.py build-portable --fetch
+
+          llvm_stage="${RUNNER_TEMP}/host-llvm-stage"
+          python3 -IB scripts/toolchain/stage_host_llvm.py \
+            --llvm-root "${llvm_work}/${bundle}" --stage "$llvm_stage" --target "$TARGET_PROFILE" \
+            --materialize-symlinks --patch-rpath --build-id "${CANDIDATE_SHA:0:12}"
+
+          sdk_stage="${RUNNER_TEMP}/native-sdk-stage"
+          python3 -IB scripts/build_target_sdk.py --profile "$TARGET_PROFILE" --out "$sdk_stage" \
+            --clang "${bin}/clang" --lld "${bin}/ld.lld" \
+            --ar "${bin}/llvm-ar" --readelf "${bin}/llvm-readelf"
+
+          python3 -I scripts/stage_install.py cmake build-portable stage-portable \
+            --release --flavor portable --target "$TARGET_PROFILE" \
+            --version "$RELEASE_VERSION" --compiler-build-id "${CANDIDATE_SHA:0:12}" \
+            --llvm-version "$llvm_ver" --llvm-stage "${llvm_stage}/lib/agni/llvm" --target-sdk "$sdk_stage"
+
+          mkdir -p dist-portable
+          python3 -I scripts/package_release.py \
+            --staged-dir stage-portable --flavor portable --verify-install \
+            --version "$RELEASE_VERSION" --target "$TARGET_PROFILE" \
+            --out-dir dist-portable \
+            --checksum-file "dist-portable/SHA256SUMS-portable-${TARGET_PROFILE}.txt"
+
+          if [[ -f scripts/toolchain/sbom.py ]]; then
+            python3 -IB scripts/toolchain/sbom.py \
+              --out-dir dist-portable \
+              --release-id "${RELEASE_VERSION}-portable-${TARGET_PROFILE}" \
+              --target-sdk "$sdk_stage"
+          fi
+
+      - name: Package portable Windows UCRT (experimental gate)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Write-Host "Experimental windows-x64-gnu portable packaging requires Phase 07/08 UCRT sysroot artifact."
+          exit 1
+
+      - name: Attest portable archive provenance
+        if: runner.os == 'Linux'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist-portable/agni-*
+            dist-portable/SHA256SUMS-portable-*.txt
+
+      - name: Upload portable release artifact
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-release-${{ matrix.target }}
+          path: |
+            dist-portable/agni-*
+            dist-portable/SHA256SUMS-portable-*.txt
+          if-no-files-found: error
+
+  portable-sdk:
+    needs: [prepare, verify-arm64-gate]
+    if: >-
+      needs.prepare.outputs.ship == 'true' &&
+      (vars.AGNI_ENABLE_PORTABLE_RELEASE == 'true' ||
+       (github.event_name == 'workflow_dispatch' && inputs.include_portable == true))
+    name: Build & Package Portable SDK (linux-arm64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install cross sysroot and LLVM dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build cmake zstd curl ca-certificates xz-utils libxml2 \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Build and package portable SDK archive
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          pin=$(python3 -IB scripts/host_toolchain.py Linux release)
+          read -r llvm_ver digest shard <<< "$pin"
+          bundle="LLVM-${llvm_ver}-Linux-X64"
+          llvm_work="${RUNNER_TEMP}/llvm"
+          mkdir -p "$llvm_work"
+          pushd "$llvm_work" >/dev/null
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --max-time 600 --output "llvm.tar.zst" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-${llvm_ver}/${bundle}.tar.zst"
+          echo "${digest}  llvm.tar.zst" | sha256sum --check -
+          zstd -dc --long=30 llvm.tar.zst | tar -xf - --wildcards \
+            "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld} \
+            "$bundle"/bin/llvm-{ar,ranlib,nm,readobj,readelf} \
+            "$bundle"/lib/'clang/*'
+          popd >/dev/null
+          bin="${llvm_work}/${bundle}/bin"
+          export PATH="${bin}:${PATH}"
+
+          sdk_dir="${RUNNER_TEMP}/portable-sdk-linux-arm64"
+          python3 -IB scripts/build_target_sdk.py --out "$sdk_dir" \
+            --clang "${bin}/clang" --lld "${bin}/ld.lld" \
+            --ar "${bin}/llvm-ar" --readelf "${bin}/llvm-readelf" \
+            --sysroot /usr/aarch64-linux-gnu
+          python3 -IB scripts/verify_target_sdk.py "$sdk_dir" \
+            --clang "${bin}/clang" --lld "${bin}/ld.lld" \
+            --ar "${bin}/llvm-ar" --readelf "${bin}/llvm-readelf"
+
+          mkdir -p dist-portable-sdk
+          python3 -IB scripts/package_release.py \
+            --staged-dir "$sdk_dir" --flavor portable --kind target-sdk \
+            --version "$RELEASE_VERSION" --target linux-arm64 --runtime-abi 1 \
+            --out-dir dist-portable-sdk \
+            --checksum-file dist-portable-sdk/SHA256SUMS-portable-sdk-linux-arm64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-sdk-linux-arm64
+          path: |
+            dist-portable-sdk/agni-*
+            dist-portable-sdk/SHA256SUMS-portable-sdk-*.txt
+          if-no-files-found: error
+
+  publish-portable:
+    name: Publish Portable Release Assets
+    needs: [prepare, publish, build-portable, portable-sdk]
+    if: >-
+      needs.prepare.outputs.ship == 'true' &&
+      (vars.AGNI_ENABLE_PORTABLE_RELEASE == 'true' ||
+       (github.event_name == 'workflow_dispatch' && inputs.include_portable == true))
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download portable artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: portable-artifacts
+          pattern: portable-*
+          merge-multiple: true
+
+      - name: Verify and combine portable checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir portable-assets
+          cp portable-artifacts/agni-* portable-assets/
+          cat portable-artifacts/SHA256SUMS-portable-*.txt | sort -k2 -u > portable-assets/SHA256SUMS-portable.txt
+          (cd portable-assets && sha256sum --check SHA256SUMS-portable.txt)
+          ls -lh portable-assets
+
+      - name: Attest portable release bundle provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            portable-assets/agni-*
+            portable-assets/SHA256SUMS-portable.txt
+
+      - name: Upload portable assets to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: willramanand/agni
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          overwrite_files: false
+          fail_on_unmatched_files: true
+          files: |
+            portable-assets/agni-*
+            portable-assets/SHA256SUMS-portable.txt

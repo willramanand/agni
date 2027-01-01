@@ -219,7 +219,146 @@ auto LibcMatchesEnvironment(std::string_view libc, std::string_view env) noexcep
     {
         return libc == "gnu" || libc == "glibc";
     }
+    if (env == "ucrt")
+    {
+        return libc == "ucrt";
+    }
     return libc == env;
+}
+
+[[nodiscard]]
+auto IsValidElfInterpreterPath(std::string_view interp) noexcept -> bool
+{
+    if (interp.empty() || interp.front() != '/' || interp.back() == '/')
+    {
+        return false;
+    }
+    if (interp.find('\\') != std::string_view::npos || interp.find("//") != std::string_view::npos)
+    {
+        return false;
+    }
+    for (const char k_Ch : interp)
+    {
+        const auto k_Byte = static_cast<unsigned char>(k_Ch);
+        if (k_Byte < 0x20U || k_Byte == 0x7FU)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+[[nodiscard]]
+auto IsKnownLinkRecipe(std::string_view recipe) noexcept -> bool
+{
+    return recipe == "elf-gnu" || recipe == "coff-gnu";
+}
+
+[[nodiscard]]
+auto IsElfObjectFormat(std::string_view format) noexcept -> bool
+{
+    return format == "elf64-x86-64" || format == "elf64-aarch64" || format == "elf64-riscv64";
+}
+
+[[nodiscard]]
+auto IsCoffObjectFormat(std::string_view format) noexcept -> bool
+{
+    return format == "coff-x86-64" || format == "pe-x64" || format == "coff-aarch64" || format == "pe-arm64";
+}
+
+[[nodiscard]]
+auto LinkRecipeForFlavor(LinkFlavor flavor) noexcept -> std::string_view
+{
+    switch (flavor)
+    {
+    case LinkFlavor::ElfGnu:
+        return "elf-gnu";
+    case LinkFlavor::CoffGnu:
+        return "coff-gnu";
+    case LinkFlavor::None:
+    case LinkFlavor::CoffMsvc:
+    case LinkFlavor::MachO:
+        return {};
+    }
+    return {};
+}
+
+[[nodiscard]]
+auto ObjectFormatMatchesTarget(std::string_view format, const TargetDescription& target) noexcept -> bool
+{
+    const std::string_view k_Triple = target.m_LlvmTriple != nullptr ? target.m_LlvmTriple : "";
+    const std::string_view k_Arch = target.m_Arch != nullptr ? target.m_Arch : "";
+    switch (ObjectFormatForTriple(k_Triple))
+    {
+    case ObjectFormat::Coff:
+        if (k_Arch == "x86_64")
+        {
+            return format == "coff-x86-64" || format == "pe-x64";
+        }
+        if (k_Arch == "aarch64")
+        {
+            return format == "coff-aarch64" || format == "pe-arm64";
+        }
+        return false;
+    case ObjectFormat::Elf:
+        if (k_Arch == "x86_64")
+        {
+            return format == "elf64-x86-64";
+        }
+        if (k_Arch == "aarch64")
+        {
+            return format == "elf64-aarch64";
+        }
+        if (k_Arch == "riscv64")
+        {
+            return format == "elf64-riscv64";
+        }
+        return false;
+    case ObjectFormat::MachO:
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]]
+auto OptionalPathArrayField(const Protocol::Json& obj, std::string_view key, std::string_view context)
+    -> std::expected<std::vector<std::string>, TargetError>
+{
+    const auto* arr = obj.Get(key);
+    if (arr == nullptr)
+    {
+        return std::vector<std::string>{};
+    }
+    if (!arr->IsArray())
+    {
+        return MakeManifestError(TargetErrorReason::SysrootIncomplete,
+                                 std::string(context) + " field '" + std::string(key) + "' must be an array", {},
+                                 std::string(key));
+    }
+    std::vector<std::string> out;
+    out.reserve(arr->Items().size());
+    for (const auto& item : arr->Items())
+    {
+        if (!item.IsString())
+        {
+            return MakeManifestError(TargetErrorReason::SysrootIncomplete,
+                                     std::string(context) + " array '" + std::string(key) +
+                                         "' must contain string paths",
+                                     {}, std::string(key));
+        }
+        const auto k_Valid = ValidateSdkRelativePath(item.Text());
+        if (!k_Valid)
+        {
+            return std::unexpected(k_Valid.error());
+        }
+        out.push_back(*k_Valid);
+    }
+    const auto k_Collisions = CheckPathCaseCollisions(out);
+    if (!k_Collisions)
+    {
+        return std::unexpected(k_Collisions.error());
+    }
+    return out;
 }
 
 [[nodiscard]]
@@ -479,12 +618,13 @@ auto ParseTargetSdkManifest(std::string_view jsonText) -> std::expected<TargetSd
 
     TargetSdkManifest manifest;
     const auto k_Schema = root.IntegerAt("schema");
-    if (!k_Schema || *k_Schema != k_TargetSdkSchemaVersion)
+    if (!k_Schema || (*k_Schema != k_TargetSdkSchemaVersion && *k_Schema != k_TargetSdkSchemaVersionV2))
     {
         return MakeManifestError(TargetErrorReason::SysrootIncomplete,
-                                 "target-sdk.json requires schema integer value 1");
+                                 "target-sdk.json requires schema integer value 1 or 2");
     }
     manifest.m_Schema = *k_Schema;
+    const bool k_IsV2 = manifest.m_Schema == k_TargetSdkSchemaVersionV2;
 
     if (const auto* id = root.Get("id"))
     {
@@ -570,6 +710,118 @@ auto ParseTargetSdkManifest(std::string_view jsonText) -> std::expected<TargetSd
     }
     manifest.m_Cpu = *k_Cpu;
 
+    if (k_IsV2)
+    {
+        const auto k_Env = RequireNonEmptyString(root, "environment", "target-sdk.json");
+        if (!k_Env)
+        {
+            return std::unexpected(k_Env.error());
+        }
+        manifest.m_Environment = *k_Env;
+
+        const auto k_ObjFmt = RequireNonEmptyString(root, "objectFormat", "target-sdk.json");
+        if (!k_ObjFmt)
+        {
+            return std::unexpected(k_ObjFmt.error());
+        }
+        if (!IsElfObjectFormat(*k_ObjFmt) && !IsCoffObjectFormat(*k_ObjFmt))
+        {
+            return MakeManifestError(TargetErrorReason::UnsupportedMode,
+                                     "target-sdk.json has unsupported objectFormat '" + *k_ObjFmt + "'",
+                                     manifest.m_Profile, *k_ObjFmt);
+        }
+        manifest.m_ObjectFormat = *k_ObjFmt;
+
+        const auto k_Recipe = RequireNonEmptyString(root, "linkRecipe", "target-sdk.json");
+        if (!k_Recipe)
+        {
+            return std::unexpected(k_Recipe.error());
+        }
+        if (!IsKnownLinkRecipe(*k_Recipe))
+        {
+            return MakeManifestError(TargetErrorReason::UnsupportedMode,
+                                     "target-sdk.json has unsupported linkRecipe '" + *k_Recipe + "'",
+                                     manifest.m_Profile, *k_Recipe);
+        }
+        if (*k_Recipe == "elf-gnu" && !IsElfObjectFormat(manifest.m_ObjectFormat))
+        {
+            return MakeManifestError(TargetErrorReason::SdkTargetMismatch,
+                                     "linkRecipe 'elf-gnu' requires an ELF objectFormat, got '" +
+                                         manifest.m_ObjectFormat + "'",
+                                     manifest.m_Profile, manifest.m_ObjectFormat);
+        }
+        if (*k_Recipe == "coff-gnu" && !IsCoffObjectFormat(manifest.m_ObjectFormat))
+        {
+            return MakeManifestError(TargetErrorReason::SdkTargetMismatch,
+                                     "linkRecipe 'coff-gnu' requires a COFF/PE objectFormat, got '" +
+                                         manifest.m_ObjectFormat + "'",
+                                     manifest.m_Profile, manifest.m_ObjectFormat);
+        }
+        manifest.m_LinkRecipe = *k_Recipe;
+
+        if (const auto* vendor = root.Get("vendorCatalog"))
+        {
+            if (!vendor->IsObject())
+            {
+                return MakeManifestError(TargetErrorReason::SysrootIncomplete,
+                                         "target-sdk.json vendorCatalog must be an object", manifest.m_Profile,
+                                         "vendorCatalog");
+            }
+            const auto k_Mode = RequireNonEmptyString(*vendor, "mode", "vendorCatalog");
+            if (!k_Mode)
+            {
+                return std::unexpected(k_Mode.error());
+            }
+            if (*k_Mode != "sdk-only" && *k_Mode != "bundled" && *k_Mode != "none")
+            {
+                return MakeManifestError(TargetErrorReason::UnsupportedMode,
+                                         "vendorCatalog has unsupported mode '" + *k_Mode + "'", manifest.m_Profile,
+                                         *k_Mode);
+            }
+            manifest.m_VendorCatalogMode = *k_Mode;
+            if (*k_Mode != "none")
+            {
+                const auto k_VendorPath = RequireRelativePathField(*vendor, "path", "vendorCatalog");
+                if (!k_VendorPath)
+                {
+                    return std::unexpected(k_VendorPath.error());
+                }
+                manifest.m_VendorCatalogPath = *k_VendorPath;
+            }
+            else if (const auto* pathNode = vendor->Get("path"))
+            {
+                if (!pathNode->IsString())
+                {
+                    return MakeManifestError(TargetErrorReason::SysrootIncomplete,
+                                             "vendorCatalog.path must be a string", manifest.m_Profile, "path");
+                }
+                if (!pathNode->Text().empty())
+                {
+                    const auto k_VendorPath = ValidateSdkRelativePath(pathNode->Text());
+                    if (!k_VendorPath)
+                    {
+                        return std::unexpected(k_VendorPath.error());
+                    }
+                    manifest.m_VendorCatalogPath = *k_VendorPath;
+                }
+            }
+        }
+
+        const auto k_CrtStartup = OptionalPathArrayField(root, "crtStartup", "target-sdk.json");
+        if (!k_CrtStartup)
+        {
+            return std::unexpected(k_CrtStartup.error());
+        }
+        manifest.m_CrtStartup = *k_CrtStartup;
+
+        const auto k_ImportLibs = OptionalPathArrayField(root, "importLibs", "target-sdk.json");
+        if (!k_ImportLibs)
+        {
+            return std::unexpected(k_ImportLibs.error());
+        }
+        manifest.m_ImportLibs = *k_ImportLibs;
+    }
+
     const auto k_Sysroot = RequireRelativePathField(root, "sysroot", "target-sdk.json");
     if (!k_Sysroot)
     {
@@ -578,13 +830,35 @@ auto ParseTargetSdkManifest(std::string_view jsonText) -> std::expected<TargetSd
     manifest.m_Sysroot = *k_Sysroot;
 
     const auto* interp = root.Get("interpreter");
-    if (interp == nullptr || !interp->IsString())
+    if (k_IsV2 && manifest.m_LinkRecipe == "coff-gnu")
     {
-        return MakeManifestError(TargetErrorReason::SysrootIncomplete,
-                                 "target-sdk.json missing required string field 'interpreter'", manifest.m_Profile,
-                                 "interpreter");
+        if (interp != nullptr)
+        {
+            if (!interp->IsString())
+            {
+                return MakeManifestError(TargetErrorReason::SysrootIncomplete,
+                                         "target-sdk.json field 'interpreter' must be a string", manifest.m_Profile,
+                                         "interpreter");
+            }
+            manifest.m_Interpreter = interp->Text();
+        }
     }
-    manifest.m_Interpreter = interp->Text();
+    else
+    {
+        if (interp == nullptr || !interp->IsString())
+        {
+            return MakeManifestError(TargetErrorReason::SysrootIncomplete,
+                                     "target-sdk.json missing required string field 'interpreter'", manifest.m_Profile,
+                                     "interpreter");
+        }
+        manifest.m_Interpreter = interp->Text();
+        if (k_IsV2 && manifest.m_LinkRecipe == "elf-gnu" && !IsValidElfInterpreterPath(manifest.m_Interpreter))
+        {
+            return MakeManifestError(TargetErrorReason::SysrootIncomplete,
+                                     "target-sdk.json schema 2 'elf-gnu' requires a valid absolute ELF 'interpreter'",
+                                     manifest.m_Profile, manifest.m_Interpreter);
+        }
+    }
 
     const auto k_IncludeRoots = RequirePathArrayField(root, "includeRoots", "target-sdk.json");
     if (!k_IncludeRoots)
@@ -601,10 +875,10 @@ auto ParseTargetSdkManifest(std::string_view jsonText) -> std::expected<TargetSd
     manifest.m_LibraryRoots = *k_LibraryRoots;
 
     const auto k_RuntimeAbi = root.IntegerAt("runtimeAbi");
-    if (!k_RuntimeAbi || *k_RuntimeAbi < 1)
+    if (!k_RuntimeAbi || *k_RuntimeAbi != k_TargetSdkRuntimeAbiVersion)
     {
         return MakeManifestError(TargetErrorReason::SysrootIncomplete,
-                                 "target-sdk.json requires positive integer field 'runtimeAbi'", manifest.m_Profile,
+                                 "target-sdk.json requires integer field 'runtimeAbi' equal to 1", manifest.m_Profile,
                                  "runtimeAbi");
     }
     manifest.m_RuntimeAbi = std::to_string(*k_RuntimeAbi);
@@ -909,6 +1183,40 @@ auto ValidateManifestForTarget(const TargetSdkManifest& manifest, const TargetDe
                                      std::string(k_TargetEnv) + "'",
                                  k_TargetName, manifest.m_Libc);
     }
+    const std::string_view k_ExpectedCpu = DefaultTargetCpu(target);
+    if (manifest.m_Cpu != k_ExpectedCpu)
+    {
+        return MakeManifestError(TargetErrorReason::SdkTargetMismatch,
+                                 "SDK CPU '" + manifest.m_Cpu + "' does not match target baseline CPU '" +
+                                     std::string(k_ExpectedCpu) + "'",
+                                 k_TargetName, manifest.m_Cpu);
+    }
+    if (manifest.m_Schema == k_TargetSdkSchemaVersionV2)
+    {
+        if (manifest.m_Environment != k_TargetEnv)
+        {
+            return MakeManifestError(TargetErrorReason::SdkTargetMismatch,
+                                     "SDK environment '" + manifest.m_Environment +
+                                         "' does not match target environment '" + std::string(k_TargetEnv) + "'",
+                                     k_TargetName, manifest.m_Environment);
+        }
+        const std::string_view k_ExpectedRecipe = LinkRecipeForFlavor(TargetLinkFlavor(target));
+        if (k_ExpectedRecipe.empty() || manifest.m_LinkRecipe != k_ExpectedRecipe)
+        {
+            return MakeManifestError(TargetErrorReason::SdkTargetMismatch,
+                                     "SDK linkRecipe '" + manifest.m_LinkRecipe +
+                                         "' does not match target link recipe '" +
+                                         std::string(k_ExpectedRecipe.empty() ? "none" : k_ExpectedRecipe) + "'",
+                                     k_TargetName, manifest.m_LinkRecipe);
+        }
+        if (!ObjectFormatMatchesTarget(manifest.m_ObjectFormat, target))
+        {
+            return MakeManifestError(TargetErrorReason::SdkTargetMismatch,
+                                     "SDK objectFormat '" + manifest.m_ObjectFormat + "' does not match target '" +
+                                         std::string(k_TargetName) + "'",
+                                     k_TargetName, manifest.m_ObjectFormat);
+        }
+    }
     if (!expectedRuntimeAbi.empty() && manifest.m_RuntimeAbi != expectedRuntimeAbi)
     {
         return MakeManifestError(TargetErrorReason::SdkTargetMismatch,
@@ -916,10 +1224,10 @@ auto ValidateManifestForTarget(const TargetSdkManifest& manifest, const TargetDe
                                      std::string(expectedRuntimeAbi) + "'",
                                  k_TargetName, manifest.m_RuntimeAbi);
     }
-    if (k_TargetOs == "linux" && k_TargetEnv == "gnu" && manifest.m_Interpreter.empty())
+    if (k_TargetOs == "linux" && k_TargetEnv == "gnu" && !IsValidElfInterpreterPath(manifest.m_Interpreter))
     {
         return MakeManifestError(TargetErrorReason::SysrootIncomplete,
-                                 "Linux glibc target SDK requires a non-empty dynamic linker 'interpreter'",
+                                 "Linux glibc target SDK requires a valid absolute dynamic linker 'interpreter'",
                                  k_TargetName, "interpreter");
     }
 

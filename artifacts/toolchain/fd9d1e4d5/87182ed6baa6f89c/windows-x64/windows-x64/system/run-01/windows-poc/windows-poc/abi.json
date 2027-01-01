@@ -1,0 +1,72 @@
+{
+  "id": "P07-03",
+  "missingPrerequisites": [
+    "MinGW-w64/UCRT --sysroot not supplied"
+  ],
+  "probes": {
+    "agni_compile_link_run": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "status": "blocked"
+    },
+    "c_import": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "status": "blocked"
+    },
+    "callbacks": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "status": "blocked"
+    },
+    "large_stack": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "status": "blocked"
+    },
+    "llp64_layout": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "status": "blocked"
+    },
+    "msvc_host_dll_boundary": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "status": "blocked"
+    },
+    "panic_unwind": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "status": "blocked"
+    },
+    "threads": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "status": "blocked"
+    },
+    "tls": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "status": "blocked"
+    },
+    "unicode_args": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "status": "blocked"
+    }
+  },
+  "schema": 1,
+  "status": "blocked",
+  "target": "windows-x64-gnu",
+  "triple": "x86_64-w64-windows-gnu"
+}

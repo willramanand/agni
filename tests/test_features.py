@@ -206,7 +206,8 @@ def validate_report(doc, inventory, target):
         "semantic_recovery": "declarations", "cache_scope": "whole_local_module_graph",
     }
     versions = {"tool_version", "compiler_version", "language_version", "syntax_addendum_version", "llvm_version"}
-    dynamic = {"target_model", "builtin_annotations", "targets", "sanitizers"}
+    dynamic = {"target_model", "builtin_annotations", "targets", "sanitizers",
+               "default_profile", "portable_flavor", "toolchain_mode"}
     keys = expected.keys() | constants.keys() | versions | dynamic
     require(doc.keys() == keys, f"{target}: unexpected or missing fields {doc.keys() ^ keys}")
     for key, value in {**expected, **constants}.items():
@@ -223,11 +224,15 @@ def validate_report(doc, inventory, target):
         require(doc["features"][feature]["targets"] == ["*"], f"{feature}: portable target scope")
     require(doc["features"]["native_linking"]["targets"] == ["windows-x64", "linux-x64", "linux-arm64"],
             "linking requires a matching native toolchain")
+    require(doc["default_profile"] == HOST, doc["default_profile"])
+    require(type(doc["portable_flavor"]) is bool, doc["portable_flavor"])
+    require(doc["toolchain_mode"] in ("bundled", "system", "development"), doc["toolchain_mode"])
     profiles = doc["targets"]
     names = [p["name"] for p in profiles]
+    expected_targets = {f"{os_name}-{arch}" for os_name in ("linux", "windows", "macos")
+                        for arch in ("x64", "arm64")} | {"windows-x64-gnu"}
     require(names[0] == HOST and len(names) == len(set(names)) and
-            set(names) == {f"{os_name}-{arch}" for os_name in ("linux", "windows", "macos")
-                           for arch in ("x64", "arm64")}, names)
+            set(names) == expected_targets, names)
     model = doc["target_model"]
     require(model.keys() == {"name", "os", "arch", "abi", "environment", "llvm_triple", "pointer_bits", "families"}
             and model["name"] == target, model)

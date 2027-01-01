@@ -38,3 +38,7 @@
 #define AGNI_STDLIB_DIR R"(@AGNI_STDLIB_DIR@)"
 #define AGNI_LINK_INPUT_PLACEHOLDER "agni-link-input.o"
 #define AGNI_LINK_OUTPUT_PLACEHOLDER "@agni_link_output@"
+// Self-contained portable toolchain flavor (1 when AGNI_PORTABLE_FLAVOR=ON).
+#ifndef AGNI_PORTABLE_FLAVOR
+#define AGNI_PORTABLE_FLAVOR 0
+#endif

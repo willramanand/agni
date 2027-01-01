@@ -37,6 +37,7 @@
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
 #include "Natvis.hpp"
+#include "NativeTools.hpp"
 #include "Noop.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
@@ -54,7 +55,9 @@ namespace Fs = std::filesystem;
 
 auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) const -> std::expected<void, std::string>
 {
-    if (m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None &&
+    const LinkFlavor k_TargetFlavor = TargetLinkFlavor(*m_FilePlan.m_Selected);
+    const bool k_IsCoffGnu = (k_TargetFlavor == LinkFlavor::CoffGnu);
+    if (m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None && !k_IsCoffGnu &&
         std::string_view(m_FilePlan.m_Selected->m_Os) == "windows")
     {
         // The executable records the published PDB name, not the staged one.
@@ -92,8 +95,9 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
         k_MapEnv && *k_MapEnv && !(*k_MapEnv)->empty())
     {
         const auto& mapFile = *k_MapEnv;
-        linkExtra.push_back(std::string_view(m_FilePlan.m_Selected->m_Os) == "windows" ? "/MAP:" + *mapFile
-                                                                                       : "-Map=" + *mapFile);
+        linkExtra.push_back((!k_IsCoffGnu && std::string_view(m_FilePlan.m_Selected->m_Os) == "windows")
+                                ? "/MAP:" + *mapFile
+                                : "-Map=" + *mapFile);
     }
     if (!m_FileRequest.m_Sanitize.empty())
     {
@@ -109,7 +113,7 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
     if ((m_FilePlan.m_PgoMode == PgoMode::Generate || m_FileRequest.m_Coverage) &&
         m_FileRequest.m_LibraryKind != "static")
     {
-        const auto k_Extra = ProfileRuntimeLinkArguments(m_FilePlan.m_Selected->m_Os);
+        const auto k_Extra = ProfileRuntimeLinkArguments(k_IsCoffGnu ? "linux" : m_FilePlan.m_Selected->m_Os);
         if (!k_Extra)
         {
             return std::unexpected(k_Extra.error());
@@ -130,7 +134,7 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
     }
     if (m_FileRequest.m_LinkCpp)
     {
-        if (std::string_view(m_FilePlan.m_Selected->m_Os) == "windows")
+        if (!k_IsCoffGnu && std::string_view(m_FilePlan.m_Selected->m_Os) == "windows")
         {
             linkExtra.emplace_back("libcpmt.lib");
         }
@@ -149,9 +153,10 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
 void NativeCommandPlan::AddSharedDependencies(const SharedDependencies& shared,
                                               std::vector<std::string>& linkExtra) const
 {
+    const bool k_IsCoffGnu = (TargetLinkFlavor(*m_FilePlan.m_Selected) == LinkFlavor::CoffGnu);
     if (shared.m_Result)
     {
-        if (m_WindowsOs)
+        if (m_WindowsOs && !k_IsCoffGnu)
         {
             const auto k_CrtArgs = WindowsDevDepsDynamicCrtArgs();
             linkExtra.insert(linkExtra.end(), k_CrtArgs.begin(), k_CrtArgs.end());
@@ -187,7 +192,7 @@ void NativeCommandPlan::AddSharedDependencies(const SharedDependencies& shared,
                 }
             }
         }
-        else
+        else if (!m_WindowsOs)
         {
             linkExtra.emplace_back("-rpath=$ORIGIN");
             if (m_IsReloadable)
@@ -245,8 +250,11 @@ auto NativeCommandPlan::AddExports(Source& source, const SharedDependencies& sha
             {
                 return k_Fail("E9000", wr.error());
             }
-            linkExtra.push_back("/DEF:" + k_Definition.string());
-            linkExtra.push_back("/IMPLIB:" + m_StagedImplib.m_Path.string());
+            if (!(isCrossLink && TargetLinkFlavor(*m_FilePlan.m_Selected) == LinkFlavor::CoffGnu))
+            {
+                linkExtra.push_back("/DEF:" + k_Definition.string());
+                linkExtra.push_back("/IMPLIB:" + m_StagedImplib.m_Path.string());
+            }
         }
         else
         {
@@ -294,6 +302,8 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
     {
         return size_t{0};
     }
+    const bool k_IsCoffGnu = (TargetLinkFlavor(*m_FilePlan.m_Selected) == LinkFlavor::CoffGnu);
+    const char* const k_TuningOs = k_IsCoffGnu ? "linux" : m_FilePlan.m_Selected->m_Os;
     const size_t k_EffectiveLinkThreads = (CoopAdmissionEnabled() && linkThreads > 1)
                                               ? DefaultAdmissionBudget().LinkerThreadBudget(linkThreads)
                                               : linkThreads;
@@ -304,7 +314,7 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
         // /opt:lldltojobs changes its GUID and the executable even with /Brepro.
         // LLVM honors the linker's affinity on single-group hosts. Otherwise only
         // a constant 1 fits every -j budget, including -j 1.
-        if (m_WindowsOs && m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None)
+        if (m_WindowsOs && !k_IsCoffGnu && m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None)
         {
             if (SingleProcessorGroup())
             {
@@ -315,12 +325,12 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
 #endif
         return {0, k_EffectiveLinkThreads};
     }();
-    const auto k_Tuned = ReleaseLinkArguments(m_FilePlan.m_Selected->m_Os, m_FileRequest.m_OptLevel);
+    const auto k_Tuned = ReleaseLinkArguments(k_TuningOs, m_FileRequest.m_OptLevel);
     linkExtra.insert(linkExtra.end(), k_Tuned.begin(), k_Tuned.end());
     const auto k_GcArgs =
-        DeadStripLinkArguments(m_FilePlan.m_Selected->m_Os, m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None);
+        DeadStripLinkArguments(k_TuningOs, m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None);
     linkExtra.insert(linkExtra.end(), k_GcArgs.begin(), k_GcArgs.end());
-    const auto k_ThreadArgs = LinkerThreadArguments(m_FilePlan.m_Selected->m_Os, k_FinalLinkThreads);
+    const auto k_ThreadArgs = LinkerThreadArguments(k_TuningOs, k_FinalLinkThreads);
     linkExtra.insert(linkExtra.end(), k_ThreadArgs.begin(), k_ThreadArgs.end());
     if (m_FilePlan.m_ThinLto)
     {
@@ -332,8 +342,8 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
             return std::unexpected("cannot create ThinLTO cache directory " + k_ThinltoCache.string() + ": " +
                                    dirEc.message());
         }
-        const auto k_LtoArgs = ThinLtoLinkArguments(m_FilePlan.m_Selected->m_Os, k_ThinltoCache,
-                                                    m_FileRequest.m_OptLevel, k_FinalLinkThreads);
+        const auto k_LtoArgs =
+            ThinLtoLinkArguments(k_TuningOs, k_ThinltoCache, m_FileRequest.m_OptLevel, k_FinalLinkThreads);
         linkExtra.insert(linkExtra.end(), k_LtoArgs.begin(), k_LtoArgs.end());
     }
 
@@ -359,7 +369,9 @@ auto NativeCommandPlan::PrepareCross(Source& source, const SharedDependencies& s
     {
         return std::unexpected(linkerCpuBudget.error());
     }
+    const LinkFlavor k_TargetFlavor = TargetLinkFlavor(*m_FilePlan.m_Selected);
     CrossLinkOptions crossOpts;
+    crossOpts.m_Flavor = (k_TargetFlavor == LinkFlavor::CoffGnu) ? CrossLinkFlavor::CoffGnu : CrossLinkFlavor::ElfGnu;
     crossOpts.m_Target.m_Profile = m_FilePlan.m_Selected->m_Name;
     crossOpts.m_Target.m_Triple = m_FilePlan.m_Triple ? m_FilePlan.m_Triple : m_FilePlan.m_Selected->m_LlvmTriple;
     crossOpts.m_Target.m_Os = m_FilePlan.m_Selected->m_Os;
@@ -373,6 +385,16 @@ auto NativeCommandPlan::PrepareCross(Source& source, const SharedDependencies& s
     {
         crossOpts.m_Kind = CrossProductKind::SharedLibrary;
         crossOpts.m_Soname = m_FileRequest.m_Output.filename().string();
+        if (k_TargetFlavor == LinkFlavor::CoffGnu)
+        {
+            crossOpts.m_ImportLibOutput = m_StagedImplib.m_Path;
+            const Fs::path k_DefPath = m_Staging.m_Path / "library.def";
+            std::error_code defEc;
+            if (Fs::is_regular_file(k_DefPath, defEc) && !defEc)
+            {
+                crossOpts.m_DefFile = k_DefPath;
+            }
+        }
     }
     else if (m_FileRequest.m_TestBuild)
     {
@@ -384,6 +406,17 @@ auto NativeCommandPlan::PrepareCross(Source& source, const SharedDependencies& s
     }
     crossOpts.m_Tools = tools;
     crossOpts.m_Sdk = sdk;
+    Fs::path resDir = NativeTools::ClangResourceDir();
+    if (resDir.empty() && !tools.m_Clang.empty())
+    {
+        const Fs::path k_Probe = tools.m_Clang.parent_path().parent_path() / "lib" / "clang" / "23";
+        std::error_code resEc;
+        if (Fs::is_directory(k_Probe, resEc) && !resEc)
+        {
+            resDir = k_Probe;
+        }
+    }
+    crossOpts.m_ResourceDir = std::move(resDir);
     crossOpts.m_Objects = linkInputs;
     crossOpts.m_Output = m_StagedOutput.m_Path;
     crossOpts.m_ResponseFile = m_Staging.m_Path / "link.rsp";
@@ -599,13 +632,14 @@ auto NativeCommand::Execute(Source& source, Timings& timings) const -> bool
     Progress::Advance();
     if (status)
     {
-        RecordFailure(source, Diagnostic{"E9002",
-                                         "native link failed; the link line (linker, libraries, C runtime "
-                                         "and SDK paths) was captured when the compiler was configured: "
-                                         "after a C SDK or toolchain update, reconfigure and rebuild the "
-                                         "compiler",
-                                         {0, 0},
-                                         source.Locate({0, 0})});
+        const std::string k_Message =
+            !m_UnsetEnvironment.empty()
+                ? "native link failed using verified target SDK (check SDK libraries, target tools, and link inputs)"
+                : "native link failed; the link line (linker, libraries, C runtime "
+                  "and SDK paths) was captured when the compiler was configured: "
+                  "after a C SDK or toolchain update, reconfigure and rebuild the "
+                  "compiler";
+        RecordFailure(source, Diagnostic{"E9002", k_Message, {0, 0}, source.Locate({0, 0})});
         return false;
     }
     return true;

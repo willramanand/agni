@@ -31,6 +31,7 @@ enum class SdkSource
     None,
     Cli,
     Env,
+    UserStore,
     Conventional
 };
 
@@ -46,6 +47,27 @@ enum class TargetProvider
 
 [[nodiscard]]
 auto TargetProviderName(TargetProvider provider) noexcept -> std::string_view;
+
+enum class ProbeStatus
+{
+    Passed,
+    Failed,
+    Skipped,
+    Unavailable
+};
+
+[[nodiscard]]
+auto ProbeStatusName(ProbeStatus status) noexcept -> std::string_view;
+
+struct TargetProbeStage
+{
+    std::string m_Name;
+    ProbeStatus m_Status = ProbeStatus::Skipped;
+    std::int64_t m_ElapsedMs = 0;
+    std::string m_Reason;
+    std::string m_Detail;
+    std::string m_Remediation;
+};
 
 struct TargetReason
 {
@@ -106,11 +128,36 @@ struct TargetVerifyStatus
     bool m_FilesVerified = false;
     std::string m_LinkProbe = "not_run";
     std::string m_Detail;
+    std::int64_t m_ElapsedMs = 0;
+    std::vector<TargetProbeStage> m_Stages;
+
+    [[nodiscard]]
+    auto FindStage(std::string_view name) const noexcept -> const TargetProbeStage*;
+};
+
+struct DoctorVerifyOptions
+{
+    bool m_Verify = false;
+    bool m_ProbeVersions = true;
+    bool m_RunRequested = false;
+    bool m_ProbeAgniExecutable = true;
+    std::string m_RunnerPath;
+    std::filesystem::path m_AgniExecutable;
+    std::filesystem::path m_AgniHome;
+    std::filesystem::path m_BundledTargetsDir;
+    std::filesystem::path m_HostPrefixDir;
+    unsigned m_BuildTimeoutMs = 60000U;
+    unsigned m_RunTimeoutMs = 10000U;
 };
 
 struct TargetDoctorReport
 {
     int m_Schema = 1;
+    int m_DoctorSchema = 2;
+    std::string m_CompilerVersion;
+    std::string m_ToolchainId;
+    std::string m_HostMode;
+    std::string m_InventoryId;
     std::string m_Host;
     std::string m_HostOs;
     std::string m_Target;
@@ -125,6 +172,7 @@ struct TargetDoctorReport
     std::vector<TargetToolInfo> m_Tools;
     std::vector<std::string> m_RuntimeVariants;
     TargetVerifyStatus m_Verify;
+    std::string m_Remediation;
 
     [[nodiscard]]
     auto HasReason(std::string_view reason) const -> bool;
@@ -149,13 +197,24 @@ auto AllowsHostCpu(const TargetDescription& target) noexcept -> bool;
 [[nodiscard]]
 auto ConventionalTargetSdkPath(std::string_view profile) -> std::filesystem::path;
 
-// Precedence: CLI (`explicitSdkPath`) > `AGNI_TARGET_SDK` env (foreign targets only;
-// never implicitly switches a host target) > conventional `<prefix>/share/agni/targets/<profile>/`.
+// Returns conventional `<prefix>/share/agni/targets/` relative to the executable.
 [[nodiscard]]
-auto ResolveSdkSelection(const TargetDescription& target, std::string_view explicitSdkPath) -> SdkSelectionInfo;
+auto ConventionalTargetsRoot() -> std::filesystem::path;
 
-// Full target inspection aligned with §4.2 doctor output. When `verify` is true,
-// checks `files.json` SHA256 digests and runs a real link probe in a private temp dir.
+// Precedence: CLI (`explicitSdkPath`) > `AGNI_TARGET_SDK` env (foreign targets only;
+// never implicitly switches a host target) > active user-store SDK >
+// conventional `<prefix>/share/agni/targets/<profile>/`.
+[[nodiscard]]
+auto ResolveSdkSelection(const TargetDescription& target, std::string_view explicitSdkPath,
+                         const std::filesystem::path& agniHome = {},
+                         const std::filesystem::path& bundledTargetsDir = {}) -> SdkSelectionInfo;
+
+// Full target inspection aligned with §4.2 / Phase 10 doctor output.
+[[nodiscard]]
+auto InspectTarget(const TargetDescription& target, std::string_view explicitSdkPath,
+                   const DoctorVerifyOptions& options) -> TargetDoctorReport;
+
+// Legacy overload preserved for existing callers.
 [[nodiscard]]
 auto InspectTarget(const TargetDescription& target, std::string_view explicitSdkPath, bool verify,
                    bool probeVersions = true) -> TargetDoctorReport;
@@ -164,6 +223,12 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
 [[nodiscard]]
 auto UnknownTargetDoctorReport(std::string_view targetName, std::string_view explicitSdkPath, bool verify)
     -> TargetDoctorReport;
+
+// Versioned doctor formatters (preserving all legacy schema=1 JSON keys).
+[[nodiscard]]
+auto FormatDoctorJson(const TargetDoctorReport& report) -> std::string;
+[[nodiscard]]
+auto FormatDoctorText(const TargetDoctorReport& report) -> std::string;
 
 [[nodiscard]]
 auto FormatTargetDoctorJson(const TargetDoctorReport& report) -> std::string;
@@ -181,7 +246,19 @@ auto TargetCapabilityObjectJson(const TargetDescription& target, std::string_vie
 [[nodiscard]]
 auto CrossCompilationCapability(std::string_view explicitSdkPath = {}) -> std::string;
 
-// Entry point for `agni target doctor --target <profile> [--target-sdk PATH] [--verify] [--format json|human]`.
+// Thin default-host entry point for `agni doctor [--verify] [--format json|human|text] [--json]`.
+[[nodiscard]]
+auto RunDoctorCommand(std::span<const char* const> arguments) -> int;
+
+// Target SDK lifecycle entry points.
+[[nodiscard]]
+auto RunTargetListCommand(std::span<const char* const> arguments) -> int;
+[[nodiscard]]
+auto RunTargetAddCommand(std::span<const char* const> arguments) -> int;
+[[nodiscard]]
+auto RunTargetRemoveCommand(std::span<const char* const> arguments) -> int;
+
+// Entry point for `agni target <doctor|list|add|remove> ...`.
 // Always emits a single valid JSON document on stdout when `--format json` is requested.
 [[nodiscard]]
 auto RunTargetCommand(std::span<const char* const> arguments) -> int;

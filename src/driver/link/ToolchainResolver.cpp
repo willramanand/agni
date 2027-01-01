@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "DiagnosticRender.hpp"
+#include "NativeTools.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 
@@ -184,6 +185,12 @@ auto ComputeSdkProvenanceStamp(const TargetSdkManifest& manifest, std::string_vi
     AppendField(payload, manifest.m_Cpu);
     AppendField(payload, manifest.m_RuntimeAbi);
     AppendField(payload, manifest.m_Interpreter);
+    if (manifest.m_Schema == k_TargetSdkSchemaVersionV2)
+    {
+        AppendField(payload, manifest.m_Environment);
+        AppendField(payload, manifest.m_ObjectFormat);
+        AppendField(payload, manifest.m_LinkRecipe);
+    }
     AppendField(payload, manifestSha256);
     AppendField(payload, inventorySha256);
 
@@ -452,7 +459,21 @@ auto ResolveToolchain(const TargetRequest& request, const HostContext& host, std
         return std::unexpected(k_CpuCheck.error());
     }
 
-    const auto k_SdkSel = SelectSdk(*target, host, *k_Requirements, request.m_SdkPath);
+    std::string bundledSdkPath;
+    if (request.m_SdkPath.empty() && NativeTools::ToolchainModeName() != "system")
+    {
+        const Fs::path k_BundledTargets = NativeTools::BundledTargetsRoot();
+        if (!k_BundledTargets.empty() && target->m_Name != nullptr)
+        {
+            const Fs::path k_Candidate = k_BundledTargets / target->m_Name;
+            std::error_code sdkEc;
+            if (Fs::is_regular_file(k_Candidate / "target-sdk.json", sdkEc) && !sdkEc)
+            {
+                bundledSdkPath = k_Candidate.string();
+            }
+        }
+    }
+    const auto k_SdkSel = SelectSdk(*target, host, *k_Requirements, request.m_SdkPath, bundledSdkPath);
     if (!k_SdkSel)
     {
         return std::unexpected(k_SdkSel.error());

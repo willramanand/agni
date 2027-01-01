@@ -1,0 +1,20 @@
+{
+  "dll": null,
+  "exe": null,
+  "id": "P07-02",
+  "missingPrerequisites": [
+    "MinGW-w64/UCRT --sysroot not supplied"
+  ],
+  "schema": 1,
+  "status": "blocked",
+  "sysroot": {
+    "missing": [
+      "MinGW-w64/UCRT --sysroot not supplied"
+    ],
+    "path": "",
+    "present": false,
+    "root": ""
+  },
+  "target": "windows-x64-gnu",
+  "triple": "x86_64-w64-windows-gnu"
+}

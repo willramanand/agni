@@ -230,26 +230,38 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
     if (!vendorNeeded.empty())
     {
         const std::string_view k_TargetName = filePlan.m_Selected->m_Name;
-        std::error_code sdkVendorEc;
-        const std::optional<Fs::path> k_SdkVendor =
-            (filePlan.m_VerifiedSdk && Fs::is_directory(filePlan.m_VerifiedSdk->m_Root / "vendor", sdkVendorEc))
-                ? std::optional<Fs::path>(filePlan.m_VerifiedSdk->m_Root / "vendor")
-                : std::nullopt;
-        const auto k_VendorDirRes =
-            k_SdkVendor ? std::expected<Fs::path, std::string>(*k_SdkVendor) : TryVendorRoot(k_TargetName);
-        if (!k_VendorDirRes)
+        if (filePlan.m_VerifiedSdk)
         {
-            RecordFailure(source, Diagnostic{"E9000", k_VendorDirRes.error(), {0, 0}, source.Locate({0, 0})});
-            m_Ok = false;
-            return;
+            m_VendorDir = filePlan.m_VerifiedSdk->m_Root / "vendor";
+            const std::string k_Provider = !filePlan.m_VerifiedSdk->m_Manifest.m_Id.empty()
+                                               ? ("sdk:" + filePlan.m_VerifiedSdk->m_Manifest.m_Id)
+                                               : ("sdk:" + filePlan.m_VerifiedSdk->m_Root.string());
+            const std::string_view k_ExpectedTriple = filePlan.m_Triple
+                                                          ? std::string_view(filePlan.m_Triple)
+                                                          : std::string_view(filePlan.m_Selected->m_LlvmTriple);
+            const std::string_view k_ExpectedAbi =
+                filePlan.m_Selected->m_Abi ? std::string_view(filePlan.m_Selected->m_Abi) : std::string_view{};
+            m_Vendored = VendorLinkInputsStrict(vendorNeeded, m_VendorDir, k_TargetName, k_ExpectedTriple,
+                                                k_ExpectedAbi, k_Provider);
         }
-        m_VendorDir = *k_VendorDirRes;
+        else
+        {
+            const auto k_VendorDirRes = TryVendorRoot(k_TargetName);
+            if (!k_VendorDirRes)
+            {
+                RecordFailure(source, Diagnostic{"E9000", k_VendorDirRes.error(), {0, 0}, source.Locate({0, 0})});
+                m_Ok = false;
+                return;
+            }
+            m_VendorDir = *k_VendorDirRes;
+            m_Vendored = VendorLinkInputs(vendorNeeded, m_VendorDir, filePlan.m_Selected->m_Name);
+        }
     }
     else
     {
         m_VendorDir.clear();
+        m_Vendored = {};
     }
-    m_Vendored = VendorLinkInputs(vendorNeeded, m_VendorDir, filePlan.m_Selected->m_Name);
     if (!m_Vendored.m_Error.empty())
     {
         RecordFailure(

@@ -52,12 +52,113 @@ namespace Fs = std::filesystem;
 namespace
 {
 
+auto HashField(Hasher& hasher, std::string_view tag, std::string_view value) -> void
+{
+    hasher.Update(tag);
+    hasher.Update(":");
+    hasher.Update(std::to_string(value.size()));
+    hasher.Update(":");
+    hasher.Update(value);
+}
+
+auto ResourceDirIdentity(const Fs::path& resourceDir) -> std::string
+{
+    if (resourceDir.empty())
+    {
+        return "none";
+    }
+    Hasher hasher;
+    HashField(hasher, "dir", resourceDir.generic_string());
+    const Fs::path k_Inc = resourceDir / "include";
+    for (const char* name : {"stddef.h", "stdint.h", "limits.h", "stdarg.h", "float.h", "stdbool.h"})
+    {
+        const Fs::path k_Hdr = k_Inc / name;
+        std::error_code ec;
+        if (Fs::is_regular_file(k_Hdr, ec))
+        {
+            const BoundedRead k_Bytes = ReadBounded(k_Hdr, k_HeaderMaxBytes);
+            HashField(hasher, name, k_Bytes.m_Status == BoundedRead::Status::Ok ? TextDigest(k_Bytes.m_Text) : "err");
+        }
+    }
+    return hasher.GetHexDigest();
+}
+
+auto IsWindowsGnuTarget(const TargetDescription& target) -> bool
+{
+    if (std::string_view(target.m_Os ? target.m_Os : "") != "windows")
+    {
+        return false;
+    }
+    const std::string_view k_Abi(target.m_Abi ? target.m_Abi : "");
+    const std::string_view k_Env(target.m_Environment ? target.m_Environment : "");
+    return k_Abi == "gnu" || k_Env == "gnu" || k_Env == "ucrt";
+}
+
+auto TargetSysrootIncludeDirs(const Fs::path& sysrootCanon, const TargetDescription& target) -> std::vector<Fs::path>
+{
+    std::vector<Fs::path> dirs;
+    std::error_code error;
+    const auto k_AddIfDir = [&](const Fs::path& cand)
+    {
+        if (Fs::is_directory(cand, error))
+        {
+            const Fs::path k_Canon = CanonicalOrEmpty(cand);
+            if (!k_Canon.empty() && std::find(dirs.begin(), dirs.end(), k_Canon) == dirs.end())
+            {
+                dirs.push_back(k_Canon);
+            }
+        }
+    };
+    if (std::string_view(target.m_Os ? target.m_Os : "") == "linux")
+    {
+        const std::string_view k_Arch(target.m_Arch ? target.m_Arch : "");
+        const std::string_view k_Env(target.m_Environment && *target.m_Environment ? target.m_Environment : "gnu");
+        std::string multiarch;
+        if (k_Arch == "arm64" || k_Arch == "aarch64")
+        {
+            multiarch = "aarch64-linux-" + std::string(k_Env);
+        }
+        else if (k_Arch == "x64" || k_Arch == "x86_64")
+        {
+            multiarch = "x86_64-linux-" + std::string(k_Env);
+        }
+        if (!multiarch.empty())
+        {
+            k_AddIfDir(sysrootCanon / "usr" / "include" / multiarch);
+        }
+    }
+    else if (IsWindowsGnuTarget(target))
+    {
+        const std::string_view k_Arch(target.m_Arch ? target.m_Arch : "");
+        if (k_Arch == "arm64" || k_Arch == "aarch64")
+        {
+            k_AddIfDir(sysrootCanon / "aarch64-w64-mingw32" / "include");
+        }
+        else if (k_Arch == "x64" || k_Arch == "x86_64")
+        {
+            k_AddIfDir(sysrootCanon / "x86_64-w64-mingw32" / "include");
+        }
+    }
+    if (Fs::is_directory(sysrootCanon / "usr" / "include", error))
+    {
+        k_AddIfDir(sysrootCanon / "usr" / "include");
+    }
+    else
+    {
+        k_AddIfDir(sysrootCanon / "include");
+    }
+    return dirs;
+}
+
 struct PreparedRequest
 {
     const TargetDescription* m_Target = nullptr;
     Fs::path m_BaseCallerDir;
     std::string m_RawHeaderSpec;
     Fs::path m_Header;
+    std::optional<Fs::path> m_BuiltinInclude;
+    Fs::path m_ResourceDir;
+    std::vector<Fs::path> m_SysrootIncludeDirs;
     std::vector<Fs::path> m_Roots;
     std::vector<Fs::path> m_Bound;
     std::vector<Fs::path> m_SystemRoots;
@@ -213,7 +314,29 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
     std::vector<Fs::path> roots{k_Header.parent_path()};
     std::vector<Fs::path> bound{k_Header.parent_path()};
     std::vector<Fs::path> systemRoots;
-    std::vector<std::string> arguments{"-x", "c", "-std=c11", "-target", target->m_LlvmTriple, "-nostdinc"};
+    std::optional<Fs::path> builtinInclude;
+    Fs::path resourceDir;
+    std::vector<Fs::path> sysrootIncludeDirs;
+    std::vector<std::string> arguments{
+        "--no-default-config", "-x", "c", "-std=c11", "--target=" + std::string(target->m_LlvmTriple), "-nostdinc"};
+    if (options.m_ClangBuiltins)
+    {
+        const auto k_Builtins =
+            ClangBuiltinInclude(options.m_ClangFallback || options.m_ForceClangFallback, options.m_ClangBin);
+        if (!k_Builtins)
+        {
+            return std::unexpected("--clang-builtins: no lib/clang/<version>/include with stddef.h "
+                                   "beside "
+                                   "the configured libclang");
+        }
+        builtinInclude = CanonicalOrEmpty(*k_Builtins);
+        resourceDir = CanonicalOrEmpty(builtinInclude->parent_path());
+        if (!resourceDir.empty())
+        {
+            arguments.emplace_back("-resource-dir");
+            arguments.push_back(resourceDir.string());
+        }
+    }
     for (const Fs::path& include : options.m_Includes)
     {
         if (!Fs::is_directory(include, error))
@@ -225,22 +348,13 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
         bound.push_back(k_Root);
         arguments.push_back("-I" + k_Root.string());
     }
-    if (options.m_ClangBuiltins)
+    if (builtinInclude)
     {
         // Emit Clang builtin headers BEFORE sysroot/system includes so headers
         // like limits.h / stdint.h #include_next into the target sysroot cleanly.
-        const auto k_Builtins =
-            ClangBuiltinInclude(options.m_ClangFallback || options.m_ForceClangFallback, options.m_ClangBin);
-        if (!k_Builtins)
-        {
-            return std::unexpected("--clang-builtins: no lib/clang/<version>/include with stddef.h "
-                                   "beside "
-                                   "the configured libclang");
-        }
-        const Fs::path k_Root = CanonicalOrEmpty(*k_Builtins);
-        roots.push_back(k_Root);
+        roots.push_back(*builtinInclude);
         arguments.emplace_back("-isystem");
-        arguments.push_back(k_Root.string());
+        arguments.push_back(builtinInclude->string());
     }
     if (options.m_Sysroot)
     {
@@ -251,41 +365,11 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
         }
         roots.push_back(k_Root);
         arguments.push_back("--sysroot=" + k_Root.string());
-        // Include GNU multiarch header root before generic usr/include when present.
-        if (std::string_view(target->m_Os) == "linux")
-        {
-            const std::string_view k_Arch(target->m_Arch ? target->m_Arch : "");
-            const std::string_view k_Env(target->m_Environment && *target->m_Environment ? target->m_Environment
-                                                                                         : "gnu");
-            std::string multiarch;
-            if (k_Arch == "arm64" || k_Arch == "aarch64")
-            {
-                multiarch = "aarch64-linux-" + std::string(k_Env);
-            }
-            else if (k_Arch == "x64" || k_Arch == "x86_64")
-            {
-                multiarch = "x86_64-linux-" + std::string(k_Env);
-            }
-            if (!multiarch.empty())
-            {
-                const Fs::path k_MultiInc = k_Root / "usr" / "include" / multiarch;
-                if (Fs::is_directory(k_MultiInc, error))
-                {
-                    arguments.emplace_back("-isystem");
-                    arguments.push_back(CanonicalOrEmpty(k_MultiInc).string());
-                }
-            }
-        }
-        const Fs::path k_UsrInc = k_Root / "usr" / "include";
-        if (Fs::is_directory(k_UsrInc, error))
+        sysrootIncludeDirs = TargetSysrootIncludeDirs(k_Root, *target);
+        for (const Fs::path& sysDir : sysrootIncludeDirs)
         {
             arguments.emplace_back("-isystem");
-            arguments.push_back(CanonicalOrEmpty(k_UsrInc).string());
-        }
-        else if (const Fs::path k_Inc = k_Root / "include"; Fs::is_directory(k_Inc, error))
-        {
-            arguments.emplace_back("-isystem");
-            arguments.push_back(CanonicalOrEmpty(k_Inc).string());
+            arguments.push_back(sysDir.string());
         }
     }
     for (const Fs::path& include : options.m_SystemIncludes)
@@ -348,6 +432,9 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
         k_BaseCallerDir,
         k_RawHeaderSpec,
         k_Header,
+        std::move(builtinInclude),
+        std::move(resourceDir),
+        std::move(sysrootIncludeDirs),
         std::move(roots),
         std::move(bound),
         std::move(systemRoots),
@@ -375,19 +462,27 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
             toolDig = "?";
         }
         Hasher rootsHasher;
+        HashField(rootsHasher, "target", target->m_Name ? target->m_Name : "");
+        HashField(rootsHasher, "triple", target->m_LlvmTriple ? target->m_LlvmTriple : "");
+        HashField(rootsHasher, "layout", target->m_LlvmDatalayout ? target->m_LlvmDatalayout : "");
+        HashField(rootsHasher, "abi", target->m_Abi ? target->m_Abi : "");
+        HashField(rootsHasher, "env", target->m_Environment ? target->m_Environment : "");
+        HashField(rootsHasher, "res", ResourceDirIdentity(req.m_ResourceDir));
+        for (const Fs::path& sysDir : req.m_SysrootIncludeDirs)
+        {
+            HashField(rootsHasher, "sysroot-inc", sysDir.generic_string());
+        }
+        for (const Fs::path& r : req.m_SystemRoots)
+        {
+            HashField(rootsHasher, "sys-inc", r.generic_string());
+        }
         for (const Fs::path& r : req.m_Roots)
         {
-            const std::string k_Rs = r.generic_string();
-            rootsHasher.Update(std::to_string(k_Rs.size()));
-            rootsHasher.Update(":");
-            rootsHasher.Update(k_Rs);
+            HashField(rootsHasher, "root", r.generic_string());
         }
         if (!sysrootSdkDigest.empty())
         {
-            rootsHasher.Update("sdk:");
-            rootsHasher.Update(std::to_string(sysrootSdkDigest.size()));
-            rootsHasher.Update(":");
-            rootsHasher.Update(sysrootSdkDigest);
+            HashField(rootsHasher, "sdk", sysrootSdkDigest);
         }
         req.m_KeyInput = CImportRequestKeyInput{
             target->m_LlvmTriple,
@@ -470,6 +565,13 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
     }
 
     std::string loadError;
+    if (!options.m_ForceClangFallback)
+    {
+        if (std::string compatError = CheckLibclangBindingCompatible(LibclangPath()); !compatError.empty())
+        {
+            return std::unexpected(std::move(compatError));
+        }
+    }
     const LibClang* clang = options.m_ForceClangFallback ? nullptr : Libclang(loadError);
     if (!clang)
     {
@@ -486,11 +588,26 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
             {
                 fb.m_IncludeDirs.push_back(CanonicalOrEmpty(dir));
             }
-            if (options.m_ClangBuiltins)
+            if (req.m_BuiltinInclude)
+            {
+                fb.m_SystemIncludes.push_back(*req.m_BuiltinInclude);
+            }
+            else if (options.m_ClangBuiltins)
             {
                 if (const auto k_Builtins = ClangBuiltinInclude(true, options.m_ClangBin))
                 {
                     fb.m_SystemIncludes.push_back(CanonicalOrEmpty(*k_Builtins));
+                }
+            }
+            if (IsWindowsGnuTarget(*target))
+            {
+                for (const Fs::path& sysDir : req.m_SysrootIncludeDirs)
+                {
+                    if (std::find(fb.m_SystemIncludes.begin(), fb.m_SystemIncludes.end(), sysDir) ==
+                        fb.m_SystemIncludes.end())
+                    {
+                        fb.m_SystemIncludes.push_back(sysDir);
+                    }
                 }
             }
             for (const Fs::path& dir : options.m_SystemIncludes)

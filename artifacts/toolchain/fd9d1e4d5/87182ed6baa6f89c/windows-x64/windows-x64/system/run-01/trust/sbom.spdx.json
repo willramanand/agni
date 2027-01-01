@@ -1,0 +1,665 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "agni-toolchain-0.20.0-candidate",
+  "documentNamespace": "https://agni-lang.org/spdx/0.20.0-candidate",
+  "creationInfo": {
+    "created": "2027-01-01T08:57:40Z",
+    "creators": [
+      "Tool: agni-scripts-toolchain-sbom"
+    ]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Package-agni-0.20.0-candidate",
+      "name": "agni-toolchain",
+      "versionInfo": "0.20.0-candidate",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "primaryPackagePurpose": "COMPILER"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-llvm-host-linux-arm64",
+      "name": "llvm-host-linux-arm64",
+      "versionInfo": "23.1.6",
+      "downloadLocation": "https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.6",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "be9ce7840a8f5273cb22305cc6227f737f05735d84df889dad0e123660902698"
+        }
+      ],
+      "licenseConcluded": "Apache-2.0 WITH LLVM-exception",
+      "licenseDeclared": "Apache-2.0 WITH LLVM-exception",
+      "primaryPackagePurpose": "COMPILER",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=compiler-sdk; application_deployment_impact=none (compiler host tool only); review_status=reviewed-pin; build_recipe=cmake/HostToolchains.json"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-llvm-host-linux-x64",
+      "name": "llvm-host-linux-x64",
+      "versionInfo": "23.1.6",
+      "downloadLocation": "https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.6",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a"
+        }
+      ],
+      "licenseConcluded": "Apache-2.0 WITH LLVM-exception",
+      "licenseDeclared": "Apache-2.0 WITH LLVM-exception",
+      "primaryPackagePurpose": "COMPILER",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=compiler-sdk; application_deployment_impact=none (compiler host tool only); review_status=reviewed-pin; build_recipe=cmake/HostToolchains.json"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-llvm-host-windows-x64",
+      "name": "llvm-host-windows-x64",
+      "versionInfo": "23.1.6",
+      "downloadLocation": "https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.6",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "81f7eb520ca698eb2d5cd8bc4b8f24f7add9ed66ed40a6f722a6e6f060737c00"
+        }
+      ],
+      "licenseConcluded": "Apache-2.0 WITH LLVM-exception",
+      "licenseDeclared": "Apache-2.0 WITH LLVM-exception",
+      "primaryPackagePurpose": "COMPILER",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=compiler-sdk; application_deployment_impact=none (compiler host tool only); review_status=reviewed-pin; build_recipe=cmake/HostToolchains.json"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-argon2",
+      "name": "vendor-argon2",
+      "versionInfo": "2019.07.02",
+      "downloadLocation": "https://github.com/P-H-C/phc-winner-argon2/archive/refs/tags/20190702.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "daf972a89577f8772602bf2eb38b6a3dd3d922bf5724d45e7f9589b5e830442c"
+        }
+      ],
+      "licenseConcluded": "CC0-1.0 OR Apache-2.0",
+      "licenseDeclared": "CC0-1.0 OR Apache-2.0",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=statically linked into programs using corresponding std module; review_status=reviewed-manifest; build_recipe=third_party/vendor/argon2/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-aws-lc",
+      "name": "vendor-aws-lc",
+      "versionInfo": "5.12.0",
+      "downloadLocation": "https://github.com/aws/aws-lc/archive/refs/tags/v5.12.0.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "52c7f98ffd296d267cc015ad4653d1ffae399db65b14421da4f5f7efc44becd2"
+        }
+      ],
+      "licenseConcluded": "(Apache-2.0 OR ISC) AND ISC AND Apache-2.0 AND MIT AND BSD-3-Clause",
+      "licenseDeclared": "(Apache-2.0 OR ISC) AND ISC AND Apache-2.0 AND MIT AND BSD-3-Clause",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=statically linked into programs using corresponding std module; review_status=reviewed-manifest; build_recipe=third_party/vendor/aws-lc/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-blake3",
+      "name": "vendor-blake3",
+      "versionInfo": "1.8.7",
+      "downloadLocation": "https://github.com/BLAKE3-team/BLAKE3/archive/refs/tags/1.8.7.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c6782a28842b1c0478524ac06a4f2ede784038ee298d6e2162c0b089c4306a3c"
+        }
+      ],
+      "licenseConcluded": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
+      "licenseDeclared": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=statically linked into programs using corresponding std module; review_status=reviewed-manifest; build_recipe=third_party/vendor/blake3/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-c-ares",
+      "name": "vendor-c-ares",
+      "versionInfo": "1.34.5",
+      "downloadLocation": "https://github.com/c-ares/c-ares/releases/download/v1.34.5/c-ares-1.34.5.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7d935790e9af081c25c495fd13c2cfcda4792983418e96358ef6e7320ee06346"
+        }
+      ],
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=statically linked into programs using corresponding std module; review_status=reviewed-manifest; build_recipe=third_party/vendor/c-ares/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-curl",
+      "name": "vendor-curl",
+      "versionInfo": "8.14.1",
+      "downloadLocation": "https://github.com/curl/curl/releases/download/curl-8_14_1/curl-8.14.1.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6766ada7101d292b42b8b15681120acd68effa4a9660935853cf6d61f0d984d4"
+        }
+      ],
+      "licenseConcluded": "curl",
+      "licenseDeclared": "curl",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=optional-non-std; application_deployment_impact=not linked by std; review_status=reviewed-manifest; build_recipe=third_party/vendor/curl/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-llhttp",
+      "name": "vendor-llhttp",
+      "versionInfo": "9.5.0",
+      "downloadLocation": "https://github.com/nodejs/llhttp/archive/refs/tags/release/v9.5.0.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "956d68fbe263eecd774aadc4e8880fdb380526f712745ab4ee1402d251a3b362"
+        }
+      ],
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=statically linked into programs using corresponding std module; review_status=reviewed-manifest; build_recipe=third_party/vendor/llhttp/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-lz4",
+      "name": "vendor-lz4",
+      "versionInfo": "1.10.0",
+      "downloadLocation": "https://github.com/lz4/lz4/archive/refs/tags/v1.10.0.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b"
+        }
+      ],
+      "licenseConcluded": "BSD-2-Clause",
+      "licenseDeclared": "BSD-2-Clause",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=statically linked into programs using corresponding std module; review_status=reviewed-manifest; build_recipe=third_party/vendor/lz4/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-nghttp2",
+      "name": "vendor-nghttp2",
+      "versionInfo": "1.66.0",
+      "downloadLocation": "https://github.com/nghttp2/nghttp2/releases/download/v1.66.0/nghttp2-1.66.0.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e178687730c207f3a659730096df192b52d3752786c068b8e5ee7aeb8edae05a"
+        }
+      ],
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=statically linked into programs using corresponding std module; review_status=reviewed-manifest; build_recipe=third_party/vendor/nghttp2/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-ngtcp2",
+      "name": "vendor-ngtcp2",
+      "versionInfo": "1.26.0",
+      "downloadLocation": "https://github.com/ngtcp2/ngtcp2/releases/download/v1.26.0/ngtcp2-1.26.0.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "85174d674e7f8fd911a827c6e483fd417b21b1f54d7853dac464cee446c8d35f"
+        }
+      ],
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=statically linked into programs using corresponding std module; review_status=reviewed-manifest; build_recipe=third_party/vendor/ngtcp2/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-sqlite",
+      "name": "vendor-sqlite",
+      "versionInfo": "3.54.1",
+      "downloadLocation": "https://sqlite.org/2026/sqlite-autoconf-3540100.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e"
+        }
+      ],
+      "licenseConcluded": "blessing",
+      "licenseDeclared": "blessing",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=statically linked into programs using corresponding std module; review_status=reviewed-manifest; build_recipe=third_party/vendor/sqlite/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-zlib-ng",
+      "name": "vendor-zlib-ng",
+      "versionInfo": "2.2.4",
+      "downloadLocation": "https://github.com/zlib-ng/zlib-ng/archive/refs/tags/2.2.4.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "a73343c3093e5cdc50d9377997c3815b878fd110bf6511c2c7759f2afb90f5a3"
+        }
+      ],
+      "licenseConcluded": "Zlib",
+      "licenseDeclared": "Zlib",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=statically linked into programs using corresponding std module; review_status=reviewed-manifest; build_recipe=third_party/vendor/zlib-ng/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vendor-zstd",
+      "name": "vendor-zstd",
+      "versionInfo": "1.5.7",
+      "downloadLocation": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3"
+        }
+      ],
+      "licenseConcluded": "BSD-3-Clause",
+      "licenseDeclared": "BSD-3-Clause",
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=statically linked into programs using corresponding std module; review_status=reviewed-manifest; build_recipe=third_party/vendor/zstd/recipe.toml"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-third-party-blake3",
+      "name": "third-party-blake3",
+      "versionInfo": "1.8.7",
+      "downloadLocation": "BLAKE3-team/BLAKE3",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d448f16a844c67d886f741c8b0d5af6744c86ba7e3b3be5e4809c22da24c8348"
+        }
+      ],
+      "licenseConcluded": "Apache-2.0 OR CC0-1.0",
+      "licenseDeclared": "Apache-2.0 OR CC0-1.0",
+      "primaryPackagePurpose": "SOURCE",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=compiler-sdk; application_deployment_impact=compiler internal hashing only; review_status=reviewed-in-tree; build_recipe=third_party/blake3/MANIFEST"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-third-party-compiler-rt",
+      "name": "third-party-compiler-rt",
+      "versionInfo": "6dfe1677",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "36ca41e9ee5123354d72ff0bbdad71110f9bd5c51cc249cddd2b09629037697d"
+        }
+      ],
+      "licenseConcluded": "Apache-2.0 WITH LLVM-exception",
+      "licenseDeclared": "Apache-2.0 WITH LLVM-exception",
+      "primaryPackagePurpose": "SOURCE",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=builtins linked into compiled programs; review_status=reviewed-in-tree; build_recipe=third_party/compiler-rt/MANIFEST"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-third-party-core-math",
+      "name": "third-party-core-math",
+      "versionInfo": "f83ac5e3483a8fcb82a051f0efdf7f1f408dd617",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "df8929912c74c85cfaea5566120aaffab4416e29a5bd644c8840da97129ecde4"
+        }
+      ],
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "primaryPackagePurpose": "SOURCE",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=math routines linked into std::math users; review_status=reviewed-in-tree; build_recipe=third_party/core-math/MANIFEST"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-third-party-JSONTestSuite",
+      "name": "third-party-JSONTestSuite",
+      "versionInfo": "unknown",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d9d69f2862cbfb7a32d199cb094017d85c7109291ab053ef408244f85e4c1d2b"
+        }
+      ],
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "primaryPackagePurpose": "SOURCE",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=test-only; application_deployment_impact=none (test fixtures only); review_status=reviewed-in-tree; build_recipe=third_party/JSONTestSuite/MANIFEST"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-third-party-llvm",
+      "name": "third-party-llvm",
+      "versionInfo": "6dfe1677",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "aec1d9b350040887a619c6293a15a7114e4dcb298e87ebf48367dfe9efdc6a59"
+        }
+      ],
+      "licenseConcluded": "Apache-2.0 WITH LLVM-exception",
+      "licenseDeclared": "Apache-2.0 WITH LLVM-exception",
+      "primaryPackagePurpose": "SOURCE",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=compiler-sdk; application_deployment_impact=none (host compiler headers/libs); review_status=reviewed-in-tree; build_recipe=third_party/llvm/MANIFEST"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-third-party-llvm-libc",
+      "name": "third-party-llvm-libc",
+      "versionInfo": "6dfe1677",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ab36f35adf34293dbe62ea5521e634c2096d96843d7b2136e1c943dfc8ed365b"
+        }
+      ],
+      "licenseConcluded": "Apache-2.0 WITH LLVM-exception",
+      "licenseDeclared": "Apache-2.0 WITH LLVM-exception",
+      "primaryPackagePurpose": "SOURCE",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=application-deployment; application_deployment_impact=shared math/hdr helpers in runtime; review_status=reviewed-in-tree; build_recipe=third_party/llvm-libc/MANIFEST"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-third-party-tomlplusplus",
+      "name": "third-party-tomlplusplus",
+      "versionInfo": "in-tree",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "checksums": [],
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "primaryPackagePurpose": "SOURCE",
+      "annotations": [
+        {
+          "annotator": "Tool: agni-sbom-generator",
+          "annotationDate": "2027-01-01T08:57:40Z",
+          "annotationType": "REVIEW",
+          "comment": "redistribution_scope=compiler-sdk; application_deployment_impact=none (host compiler TOML parser); review_status=reviewed-in-tree; build_recipe="
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-agni-0.20.0-candidate"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-llvm-host-linux-arm64",
+      "relationshipType": "RUNTIME_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-agni-0.20.0-candidate"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-llvm-host-linux-x64",
+      "relationshipType": "RUNTIME_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-agni-0.20.0-candidate"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-llvm-host-windows-x64",
+      "relationshipType": "RUNTIME_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-agni-0.20.0-candidate"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-argon2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-aws-lc"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-blake3"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-c-ares"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-curl"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-llhttp"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-lz4"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-nghttp2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-ngtcp2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-sqlite"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-zlib-ng"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-vendor-zstd"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-third-party-blake3"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-third-party-compiler-rt"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-third-party-core-math"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-third-party-JSONTestSuite",
+      "relationshipType": "TEST_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-agni-0.20.0-candidate"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-third-party-llvm",
+      "relationshipType": "BUILD_TOOL_OF",
+      "relatedSpdxElement": "SPDXRef-Package-agni-0.20.0-candidate"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-third-party-llvm-libc"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-agni-0.20.0-candidate",
+      "relationshipType": "STATIC_LINK",
+      "relatedSpdxElement": "SPDXRef-Package-third-party-tomlplusplus"
+    }
+  ]
+}

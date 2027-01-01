@@ -1,0 +1,9 @@
+{
+  "check": "P09-03",
+  "status": "pass",
+  "exactTreeVerified": true,
+  "tamperedRejected": "digest_mismatch",
+  "missingRejected": "missing_file",
+  "extraRejected": "extra_file",
+  "malformedRejected": "duplicate_key"
+}

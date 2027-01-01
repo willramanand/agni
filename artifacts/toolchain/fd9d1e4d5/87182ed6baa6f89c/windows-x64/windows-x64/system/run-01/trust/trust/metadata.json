@@ -1,0 +1,9 @@
+{
+  "check": "P09-02",
+  "status": "pass",
+  "unprovisionedRejected": "automated_acquisition_disabled",
+  "rootRotationAccepted": true,
+  "rootRotationMissingOldRejected": "threshold_not_met",
+  "expiredRootRejected": "metadata_expired",
+  "targetsRollbackRejected": "version_rollback"
+}

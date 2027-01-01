@@ -6,6 +6,7 @@
 #include <iterator>
 #include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -44,6 +45,7 @@
 #include "support/GeneratedSourceTree.hpp"
 #include "support/ToolName.hpp"
 #include "Target.hpp"
+#include "Upgrade.hpp"
 
 namespace Agni::Cli
 {
@@ -577,6 +579,202 @@ auto Execute(const ProjectRequest& invocation, const ProjectEnvironment& environ
 }
 } // namespace
 
+auto ExtractUpgradeStageDir(std::span<const char* const> arguments, std::vector<const char*>& filtered,
+                            bool& hasStageDir, std::string& stageDir) -> std::expected<void, Cp::Error>
+{
+    constexpr std::string_view k_ValueOptions[] = {
+        "--ab",
+        "--add",
+        "--api-url",
+        "--borrow-work-scale",
+        "--branch",
+        "--build-dir",
+        "--cache-dir",
+        "--cache-root",
+        "--cases",
+        "--code",
+        "--copy-to",
+        "--coverage-format",
+        "--coverage-out",
+        "--diagnostics-json",
+        "--diagnostics-version",
+        "--diff",
+        "--emit",
+        "--emit-dir",
+        "--error-limit",
+        "--exclude",
+        "--exclude-tag",
+        "--features",
+        "--format",
+        "--git",
+        "--impact-report",
+        "--language",
+        "--manifest-path",
+        "--max-ratio",
+        "--migrate",
+        "--no-shared-dep",
+        "--out",
+        "--package",
+        "--path",
+        "--pgo-generate",
+        "--pgo-use",
+        "--profile",
+        "--reason",
+        "--registry",
+        "--remove",
+        "--replay",
+        "--repo",
+        "--rev",
+        "--runner",
+        "--save",
+        "--seed",
+        "--shard",
+        "--shared-dep",
+        "--subdir",
+        "--tag",
+        "--target",
+        "--target-sdk",
+        "--test-jobs",
+        "--timings",
+        "--version",
+        "-j",
+        "-o",
+    };
+    filtered.clear();
+    filtered.reserve(arguments.size());
+    hasStageDir = false;
+    stageDir.clear();
+    for (std::size_t i = 0; i < arguments.size(); ++i)
+    {
+        if (i < 2)
+        {
+            filtered.push_back(arguments[i]);
+            continue;
+        }
+        const std::string_view k_Arg(arguments[i]);
+        if (k_Arg == "--")
+        {
+            for (; i < arguments.size(); ++i)
+            {
+                filtered.push_back(arguments[i]);
+            }
+            break;
+        }
+        if (k_Arg == "--stage-dir")
+        {
+            if (i + 1 >= arguments.size() || std::string_view(arguments[i + 1]).empty())
+            {
+                return std::unexpected(Cp::Error("PKG0001", "--stage-dir takes a directory path"));
+            }
+            hasStageDir = true;
+            stageDir = arguments[++i];
+            continue;
+        }
+        if (k_Arg.starts_with("--stage-dir="))
+        {
+            const std::string_view k_Val = k_Arg.substr(12);
+            if (k_Val.empty())
+            {
+                return std::unexpected(Cp::Error("PKG0001", "--stage-dir takes a directory path"));
+            }
+            hasStageDir = true;
+            stageDir = std::string(k_Val);
+            continue;
+        }
+        filtered.push_back(arguments[i]);
+        for (const auto k_Opt : k_ValueOptions)
+        {
+            if (k_Arg == k_Opt)
+            {
+                if (i + 1 < arguments.size())
+                {
+                    filtered.push_back(arguments[++i]);
+                }
+                break;
+            }
+        }
+    }
+    return {};
+}
+
+auto RunUpgradeStaged(const ProjectOptions& options, ProjectReport& report, const std::string& stageDir)
+    -> std::expected<void, Cp::Error>
+{
+    if (!options.m_Positional.empty())
+    {
+        return std::unexpected(Cp::Error("PKG0001", report.m_Command + " takes no positional arguments"));
+    }
+    if (options.m_Git.m_HasVersion && options.m_Git.m_Version.empty())
+    {
+        return std::unexpected(Cp::Error("PKG0001", "--version takes a version string (e.g. 0.5.0 or v0.5.0)"));
+    }
+    if (options.m_Upgrade.m_HasRepo && options.m_Upgrade.m_Repo.empty())
+    {
+        return std::unexpected(Cp::Error("PKG0001", "--repo takes owner/repo"));
+    }
+    if (options.m_Upgrade.m_HasApiUrl && options.m_Upgrade.m_ApiUrl.empty())
+    {
+        return std::unexpected(Cp::Error("PKG0001", "--api-url takes a URL"));
+    }
+    Cp::UpgradeOptions opts;
+    opts.m_CheckOnly = options.m_Upgrade.m_Check;
+    opts.m_Force = options.m_Upgrade.m_Force;
+    opts.m_Quiet = report.m_Quiet;
+    opts.m_Verbose = options.m_Verbose;
+    opts.m_Json = report.m_Json;
+    opts.m_Version = options.m_Git.m_Version;
+    opts.m_Repo = options.m_Upgrade.m_Repo;
+    opts.m_ApiUrl = options.m_Upgrade.m_ApiUrl;
+    opts.m_StageDir = stageDir;
+    auto res = Cp::RunUpgrade(opts);
+    if (!res)
+    {
+        return std::unexpected(res.error());
+    }
+    if (!report.m_Json && !report.m_Quiet)
+    {
+        if (res->m_CheckOnly)
+        {
+            if (res->m_UpdateAvailable)
+            {
+                std::cout << "Update available: " << res->m_CurrentVersion << " -> " << res->m_TargetVersion << " ("
+                          << res->m_AssetName << ")\n";
+            }
+            else if (!opts.m_Version.empty() && res->m_TargetVersion != res->m_CurrentVersion)
+            {
+                std::cout << "Release " << res->m_TargetVersion << " is available (current: " << res->m_CurrentVersion
+                          << ", asset: " << res->m_AssetName << ")\n";
+            }
+            else
+            {
+                std::cout << Agni::k_ToolName << " " << res->m_CurrentVersion
+                          << " is already up to date (latest: " << res->m_TargetVersion << ")\n";
+            }
+        }
+        else if (res->m_IsPortable && !res->m_StagedExecutable.empty())
+        {
+            std::cout << "Staged " << Agni::k_ToolName << " " << res->m_TargetVersion << " at "
+                      << res->m_StagedExecutable << "\n";
+            if (!res->m_ActivationInstructions.empty())
+            {
+                std::cout << res->m_ActivationInstructions << "\n";
+            }
+        }
+        else if (!res->m_Upgraded)
+        {
+            std::cout << Agni::k_ToolName << " " << res->m_CurrentVersion
+                      << " is already up to date (use --force to reinstall)\n";
+        }
+        else
+        {
+            std::cout << "Upgraded " << Agni::k_ToolName << " from " << res->m_CurrentVersion << " to "
+                      << res->m_TargetVersion << " in " << res->m_InstallRoot << "\n";
+        }
+    }
+    report.m_UpgradeResult = std::move(*res);
+    return {};
+}
+
 auto RunProject(const ProjectRequest& invocation) -> int
 {
     const Agni::Progress::Session k_ProgressSession; // every exit clears the progress line
@@ -585,6 +783,20 @@ auto RunProject(const ProjectRequest& invocation) -> int
     report.m_Json = invocation.WantsJson();
     if (report.m_Command == "target")
     {
+        const std::string_view k_Sub =
+            invocation.m_Arguments.size() > 2 ? std::string_view(invocation.m_Arguments[2]) : std::string_view();
+        if (k_Sub == "list")
+        {
+            return RunTargetListCommand(invocation.m_Arguments);
+        }
+        if (k_Sub == "add")
+        {
+            return RunTargetAddCommand(invocation.m_Arguments);
+        }
+        if (k_Sub == "remove")
+        {
+            return RunTargetRemoveCommand(invocation.m_Arguments);
+        }
         return RunTargetCommand(invocation.m_Arguments);
     }
     const bool k_CheckOrLint = report.m_Command == "check" || report.m_Command == "lint";
@@ -595,7 +807,24 @@ auto RunProject(const ProjectRequest& invocation) -> int
         report.Emit(1, k_Code, error.what());
         return 1;
     };
-    auto optionsRes = ProjectOptions::Parse(invocation, report);
+    std::vector<const char*> filteredUpgradeArgs;
+    bool hasStageDir = false;
+    std::string stageDir;
+    ProjectRequest parseRequest = invocation;
+    if (report.m_Command == "upgrade")
+    {
+        if (const auto k_StageOk =
+                ExtractUpgradeStageDir(invocation.m_Arguments, filteredUpgradeArgs, hasStageDir, stageDir);
+            !k_StageOk)
+        {
+            return k_EmitError(k_StageOk.error());
+        }
+        if (hasStageDir)
+        {
+            parseRequest.m_Arguments = filteredUpgradeArgs;
+        }
+    }
+    auto optionsRes = ProjectOptions::Parse(parseRequest, report);
     if (!optionsRes)
     {
         return k_EmitError(optionsRes.error());
@@ -634,6 +863,15 @@ auto RunProject(const ProjectRequest& invocation) -> int
         return k_EmitError(fuzzRes.error());
     }
     const auto k_Fuzz = std::move(*fuzzRes);
+    if (hasStageDir)
+    {
+        if (const auto k_StagedOk = RunUpgradeStaged(options, report, stageDir); !k_StagedOk)
+        {
+            return k_EmitError(k_StagedOk.error());
+        }
+        report.Emit(0);
+        return 0;
+    }
     const auto k_PkgRes = RunPackageCommand(options, report);
     if (!k_PkgRes)
     {

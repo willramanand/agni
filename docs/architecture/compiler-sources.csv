@@ -1468,3 +1468,17 @@ src/lsp/FeaturesCodeLens.cpp,src/lsp/FeaturesCodeLens.cpp,lsp,src/lsp/FeaturesCo
 src/lowering/TextEmission.hpp,src/lowering/TextEmission.hpp,lowering,src/lowering/TextEmission.hpp,7,all,,MIR textual emission and source-line span mapping declarations
 src/lsp/ActionsRefactor.hpp,src/lsp/ActionsRefactor.hpp,lsp,src/lsp/ActionsRefactor.hpp,7,all,,LSP compiler-backed refactor action declarations
 src/lsp/FeaturesHierarchy.hpp,src/lsp/FeaturesHierarchy.hpp,lsp,src/lsp/FeaturesHierarchy.hpp,7,all,,LSP call hierarchy handler declarations
+src/toolchain/HostManifest.hpp,src/toolchain/HostManifest.hpp,toolchain,src/toolchain/HostManifest.hpp,7,all,,host toolchain manifest schema parser and validator
+src/toolchain/HostManifest.cpp,src/toolchain/HostManifest.cpp,toolchain,src/toolchain/HostManifest.cpp,7,all,agni_toolchain,host toolchain manifest schema parser and validator
+src/toolchain/HostLayout.hpp,src/toolchain/HostLayout.hpp,toolchain,src/toolchain/HostLayout.hpp,7,all,,portable host toolchain layout discovery and canonicalization
+src/toolchain/HostLayout.cpp,src/toolchain/HostLayout.cpp,toolchain,src/toolchain/HostLayout.cpp,7,all,agni_toolchain,portable host toolchain layout discovery and canonicalization
+src/toolchain/EnvironmentFilter.hpp,src/toolchain/EnvironmentFilter.hpp,toolchain,src/toolchain/EnvironmentFilter.hpp,7,all,,subprocess environment scrubbing for portable toolchain mode
+src/toolchain/EnvironmentFilter.cpp,src/toolchain/EnvironmentFilter.cpp,toolchain,src/toolchain/EnvironmentFilter.cpp,7,all,agni_toolchain,subprocess environment scrubbing for portable toolchain mode
+src/toolchain/Resolver.hpp,src/toolchain/Resolver.hpp,toolchain,src/toolchain/Resolver.hpp,7,all,,host toolchain and target SDK resolver with lazy capabilities
+src/toolchain/Resolver.cpp,src/toolchain/Resolver.cpp,toolchain,src/toolchain/Resolver.cpp,7,all,agni_toolchain,host toolchain and target SDK resolver with lazy capabilities
+src/toolchain/ArchivePreflight.hpp,src/toolchain/ArchivePreflight.hpp,toolchain,src/toolchain/ArchivePreflight.hpp,7,all,,archive preflight inspection and traversal safety checks
+src/toolchain/ArchivePreflight.cpp,src/toolchain/ArchivePreflight.cpp,toolchain,src/toolchain/ArchivePreflight.cpp,7,all,agni_toolchain,archive preflight inspection and traversal safety checks
+src/toolchain/Trust.hpp,src/toolchain/Trust.hpp,toolchain,src/toolchain/Trust.hpp,7,all,,TUF metadata verification and Ed25519 trust store
+src/toolchain/Trust.cpp,src/toolchain/Trust.cpp,toolchain,src/toolchain/Trust.cpp,7,all,agni_toolchain,TUF metadata verification and Ed25519 trust store
+src/cli/TargetStore.hpp,src/cli/TargetStore.hpp,cli,src/cli/TargetStore.hpp,7,all,,content-addressed user target SDK store and reader leases
+src/cli/TargetStore.cpp,src/cli/TargetStore.cpp,cli,src/cli/TargetStore.cpp,7,all,agni_compiler,content-addressed user target SDK store and reader leases

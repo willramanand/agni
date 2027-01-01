@@ -1,0 +1,27 @@
+{
+  "schema": "agni-toolchain-verification/1",
+  "run_id": "win-x64-v01-solo",
+  "created_utc": "2027-01-01T09:34:18+00:00",
+  "toolchain_root": "C:\\Users\\willr\\.gemini\\antigravity\\brain\\84482393-b537-4f95-a128-5c133d79ffeb\\scratch\\stage-win",
+  "artifact_sha256": "0f30cb7708d112f5aab0b44e78f09e37df55a71990ad7012b40d08b0f91bfd32",
+  "host": "windows-amd64",
+  "target": "windows-x64",
+  "mode": "system",
+  "counts": {
+    "PASS": 1
+  },
+  "cases": [
+    {
+      "ID": "V01",
+      "Host": "windows-amd64",
+      "Target": "windows-x64",
+      "Mode": "system",
+      "Artifact_SHA256": "0f30cb7708d112f5aab0b44e78f09e37df55a71990ad7012b40d08b0f91bfd32",
+      "Run_ID": "win-x64-v01-solo",
+      "Owner": "toolchain-qual",
+      "Status": "PASS",
+      "Actual_evidence": "relocated root_a -> root_b, deleted root_a, build ok, zero stale refs",
+      "Review_notes": ""
+    }
+  ]
+}

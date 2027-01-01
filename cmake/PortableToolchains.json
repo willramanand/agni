@@ -1,0 +1,657 @@
+{
+  "schema": 1,
+  "policyId": "agni-portable-toolchains",
+  "hostToolchainsFile": "cmake/HostToolchains.json",
+  "llvmPinKeys": {
+    "release": "release",
+    "local": "local"
+  },
+  "runtimeAbis": [1],
+  "sdkSchemas": {
+    "linuxLegacy": 1,
+    "portable": 2
+  },
+  "profiles": {
+    "linux-x64": {
+      "host": {
+        "os": "Linux",
+        "arch": "x64"
+      },
+      "triple": "x86_64-unknown-linux-gnu",
+      "objectFormat": "elf64-x86-64",
+      "machine": "EM_X86_64",
+      "elfMachineId": 62,
+      "abi": "sysv",
+      "libc": "glibc",
+      "linkFlavor": "elf-gnu",
+      "cpuBaseline": "x86-64",
+      "interpreter": "/lib64/ld-linux-x86-64.so.2",
+      "disposition": "first-portable-native-release",
+      "experimental": false,
+      "defaultForLegacy": true,
+      "defaultForPortable": true,
+      "archiveKind": "portable-host",
+      "archivePattern": "agni-{version}-portable-linux-x64-gnu.tar.gz",
+      "sdkArchivePattern": "agni-{version}-portable-sdk-linux-x64-r{runtimeAbi}.tar.gz",
+      "llvmPinKey": "release",
+      "devLlvmPinKey": "local",
+      "runtimeAbi": 1,
+      "supportedSdkSchemas": [1, 2],
+      "osBaselineRef": "linux-x64",
+      "requiredHostToolRoles": ["llvm", "clang", "lldElf", "ar", "libclang", "resourceDir"],
+      "optionalHostToolRoles": ["symbolizer"]
+    },
+    "linux-arm64": {
+      "host": {
+        "os": "Linux",
+        "arch": "arm64"
+      },
+      "triple": "aarch64-unknown-linux-gnu",
+      "objectFormat": "elf64-littleaarch64",
+      "machine": "EM_AARCH64",
+      "elfMachineId": 183,
+      "abi": "aapcs64",
+      "libc": "glibc",
+      "linkFlavor": "elf-gnu",
+      "cpuBaseline": "generic",
+      "interpreter": "/lib/ld-linux-aarch64.so.1",
+      "disposition": "reuse-cross-sdk-qualify-native",
+      "experimental": false,
+      "defaultForLegacy": true,
+      "defaultForPortable": true,
+      "archiveKind": "portable-host",
+      "archivePattern": "agni-{version}-portable-linux-arm64-gnu.tar.gz",
+      "sdkArchivePattern": "agni-{version}-portable-sdk-linux-arm64-r{runtimeAbi}.tar.gz",
+      "llvmPinKey": "release",
+      "devLlvmPinKey": "local",
+      "runtimeAbi": 1,
+      "supportedSdkSchemas": [1, 2],
+      "osBaselineRef": "linux-arm64",
+      "requiredHostToolRoles": ["llvm", "clang", "lldElf", "ar", "libclang", "resourceDir"],
+      "optionalHostToolRoles": ["symbolizer"]
+    },
+    "windows-x64": {
+      "host": {
+        "os": "Windows",
+        "arch": "x64"
+      },
+      "triple": "x86_64-pc-windows-msvc",
+      "objectFormat": "pe-x86-64",
+      "machine": "IMAGE_FILE_MACHINE_AMD64",
+      "peMachineId": 34404,
+      "abi": "win64-msvc",
+      "libc": "msvc-ucrt",
+      "linkFlavor": "coff-msvc",
+      "cpuBaseline": "x86-64",
+      "interpreter": null,
+      "disposition": "legacy-externally-managed",
+      "experimental": false,
+      "defaultForLegacy": true,
+      "defaultForPortable": false,
+      "archiveKind": "legacy-host",
+      "archivePattern": "agni-{version}-windows-x64.zip",
+      "sdkArchivePattern": null,
+      "llvmPinKey": "release",
+      "devLlvmPinKey": "local",
+      "runtimeAbi": 1,
+      "supportedSdkSchemas": [2],
+      "osBaselineRef": "windows",
+      "requiredHostToolRoles": ["llvm", "lldCoff", "libclang", "resourceDir"],
+      "optionalHostToolRoles": ["clang", "ar", "symbolizer"]
+    },
+    "windows-x64-gnu": {
+      "host": {
+        "os": "Windows",
+        "arch": "x64"
+      },
+      "triple": "x86_64-w64-windows-gnu",
+      "objectFormat": "pe-x86-64",
+      "machine": "IMAGE_FILE_MACHINE_AMD64",
+      "peMachineId": 34404,
+      "abi": "win64-gnu",
+      "libc": "ucrt",
+      "linkFlavor": "coff-gnu",
+      "cpuBaseline": "x86-64",
+      "interpreter": null,
+      "disposition": "experimental-portable-ucrt",
+      "experimental": true,
+      "defaultForLegacy": false,
+      "defaultForPortable": false,
+      "archiveKind": "portable-host",
+      "archivePattern": "agni-{version}-portable-windows-x64-ucrt.zip",
+      "sdkArchivePattern": "agni-{version}-portable-sdk-windows-x64-gnu-r{runtimeAbi}.tar.gz",
+      "llvmPinKey": "release",
+      "devLlvmPinKey": "local",
+      "runtimeAbi": 1,
+      "supportedSdkSchemas": [2],
+      "osBaselineRef": "windows",
+      "requiredHostToolRoles": ["llvm", "clang", "lldGnu", "ar", "libclang", "resourceDir"],
+      "optionalHostToolRoles": ["symbolizer"]
+    }
+  },
+  "osBaselines": {
+    "linux-x64": {
+      "os": "Linux",
+      "arch": "x64",
+      "qualificationImage": "ubuntu-24.04-minimal-x64",
+      "glibcFloor": "2.39",
+      "kernelFloor": "5.15",
+      "loader": "/lib64/ld-linux-x86-64.so.2",
+      "systemLibDirs": [
+        "/lib64",
+        "/lib/x86_64-linux-gnu",
+        "/usr/lib/x86_64-linux-gnu"
+      ],
+      "allowedSonames": [
+        "ld-linux-x86-64.so.2",
+        "libc.so.6",
+        "libm.so.6",
+        "libdl.so.2",
+        "libpthread.so.0",
+        "librt.so.1",
+        "libutil.so.1",
+        "libresolv.so.2",
+        "libgcc_s.so.1",
+        "libz.so.1",
+        "libnsl.so.1",
+        "libanl.so.1"
+      ],
+      "allowedSonamePrefixes": [
+        "ld-linux-"
+      ],
+      "forbiddenAmbientPrefixes": [
+        "/usr/local/",
+        "/home/",
+        "/root/",
+        "/opt/",
+        "/tmp/"
+      ],
+      "forbiddenAmbientSonamePrefixes": [
+        "libllvm",
+        "libclang"
+      ],
+      "forbiddenAmbientSonames": [
+        "libstdc++.so.6",
+        "libc++.so.1"
+      ]
+    },
+    "linux-arm64": {
+      "os": "Linux",
+      "arch": "arm64",
+      "qualificationImage": "ubuntu-24.04-minimal-arm64",
+      "glibcFloor": "2.39",
+      "kernelFloor": "5.15",
+      "loader": "/lib/ld-linux-aarch64.so.1",
+      "systemLibDirs": [
+        "/lib",
+        "/lib/aarch64-linux-gnu",
+        "/usr/lib/aarch64-linux-gnu"
+      ],
+      "allowedSonames": [
+        "ld-linux-aarch64.so.1",
+        "libc.so.6",
+        "libm.so.6",
+        "libdl.so.2",
+        "libpthread.so.0",
+        "librt.so.1",
+        "libutil.so.1",
+        "libresolv.so.2",
+        "libgcc_s.so.1",
+        "libz.so.1",
+        "libnsl.so.1",
+        "libanl.so.1"
+      ],
+      "allowedSonamePrefixes": [
+        "ld-linux-"
+      ],
+      "forbiddenAmbientPrefixes": [
+        "/usr/local/",
+        "/home/",
+        "/root/",
+        "/opt/",
+        "/tmp/"
+      ],
+      "forbiddenAmbientSonamePrefixes": [
+        "libllvm",
+        "libclang"
+      ],
+      "forbiddenAmbientSonames": [
+        "libstdc++.so.6",
+        "libc++.so.1"
+      ]
+    },
+    "windows": {
+      "os": "Windows",
+      "arch": "x64",
+      "qualificationImages": [
+        "windows-10-x64-clean",
+        "windows-11-x64-clean"
+      ],
+      "osFloor": "10.0.19041",
+      "systemDirs": [
+        "%SystemRoot%\\System32"
+      ],
+      "systemDllAllowlist": [
+        "advapi32.dll",
+        "bcrypt.dll",
+        "cfgmgr32.dll",
+        "combase.dll",
+        "crypt32.dll",
+        "dbghelp.dll",
+        "dnsapi.dll",
+        "gdi32.dll",
+        "imm32.dll",
+        "iphlpapi.dll",
+        "kernel32.dll",
+        "kernelbase.dll",
+        "msvcrt.dll",
+        "ncrypt.dll",
+        "netapi32.dll",
+        "normaliz.dll",
+        "ntdll.dll",
+        "ole32.dll",
+        "oleaut32.dll",
+        "powrprof.dll",
+        "psapi.dll",
+        "rpcrt4.dll",
+        "sechost.dll",
+        "secur32.dll",
+        "shell32.dll",
+        "shlwapi.dll",
+        "ucrtbase.dll",
+        "user32.dll",
+        "userenv.dll",
+        "version.dll",
+        "winmm.dll",
+        "wldap32.dll",
+        "ws2_32.dll"
+      ],
+      "apiSetPrefixes": [
+        "api-ms-win-",
+        "ext-ms-win-"
+      ],
+      "forbiddenVcRuntimeImports": [
+        "concrt140.dll",
+        "concrt140d.dll",
+        "msvcp140.dll",
+        "msvcp140_1.dll",
+        "msvcp140_2.dll",
+        "msvcp140_atomic_wait.dll",
+        "msvcp140_codecvt_ids.dll",
+        "msvcp140d.dll",
+        "ucrtbased.dll",
+        "vccorlib140.dll",
+        "vcomp140.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+        "vcruntime140_threads.dll",
+        "vcruntime140d.dll"
+      ],
+      "forbiddenAmbientPrefixes": [
+        "c:\\program files\\llvm\\",
+        "c:\\program files\\microsoft visual studio\\",
+        "c:\\program files (x86)\\windows kits\\",
+        "c:\\users\\"
+      ],
+      "forbiddenAmbientDllPatterns": [
+        "llvm-c.dll",
+        "libllvm",
+        "libclang.dll"
+      ]
+    }
+  },
+  "archiveLimits": {
+    "default": {
+      "maxCompressedBytes": 268435456,
+      "maxExpandedBytes": 1073741824,
+      "maxEntryCount": 65536,
+      "maxFileBytes": 268435456,
+      "maxPathDepth": 16,
+      "maxPathLength": 240,
+      "forbidSymlinks": true,
+      "forbidHardlinks": true,
+      "forbidSpecialFiles": true,
+      "forbidReparsePoints": true
+    },
+    "portable-host": {
+      "maxCompressedBytes": 268435456,
+      "maxExpandedBytes": 1073741824,
+      "maxEntryCount": 65536,
+      "maxFileBytes": 268435456,
+      "maxPathDepth": 16,
+      "maxPathLength": 240,
+      "targetCompressedBudgetBytes": 209715200,
+      "forbidSymlinks": true,
+      "forbidHardlinks": true,
+      "forbidSpecialFiles": true,
+      "forbidReparsePoints": true
+    },
+    "optional-sdk": {
+      "maxCompressedBytes": 104857600,
+      "maxExpandedBytes": 536870912,
+      "maxEntryCount": 32768,
+      "maxFileBytes": 134217728,
+      "maxPathDepth": 16,
+      "maxPathLength": 240,
+      "targetCompressedBudgetBytes": 78643200,
+      "forbidSymlinks": true,
+      "forbidHardlinks": true,
+      "forbidSpecialFiles": true,
+      "forbidReparsePoints": true
+    },
+    "legacy-host": {
+      "maxCompressedBytes": 536870912,
+      "maxExpandedBytes": 1073741824,
+      "maxEntryCount": 32768,
+      "maxFileBytes": 268435456,
+      "maxPathDepth": 16,
+      "maxPathLength": 240,
+      "forbidSymlinks": true,
+      "forbidHardlinks": true,
+      "forbidSpecialFiles": true,
+      "forbidReparsePoints": true
+    },
+    "manifest-json": {
+      "maxCompressedBytes": 16777216,
+      "maxExpandedBytes": 33554432,
+      "maxEntryCount": 1,
+      "maxFileBytes": 33554432,
+      "maxPathDepth": 8,
+      "maxPathLength": 240,
+      "forbidSymlinks": true,
+      "forbidHardlinks": true,
+      "forbidSpecialFiles": true,
+      "forbidReparsePoints": true
+    }
+  },
+  "hostToolRoles": {
+    "llvm": {
+      "overrideEnv": "AGNI_LLVM_LIBRARY",
+      "bundledPathLinux": "lib/agni/llvm/lib/libLLVM-{llvm_major}.so",
+      "bundledPathWindows": "lib/agni/llvm/bin/LLVM-C.dll",
+      "requiredFor": ["emit-obj", "build-llvm", "build-auto-fallback", "release", "lto"],
+      "forbiddenFor": ["version", "help", "fmt", "new", "check-plain"]
+    },
+    "clang": {
+      "overrideEnv": "AGNI_CLANG",
+      "bundledPathLinux": "lib/agni/llvm/bin/clang",
+      "bundledPathWindows": "lib/agni/llvm/bin/clang.exe",
+      "requiredFor": ["link-elf-gnu", "link-coff-gnu", "c-source", "bind-c-fallback"],
+      "forbiddenFor": ["version", "help", "fmt", "new", "check-plain", "emit-obj"]
+    },
+    "libclang": {
+      "overrideEnv": "AGNI_LIBCLANG",
+      "bundledPathLinux": "lib/agni/llvm/lib/libclang.so",
+      "bundledPathWindows": "lib/agni/llvm/bin/libclang.dll",
+      "requiredFor": ["c-import", "bind-c"],
+      "forbiddenFor": ["version", "help", "fmt", "new", "check-plain", "emit-obj"]
+    },
+    "lldElf": {
+      "overrideEnv": "AGNI_LLD",
+      "bundledPathLinux": "lib/agni/llvm/bin/ld.lld",
+      "bundledPathWindows": "lib/agni/llvm/bin/ld.lld.exe",
+      "requiredFor": ["link-elf-gnu"],
+      "forbiddenFor": ["version", "help", "fmt", "new", "check-plain", "emit-obj"]
+    },
+    "lldCoff": {
+      "overrideEnv": "AGNI_LLD",
+      "bundledPathLinux": "lib/agni/llvm/bin/lld-link",
+      "bundledPathWindows": "lib/agni/llvm/bin/lld-link.exe",
+      "requiredFor": ["link-coff-msvc"],
+      "forbiddenFor": ["version", "help", "fmt", "new", "check-plain", "emit-obj"]
+    },
+    "lldGnu": {
+      "overrideEnv": "AGNI_LLD",
+      "bundledPathLinux": "lib/agni/llvm/bin/ld.lld",
+      "bundledPathWindows": "lib/agni/llvm/bin/ld.lld.exe",
+      "requiredFor": ["link-coff-gnu"],
+      "forbiddenFor": ["version", "help", "fmt", "new", "check-plain", "emit-obj"]
+    },
+    "ar": {
+      "overrideEnv": "AGNI_LLVM_AR",
+      "bundledPathLinux": "lib/agni/llvm/bin/llvm-ar",
+      "bundledPathWindows": "lib/agni/llvm/bin/llvm-ar.exe",
+      "requiredFor": ["static-archive-gnu", "c-source-gnu"],
+      "forbiddenFor": ["version", "help", "fmt", "new", "check-plain", "emit-obj"]
+    },
+    "symbolizer": {
+      "overrideEnv": "AGNI_LLVM_SYMBOLIZER",
+      "bundledPathLinux": "lib/agni/llvm/bin/llvm-symbolizer",
+      "bundledPathWindows": "lib/agni/llvm/bin/llvm-symbolizer.exe",
+      "requiredFor": ["symbolize"],
+      "forbiddenFor": ["version", "help", "fmt", "new", "check-plain", "emit-obj", "build"]
+    },
+    "resourceDir": {
+      "overrideEnv": null,
+      "bundledPathLinux": "lib/agni/llvm/lib/clang/{llvm_major}",
+      "bundledPathWindows": "lib/agni/llvm/lib/clang/{llvm_major}",
+      "requiredFor": ["c-import", "bind-c", "c-source", "link-elf-gnu", "link-coff-gnu"],
+      "forbiddenFor": ["version", "help", "fmt", "new", "check-plain", "emit-obj"]
+    }
+  },
+  "filteredCompilerEnvVars": [
+    "LIB",
+    "LIBPATH",
+    "INCLUDE",
+    "CPATH",
+    "CPLUS_INCLUDE_PATH",
+    "LIBRARY_PATH",
+    "COMPILER_PATH",
+    "GCC_EXEC_PREFIX",
+    "LINK",
+    "_LINK_",
+    "VCToolsInstallDir",
+    "WindowsSdkDir",
+    "VCINSTALLDIR"
+  ],
+  "vendorSummary": {
+    "providerCount": 11,
+    "archiveCount": 12,
+    "excludedFromStd": {
+      "curl": {
+        "reason": "std does not use curl (scripts/stage_vendors.py)",
+        "manifestPath": "third_party/vendor/curl/MANIFEST"
+      }
+    }
+  },
+  "vendors": {
+    "argon2": {
+      "manifestPath": "third_party/vendor/argon2/MANIFEST",
+      "recipePath": "third_party/vendor/argon2/recipe.toml",
+      "version": "2019.07.02",
+      "url": "https://github.com/P-H-C/phc-winner-argon2/archive/refs/tags/20190702.tar.gz",
+      "sha256": "daf972a89577f8772602bf2eb38b6a3dd3d922bf5724d45e7f9589b5e830442c",
+      "archiveRoot": "phc-winner-argon2-20190702",
+      "maxBytes": 2097152,
+      "license": "CC0-1.0 OR Apache-2.0",
+      "licenseFile": "LICENSE",
+      "licenseSha256": "220f8736a89ff51c92ef3d497f413b48e6cf1df3d6278bc909c6308c78e1718e",
+      "deps": [],
+      "archives": ["argon2-2019.07.02.a"],
+      "prefixMode": null,
+      "noticeRequired": true,
+      "redistributionStatus": "permissive-notice-required",
+      "sourceFulfillment": "pinned-upstream-tarball"
+    },
+    "aws-lc": {
+      "manifestPath": "third_party/vendor/aws-lc/MANIFEST",
+      "recipePath": "third_party/vendor/aws-lc/recipe.toml",
+      "version": "5.12.0",
+      "url": "https://github.com/aws/aws-lc/archive/refs/tags/v5.12.0.tar.gz",
+      "sha256": "52c7f98ffd296d267cc015ad4653d1ffae399db65b14421da4f5f7efc44becd2",
+      "archiveRoot": "aws-lc-5.12.0",
+      "maxBytes": 167772160,
+      "license": "(Apache-2.0 OR ISC) AND ISC AND Apache-2.0 AND MIT AND BSD-3-Clause",
+      "licenseFile": "LICENSE",
+      "licenseSha256": "977c541bd25ffe36975dde25c028c0cd15ddf3d08243983b58e8a6a3d9447523",
+      "deps": [],
+      "archives": ["aws-lc-ssl-5.12.0.a", "aws-lc-5.12.0.a"],
+      "prefixMode": "boringssl",
+      "noticeRequired": true,
+      "redistributionStatus": "permissive-notice-required",
+      "sourceFulfillment": "pinned-upstream-tarball"
+    },
+    "blake3": {
+      "manifestPath": "third_party/vendor/blake3/MANIFEST",
+      "recipePath": "third_party/vendor/blake3/recipe.toml",
+      "version": "1.8.7",
+      "url": "https://github.com/BLAKE3-team/BLAKE3/archive/refs/tags/1.8.7.tar.gz",
+      "sha256": "c6782a28842b1c0478524ac06a4f2ede784038ee298d6e2162c0b089c4306a3c",
+      "archiveRoot": "BLAKE3-1.8.7",
+      "maxBytes": 524288,
+      "license": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
+      "licenseFile": "LICENSE_A2",
+      "licenseSha256": "00fcc7a934ddbc9ece2a7cc063ac788e284b703b1d705ccbba72d462aa97921e",
+      "deps": [],
+      "archives": ["blake3-1.8.7.a"],
+      "prefixMode": null,
+      "noticeRequired": true,
+      "redistributionStatus": "permissive-notice-required",
+      "sourceFulfillment": "pinned-upstream-tarball"
+    },
+    "c-ares": {
+      "manifestPath": "third_party/vendor/c-ares/MANIFEST",
+      "recipePath": "third_party/vendor/c-ares/recipe.toml",
+      "version": "1.34.5",
+      "url": "https://github.com/c-ares/c-ares/releases/download/v1.34.5/c-ares-1.34.5.tar.gz",
+      "sha256": "7d935790e9af081c25c495fd13c2cfcda4792983418e96358ef6e7320ee06346",
+      "archiveRoot": "c-ares-1.34.5",
+      "maxBytes": 8388608,
+      "license": "MIT",
+      "licenseFile": "LICENSE.md",
+      "licenseSha256": "460f5e768fda3752ca2169a95df062578a10fb126bfd65f3b9b1a1bed2f84807",
+      "deps": [],
+      "archives": ["c-ares-1.34.5.a"],
+      "prefixMode": null,
+      "noticeRequired": true,
+      "redistributionStatus": "permissive-notice-required",
+      "sourceFulfillment": "pinned-upstream-tarball"
+    },
+    "llhttp": {
+      "manifestPath": "third_party/vendor/llhttp/MANIFEST",
+      "recipePath": "third_party/vendor/llhttp/recipe.toml",
+      "version": "9.5.0",
+      "url": "https://github.com/nodejs/llhttp/archive/refs/tags/release/v9.5.0.tar.gz",
+      "sha256": "956d68fbe263eecd774aadc4e8880fdb380526f712745ab4ee1402d251a3b362",
+      "archiveRoot": "llhttp-release-v9.5.0",
+      "maxBytes": 262144,
+      "license": "MIT",
+      "licenseFile": "LICENSE",
+      "licenseSha256": "628168d68bb5a8a17e0bbefb3bd74e326e1edc20583d76f52f457c82c921867d",
+      "deps": [],
+      "archives": ["llhttp-9.5.0.a"],
+      "prefixMode": null,
+      "noticeRequired": true,
+      "redistributionStatus": "permissive-notice-required",
+      "sourceFulfillment": "pinned-upstream-tarball"
+    },
+    "lz4": {
+      "manifestPath": "third_party/vendor/lz4/MANIFEST",
+      "recipePath": "third_party/vendor/lz4/recipe.toml",
+      "version": "1.10.0",
+      "url": "https://github.com/lz4/lz4/archive/refs/tags/v1.10.0.tar.gz",
+      "sha256": "537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b",
+      "archiveRoot": "lz4-1.10.0",
+      "maxBytes": 524288,
+      "license": "BSD-2-Clause",
+      "licenseFile": "lib/LICENSE",
+      "licenseSha256": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c",
+      "deps": [],
+      "archives": ["lz4-1.10.0.a"],
+      "prefixMode": null,
+      "noticeRequired": true,
+      "redistributionStatus": "permissive-notice-required",
+      "sourceFulfillment": "pinned-upstream-tarball"
+    },
+    "nghttp2": {
+      "manifestPath": "third_party/vendor/nghttp2/MANIFEST",
+      "recipePath": "third_party/vendor/nghttp2/recipe.toml",
+      "version": "1.66.0",
+      "url": "https://github.com/nghttp2/nghttp2/releases/download/v1.66.0/nghttp2-1.66.0.tar.gz",
+      "sha256": "e178687730c207f3a659730096df192b52d3752786c068b8e5ee7aeb8edae05a",
+      "archiveRoot": "nghttp2-1.66.0",
+      "maxBytes": 8388608,
+      "license": "MIT",
+      "licenseFile": "COPYING",
+      "licenseSha256": "6b94f3abc1aabd0c72a7c7d92a77f79dda7c8a0cb3df839a97890b4116a2de2a",
+      "deps": [],
+      "archives": ["nghttp2-1.66.0.a"],
+      "prefixMode": null,
+      "noticeRequired": true,
+      "redistributionStatus": "permissive-notice-required",
+      "sourceFulfillment": "pinned-upstream-tarball"
+    },
+    "ngtcp2": {
+      "manifestPath": "third_party/vendor/ngtcp2/MANIFEST",
+      "recipePath": "third_party/vendor/ngtcp2/recipe.toml",
+      "version": "1.26.0",
+      "url": "https://github.com/ngtcp2/ngtcp2/releases/download/v1.26.0/ngtcp2-1.26.0.tar.gz",
+      "sha256": "85174d674e7f8fd911a827c6e483fd417b21b1f54d7853dac464cee446c8d35f",
+      "archiveRoot": "ngtcp2-1.26.0",
+      "maxBytes": 4194304,
+      "license": "MIT",
+      "licenseFile": "COPYING",
+      "licenseSha256": "542dd526d2ea23565f0571cc68df6f05ed11248a90ff0f32de19d8ba589db513",
+      "deps": ["aws-lc"],
+      "archives": ["ngtcp2-1.26.0.a"],
+      "prefixMode": null,
+      "noticeRequired": true,
+      "redistributionStatus": "permissive-notice-required",
+      "sourceFulfillment": "pinned-upstream-tarball"
+    },
+    "sqlite": {
+      "manifestPath": "third_party/vendor/sqlite/MANIFEST",
+      "recipePath": "third_party/vendor/sqlite/recipe.toml",
+      "version": "3.54.1",
+      "url": "https://sqlite.org/2026/sqlite-autoconf-3540100.tar.gz",
+      "sha256": "926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e",
+      "archiveRoot": "sqlite-autoconf-3540100",
+      "maxBytes": 4194304,
+      "license": "blessing",
+      "licenseFile": "tea/license.terms",
+      "licenseSha256": "66e056b6e8687f32af30d5187611b98b12a8f46f07aaf62f43585f276e8f0ac9",
+      "deps": [],
+      "archives": ["sqlite-3.54.1.a"],
+      "prefixMode": null,
+      "noticeRequired": true,
+      "redistributionStatus": "public-domain-blessing",
+      "sourceFulfillment": "pinned-upstream-tarball"
+    },
+    "zlib-ng": {
+      "manifestPath": "third_party/vendor/zlib-ng/MANIFEST",
+      "recipePath": "third_party/vendor/zlib-ng/recipe.toml",
+      "version": "2.2.4",
+      "url": "https://github.com/zlib-ng/zlib-ng/archive/refs/tags/2.2.4.tar.gz",
+      "sha256": "a73343c3093e5cdc50d9377997c3815b878fd110bf6511c2c7759f2afb90f5a3",
+      "archiveRoot": "zlib-ng-2.2.4",
+      "maxBytes": 8388608,
+      "license": "Zlib",
+      "licenseFile": "LICENSE.md",
+      "licenseSha256": "6c9f0d975b41afaa34d22f55bb8986ce69e5cb7ad327cb2b28820cd425edf5ee",
+      "deps": [],
+      "archives": ["zlib-ng-2.2.4.a"],
+      "prefixMode": null,
+      "noticeRequired": true,
+      "redistributionStatus": "permissive-notice-required",
+      "sourceFulfillment": "pinned-upstream-tarball"
+    },
+    "zstd": {
+      "manifestPath": "third_party/vendor/zstd/MANIFEST",
+      "recipePath": "third_party/vendor/zstd/recipe.toml",
+      "version": "1.5.7",
+      "url": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
+      "sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
+      "archiveRoot": "zstd-1.5.7",
+      "maxBytes": 4194304,
+      "license": "BSD-3-Clause",
+      "licenseFile": "LICENSE",
+      "licenseSha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+      "deps": [],
+      "archives": ["zstd-1.5.7.a"],
+      "prefixMode": null,
+      "noticeRequired": true,
+      "redistributionStatus": "permissive-notice-required",
+      "sourceFulfillment": "pinned-upstream-tarball"
+    }
+  }
+}

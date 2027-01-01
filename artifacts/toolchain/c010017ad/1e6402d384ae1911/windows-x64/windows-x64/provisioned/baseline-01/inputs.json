@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "generatedAt": "2027-01-01T07:56:39.190717+00:00",
+  "mode": "provisioned",
+  "host": {
+    "profile": "windows-x64",
+    "os": "Windows",
+    "release": "11",
+    "arch": "AMD64",
+    "python": "3.13.14"
+  },
+  "targetProfile": "windows-x64",
+  "git": {
+    "head": "ba4c953daa42ac5f0b57192f4686c7f61585be10",
+    "dirty": true,
+    "statusLines": [
+      "?? artifacts/"
+    ]
+  },
+  "policy": {
+    "path": "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\cmake\\PortableToolchains.json",
+    "schema": 1,
+    "sha256": "9035fd81fbf72d96fc36b237c40d9fbbb6bd6c3680995915e58706321e629c8f",
+    "bytes": 22589
+  },
+  "hostToolchains": {
+    "path": "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\cmake\\HostToolchains.json",
+    "sha256": "a1c34623f89ac51791c1f6fba48790084bea2133fdf7154f7955366b3bbb7830",
+    "bytes": 2225,
+    "resolvedReleaseLlvm": "23.1.6",
+    "resolvedLocalLlvm": "23.1.1"
+  },
+  "archives": [],
+  "inspectedBinaries": [
+    {
+      "path": "build-baseline\\agni.exe",
+      "bytes": 27369472,
+      "sha256": "1e6402d384ae1911531a1562d67ae77f3476a02409c37d059048ce7551e149d5",
+      "format": "pe",
+      "machine": "IMAGE_FILE_MACHINE_AMD64",
+      "parser": "pure-python",
+      "errors": []
+    }
+  ],
+  "vendors": {
+    "providerCount": 11,
+    "archiveCount": 12
+  }
+}

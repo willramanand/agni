@@ -70,6 +70,24 @@ auto ExpectedMachineId(ObjectFormat format, std::string_view arch) noexcept -> u
 }
 
 [[nodiscard]]
+auto DeriveTargetLibc(std::string_view os, std::string_view env) noexcept -> std::string_view
+{
+    if (os == "linux" && env == "gnu")
+    {
+        return "glibc";
+    }
+    if (os == "windows" && (env == "ucrt" || env == "gnu"))
+    {
+        return "ucrt";
+    }
+    if (os == "windows" && env == "msvc")
+    {
+        return "msvc";
+    }
+    return env;
+}
+
+[[nodiscard]]
 auto DefaultInterpreterForTarget(std::string_view os, std::string_view arch, std::string_view env) noexcept
     -> std::string_view
 {
@@ -281,10 +299,13 @@ auto DeriveTargetSemantics(const TargetDescription& target, const HostContext& h
     }
     semantics.m_DefaultCpu = DefaultTargetCpu(target);
     semantics.m_ObjectFormat = ObjectFormatForTriple(semantics.m_LlvmTriple);
+    semantics.m_LinkFlavor = TargetLinkFlavor(target);
+    semantics.m_Libc = std::string(DeriveTargetLibc(semantics.m_Os, semantics.m_Environment));
     semantics.m_PointerBits = target.m_PointerBits;
 
     const TargetDescription k_HostDesc = HostDescriptionFromContext(host);
     semantics.m_IsHost = IsHostTarget(target, k_HostDesc);
+    semantics.m_CanRunOnHost = CanRunOnHost(target, k_HostDesc);
     semantics.m_AllowsHostCpu = AllowsHostCpu(target, k_HostDesc);
     semantics.m_CanEmitObject = CanEmitObject(target);
     semantics.m_LinkSupport = ResolveLinkSupport(target, k_HostDesc, hasVerifiedSdk);
@@ -292,14 +313,15 @@ auto DeriveTargetSemantics(const TargetDescription& target, const HostContext& h
 
     const bool k_Windows = semantics.m_Os == "windows";
     const bool k_Macos = semantics.m_Os == "macos";
+    const bool k_CoffGnu = semantics.m_LinkFlavor == LinkFlavor::CoffGnu;
     semantics.m_ExecutableSuffix = k_Windows ? ".exe" : "";
     semantics.m_SharedLibraryPrefix = k_Windows ? "" : "lib";
     semantics.m_SharedLibrarySuffix = k_Windows ? ".dll" : (k_Macos ? ".dylib" : ".so");
-    semantics.m_StaticLibraryPrefix = k_Windows ? "" : "lib";
-    semantics.m_StaticLibrarySuffix = k_Windows ? ".lib" : ".a";
-    semantics.m_ObjectSuffix = k_Windows ? ".obj" : ".o";
-    semantics.m_ImportLibrarySuffix = k_Windows ? ".lib" : "";
-    semantics.m_DebugInfoFormat = k_Windows ? "codeview" : "dwarf";
+    semantics.m_StaticLibraryPrefix = k_CoffGnu ? "lib" : (k_Windows ? "" : "lib");
+    semantics.m_StaticLibrarySuffix = k_CoffGnu ? ".a" : (k_Windows ? ".lib" : ".a");
+    semantics.m_ObjectSuffix = k_CoffGnu ? ".o" : (k_Windows ? ".obj" : ".o");
+    semantics.m_ImportLibrarySuffix = k_CoffGnu ? ".dll.a" : (k_Windows ? ".lib" : "");
+    semantics.m_DebugInfoFormat = k_CoffGnu ? "dwarf" : (k_Windows ? "codeview" : "dwarf");
     semantics.m_DefaultElfInterpreter =
         std::string(DefaultInterpreterForTarget(semantics.m_Os, semantics.m_Arch, semantics.m_Environment));
     semantics.m_ExpectedMachine = ExpectedMachineId(semantics.m_ObjectFormat, semantics.m_Arch);
@@ -486,7 +508,8 @@ auto ValidateTargetCpuRequest(const TargetDescription& target, const HostContext
 }
 
 auto SelectSdk(const TargetDescription& target, const HostContext& host, const ToolchainRequirements& requirements,
-               std::string_view explicitSdkPath) -> std::expected<SdkSelection, TargetError>
+               std::string_view explicitSdkPath, std::string_view bundledSdkPath)
+    -> std::expected<SdkSelection, TargetError>
 {
     SdkSelection selection;
     selection.m_TargetProfile = target.m_Name != nullptr ? target.m_Name : "";
@@ -501,6 +524,14 @@ auto SelectSdk(const TargetDescription& target, const HostContext& host, const T
     {
         selection.m_Mode = SdkSelectionMode::ExternalDirectory;
         selection.m_RootPath = std::string(explicitSdkPath);
+        selection.m_ManifestPath = selection.m_RootPath + "/target-sdk.json";
+        return selection;
+    }
+
+    if (!bundledSdkPath.empty())
+    {
+        selection.m_Mode = SdkSelectionMode::ExternalDirectory;
+        selection.m_RootPath = std::string(bundledSdkPath);
         selection.m_ManifestPath = selection.m_RootPath + "/target-sdk.json";
         return selection;
     }
@@ -613,14 +644,11 @@ auto PlanExecutionPure(const TargetSemantics& semantics, const HostContext& host
     plan.m_Interpreter = std::string(interpreter);
 
     const TargetDescription k_HostDesc = HostDescriptionFromContext(host);
-    const bool k_DirectHost =
-        semantics.m_Profile == host.m_HostProfile &&
-        AllowsHostCpu(TargetDescription{semantics.m_Profile.c_str(), semantics.m_Os.c_str(), semantics.m_Arch.c_str(),
-                                        semantics.m_Abi.c_str(), semantics.m_Environment.c_str(),
-                                        semantics.m_LlvmTriple.c_str(), semantics.m_PointerBits,
-                                        semantics.m_LlvmDatalayout.c_str()},
-                      k_HostDesc);
-    if (k_DirectHost)
+    const TargetDescription k_TargetDesc{semantics.m_Profile.c_str(),     semantics.m_Os.c_str(),
+                                         semantics.m_Arch.c_str(),        semantics.m_Abi.c_str(),
+                                         semantics.m_Environment.c_str(), semantics.m_LlvmTriple.c_str(),
+                                         semantics.m_PointerBits,         semantics.m_LlvmDatalayout.c_str()};
+    if (CanRunOnHost(k_TargetDesc, k_HostDesc))
     {
         plan.m_Mode = ExecutionSupport::Direct;
         return plan;

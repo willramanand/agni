@@ -249,6 +249,28 @@ constexpr Topic k_Topics[] = {
      "The editor communicates over standard input and output. Use this\n"
      "command in the editor's language server configuration.",
      "agni lsp --stdio"},
+    {"doctor", "Inspect host toolchain, runtime and SDK readiness.", "doctor [--verify] [--format json]",
+     "Inspect host toolchain, runtime and SDK readiness.\n"
+     "  --verify           Run inventory and end-to-end compile/link probes.\n"
+     "  --target-sdk PATH  Override the inspected SDK directory.\n"
+     "  --runner PATH      Specify an emulator runner for probe execution.\n"
+     "  --format FMT       Output text, human or json (alias: --json).",
+     "agni doctor\nagni doctor --verify --format json"},
+    {"target", "Inspect or manage local cross-target SDKs.",
+     "target doctor [--target P] [--target-sdk DIR] [--verify]\n"
+     "target list [--format json|text]\n"
+     "target add <profile> --from <bundle> [--format json|text]\n"
+     "target remove <profile> [--id <id>] [--force] [--format json|text]",
+     "Manage local cross-target SDKs without network access.\n"
+     "  doctor             Inspect a target profile and optional SDK.\n"
+     "  list               List bundled and user-installed local SDKs.\n"
+     "  add                Import and verify an offline SDK bundle.\n"
+     "  remove             Remove a user-installed SDK generation.\n"
+     "Add --format json for machine-readable output.",
+     "agni target doctor --target linux-x64 --verify --format json\n"
+     "agni target list --format json\n"
+     "agni target add linux-x64 --from ./linux-x64-sdk.tar.gz\n"
+     "agni target remove linux-x64 --id <content-id>"},
     {"daemon", "Manage the resident compiler.",
      "daemon status [--format json]\ndaemon start [--idle-timeout=N] "
      "[--max-rss-mib=M]\n"
@@ -287,9 +309,11 @@ constexpr Topic k_Topics[] = {
      "agni yank --help"},
     {"owner", "List or change a registry package's owners.", "owner (add|remove|list) PKG [LOGIN] [--registry R]",
      "List the current owners before changing their access.", "agni owner list PKG"},
-    {"upgrade", "Check for or install an Agni update.", "upgrade [--check] [--version VER] [--force]",
+    {"upgrade", "Check for or install an Agni update.", "upgrade [--check] [--version VER] [--force] [--stage-dir DIR]",
      "Use --check to see available updates. Use --repo OWNER/REPO or\n"
-     "--api-url URL to select an alternate release source.",
+     "--api-url URL to select an alternate release source.\n"
+     "Use --stage-dir DIR to stage a portable install side-by-side\n"
+     "without mutating the active installation in place.",
      "agni upgrade --check"},
     {"files", "Work with a standalone source file.", "check|build|run|doc FILE.agni [options]",
      "Import and target settings\n"
@@ -450,10 +474,12 @@ void PrintCliHelp(std::string_view colorFlag)
     k_Item("Development", "check  lint  fix  build  run  test  fmt  doc");
     k_Item("Analysis",
            "explain  guide  examples  api  search  context  inspect  audit  debug-probe  symbolize  bench  fuzz");
-    k_Item("Tools", "ui  help  daemon  bind-c  lsp  capabilities");
+    k_Item("Tools", "ui  help  doctor  target  daemon  bind-c  lsp  capabilities");
     k_Item("Registry", "login  logout  publish  yank  owner");
     k_Item("Installation", "upgrade  --version");
     k_Heading("Quick reference");
+    k_Item("agni doctor [--verify]", "Check host toolchain and SDK health");
+    k_Item("agni target list|add|remove", "Manage local cross-target SDKs");
     k_Item("agni fmt [FILE|DIR|@LIST]...", "Format code, or add --check");
     k_Item("agni explain CODE", "Read about an error or warning");
     k_Item("agni guide [TOPIC]", "Compact rules, aliases and AGENTS template");

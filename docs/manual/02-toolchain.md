@@ -16,7 +16,54 @@ Keep `bin/agni` (`bin/agni.exe` on Windows) together with `share/agni/stdlib`,
 `share/agni/debug`, `lib/agni/vendor` and `share/licenses/agni`. Moving just the
 executable separates the compiler from the matching standard library and link inputs.
 
-### Native build requirements
+### Portable self-contained archive (no install required)
+
+Portable archives bundle `bin/agni` (or `bin\agni.exe`), the private LLVM/Clang/LLD runtime under
+`lib/agni/llvm/`, the matching native target SDK under `share/agni/targets/<profile>/`,
+`toolchain.json`, `host-files.json`, the standard library, agent data, debuggers and license files.
+No MSI, elevation, remote installer script or permanent `PATH` edit is required.
+
+Asset names use a separate namespace from legacy archives:
+
+- Linux x64: `agni-<version>-portable-linux-x64-gnu.tar.gz`
+- Linux ARM64: `agni-<version>-portable-linux-arm64-gnu.tar.gz`
+- Windows x64 UCRT (experimental): `agni-<version>-portable-windows-x64-ucrt.zip`
+- Optional portable SDK: `agni-<version>-portable-sdk-<profile>-r<runtimeAbi>.tar.gz`
+
+After verifying the archive checksum (and detached provenance when published), extract it into a
+new directory of your choice and run from inside that folder:
+
+```sh
+AGNI="$(pwd)/bin/agni"
+"$AGNI" --version
+"$AGNI" doctor --verify
+```
+
+```powershell
+$Agni = (Resolve-Path .\bin\agni.exe).Path
+& $Agni --version
+& $Agni doctor --verify
+```
+
+Then create and run a project in a separate writable directory using the full path to `agni`:
+
+```sh
+cd "$HOME/work"
+"$AGNI" new hello
+cd hello
+"$AGNI" check
+"$AGNI" build --release
+"$AGNI" run
+```
+
+Manage local SDKs offline with `agni target list`, `agni target add <profile> --from <bundle>`,
+and `agni target remove <profile>`. To remove a portable toolchain, wait for running `agni`
+processes to exit and delete the extracted folder; your projects and caches stay intact.
+
+To opt into externally installed system LLVM/SDK tools instead of bundled tools, set
+`AGNI_TOOLCHAIN_MODE=system`.
+
+### Native build requirements (legacy / system mode)
 
 Install LLVM 23 on the host where you build programs. The Agni archive includes the
 standard library and vendored libraries. The host supplies LLVM, Clang, the linker
@@ -664,13 +711,22 @@ highlighting, inlay hints, code actions and formatting.
 ## `agni upgrade`
 
 Run `agni upgrade --check` to check for a release without changing the installation.
-Use `agni upgrade` to update the installed executable and its matching data files.
-It verifies the platform archive against `SHA256SUMS.txt` before replacement.
-Check the assets available for your operating system and architecture.
+`agni upgrade --check` respects the installation flavor: legacy installs look only for legacy
+archives (`agni-<version>-<target>.(zip|tar.gz)`), and portable installs (identified by
+`toolchain.json` with `"mode": "bundled"`) look only for matching portable archives
+(`agni-<version>-portable-<slug>.(zip|tar.gz)`).
 
-Use `--version VER` to select a release and `--force` to reinstall it.
-`--repo OWNER/REPO` selects a repository, and `--api-url URL` selects the
-release API. See `agni help upgrade` for the command syntax.
+- **Legacy installs:** `agni upgrade` verifies the platform archive against `SHA256SUMS.txt`
+  before in-place replacement. Use `--version VER` to select a release and `--force` to reinstall.
+- **Portable installs (side-by-side only):** In-place mutation is always refused, even with
+  `--force`, so the running toolchain remains immutable and available for rollback. Download and
+  verify the new portable archive into a sibling directory, or pass `--stage-dir <new-sibling-dir>`
+  to stage and verify a complete sibling generation atomically. Activate the new version by calling
+  its `bin/agni` (or updating your shell/editor path); roll back by switching back to the previous
+  sibling directory.
+
+`--repo OWNER/REPO` selects a repository, and `--api-url URL` selects the release API.
+See `agni help upgrade` for the command syntax.
 
 ## The `.agni/` directory
 

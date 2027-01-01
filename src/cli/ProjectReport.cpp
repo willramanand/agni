@@ -245,7 +245,11 @@ void ProjectReport::Emit(int code, const std::string& diagnostic, const std::str
                   << ",\"check_only\":" << (m_UpgradeResult->m_CheckOnly ? "true" : "false")
                   << ",\"update_available\":" << (m_UpgradeResult->m_UpdateAvailable ? "true" : "false")
                   << ",\"upgraded\":" << (m_UpgradeResult->m_Upgraded ? "true" : "false")
-                  << ",\"forced\":" << (m_UpgradeResult->m_Forced ? "true" : "false") << '}';
+                  << ",\"forced\":" << (m_UpgradeResult->m_Forced ? "true" : "false")
+                  << ",\"is_portable\":" << (m_UpgradeResult->m_IsPortable ? "true" : "false")
+                  << ",\"staged_executable\":" << Agni::Support::JsonString(m_UpgradeResult->m_StagedExecutable)
+                  << ",\"activation_instructions\":"
+                  << Agni::Support::JsonString(m_UpgradeResult->m_ActivationInstructions) << '}';
     }
     if (m_Migration.m_Active)
     {

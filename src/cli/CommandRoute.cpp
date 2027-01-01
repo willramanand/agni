@@ -74,6 +74,10 @@ auto RouteCommand(int argc, const char* const* argv) -> CommandRoute
     {
         return CommandRoute::DebugProbe;
     }
+    if (k_Command == "doctor")
+    {
+        return CommandRoute::Doctor;
+    }
     // --vendor generates imports for a package. Plain bind-c loads libclang.
     if (k_Command == "bind-c" && (argc < 3 || std::string_view(argv[2]) != "--vendor"))
     {

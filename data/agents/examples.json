@@ -1942,7 +1942,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "9cf65ee3317ec368163c47c0e3abc9f0f32ef4a064d761802e230f2dd390d55e",
-      "source_anchor": "docs/manual/02-toolchain.md:378",
+      "source_anchor": "docs/manual/02-toolchain.md:425",
       "symbol_ids": [],
       "targets": [
         "*"
@@ -1967,7 +1967,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "2703b6b0d3a4ba773fac61152cf36941f6e0f02bbc1a8167090af990e3a128cf",
-      "source_anchor": "docs/manual/02-toolchain.md:307",
+      "source_anchor": "docs/manual/02-toolchain.md:354",
       "symbol_ids": [
         "main::add"
       ],

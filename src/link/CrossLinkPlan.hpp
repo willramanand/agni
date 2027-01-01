@@ -10,6 +10,12 @@
 namespace Agni
 {
 
+enum class CrossLinkFlavor
+{
+    ElfGnu,
+    CoffGnu
+};
+
 enum class CrossProductKind
 {
     Executable,
@@ -52,9 +58,12 @@ struct CrossLinkEnvironment
 struct CrossLinkOptions
 {
     CrossLinkTarget m_Target;
+    CrossLinkFlavor m_Flavor = CrossLinkFlavor::ElfGnu;
     CrossProductKind m_Kind = CrossProductKind::Executable;
     CrossLinkTools m_Tools;
     CrossLinkSdk m_Sdk;
+    // Optional Clang resource directory (-resource-dir=...) for bundled/hermetic builds.
+    std::filesystem::path m_ResourceDir;
     // Ordered link inputs (objects, archives, and optional --whole-archive / --no-whole-archive markers).
     std::vector<std::string> m_Objects;
     std::filesystem::path m_Output;
@@ -63,9 +72,13 @@ struct CrossLinkOptions
     std::filesystem::path m_ArchiveStagingDir;
     // Optional SONAME for SharedLibrary (defaults to m_Output.filename().string()).
     std::string m_Soname;
-    // Optional linker version script for controlled DSO exports.
+    // Optional linker version script for controlled DSO exports (ElfGnu).
     std::filesystem::path m_VersionScript;
-    // Optional extra GNU ld.lld flags (passed verbatim via -Xlinker so commas stay intact).
+    // Optional PE/COFF import library output (-Wl,--out-implib,...) for CoffGnu SharedLibrary.
+    std::filesystem::path m_ImportLibOutput;
+    // Optional module definition (.def) file for CoffGnu SharedLibrary exports.
+    std::filesystem::path m_DefFile;
+    // Optional extra linker flags (passed verbatim via -Xlinker so commas stay intact).
     std::vector<std::string> m_ExtraLinkerArgs;
     std::vector<std::string> m_UndefinedSymbols;
     bool m_UseBuildId = true;
@@ -98,9 +111,15 @@ auto SanitizedCrossLinkEnv(const std::vector<std::string>& ambientNames = {}) ->
 [[nodiscard]]
 auto IsGnuElfLinkerPath(const std::filesystem::path& linkerPath) -> bool;
 
-// Builds a real GNU/Linux ELF cross-link or deterministic static-archive command.
-// Always uses GNU response-file quoting (even on Windows hosts) and never replays
-// host captured link lines or leaks host include/library/pkg-config env vars.
+// Accepts GNU/MinGW LLD drivers (ld.lld, ld.lld.exe, lld, lld.exe, lld-*) for Windows CoffGnu;
+// rejects MSVC linkers (lld-link, link.exe), Mach-O (ld64.lld), wasm-ld, and empty paths.
+[[nodiscard]]
+auto IsGnuCoffLinkerPath(const std::filesystem::path& linkerPath) -> bool;
+
+// Builds a real GNU/Linux ELF (ElfGnu) or Windows GNU/UCRT COFF (CoffGnu) cross-link or
+// deterministic static-archive command. Always uses GNU response-file quoting (even on
+// Windows hosts) and never replays host captured link lines or leaks host include/library/
+// pkg-config/LINK env vars.
 [[nodiscard]]
 auto PlanCrossLink(const CrossLinkOptions& options) -> std::expected<CrossLinkInvocation, std::string>;
 

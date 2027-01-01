@@ -1,0 +1,266 @@
+{
+  "id": "P07-01",
+  "launchFailures": [],
+  "missingPrerequisites": [],
+  "schema": 1,
+  "status": "passed",
+  "target": "windows-x64-gnu",
+  "tools": {
+    "agni": {
+      "elapsedMs": 79.63,
+      "path": "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-candidate\\agni.exe",
+      "pe": {
+        "imports": [
+          {
+            "classification": "os-baseline",
+            "dll": "ADVAPI32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "KERNEL32.dll"
+          },
+          {
+            "classification": "vc-runtime",
+            "dll": "MSVCP140.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "SHELL32.dll"
+          },
+          {
+            "classification": "vc-runtime",
+            "dll": "VCRUNTIME140.dll"
+          },
+          {
+            "classification": "vc-runtime",
+            "dll": "VCRUNTIME140_1.dll"
+          },
+          {
+            "classification": "other",
+            "dll": "WINHTTP.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "WS2_32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "api-ms-win-core-synch-l1-2-0.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "api-ms-win-crt-convert-l1-1-0.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "api-ms-win-crt-environment-l1-1-0.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "api-ms-win-crt-filesystem-l1-1-0.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "api-ms-win-crt-heap-l1-1-0.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "api-ms-win-crt-locale-l1-1-0.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "api-ms-win-crt-math-l1-1-0.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "api-ms-win-crt-process-l1-1-0.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "api-ms-win-crt-runtime-l1-1-0.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "api-ms-win-crt-stdio-l1-1-0.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "api-ms-win-crt-string-l1-1-0.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "bcrypt.dll"
+          }
+        ],
+        "machine": "0x8664",
+        "ok": true
+      },
+      "returncode": 0,
+      "sha256": "483132f4600a37f99488ede84e0c1cb6d823ff19fd9bdd84e8ad27790507fd9b",
+      "status": "passed",
+      "stderr": "",
+      "version": "agni 0.20.0"
+    },
+    "clang": {
+      "elapsedMs": 51.21,
+      "path": "C:\\Program Files\\LLVM\\bin\\clang.exe",
+      "pe": {
+        "imports": [
+          {
+            "classification": "os-baseline",
+            "dll": "ADVAPI32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "KERNEL32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "OLEAUT32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "SHELL32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "VERSION.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "ntdll.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "ole32.dll"
+          }
+        ],
+        "machine": "0x8664",
+        "ok": true
+      },
+      "returncode": 0,
+      "sha256": "e0601ed480316cdebda88426b5b87f90229a7395f11819cab5098a79ee7687b9",
+      "status": "passed",
+      "stderr": "",
+      "version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)"
+    },
+    "ld.lld": {
+      "elapsedMs": 86.81,
+      "path": "C:\\Program Files\\LLVM\\bin\\ld.lld.exe",
+      "pe": {
+        "imports": [
+          {
+            "classification": "os-baseline",
+            "dll": "ADVAPI32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "KERNEL32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "OLEAUT32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "SHELL32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "ntdll.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "ole32.dll"
+          }
+        ],
+        "machine": "0x8664",
+        "ok": true
+      },
+      "returncode": 0,
+      "sha256": "2926a57ad9e5855cf08f9adb388cd7e16ec79e1e231e46d5ba87461205bda92f",
+      "status": "passed",
+      "stderr": "",
+      "version": "LLD 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689) (compatible with GNU linkers)"
+    },
+    "llvm-ar": {
+      "elapsedMs": 26.85,
+      "path": "C:\\Program Files\\LLVM\\bin\\llvm-ar.exe",
+      "pe": {
+        "imports": [
+          {
+            "classification": "os-baseline",
+            "dll": "ADVAPI32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "KERNEL32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "SHELL32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "ntdll.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "ole32.dll"
+          }
+        ],
+        "machine": "0x8664",
+        "ok": true
+      },
+      "returncode": 0,
+      "sha256": "ca8e2dfc27666635b83fad18f368affa565da0507c68a2b2ddf9118126ae37ba",
+      "status": "passed",
+      "stderr": "",
+      "version": "LLVM (http://llvm.org/):"
+    },
+    "llvm-readobj": {
+      "elapsedMs": 26.4,
+      "path": "C:\\Program Files\\LLVM\\bin\\llvm-readobj.exe",
+      "pe": {
+        "imports": [
+          {
+            "classification": "os-baseline",
+            "dll": "ADVAPI32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "KERNEL32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "SHELL32.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "ntdll.dll"
+          },
+          {
+            "classification": "os-baseline",
+            "dll": "ole32.dll"
+          }
+        ],
+        "machine": "0x8664",
+        "ok": true
+      },
+      "returncode": 0,
+      "sha256": "6a3580de044cfb976cfae39e154c60c425a3da50d142dc30a9fd2482b431356d",
+      "status": "passed",
+      "stderr": "",
+      "version": "LLVM (http://llvm.org/):"
+    }
+  },
+  "triple": "x86_64-w64-windows-gnu",
+  "vcRuntimeClean": false,
+  "vcRuntimeImports": {
+    "agni": [
+      "MSVCP140.dll",
+      "VCRUNTIME140.dll",
+      "VCRUNTIME140_1.dll"
+    ]
+  }
+}

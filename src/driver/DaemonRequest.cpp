@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "backend/llvm/LlvmApi.hpp"
 #include "base/concurrency/WorkerLimits.hpp"
 #include "Daemon.hpp"
 #include "daemon/DaemonCache.hpp"
@@ -386,6 +387,12 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
             else if (!envResult)
             {
                 std::cerr << k_ToolName << ": error: " << envResult.error() << '\n';
+                resp.m_ExitCode = 1;
+            }
+            else if (const std::string k_LlvmCompatErr = CheckLlvmBindingCompatible(NativeTools::Library(false));
+                     !k_LlvmCompatErr.empty())
+            {
+                std::cerr << k_ToolName << ": error: " << k_LlvmCompatErr << '\n';
                 resp.m_ExitCode = 1;
             }
             else if (NativeTools::LoadedIdentity() != k_NativeIdentity)

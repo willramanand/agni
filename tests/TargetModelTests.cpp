@@ -31,7 +31,7 @@ void Run()
 {
     using namespace Agni;
     const auto k_All = TargetDescriptions();
-    Require(k_All.size() == 6, "target catalog must document every configured analysis profile");
+    Require(k_All.size() == 7, "target catalog must document every configured analysis profile");
     for (const auto& target : k_All)
     {
         Require(FindTarget(target.m_Name) == &target, "target lookup must retain canonical identity");
@@ -208,7 +208,7 @@ void Run()
         Require(EvaluateTarget(testLeaf, testCfg) && !EvaluateTarget(k_NotTest, testCfg),
                 "build::test must evaluate true when test_build is true");
     }
-    // L1: capability split matrix across all 6 profiles x 3 supported hosts.
+    // L1: capability split matrix across all 7 profiles x 3 supported hosts.
     {
         const auto& winX64 = *FindTarget("windows-x64");
         const auto& linuxX64 = *FindTarget("linux-x64");
@@ -219,10 +219,15 @@ void Run()
             for (const auto& target : k_All)
             {
                 const bool k_Same = std::string_view(target.m_Name) == std::string_view(host->m_Name);
+                const bool k_CanRun = std::string_view(target.m_Os) == std::string_view(host->m_Os) &&
+                                      std::string_view(target.m_Arch) == std::string_view(host->m_Arch) &&
+                                      target.m_PointerBits == host->m_PointerBits;
                 Require(IsHostTarget(target, *host) == k_Same, "IsHostTarget must match exact host profile");
+                Require(CanRunOnHost(target, *host) == k_CanRun,
+                        "CanRunOnHost must match OS/arch/pointer bits on supported hosts");
                 Require(AllowsHostCpu(target, *host) == k_Same,
                         "AllowsHostCpu must permit host profile only on supported hosts");
-                Require(CanEmitObject(target), "all 6 configured profiles must support object emission");
+                Require(CanEmitObject(target), "all 7 configured profiles must support object emission");
                 Require(ResolveLinkSupport(target, *host, false) ==
                             (k_Same ? LinkSupport::HostNative : LinkSupport::Unavailable),
                         "ResolveLinkSupport without SDK must allow native host only");
@@ -230,14 +235,79 @@ void Run()
                             (k_Same ? LinkSupport::HostNative : LinkSupport::ExternalSdk),
                         "ResolveLinkSupport with verified SDK must expose ExternalSdk for foreign targets");
                 Require(ResolveExecution(target, *host, false) ==
-                            (k_Same ? ExecutionSupport::Direct : ExecutionSupport::Unavailable),
-                        "ResolveExecution without explicit runner must never fall back on foreign targets");
+                            (k_CanRun ? ExecutionSupport::Direct : ExecutionSupport::Unavailable),
+                        "ResolveExecution without explicit runner must allow direct only when CanRunOnHost");
                 Require(ResolveExecution(target, *host, true) ==
-                            (k_Same ? ExecutionSupport::Direct : ExecutionSupport::Emulator),
-                        "ResolveExecution with explicit runner must select Emulator for foreign targets");
+                            (k_CanRun ? ExecutionSupport::Direct : ExecutionSupport::Emulator),
+                        "ResolveExecution with explicit runner must select Emulator for non-runnable targets");
             }
         }
+        // Explicit windows-x64-gnu profile, LinkFlavor, CanRunOnHost vs IsHostTarget, and Win64 LLP64 parity.
+        const auto* winGnuPtr = FindTarget("windows-x64-gnu");
+        Require(winGnuPtr != nullptr, "windows-x64-gnu profile must exist");
+        const auto& winGnu = *winGnuPtr;
+        Require(std::string_view(winGnu.m_Os) == "windows" && std::string_view(winGnu.m_Arch) == "x86_64" &&
+                    std::string_view(winGnu.m_Abi) == "gnu" && std::string_view(winGnu.m_Environment) == "ucrt" &&
+                    std::string_view(winGnu.m_LlvmTriple) == "x86_64-w64-windows-gnu" && winGnu.m_PointerBits == 64 &&
+                    std::string_view(winGnu.m_LlvmDatalayout) == std::string_view(winX64.m_LlvmDatalayout),
+                "windows-x64-gnu descriptor mismatch");
+        Require(std::string_view(winX64.m_Abi) == "msvc" && std::string_view(winX64.m_Environment) == "msvc" &&
+                    std::string_view(winX64.m_LlvmTriple) == "x86_64-pc-windows-msvc",
+                "windows-x64 MSVC descriptor must remain untouched");
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+        Require(std::string_view(HostTarget().m_Name) == "windows-x64",
+                "HostTarget on Windows x64 must remain windows-x64 (MSVC)");
+        Require(CanRunOnHost(winGnu) && !IsHostTarget(winGnu),
+                "Windows x64 host must run windows-x64-gnu without treating it as exact host profile");
+#endif
+        Require(TargetPredicateValue("abi", "gnu") && TargetPredicateValue("env", "ucrt") &&
+                    TargetPredicateValue("env", "gnu"),
+                "target predicates must recognize abi(gnu), env(ucrt), and env(gnu)");
+        Require(CanRunOnHost(winGnu, winX64) && !IsHostTarget(winGnu, winX64) && !AllowsHostCpu(winGnu, winX64),
+                "windows-x64-gnu must be runnable on windows-x64 host while distinct from exact host profile");
+        Require(!CanRunOnHost(winGnu, linuxX64), "windows-x64-gnu must not be runnable on linux-x64");
+        Require(winGnu.Family("windows") && !winGnu.Family("posix"),
+                "windows-x64-gnu must belong to windows family only");
+
+        Require(TargetLinkFlavor(winX64) == LinkFlavor::CoffMsvc, "windows-x64 link flavor must be CoffMsvc");
+        Require(TargetLinkFlavor(*FindTarget("windows-arm64")) == LinkFlavor::CoffMsvc,
+                "windows-arm64 link flavor must be CoffMsvc");
+        Require(TargetLinkFlavor(winGnu) == LinkFlavor::CoffGnu, "windows-x64-gnu link flavor must be CoffGnu");
+        Require(TargetLinkFlavor(linuxX64) == LinkFlavor::ElfGnu, "linux-x64 link flavor must be ElfGnu");
+        Require(TargetLinkFlavor(linuxArm64) == LinkFlavor::ElfGnu, "linux-arm64 link flavor must be ElfGnu");
+        Require(TargetLinkFlavor(*FindTarget("macos-arm64")) == LinkFlavor::MachO,
+                "macos-arm64 link flavor must be MachO");
+        Require(TargetLinkFlavor(*FindTarget("macos-x64")) == LinkFlavor::MachO, "macos-x64 link flavor must be MachO");
+
+        Require(LinkLibraryArgument(winX64, "foo") == "foo.lib", "CoffMsvc must format library as name.lib");
+        Require(LinkLibraryArgument(winGnu, "foo") == "-lfoo", "CoffGnu must format library as -lname");
+        Require(LinkLibraryArgument(linuxX64, "foo") == "-lfoo", "ElfGnu must format library as -lname");
+        Require(LinkLibraryArgument(linuxArm64, "foo") == "-lfoo", "ElfGnu arm64 must format library as -lname");
+
+        for (const char* cType : {"c_char", "c_schar", "c_uchar", "c_short", "c_ushort", "c_int", "c_uint", "c_long",
+                                  "c_ulong", "c_longlong", "c_ulonglong", "c_size", "c_ptrdiff", "c_bool"})
+        {
+            Require(std::string_view(CScalarType(winGnu, cType)) == std::string_view(CScalarType(winX64, cType)),
+                    "windows-x64-gnu must match Win64 LLP64 C scalar types");
+        }
+        Require(!CExtendsSmallIntegers(winGnu) && CBoolZeroext(winGnu),
+                "windows-x64-gnu must match Win64 small-int and bool extension rules");
+        Require(ResolveCAggregateRule(winGnu) == CAggregateRule::Win64,
+                "windows-x64-gnu must use Win64 aggregate rule");
+        for (const Agni::Abi k_Abi :
+             {Agni::Abi::C, Agni::Abi::SysV64, Agni::Abi::Win64, Agni::Abi::EfiApi, Agni::Abi::VectorCall})
+        {
+            Require(AbiUnsupported(winGnu, k_Abi) == AbiUnsupported(winX64, k_Abi),
+                    "windows-x64-gnu AbiUnsupported must match Win64");
+            Require(AbiCallConv(winGnu, k_Abi) == AbiCallConv(winX64, k_Abi),
+                    "windows-x64-gnu AbiCallConv must match Win64");
+        }
+        Require(std::string_view(DefaultTargetCpu(winGnu)) == "x86-64" && KnownTargetFeature(winGnu, "avx2") &&
+                    RuntimeFeatureBit(winGnu, "avx2") == RuntimeFeatureBit(winX64, "avx2"),
+                "windows-x64-gnu CPU/feature tables must match x86_64");
+
         const TargetDescription k_Unknown{"unknown-none", "none", "unknown", "none", "none", "", 0, ""};
+        Require(TargetLinkFlavor(k_Unknown) == LinkFlavor::None, "unknown target link flavor must be None");
         Require(!CanEmitObject(k_Unknown), "unknown target must not allow object emission");
         Require(ResolveLinkSupport(k_Unknown, winX64, true) == LinkSupport::Unavailable,
                 "unknown target must not allow linking even with SDK flag");
