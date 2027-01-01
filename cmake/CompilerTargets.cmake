@@ -330,10 +330,28 @@ target_sources(agni_frontend PRIVATE src/lint/OoSyntaxMigration.cpp)
 target_include_directories(agni_frontend PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(agni_frontend SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni_frontend)
+option(AGNI_PORTABLE_FLAVOR "Build Agni in self-contained portable toolchain flavor" OFF)
+if(AGNI_PORTABLE_FLAVOR)
+  add_compile_definitions(AGNI_PORTABLE_FLAVOR=1)
+endif()
+
+# Portable host toolchain manifest, layout discovery, environment scrubbing,
+# resolver, archive preflight and TUF trust store.
+add_library(agni_toolchain STATIC
+  src/toolchain/HostManifest.cpp
+  src/toolchain/HostLayout.cpp
+  src/toolchain/EnvironmentFilter.cpp
+  src/toolchain/Resolver.cpp
+  src/toolchain/ArchivePreflight.cpp
+  src/toolchain/Trust.cpp)
+target_include_directories(agni_toolchain PUBLIC src)
+target_link_libraries(agni_toolchain PUBLIC agni_frontend)
+agni_host_core(agni_toolchain)
+
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # agni_frontend since P2 b3: the loader prefetches on it).
 add_library(agni_noop STATIC src/Noop.cpp src/CompilerIdentity.cpp)
-target_link_libraries(agni_noop PUBLIC agni_frontend PRIVATE agni_cache_key)
+target_link_libraries(agni_noop PUBLIC agni_frontend agni_toolchain PRIVATE agni_cache_key)
 agni_host_core(agni_noop)
 # Lower checked functions into a typed sink. Both native backends and the
 # textual IR path share this producer. The editor only needs the frontend.
@@ -528,9 +546,9 @@ agni_host_core(agni_doc)
 # Compile the compiler once. A private, build-only entry point compiles the
 # formatter before it can be linked into the installed project and file tool.
 add_library(agni_compiler OBJECT src/driver/FileSession.cpp src/driver/FileInvocation.cpp src/driver/DaemonRequest.cpp src/driver/RequestScope.cpp src/driver/FileExport.cpp src/driver/FileRequest.cpp src/driver/FilePlan.cpp src/driver/BuildIdentity.cpp src/driver/Information.cpp src/driver/LinkDemands.cpp src/driver/LinkStaging.cpp src/driver/OutputGuard.cpp src/driver/IdentityRecord.cpp src/driver/LinkPublication.cpp src/driver/NativeCommand.cpp src/driver/LinkInputs.cpp src/driver/SharedDependencies.cpp src/driver/LinkRuntime.cpp src/driver/InputPublication.cpp src/driver/BuildMetadata.cpp src/driver/ArtifactPublication.cpp src/driver/ArtifactValidation.cpp src/driver/CacheState.cpp src/driver/EmitBatch.cpp src/driver/EmitUnit.cpp src/driver/IrFaultPlan.cpp src/driver/PartitionInputs.cpp src/driver/CheckedActions.cpp src/driver/FileCheck.cpp src/driver/ModuleLoad.cpp src/driver/SummaryPlan.cpp src/driver/CoffCache.cpp src/driver/SnapshotPlan.cpp src/driver/WarmStore.cpp src/driver/WarmRecheck.cpp src/driver/PinningReport.cpp src/driver/LlvmSession.cpp src/driver/ObjectBuild.cpp src/driver/OutputPlan.cpp src/driver/Dependencies.cpp src/driver/NoopProbe.cpp src/driver/FileAttempt.cpp src/cli/CliHelp.cpp src/VerifyIncremental.cpp)
-target_sources(agni_compiler PRIVATE src/driver/PanicGate.cpp src/driver/LayoutReport.cpp src/driver/CheckCache.cpp src/driver/DiagnosticFixes.cpp src/driver/EmitSourceMap.cpp src/driver/link/ToolchainResolver.cpp src/cli/TargetDoctor.cpp src/cli/Runner.cpp)
+target_sources(agni_compiler PRIVATE src/driver/PanicGate.cpp src/driver/LayoutReport.cpp src/driver/CheckCache.cpp src/driver/DiagnosticFixes.cpp src/driver/EmitSourceMap.cpp src/driver/link/ToolchainResolver.cpp src/cli/TargetDoctor.cpp src/cli/TargetStore.cpp src/cli/Runner.cpp)
 target_include_directories(agni_compiler SYSTEM PRIVATE third_party/llvm/include)
-target_link_libraries(agni_compiler PUBLIC agni_count agni_doc agni_frontend agni_codegen agni_lowering agni_llvm agni_fast_x64 agni_link agni_runtime PRIVATE agni_cache_key)
+target_link_libraries(agni_compiler PUBLIC agni_count agni_doc agni_frontend agni_codegen agni_lowering agni_llvm agni_fast_x64 agni_link agni_toolchain agni_runtime PRIVATE agni_cache_key)
 agni_host_core(agni_compiler)
 # Both entry points support SDK-free model export. The frontend and
 # generic compiler objects have no dependency on the concrete provider.

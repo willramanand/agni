@@ -10,7 +10,9 @@
 #include <tlhelp32.h>
 // Owner-only dump / report DACL (ConvertStringSecurityDescriptorToSecurityDescriptorW). An import
 // library adds nothing to a program that never installs the handler.
+#if defined(_MSC_VER) && !defined(__MINGW32__)
 #pragma comment(lib, "advapi32.lib")
+#endif
 
 typedef BOOL(WINAPI* AgniMiniDumpWriteDumpFn)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE,
                                               PMINIDUMP_EXCEPTION_INFORMATION,

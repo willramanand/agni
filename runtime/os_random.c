@@ -10,7 +10,9 @@
 #include <stddef.h>
 
 #if defined(_WIN32)
+#if defined(_MSC_VER) && !defined(__MINGW32__)
 #pragma comment(lib, "bcrypt")
+#endif
 __declspec(dllimport) long __stdcall BCryptGenRandom(void* algorithm, unsigned char* buffer,
                                                      unsigned long count, unsigned long flags);
 #define AGNI_BCRYPT_USE_SYSTEM_PREFERRED_RNG 0x00000002UL

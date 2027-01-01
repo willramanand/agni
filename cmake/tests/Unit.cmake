@@ -268,6 +268,27 @@ endif()
 agni_host_core(agni-target-plan-tests)
 add_test(NAME target-plan COMMAND agni-target-plan-tests "${CMAKE_CURRENT_BINARY_DIR}/test-target-plan")
 set_tests_properties(target-plan PROPERTIES LABELS fast)
+
+add_executable(agni-toolchain-resolver-tests tests/ToolchainResolverTests.cpp)
+target_link_libraries(agni-toolchain-resolver-tests PRIVATE agni_toolchain)
+agni_host_core(agni-toolchain-resolver-tests)
+add_test(NAME toolchain-resolver COMMAND agni-toolchain-resolver-tests)
+set_tests_properties(toolchain-resolver PROPERTIES LABELS fast)
+
+add_executable(agni-toolchain-trust-tests tests/ToolchainTrustTests.cpp)
+target_link_libraries(agni-toolchain-trust-tests PRIVATE agni_toolchain)
+agni_host_core(agni-toolchain-trust-tests)
+add_test(NAME toolchain-trust COMMAND agni-toolchain-trust-tests)
+set_tests_properties(toolchain-trust PROPERTIES LABELS fast)
+
+add_executable(agni-target-lifecycle-tests
+  tests/TargetLifecycleTests.cpp
+  src/cli/TargetDoctor.cpp
+  src/cli/TargetStore.cpp)
+target_link_libraries(agni-target-lifecycle-tests PRIVATE agni_cli_route agni_frontend agni_toolchain)
+agni_host_core(agni-target-lifecycle-tests)
+add_test(NAME target-lifecycle COMMAND agni-target-lifecycle-tests)
+set_tests_properties(target-lifecycle PROPERTIES LABELS fast)
 # Cancellation polls in recover() and the loader (D212, R3c.1 carry).
 add_executable(agni-cancel-tests tests/AnalysisCancelTests.cpp)
 target_link_libraries(agni-cancel-tests PRIVATE agni_frontend)
@@ -1003,6 +1024,7 @@ endif()
 if(WIN32 AND NOT AGNI_FUZZ)
   # Each executable running frontend code reserves the 8 MiB main stack (src/Stack.hpp).
   set(AGNI_STACK_CHECKED agni_bootstrap agni agni-fuzz-formatter-inject agni-type-tests agni-target-tests agni-target-plan-tests
+      agni-toolchain-resolver-tests agni-toolchain-trust-tests agni-target-lifecycle-tests
       agni-summary-tests agni-panic-graph-tests agni-verdict-dependency-tests agni-generics-partition-tests agni-lowering-query-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-daemon-budget-tests agni-program-tables-tests agni-snapshot-format-tests agni-package-dag-tests agni-test-session-tests agni-test-worker
       agni-syntax-codec-wire-tests agni-ast-codec-tests agni-ir-failure-tests agni-lowering-tests agni-ir-builder-tests agni-llvm-smoke agni-llvm-sink-tests agni-layout-probe)
   foreach(stage IN LISTS AGNI_FUZZ_STAGES)
@@ -1018,3 +1040,9 @@ add_test(NAME lowering-escapes-selftest COMMAND "${Python3_EXECUTABLE}" -I "${CM
 add_test(NAME cpp-source-tests COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cpp_source.py")
 add_test(NAME compiler-graph-tests COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_graph.py")
 set_tests_properties(lowering-escapes-selftest cpp-source-tests compiler-graph-tests PROPERTIES LABELS fast)
+add_test(NAME toolchain-inventory-tests COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_toolchain_inventory.py")
+add_test(NAME stage-host-llvm-tests COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage_host_llvm.py")
+add_test(NAME toolchain-trust-py-tests COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_toolchain_trust.py")
+add_test(NAME portable-toolchain-tests COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_portable_toolchain.py")
+add_test(NAME native-tool-lookups COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_native_tool_lookups.py")
+set_tests_properties(toolchain-inventory-tests stage-host-llvm-tests toolchain-trust-py-tests portable-toolchain-tests native-tool-lookups PROPERTIES LABELS fast)
