@@ -99,10 +99,12 @@ auto SwitchedOn(const char* suffix) -> bool
     return !k_Value.empty() && k_Value != "0";
 }
 
+#ifdef _WIN32
 auto AsciiLower(char c) -> char
 {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
 }
+#endif
 
 auto EnvKeysEqual(std::string_view a, std::string_view b) -> bool
 {

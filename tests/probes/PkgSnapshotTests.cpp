@@ -1299,16 +1299,17 @@ pub fn main(): i32 {
         Program& pRel = relHolder.m_Program;
         const size_t k_RelBaseUnits = pRel.m_Units.size();
         const size_t k_RelBaseOrder = pRel.m_Order.size();
-        for (const std::string& badRel : {"../escape.agni", "/abs/types.agni", "C:/abs/types.agni", "sub\\types.agni",
-                                          "a//types.agni", "./types.agni"})
+        for (const char* const k_BadRelLit : {"../escape.agni", "/abs/types.agni", "C:/abs/types.agni",
+                                              "sub\\types.agni", "a//types.agni", "./types.agni"})
         {
+            const std::string k_BadRel(k_BadRelLit);
             PackageSnapshot badRelSnap = parsed;
-            badRelSnap.m_Bundle.m_Units[0].m_RelPath = badRel;
+            badRelSnap.m_Bundle.m_Units[0].m_RelPath = k_BadRel;
             Require(!HydratePackageSnapshotUnits(badRelSnap, k_PkgCanon, pRel, {}, false, k_RelNowNs),
-                    "unsafe rel_path must reject hydration: " + badRel);
+                    "unsafe rel_path must reject hydration: " + k_BadRel);
             Require(pRel.m_Units.size() == k_RelBaseUnits && pRel.m_Order.size() == k_RelBaseOrder &&
                         !pRel.m_HasSnapshotHydrated,
-                    "unsafe rel_path rejection must leave Program clean: " + badRel);
+                    "unsafe rel_path rejection must leave Program clean: " + k_BadRel);
         }
         Require(HydratePackageSnapshotUnits(parsed, k_PkgCanon, pRel, {}, false, k_RelNowNs),
                 "permitted rel_path must hydrate cleanly on reused live-std destination");
