@@ -123,7 +123,16 @@ auto Backend::ConstantInit(const Expr& e) -> std::optional<Init>
         elements.push_back(std::move(*element));
     }
     // An all-zero literal is a memset, not a global as large as the value.
-    return allZero ? Init::Zero() : Init::Array(Ir(*e.m_Type.m_Element), std::move(elements));
+    if (allZero)
+    {
+        return Init::Zero();
+    }
+    // Init has no vector representation; fall back to per-lane stores for nonzero SIMD literals.
+    if (e.m_Type.Simd())
+    {
+        return std::nullopt;
+    }
+    return Init::Array(Ir(*e.m_Type.m_Element), std::move(elements));
 }
 // UA-11: constant initializer for evaluated annotation values placed in static .rodata tables.
 auto Backend::ConstAnnotationInit(const Expr& e) -> std::optional<Init>

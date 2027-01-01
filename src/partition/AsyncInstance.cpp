@@ -55,6 +55,14 @@ auto Instantiator::MakeAsyncInstance(Function& f, const Structure& opTemplate, c
     f.m_AsyncOp = &op;
     f.m_AsyncPoll = &p;
     op.m_AsyncFn = &f;
+    m_Result.m_BoundAsyncOps.Record(&op, nullptr,
+                                    [](Structure* target, const Function*) noexcept
+                                    {
+                                        target->m_AsyncFn = nullptr;
+                                        target->m_AsyncSlots.clear();
+                                        target->m_AsyncStates = 0;
+                                        target->m_Fields.clear();
+                                    });
     AsyncTransformInstance(mutableProgram, *m_Program.m_Units[m_CurrentUnit]->m_Source, f, WorkCounters());
     m_Frames.push_back(&op);
     return made;

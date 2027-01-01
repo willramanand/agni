@@ -382,10 +382,39 @@ auto Backend::SimdMethod(const Expr& e) -> Value
         const auto k_C = Expression(*e.m_Args[2]);
         if (lane.Half())
         {
-            // D-H7.5: through f64 (the product is exact, 53 >= 2p + 2).
             const auto k_F64s = m_Types.Vector(t.m_Length, m_Types.F64());
-            const auto k_R = FloatFma(m_Fn.Cast(CastOp::FPExt, k_V, k_F64s), m_Fn.Cast(CastOp::FPExt, k_B, k_F64s),
-                                      m_Fn.Cast(CastOp::FPExt, k_C, k_F64s));
+            const auto k_A = m_Fn.Cast(CastOp::FPExt, k_V, k_F64s);
+            const auto k_BF64 = m_Fn.Cast(CastOp::FPExt, k_B, k_F64s);
+            const auto k_CF64 = m_Fn.Cast(CastOp::FPExt, k_C, k_F64s);
+            if (lane.m_Name == "bf16")
+            {
+                // Exact product (16 <= 53 bits, exponent range well inside f64) + error-free
+                // TwoSum(p, c), then round-to-odd into f64 so the single FPTrunc to bf16 cannot
+                // double-round even when |c| <= 0.5 * ulp_f64(a * b).
+                const auto k_P = m_Fn.Binary(BinOp::FMul, k_A, k_BF64);
+                const auto k_S = m_Fn.Binary(BinOp::FAdd, k_P, k_CF64);
+                const auto k_Vsum = m_Fn.Binary(BinOp::FSub, k_S, k_P);
+                const auto k_E =
+                    m_Fn.Binary(BinOp::FAdd, m_Fn.Binary(BinOp::FSub, k_P, m_Fn.Binary(BinOp::FSub, k_S, k_Vsum)),
+                                m_Fn.Binary(BinOp::FSub, k_CF64, k_Vsum));
+                const auto k_I64s = m_Types.Vector(t.m_Length, m_Types.I64());
+                const auto k_SBits = m_Fn.Cast(CastOp::Bitcast, k_S, k_I64s);
+                const auto k_EBits = m_Fn.Cast(CastOp::Bitcast, k_E, k_I64s);
+                const auto k_ZeroI64 = LaneInteger(k_I64s, "0");
+                const auto k_OneI64 = LaneInteger(k_I64s, "1");
+                const auto k_NegOneI64 = LaneInteger(k_I64s, "-1");
+                const auto k_ZeroF64 = m_Fn.Splat(m_Fn.FloatingConstant(m_Types.F64(), FloatingBits(0.0)), t.m_Length);
+                const auto k_Even = m_Fn.Icmp(Pred::Eq, m_Fn.Binary(BinOp::And, k_SBits, k_OneI64), k_ZeroI64);
+                const auto k_NonZeroE = m_Fn.Binary(BinOp::Or, m_Fn.Fcmp(FPred::Olt, k_E, k_ZeroF64),
+                                                    m_Fn.Fcmp(FPred::Ogt, k_E, k_ZeroF64));
+                const auto k_SameSign = m_Fn.Icmp(Pred::Sge, m_Fn.Binary(BinOp::Xor, k_SBits, k_EBits), k_ZeroI64);
+                const auto k_Delta = m_Fn.Select(k_SameSign, k_OneI64, k_NegOneI64);
+                const auto k_Adjusted = m_Fn.Select(m_Fn.Binary(BinOp::And, k_Even, k_NonZeroE),
+                                                    m_Fn.Binary(BinOp::Add, k_SBits, k_Delta), k_SBits);
+                return m_Fn.Cast(CastOp::FPTrunc, m_Fn.Cast(CastOp::Bitcast, k_Adjusted, k_F64s), Ir(t));
+            }
+            // D-H7.5: f16 is exact in f64 (max non-overflow exponent 15 -> 15 - 53 = -38 < -24 min subnormal).
+            const auto k_R = FloatFma(k_A, k_BF64, k_CF64);
             return m_Fn.Cast(CastOp::FPTrunc, k_R, Ir(t));
         }
         return FloatFma(k_V, k_B, k_C);

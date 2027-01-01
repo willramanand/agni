@@ -3662,9 +3662,18 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             else
             {
-                const auto k_Half = HalfMax(e->m_Type);
-                if ((e->m_Type.m_Name == "f32" || k_Half) && std::isfinite(k_Value) &&
-                    std::abs(k_Value) > k_Half.value_or(static_cast<double>(std::numeric_limits<float>::max())))
+                if (e->m_Type.m_Name == "f16" || e->m_Type.m_Name == "bf16")
+                {
+                    // IEEE-754 RNE overflow midpoints (exact in f64), matching NumericOperations.cpp.
+                    const double k_Overflow = e->m_Type.m_Name == "f16" ? 65520.0 : 0x1.ffp127;
+                    if (std::isfinite(k_Value) && std::abs(k_Value) >= k_Overflow)
+                    {
+                        FailNonthrowing(m_S, "E0501", "constant floating cast is out of range", e->m_Span);
+                        return;
+                    }
+                }
+                else if (e->m_Type.m_Name == "f32" && std::isfinite(k_Value) &&
+                         std::abs(k_Value) > static_cast<double>(std::numeric_limits<float>::max()))
                 {
                     FailNonthrowing(m_S, "E0501", "constant floating cast is out of range", e->m_Span);
                     return;

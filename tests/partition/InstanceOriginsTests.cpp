@@ -19,6 +19,7 @@
 #include "model/GenericParam.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
+#include "model/StorageLayout.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "model/WideConstant.hpp"
@@ -682,6 +683,177 @@ auto TestExpandedFunctionUnitsAndAsyncRebind() -> bool
     return k_RunScenario(false) && k_RunScenario(true);
 }
 
+auto TestPartitionDestructorClearsBoundAsyncOp() -> bool
+{
+    // U-029: destroying or move-assigning a Partition must clear generic async ops
+    // and restore expanded async ops so Program::m_StructureInstances never dangles.
+    Agni::Program program;
+    auto opOwned = std::make_unique<Agni::Structure>();
+    auto* op = opOwned.get();
+    op->m_Name = "gen$op<i32>";
+    op->m_Type = Agni::Type{"gen$op<i32>"};
+    Agni::Field f{};
+    f.m_Name = "$state";
+    f.m_Type = Agni::Type{"u32"};
+    op->m_Fields.push_back(f);
+    op->m_AsyncSlots.push_back({0, 0, SIZE_MAX});
+    op->m_AsyncStates = 2;
+    program.m_StructureInstances.push_back(std::move(opOwned));
+
+    {
+        Agni::Partition first;
+        auto instFn = std::make_unique<Agni::Function>();
+        instFn->m_Name = "gen<i32>";
+        op->m_AsyncFn = instFn.get();
+        first.m_Instances.push_back(std::move(instFn));
+        first.m_BoundAsyncOps.Record(op, nullptr,
+                                     [](Agni::Structure* target, const Agni::Function*) noexcept
+                                     {
+                                         target->m_AsyncFn = nullptr;
+                                         target->m_AsyncSlots.clear();
+                                         target->m_AsyncStates = 0;
+                                         target->m_Fields.clear();
+                                     });
+        // Move-constructing must transfer ownership of the release record without clearing early.
+        const Agni::Partition k_Moved(std::move(first));
+        if (op->m_AsyncFn == nullptr)
+        {
+            return Fail("U-029: move ctor prematurely cleared op.m_AsyncFn") == 0;
+        }
+        (void)k_Moved;
+    }
+    if (op->m_AsyncFn != nullptr || !op->m_AsyncSlots.empty() || op->m_AsyncStates != 0 || !op->m_Fields.empty())
+    {
+        return Fail("U-029: destroying Partition left dangling generic async op state") == 0;
+    }
+
+    // Move-assignment must also release before replacing owned functions.
+    Agni::Function origFn{};
+    origFn.m_Name = "worker";
+    Agni::Structure expOp{};
+    expOp.m_Name = "worker$op";
+    expOp.m_AsyncFn = &origFn;
+    {
+        Agni::Partition p;
+        auto expFn = std::make_unique<Agni::Function>();
+        expFn->m_Name = "worker$exp";
+        expOp.m_AsyncFn = expFn.get();
+        p.m_ExpandedFunctions.push_back(std::move(expFn));
+        p.m_BoundAsyncOps.Record(&expOp, &origFn,
+                                 [](Agni::Structure* target, const Agni::Function* previous) noexcept
+                                 {
+                                     target->m_AsyncFn = previous;
+                                 });
+        p = Agni::Partition{};
+        if (expOp.m_AsyncFn != &origFn)
+        {
+            return Fail("U-029: move-assign did not restore previous expanded op.m_AsyncFn") == 0;
+        }
+    }
+
+    // Idempotent real generic instantiation path via Instantiator/PlaceInstances if templates exist.
+    {
+        const auto k_Src = MakeSourceFile();
+        auto unit = std::make_unique<Agni::Unit>();
+        unit->m_Source = k_Src.get();
+        unit->m_Module.m_Name = "m";
+        program.m_Structures = std::make_unique<Agni::StringUnorderedMap<Agni::Structure*>>();
+        program.m_Enumerations = std::make_unique<Agni::StringUnorderedMap<Agni::Enumeration*>>();
+        program.m_NominalLayouts = std::make_unique<Agni::StringUnorderedMap<Agni::StorageLayout>>();
+        program.m_NominalDepths = std::make_unique<Agni::StringUnorderedMap<size_t>>();
+
+        Agni::GenericParam gp;
+        gp.m_Name = "T";
+        Agni::Structure opTmpl{};
+        opTmpl.m_Name = "ga$op";
+        opTmpl.m_Type = Agni::Type{"ga$op"};
+        opTmpl.m_Generics.push_back(gp);
+        Agni::Function gaFn{};
+        gaFn.m_Name = "ga";
+        gaFn.m_LinkName = "ga";
+        gaFn.m_Generics.push_back(gp);
+        gaFn.m_Result = Agni::Type{"void"};
+        gaFn.m_AsyncFunction = true;
+        gaFn.m_Body = Agni::MakeStmt();
+        gaFn.m_Body->m_Kind = Agni::Stmt::Kind::Block;
+        Agni::Function gaPoll{};
+        gaPoll.m_Name = "poll";
+        gaPoll.m_LinkName = "ga$op.poll";
+        gaPoll.m_Result = Agni::Type{"void"};
+        Agni::Parameter selfParam{};
+        selfParam.m_Name = "self";
+        selfParam.m_Type = Agni::Type::Compose(Agni::Type::Form::MutableReference, opTmpl.m_Type);
+        gaPoll.m_Parameters.push_back(selfParam);
+        gaPoll.m_Body = Agni::MakeStmt();
+        gaPoll.m_Body->m_Kind = Agni::Stmt::Kind::Block;
+        Agni::Function entry{};
+        entry.m_Name = "main";
+        entry.m_LinkName = "main";
+        entry.m_Result = Agni::Type{"void"};
+
+        unit->m_Module.m_Functions.push_back(std::move(gaFn));
+        unit->m_Module.m_Functions.push_back(std::move(gaPoll));
+        unit->m_Module.m_Functions.push_back(std::move(entry));
+        auto* gaPtr = &unit->m_Module.m_Functions[0];
+        auto* pollPtr = &unit->m_Module.m_Functions[1];
+        auto* entryPtr = &unit->m_Module.m_Functions[2];
+        gaPtr->m_AsyncOp = &opTmpl;
+        gaPtr->m_AsyncPoll = pollPtr;
+        opTmpl.m_AsyncFn = gaPtr;
+        pollPtr->m_AsyncBody = gaPtr;
+        program.m_Structures->emplace(opTmpl.m_Name, &opTmpl);
+
+        auto call = Agni::MakeExpr();
+        call->m_Kind = Agni::Expr::Kind::Call;
+        call->m_Type = Agni::Type{"void"};
+        const auto k_Ic = std::make_shared<Agni::InstanceCall>();
+        k_Ic->m_Generic = gaPtr;
+        k_Ic->m_Args.push_back(Agni::Type{"i32"});
+        call->m_InstanceCall = k_Ic;
+        entryPtr->m_Body = Agni::MakeStmt();
+        entryPtr->m_Body->m_Kind = Agni::Stmt::Kind::Expression;
+        entryPtr->m_Body->m_Expr = std::move(call);
+
+        program.m_Units.push_back(std::move(unit));
+        program.m_Order = {0};
+
+        const Agni::Structure* createdOp = nullptr;
+        {
+            Agni::Partition partition;
+            partition.m_Functions.emplace(entryPtr->m_LinkName, entryPtr);
+            Agni::Cgu cgu;
+            cgu.m_Unit = 0;
+            cgu.m_Fns.push_back({0, entryPtr});
+            partition.m_Cgus.push_back(std::move(cgu));
+            struct LocalNoop
+            {
+                static void Run(Agni::Program&, const Agni::Instantiator&, Agni::Partition&, uint64_t*)
+                {
+                }
+            };
+            Agni::PlaceInstances(program, partition, Agni::InstanceCounters{}, LocalNoop::Run);
+            for (const auto& instOp : program.m_StructureInstances)
+            {
+                if (instOp && instOp->m_InstanceOf == &opTmpl)
+                {
+                    createdOp = instOp.get();
+                    break;
+                }
+            }
+            if (!createdOp || !createdOp->m_AsyncFn)
+            {
+                return Fail("U-029: MakeAsyncInstance did not bind created op.m_AsyncFn") == 0;
+            }
+        }
+        if (createdOp->m_AsyncFn != nullptr || !createdOp->m_AsyncSlots.empty() || createdOp->m_AsyncStates != 0 ||
+            !createdOp->m_Fields.empty())
+        {
+            return Fail("U-029: destroying Partition after MakeAsyncInstance left dangling op.m_AsyncFn") == 0;
+        }
+    }
+    return true;
+}
+
 auto TestMetaFieldGetIfSideEffects() -> bool
 {
     // CR-310: Field.get_if and Field.get_if_in preserve side-effecting receiver on mismatch.
@@ -1094,8 +1266,9 @@ auto main() -> int
     }
     if (!TestBodySharingUpdateBase() || !TestConstStructFoldAndRawPlace() || !TestConstForLoopInitOrder() ||
         !TestExpandingGenericsConstFor() || !TestMaxSymbolLinearScaling() ||
-        !TestExpandedFunctionUnitsAndAsyncRebind() || !TestMetaFieldGetIfSideEffects() ||
-        !TestMetaResolutionScalarBound() || !TestMetaMethodPinRejected() || !TestDynConformanceWalkFiltersNonSlots())
+        !TestExpandedFunctionUnitsAndAsyncRebind() || !TestPartitionDestructorClearsBoundAsyncOp() ||
+        !TestMetaFieldGetIfSideEffects() || !TestMetaResolutionScalarBound() || !TestMetaMethodPinRejected() ||
+        !TestDynConformanceWalkFiltersNonSlots())
     {
         return 1;
     }

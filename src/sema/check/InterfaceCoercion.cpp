@@ -367,8 +367,9 @@ auto Checker::BoundSignatureType(const Type& want, const Type& self, Unit& owner
                     {
                         if (r.m_Name == k_Method && r.m_AsyncFunction)
                         {
-                            return ProjectionType(self, k_Name,
-                                                  AsyncRequirementBorrows(m_Program, ifaceOwner, *iface, r));
+                            return ProjectionType(
+                                self, k_Name,
+                                AsyncRequirementBorrows(m_Program, ifaceOwner, *iface, r, self.ContainsBorrow()));
                         }
                     }
                 }
@@ -749,7 +750,8 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
         }
         if (requirement->m_AsyncFunction)
         {
-            const bool k_OpBorrows = bound && AsyncRequirementBorrows(m_Program, owner, *bound, *requirement);
+            const bool k_OpBorrows = bound && AsyncRequirementBorrows(m_Program, owner, *bound, *requirement,
+                                                                      param->m_Type.ContainsBorrow());
             f->m_Result = ProjectionType(param->m_Type, requirement->m_Name + ".Op", k_OpBorrows);
         }
         else

@@ -10793,6 +10793,76 @@ fn main() {}
 """
             self.check_reject("u001_operands_first", src, ["E0901"], ("after a call",))
 
+        def test_cr291_indexed_place_await_evaluates_index_once(self):
+            # CR-291: awaiting an indexed place `ops[next_idx()]` must evaluate `next_idx()` once
+            # before the first poll and reuse the saved index across resumptions.
+            src = PRELUDE + """
+struct CountingOp: Operation {
+    step: u32;
+    id: i32;
+}
+type CountingOp::Output = i32;
+mut fn CountingOp.poll(cx: &mut Cx): Poll<i32> {
+    self.step += 1;
+    if (self.step == 1) {
+        cx.waker().wake();
+        return Poll<i32>::pending;
+    }
+    return Poll<i32>::ready { value: self.id * 10 + (self.step as i32) };
+}
+fn next_idx(calls: i32*): usize {
+    unsafe {
+        let cur = *calls;
+        *calls = cur + 1;
+        if (cur == 0) { return 0; }
+        return 1;
+    }
+}
+async fn poll_selected(calls: i32*): i32 {
+    var ops: CountingOp[2] = [
+        CountingOp { step: 0, id: 3 },
+        CountingOp { step: 0, id: 9 },
+    ];
+    return await ops[next_idx(calls)];
+}
+async fn poll_selected_discard(calls: i32*): i32 {
+    var ops: CountingOp[2] = [
+        CountingOp { step: 0, id: 4 },
+        CountingOp { step: 0, id: 8 },
+    ];
+    discard await ops[next_idx(calls)];
+    return 1;
+}
+struct OpHolder {
+    ops: CountingOp[2];
+}
+async fn poll_holder_indexed(calls: i32*): i32 {
+    var holder = OpHolder {
+        ops: [
+            CountingOp { step: 0, id: 5 },
+            CountingOp { step: 0, id: 7 },
+        ],
+    };
+    return await holder.ops[next_idx(calls)];
+}
+fn main(): i32 {
+    var calls: i32 = 0;
+    let out = task::block_on(poll_selected(&raw mut calls));
+    if (calls != 1) { return 1; }
+    if (out != 32) { return 2; }
+    var calls2: i32 = 0;
+    let out2 = task::block_on(poll_selected_discard(&raw mut calls2));
+    if (calls2 != 1) { return 3; }
+    if (out2 != 1) { return 4; }
+    var calls3: i32 = 0;
+    let out3 = task::block_on(poll_holder_indexed(&raw mut calls3));
+    if (calls3 != 1) { return 5; }
+    if (out3 != 52) { return 6; }
+    return 0;
+}
+"""
+            self.build_and_run("cr291_indexed_place", src, expected_exit=0)
+
     return [("W2AL3AsyncFixTests", W2AL3AsyncFixTests)]
 
 

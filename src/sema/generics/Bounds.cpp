@@ -810,8 +810,13 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
         // projection `T.Name` its bounds (one level), so `T.Device` meets `D:
         // Device` and its methods dispatch per instance like `T`'s.
         p.m_Projections.clear();
+        // R8.1 (D861) / FR-51: `F: FnOnce(): R + Transfer` and `F: Fn(..): R + Owned`
+        // may outlive the caller's frame (or reject borrows), so neither implies `ref`:
+        // the closure must own its captures and the body may box or store it.
+        SyncParameterTraits(p);
         if (p.m_Type.m_Form == Type::Form::Parameter)
         {
+            const bool k_ReceiverBorrows = p.m_Type.BorrowParameter();
             for (const auto& [k_Owner, k_Interface] : p.m_Interfaces)
             {
                 for (const auto& a : k_Interface->m_Types)
@@ -841,17 +846,14 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
                     q.m_ReloadSafeBound = bound->m_ReloadSafeBound;
                     p.m_Projections.push_back(std::move(q));
                 }
-                AppendAsyncOpProjections(program, p, p.m_Type, k_Owner, *k_Interface, p.m_Span, p.m_Name + ".");
+                AppendAsyncOpProjections(program, p, p.m_Type, k_Owner, *k_Interface, p.m_Span, p.m_Name + ".",
+                                         k_ReceiverBorrows);
                 if (HasThreadBail())
                 {
                     return;
                 }
             }
         }
-        // R8.1 (D861) / FR-51: `F: FnOnce(): R + Transfer` and `F: Fn(..): R + Owned`
-        // may outlive the caller's frame (or reject borrows), so neither implies `ref`:
-        // the closure must own its captures and the body may box or store it.
-        SyncParameterTraits(p);
     }
 }
 

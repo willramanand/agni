@@ -36,42 +36,112 @@ auto PointerShape(const Type& pointer, std::string_view linkName) -> Function
 }
 
 [[nodiscard]]
-auto MangleThunk(const Callee& target, std::string_view prefix, const IrTypes& types) -> std::string
+auto MangleThunk(const Callee& target, std::string_view prefix) -> std::string
 {
+    constexpr std::string_view k_Hex = "0123456789ABCDEF";
     std::string name(prefix);
-    name += target.m_Result.Text();
-    const auto k_Mangle = [&](const class IrType& type)
+    const auto k_Encode = [&](std::string_view text)
+    {
+        for (const char k_Character : text)
+        {
+            const auto k_Byte = static_cast<unsigned char>(k_Character);
+            if (std::isalnum(k_Byte))
+            {
+                name += k_Character;
+            }
+            else
+            {
+                name += '_';
+                name += k_Hex[k_Byte >> 4U];
+                name += k_Hex[k_Byte & 0x0FU];
+            }
+        }
+    };
+    const auto k_MangleType = [&](const class IrType& type)
     {
         name += '$';
-        for (const char k_Character : type.Text())
-        {
-            name += std::isalnum(static_cast<unsigned char>(k_Character)) ? k_Character : '_';
-        }
+        k_Encode(type.Text());
     };
-    const auto k_Attributes = [&](const Attributes& a)
+    const auto k_MangleAttributes = [&](const Attributes& a)
     {
-        if (!a.Empty())
+        if (a.Empty())
         {
-            name += '$' + AttributesText(a);
+            name += "$0";
+            return;
         }
+        name += "$1";
+        name += std::to_string(a.m_Kinds.size());
+        for (const Attribute k_Kind : a.m_Kinds)
+        {
+            name += '$';
+            name += std::to_string(static_cast<unsigned>(k_Kind));
+        }
+        name += '$';
+        name += std::to_string(a.m_Strings.size());
+        for (const auto& entry : a.m_Strings)
+        {
+            name += '$';
+            k_Encode(entry.first);
+            name += '$';
+            k_Encode(entry.second);
+        }
+        if (a.m_Byval)
+        {
+            name += "$b";
+            k_Encode(a.m_Byval.Text());
+            name += '$';
+            name += std::to_string(a.m_ByvalAlign);
+        }
+        else
+        {
+            name += "$n";
+        }
+        name += '$';
+        name += std::to_string(a.m_StackAlign);
+        name += '$';
+        name += std::to_string(a.m_Align);
+        name += '$';
+        name += std::to_string(a.m_Dereferenceable);
     };
-    k_Mangle(target.m_Sret ? target.m_Sret : types.VoidType());
-    k_Attributes(target.m_ResultAttributes);
+    k_MangleType(target.m_Result);
+    k_MangleAttributes(target.m_ResultAttributes);
+    if (target.m_Sret)
+    {
+        name += "$s";
+        k_Encode(target.m_Sret.Text());
+    }
+    else
+    {
+        name += "$n";
+    }
+    k_MangleAttributes(target.m_SretAttributes);
+    name += '$';
+    name += std::to_string(target.m_CallConv);
+    if (target.m_Variadic)
+    {
+        name += "$v1$";
+        name += std::to_string(target.m_Fixed);
+    }
+    else
+    {
+        name += "$v0";
+    }
+    name += '$';
+    name += std::to_string(target.m_Params.size());
+    const Attributes k_EmptyAttributes{};
     for (size_t i = 0; i < target.m_Params.size(); ++i)
     {
-        k_Mangle(target.m_Params[i]);
-        if (target.m_Pointees[i])
+        k_MangleType(target.m_Params[i]);
+        if (i < target.m_Pointees.size() && target.m_Pointees[i])
         {
-            k_Mangle(target.m_Pointees[i]);
+            name += "$p";
+            k_Encode(target.m_Pointees[i].Text());
         }
-        if (i < target.m_ParamAttributes.size())
+        else
         {
-            k_Attributes(target.m_ParamAttributes[i]);
+            name += "$n";
         }
-    }
-    for (char& c : name)
-    {
-        c = std::isalnum(static_cast<unsigned char>(c)) || c == '$' ? c : '_';
+        k_MangleAttributes(i < target.m_ParamAttributes.size() ? target.m_ParamAttributes[i] : k_EmptyAttributes);
     }
     return name;
 }
@@ -123,7 +193,7 @@ void AppendArguments(FunctionBuilder& fn, const IrTypes& types, const Callee& si
 auto Backend::GetPointerThunk(const Type& pointer) -> std::string
 {
     const auto k_Target = Signature(PointerShape(pointer, "fnptr"));
-    const std::string k_Name = MangleThunk(k_Target, "agni_fnthunk$", m_Types);
+    const std::string k_Name = MangleThunk(k_Target, "agni_fnthunk$");
     if (m_FnThunks.insert(k_Name).second)
     {
         m_Module.Declare(WithEnvironment(k_Target, k_Name, m_Types));
@@ -167,7 +237,7 @@ auto Backend::GetOnceThunk(const Type& env, const std::string& closure) -> std::
     {
         const Callee k_Target = Signature(PointerShape(env, "refonce_own"));
         const std::string k_Name =
-            MangleThunk(k_Target, closure == "$refonce_own1" ? "agni_refonce_own1$" : "agni_refonce_own0$", m_Types);
+            MangleThunk(k_Target, closure == "$refonce_own1" ? "agni_refonce_own1$" : "agni_refonce_own0$");
         if (m_OnceThunks.insert(k_Name).second)
         {
             m_Module.Declare(WithEnvironment(k_Target, k_Name, m_Types));
@@ -180,7 +250,7 @@ auto Backend::GetOnceThunk(const Type& env, const std::string& closure) -> std::
         const Callee k_Target =
             closure.empty() ? Signature(PointerShape(env, "fnptr")) : m_Module.LookupCallee(closure);
         const std::string k_Name =
-            closure.empty() ? MangleThunk(k_Target, "agni_fnptrowner$", m_Types) : ("agni_fnstatic$" + closure);
+            closure.empty() ? MangleThunk(k_Target, "agni_fnptrowner$") : ("agni_fnstatic$" + closure);
         if (m_OnceThunks.insert(k_Name).second)
         {
             m_Module.Declare(WithEnvironment(k_Target, k_Name, m_Types));

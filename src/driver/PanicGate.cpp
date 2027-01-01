@@ -18,6 +18,7 @@
 #include "ir/ArrayPassing.hpp"
 #include "lowering/api/Emit.hpp"
 #include "lowering/api/Options.hpp"
+#include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/SummaryStale.hpp"
@@ -274,11 +275,78 @@ auto CheckPanicReachability(Program& program, Source& report, const PanicGateOpt
         k_Fail("E9000", plannedCgus.error().m_Message);
         return {};
     }
+    const auto k_Cgus = std::move(*plannedCgus);
+    const struct ResetTransientAsyncFrames
+    {
+        Program& m_Program;
+        const Partition& m_Partition;
+        ResetTransientAsyncFrames(Program& p, const Partition& part) : m_Program(p), m_Partition(part)
+        {
+        }
+        ResetTransientAsyncFrames(const ResetTransientAsyncFrames&) = delete;
+        auto operator=(const ResetTransientAsyncFrames&) -> ResetTransientAsyncFrames& = delete;
+        ResetTransientAsyncFrames(ResetTransientAsyncFrames&&) = delete;
+        auto operator=(ResetTransientAsyncFrames&&) -> ResetTransientAsyncFrames& = delete;
+        ~ResetTransientAsyncFrames()
+        {
+            const auto k_OwnedIn = [](const auto& vec, const Function* target)
+            {
+                return std::any_of(vec.begin(), vec.end(),
+                                   [target](const auto& item)
+                                   {
+                                       return item.get() == target;
+                                   });
+            };
+            if (m_Program.m_PartitionMutatedAsync &&
+                (!m_Partition.m_Instances.empty() || !m_Partition.m_ExpandedFunctions.empty()))
+            {
+                for (const auto& op : m_Program.m_StructureInstances)
+                {
+                    if (op->m_InstanceOf && op->m_InstanceOf->m_AsyncFn && op->m_AsyncFn &&
+                        (k_OwnedIn(m_Partition.m_Instances, op->m_AsyncFn) ||
+                         k_OwnedIn(m_Partition.m_ExpandedFunctions, op->m_AsyncFn)))
+                    {
+                        op->m_AsyncFn = nullptr;
+                        op->m_AsyncSlots.clear();
+                        op->m_AsyncStates = 0;
+                        op->m_Fields.clear();
+                    }
+                }
+            }
+            if (!m_Partition.m_ExpandedFunctions.empty())
+            {
+                const auto k_RestoreUnitAsync = [&](Function& f)
+                {
+                    if (!f.m_AsyncFunction || !f.m_AsyncOp || !f.m_AsyncOp->m_AsyncFn || f.m_AsyncOp->m_AsyncFn == &f)
+                    {
+                        return;
+                    }
+                    if (k_OwnedIn(m_Partition.m_ExpandedFunctions, f.m_AsyncOp->m_AsyncFn))
+                    {
+                        f.m_AsyncOp->m_AsyncFn = &f;
+                    }
+                };
+                for (const auto& unit : m_Program.m_Units)
+                {
+                    for (auto& f : unit->m_Module.m_Functions)
+                    {
+                        k_RestoreUnitAsync(f);
+                    }
+                    for (const auto& fp : unit->m_Module.m_SynthesizedMethods)
+                    {
+                        if (fp)
+                        {
+                            k_RestoreUnitAsync(*fp);
+                        }
+                    }
+                }
+            }
+        }
+    } k_ResetFrames{program, k_Cgus};
     if (!report.m_Diagnostics.empty())
     {
         return {};
     }
-    const auto k_Cgus = std::move(*plannedCgus);
     SettleLoweringMemos(program);
     PanicGraph graph;
     for (size_t i = 0; i < k_Cgus.m_Cgus.size(); ++i)

@@ -219,15 +219,15 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                         k_AppendAssocProjections(FindInterfaceUnit(program, *reach.m_Interface), *reach.m_Interface);
                     }
                 }
-                AppendAsyncOpProjections(program, selfP, selfP.m_Type, unit.get(), interface, interface.m_Span,
-                                         "Self.");
+                AppendAsyncOpProjections(program, selfP, selfP.m_Type, unit.get(), interface, interface.m_Span, "Self.",
+                                         selfP.m_Ref);
                 for (const auto& reach : k_TransitiveParents)
                 {
                     if (reach.m_Interface && !reach.m_Interface->m_Poisoned)
                     {
                         AppendAsyncOpProjections(program, selfP, selfP.m_Type,
                                                  FindInterfaceUnit(program, *reach.m_Interface), *reach.m_Interface,
-                                                 interface.m_Span, "Self.");
+                                                 interface.m_Span, "Self.", selfP.m_Ref);
                     }
                 }
                 tmpl->m_Generics.push_back(std::move(selfP));

@@ -1,21 +1,29 @@
 #include "driver/FileCheck.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <unordered_map>
+#include <utility>
 
 #include "analysis/PassReport.hpp"
 #include "base/concurrency/WorkerLimits.hpp"
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
+#include "base/LengthPrefix.hpp"
 #include "borrow/Check.hpp"
 #include "borrow/Facts.hpp"
 #include "cache/InstanceVerdict.hpp"
+#include "cache/RecordFields.hpp"
 #include "cache/StdlibCache.hpp"
 #include "cache/Summary.hpp"
 #include "diagnostics/Diagnostic.hpp"
@@ -77,6 +85,119 @@ void WriteBorrowFacts(const std::string& path, const BorrowFacts& facts, Source&
     }
 }
 
+constexpr std::string_view k_InstanceVerdictPredsHeader = "agni-instance-verdict-preds 1\n";
+constexpr std::string_view k_InstanceVerdictPredsMacDomain = "agni-instance-verdict-preds-mac-1\n";
+constexpr size_t k_InstanceVerdictPredsKeyLimit = size_t{1} << 16U;
+constexpr size_t k_InstanceVerdictPredsUnitLimit = size_t{1} << 20U;
+
+auto ReadUnitPredictions(const Digest& secret, const Fs::path& dir, const std::string& filename, const Digest& slotKey)
+    -> std::optional<std::unordered_map<std::string, Digest>>
+{
+    if (!TryRequireNoLinks(dir, filename, "instance verdict predictions file"))
+    {
+        return std::nullopt;
+    }
+    const auto k_Read = ReadBounded(dir / filename, k_InstanceVerdictMaxBytes);
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        return std::nullopt;
+    }
+    std::string_view bytes = k_Read.m_Text;
+    if (bytes.size() > k_InstanceVerdictMaxBytes || !bytes.starts_with(k_InstanceVerdictPredsHeader))
+    {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(k_InstanceVerdictPredsHeader.size());
+    constexpr std::string_view k_MacTag = "mac ";
+    if (bytes.size() < k_MacTag.size() + 64 + 1 || !bytes.starts_with(k_MacTag) || bytes[k_MacTag.size() + 64] != '\n')
+    {
+        return std::nullopt;
+    }
+    const auto k_Recorded = CacheInternal::ParseHex(bytes.substr(k_MacTag.size(), 64));
+    if (!k_Recorded)
+    {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(k_MacTag.size() + 64 + 1);
+    Hasher macHasher(secret);
+    macHasher.Update(k_InstanceVerdictPredsMacDomain).Update(bytes);
+    if (!DigestEqual(*k_Recorded, macHasher.GetDigest()))
+    {
+        return std::nullopt;
+    }
+    const auto k_NextLine = [&](std::string_view& line) -> bool
+    {
+        if (bytes.empty())
+        {
+            return false;
+        }
+        const size_t k_Nl = bytes.find('\n');
+        if (k_Nl == std::string_view::npos)
+        {
+            return false;
+        }
+        line = bytes.substr(0, k_Nl);
+        bytes.remove_prefix(k_Nl + 1);
+        return true;
+    };
+    std::string_view line;
+    if (!k_NextLine(line) || !line.starts_with("slot "))
+    {
+        return std::nullopt;
+    }
+    line.remove_prefix(5);
+    const auto k_Slot = CacheInternal::ParseHex(line);
+    if (!k_Slot || !DigestEqual(*k_Slot, slotKey))
+    {
+        return std::nullopt;
+    }
+    if (!k_NextLine(line) || !line.starts_with("units "))
+    {
+        return std::nullopt;
+    }
+    line.remove_prefix(6);
+    if (line.empty())
+    {
+        return std::nullopt;
+    }
+    size_t count = 0;
+    const auto [k_Ptr, k_Ec] = std::from_chars(line.data(), line.data() + line.size(), count);
+    if (k_Ec != std::errc{} || k_Ptr != line.data() + line.size() || count > k_InstanceVerdictPredsUnitLimit)
+    {
+        return std::nullopt;
+    }
+    std::unordered_map<std::string, Digest> out;
+    out.reserve(count);
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (!k_NextLine(line) || !line.starts_with("u "))
+        {
+            return std::nullopt;
+        }
+        line.remove_prefix(2);
+        const auto k_KeySv = TakeLengthPrefixed(line, k_InstanceVerdictPredsKeyLimit);
+        if (!k_KeySv || k_KeySv->empty() || line.empty() || line.front() != ' ')
+        {
+            return std::nullopt;
+        }
+        line.remove_prefix(1);
+        const auto k_Pred = CacheInternal::ParseHex(line);
+        if (!k_Pred || *k_Pred == Digest{})
+        {
+            return std::nullopt;
+        }
+        if (!out.emplace(std::string(*k_KeySv), *k_Pred).second)
+        {
+            return std::nullopt;
+        }
+    }
+    if (!bytes.empty())
+    {
+        return std::nullopt;
+    }
+    return out;
+}
+
 void RestoreInstanceVerdicts(const FileRequest& fileRequest, const FilePlan& filePlan, Program& program,
                              const BodySummaries* summaries)
 {
@@ -92,10 +213,17 @@ void RestoreInstanceVerdicts(const FileRequest& fileRequest, const FilePlan& fil
             const bool k_Recheck = !k_RecheckVal.empty();
             const Digest k_SlotKey =
                 ComputeInstanceVerdictSlotKey(summaries->m_Secret, program, k_Wp, k_Cui, k_Recheck);
-            const Fs::path k_IverFile = *k_Dir / (ToHex(k_SlotKey) + ".iver");
+            const std::string k_Base = ToHex(k_SlotKey);
+            const Fs::path k_IverFile = *k_Dir / (k_Base + ".iver");
+            auto preds = ReadUnitPredictions(summaries->m_Secret, *k_Dir, k_Base + ".iver.preds", k_SlotKey);
+            if (!preds)
+            {
+                return;
+            }
             if (auto prev = ReadInstanceVerdictCache(summaries->m_Secret, k_IverFile, k_InstanceVerdictMaxBytes);
                 prev && DigestEqual(prev->m_SlotKey, k_SlotKey))
             {
+                program.m_VerifiedInstanceUnitPredictions = std::move(*preds);
                 std::set<Digest> passedVerdictKeys;
                 for (const auto& ve : prev->m_Entries)
                 {

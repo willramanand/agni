@@ -161,7 +161,7 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
         k_Pointer->m_Kind = DebugType::Kind::Pointer;
         k_Pointer->m_Key = "agni.view.ptr " + DisplayType(k_Element);
         k_Pointer->m_Name = "*" + DisplayType(k_Element);
-        k_Pointer->m_Target = DebugType(k_Element);
+        k_Pointer->m_Target = k_Pointee(k_Element);
         k_Pointer->m_SizeBits = 64;
         k_Pointer->m_AlignBits = 64;
         made->m_Members.push_back({"ptr", 0, k_Pointer});

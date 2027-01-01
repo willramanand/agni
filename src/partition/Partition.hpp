@@ -17,6 +17,7 @@ namespace Agni
 {
 
 struct Function;
+struct Structure;
 struct Constant;
 struct GlobalDeclaration;
 struct PartitionQueryIndex;
@@ -134,8 +135,65 @@ struct Cgu
 // NOLINTNEXTLINE(bugprone-exception-escape)
 struct Partition
 {
-    // Declared FIRST so reverse member destruction frees ASTs BEFORE releasing
-    // arenas.
+    // Tracks async operation Structures whose m_AsyncFn points into this
+    // Partition's owned instance/expanded vectors so destruction or move
+    // assignment restores/clears them without heap allocation. Declared FIRST
+    // so defaulted move-assignment releases before m_Instances/m_ExpandedFunctions
+    // are replaced; ~Partition() still releases before returning.
+    struct BoundAsyncOps
+    {
+        struct Entry
+        {
+            Structure* m_Op = nullptr;
+            const Function* m_PreviousAsyncFn = nullptr;
+            void (*m_Release)(Structure*, const Function*) noexcept = nullptr;
+        };
+        std::vector<Entry> m_Entries;
+
+        BoundAsyncOps() = default;
+        BoundAsyncOps(const BoundAsyncOps&) = delete;
+        auto operator=(const BoundAsyncOps&) -> BoundAsyncOps& = delete;
+        BoundAsyncOps(BoundAsyncOps&& other) noexcept : m_Entries(std::move(other.m_Entries))
+        {
+            other.m_Entries.clear();
+        }
+        auto operator=(BoundAsyncOps&& other) noexcept -> BoundAsyncOps&
+        {
+            if (this != &other)
+            {
+                Release();
+                m_Entries = std::move(other.m_Entries);
+                other.m_Entries.clear();
+            }
+            return *this;
+        }
+        ~BoundAsyncOps()
+        {
+            Release();
+        }
+        void Record(Structure* op, const Function* previousAsyncFn,
+                    void (*release)(Structure*, const Function*) noexcept)
+        {
+            if (op && release)
+            {
+                m_Entries.push_back({op, previousAsyncFn, release});
+            }
+        }
+        void Release() noexcept
+        {
+            for (auto it = m_Entries.rbegin(); it != m_Entries.rend(); ++it)
+            {
+                if (it->m_Op && it->m_Release)
+                {
+                    it->m_Release(it->m_Op, it->m_PreviousAsyncFn);
+                }
+            }
+            m_Entries.clear();
+        }
+    };
+    BoundAsyncOps m_BoundAsyncOps;
+    // Declared before AST-owning containers so reverse member destruction frees
+    // ASTs BEFORE releasing arenas.
     std::shared_ptr<AstArena> m_Arena;
     std::vector<std::shared_ptr<AstArena>> m_RetainedArenas;
     std::vector<Cgu> m_Cgus;

@@ -8073,6 +8073,538 @@ fn main(): i32 {
     return [("ReleaseClosureInlineTests", _WrappedScriptTests)]
 
 
+def _section_w2b_l4_lowering_fixes() -> list[tuple[str, type[unittest.TestCase]]]:
+    import subprocess
+
+    EXE_EXT = ".exe" if os.name == "nt" else ""
+
+    class W2BL4LoweringFixTests(unittest.TestCase):
+        def setUp(self) -> None:
+            self._tmp = tempfile.TemporaryDirectory(prefix="w2b_l4-")
+            self.addCleanup(self._tmp.cleanup)
+            self.root = Path(self._tmp.name).resolve()
+            self.std_cache = self.root / "std-cache"
+            self.std_cache.mkdir()
+            self.env = dict(
+                os.environ,
+                AGNI_DAEMON="off",
+                AGNI_STD_CACHE=str(self.std_cache),
+                AGNI_INTERNAL_SINK_CHECK="",
+            )
+
+        def _build_and_run(
+            self,
+            name: str,
+            source: str,
+            *,
+            opt_level: int = 2,
+            expected_exit: int = 0,
+            extra_args: list[str] | None = None,
+        ) -> subprocess.CompletedProcess[str]:
+            src = self.root / f"{name}.agni"
+            exe = self.root / f"{name}_O{opt_level}{EXE_EXT}"
+            cache = self.root / f"cache_{name}_O{opt_level}"
+            src.write_text(source, encoding="utf-8")
+            cmd = [
+                str(get_compiler()),
+                "build",
+                str(src),
+                "-o",
+                str(exe),
+                "--cache-root",
+                str(cache),
+                "--no-daemon",
+                "--debug=none",
+                f"--opt-level={opt_level}",
+            ]
+            if extra_args:
+                cmd.extend(extra_args)
+            res = subprocess.run(cmd, cwd=self.root, env=self.env, capture_output=True, text=True, timeout=120)
+            self.assertEqual(res.returncode, 0, f"{name} O{opt_level} build failed:\n{res.stdout}\n{res.stderr}")
+            run = subprocess.run([str(exe)], cwd=self.root, capture_output=True, text=True, timeout=30)
+            self.assertEqual(run.returncode, expected_exit, f"{name} O{opt_level} run failed:\n{run.stdout}\n{run.stderr}")
+            return run
+
+        def test_cr286_loop_proof_traverses_update_base(self) -> None:
+            src_grow = """module main;
+
+struct S {
+    a: i32;
+    b: i32;
+}
+
+fn grow_bound(bound: &mut usize, base: S): S {
+    *bound = 8;
+    return base;
+}
+
+fn run_loop(data: Slice<i32>, init_bound: usize): i32 {
+    var n: usize = init_bound;
+    var acc: i32 = 0;
+    let base = S { a: 1, b: 2 };
+    for (var i: usize = 0; i < n; i += 1) {
+        acc += data[i];
+        let u = S { a: 9, ..grow_bound(&mut n, base) };
+        acc += u.a + u.b;
+    }
+    return acc;
+}
+
+fn main(): i32 {
+    let data: i32[4] = [10, 20, 30, 40];
+    return run_loop(data[..], 2);
+}
+"""
+            for opt in (0, 2):
+                src = self.root / f"cr286_grow.agni"
+                exe = self.root / f"cr286_grow_O{opt}{EXE_EXT}"
+                cache = self.root / f"cache_cr286_grow_O{opt}"
+                src.write_text(src_grow, encoding="utf-8")
+                res = subprocess.run(
+                    [
+                        str(get_compiler()),
+                        "build",
+                        str(src),
+                        "-o",
+                        str(exe),
+                        "--cache-root",
+                        str(cache),
+                        "--no-daemon",
+                        "--debug=none",
+                        f"--opt-level={opt}",
+                    ],
+                    cwd=self.root,
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(res.returncode, 0, f"cr286_grow O{opt} build failed:\n{res.stdout}\n{res.stderr}")
+                run = subprocess.run([str(exe)], cwd=self.root, capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(run.returncode, 0, f"cr286_grow O{opt} expected P0006 panic:\n{run.stdout}\n{run.stderr}")
+                self.assertIn("P0006", run.stderr + run.stdout, f"cr286_grow O{opt} missing P0006:\n{run.stdout}\n{run.stderr}")
+
+            src_shrink = """module main;
+
+struct S {
+    a: i32;
+    b: i32;
+}
+
+fn mutate_bound(bound: &mut usize, base: S): S {
+    if (*bound > 1) {
+        *bound = 1;
+    }
+    return base;
+}
+
+fn run_loop(data: Slice<i32>, init_bound: usize): i32 {
+    var n: usize = init_bound;
+    var acc: i32 = 0;
+    let base = S { a: 1, b: 2 };
+    for (var i: usize = 0; i < n; i += 1) {
+        acc += data[i];
+        let u = S { a: 9, ..mutate_bound(&mut n, base) };
+        acc += u.a + u.b;
+    }
+    return acc;
+}
+
+fn main(): i32 {
+    let data: i32[4] = [10, 20, 30, 40];
+    let got = run_loop(data[..], 4);
+    if (got != 21) {
+        return 1;
+    }
+    return 0;
+}
+"""
+            self._build_and_run("cr286_shrink", src_shrink, opt_level=0)
+            self._build_and_run("cr286_shrink", src_shrink, opt_level=2)
+
+        def test_cr288_constant_array_of_nonzero_simd_literals(self) -> None:
+            src = """module main;
+
+fn main(): i32 {
+    let zeros: Simd<i32, 4>[2] = [[0, 0, 0, 0], [0, 0, 0, 0]];
+    let nonzeros: Simd<i32, 4>[2] = [[1, 2, 3, 4], [5, 6, 7, 8]];
+    let mixed: Simd<i32, 4>[2] = [[0, 0, 0, 0], [9, 10, 11, 12]];
+    let sum = zeros[0].reduce_add() + nonzeros[0].reduce_add() + nonzeros[1].reduce_add() + mixed[1].reduce_add();
+    if (sum != 78) {
+        return 1;
+    }
+    return 0;
+}
+"""
+            self._build_and_run("cr288", src, opt_level=0)
+            self._build_and_run("cr288", src, opt_level=2)
+
+        def test_cr289_try_assignment_keeps_old_value_for_defer(self) -> None:
+            src = """module main;
+
+struct Big {
+    a: i64;
+    b: i64;
+    c: i64;
+    d: i64;
+    e: i64;
+}
+
+fn maybe(fail: bool, v: i64): i64 fails i32 {
+    if (fail) {
+        return err(1);
+    }
+    return ok(v);
+}
+
+fn run_case(fail: bool, out: &mut i64): i64 fails i32 {
+    var target = Big { a: 10, b: 20, c: 30, d: 40, e: 50 };
+    defer {
+        *out = target.a + target.b + target.c + target.d + target.e;
+    }
+    target = Big { a: 100, b: 200, c: 300, d: 400, e: try maybe(fail, 500) };
+    return ok(target.e);
+}
+
+fn main(): i32 {
+    var obs_fail: i64 = 0;
+    match run_case(true, &mut obs_fail) {
+        ok(_) => { return 1; },
+        err(_) => {},
+    }
+    if (obs_fail != 150) {
+        return 2;
+    }
+    var obs_ok: i64 = 0;
+    match run_case(false, &mut obs_ok) {
+        ok(v) => { if (v != 500) { return 3; } },
+        err(_) => { return 4; },
+    }
+    if (obs_ok != 1500) {
+        return 5;
+    }
+    return 0;
+}
+"""
+            self._build_and_run("cr289", src, opt_level=0)
+            self._build_and_run("cr289", src, opt_level=2)
+
+        def test_cr290_owned_interface_with_parents_drops_once(self) -> None:
+            src = """module main;
+
+interface Base {
+    fn base(): i32;
+}
+
+interface Child: Base {
+    fn child(): i32;
+}
+
+interface Left: Base {}
+interface Right: Base {}
+interface Diamond: Left, Right {
+    fn diam(): i32;
+}
+
+interface Solo {
+    fn solo(): i32;
+}
+
+struct Obj: Child, Diamond, Solo {
+    v: i32;
+    drops: u64*;
+}
+
+fn Obj.base(): i32 => self.v;
+fn Obj.child(): i32 => self.v + 1;
+fn Obj.diam(): i32 => self.v + 2;
+fn Obj.solo(): i32 => self.v + 3;
+
+drop fn Obj(self: &mut Obj) {
+    unsafe {
+        *self.drops += 1;
+    }
+}
+
+fn main(): i32 {
+    var drops: u64 = 0;
+    unsafe {
+        {
+            let c: own Child = new Obj { v: 10, drops: &raw mut drops } as own Child;
+            if (c.base() != 10 || c.child() != 11) { return 1; }
+        }
+        if (drops != 1) { return 2; }
+        {
+            let d: own Diamond = new Obj { v: 20, drops: &raw mut drops } as own Diamond;
+            if (d.base() != 20 || d.diam() != 22) { return 3; }
+        }
+        if (drops != 2) { return 4; }
+        {
+            let s: own Solo = new Obj { v: 30, drops: &raw mut drops } as own Solo;
+            if (s.solo() != 33) { return 5; }
+        }
+        if (drops != 3) { return 6; }
+    }
+    return 0;
+}
+"""
+            self._build_and_run("cr290", src, opt_level=0)
+            self._build_and_run("cr290", src, opt_level=2)
+
+        def test_cr295_and_cr296_defer_owned_enum_match_and_if_let(self) -> None:
+            src = """module main;
+
+struct Tracked {
+    id: u64;
+    drops: u64*;
+}
+
+drop fn Tracked(self: &mut Tracked) {
+    unsafe {
+        *self.drops += 1;
+    }
+}
+
+enum Msg {
+    one { t: Tracked },
+    none,
+}
+
+fn make_msg(flag: bool, drops: u64*): Msg {
+    if (flag) {
+        return Msg::one { t: Tracked { id: 7, drops: drops } };
+    }
+    return Msg::none;
+}
+
+fn make_opt(flag: bool, drops: u64*): Tracked? {
+    if (flag) {
+        return Tracked { id: 9, drops: drops };
+    }
+    return null;
+}
+
+fn run_case(early: bool, drops: u64*, seen: &mut u64): i32 {
+    defer {
+        match make_msg(true, drops) {
+            Msg::one { t } => { *seen += t.id; },
+            Msg::none => {},
+        }
+        if let v = make_opt(true, drops) {
+            *seen += v.id;
+        }
+    }
+    if (early) {
+        return 1;
+    }
+    var holder: Tracked = Tracked { id: 100, drops: drops };
+    *seen += holder.id;
+    return 2;
+}
+
+fn main(): i32 {
+    var drops: u64 = 0;
+    var seen: u64 = 0;
+    unsafe {
+        if (run_case(true, &raw mut drops, &mut seen) != 1) { return 1; }
+        if (drops != 2 || seen != 16) { return 2; }
+        if (run_case(false, &raw mut drops, &mut seen) != 2) { return 3; }
+        if (drops != 5 || seen != 132) { return 4; }
+    }
+    return 0;
+}
+"""
+            self._build_and_run("cr295_296", src, opt_level=0)
+            self._build_and_run("cr295_296", src, opt_level=2)
+
+        def test_cr297_if_let_stmt_null_provenance_pointer(self) -> None:
+            src = """module main;
+
+import std::memory::core as memory;
+
+fn count_addr(calls: &mut i32, addr: usize): usize {
+    *calls += 1;
+    return addr;
+}
+
+fn main(): i32 {
+    var calls: i32 = 0;
+    var taken: i32 = 0;
+    unsafe {
+        let p0: i32*? = memory::without_provenance<i32>(count_addr(&mut calls, 0));
+        if let p = p0 {
+            discard p;
+            taken = 1;
+        } else {
+            taken = 2;
+        }
+    }
+    if (calls != 1 || taken != 2) { return 1; }
+
+    calls = 0;
+    taken = 0;
+    unsafe {
+        let p1: i32*? = memory::with_exposed_provenance<i32>(count_addr(&mut calls, 0));
+        if let p = p1 {
+            discard p;
+            taken = 1;
+        } else {
+            taken = 2;
+        }
+    }
+    if (calls != 1 || taken != 2) { return 2; }
+
+    calls = 0;
+    taken = 0;
+    unsafe {
+        let p2: i32*? = memory::without_provenance<i32>(count_addr(&mut calls, 16));
+        if let p = p2 {
+            discard p;
+            taken = 1;
+        } else {
+            taken = 2;
+        }
+    }
+    if (calls != 1 || taken != 1) { return 3; }
+
+    calls = 0;
+    taken = 0;
+    unsafe {
+        let p3: i32*? = memory::with_exposed_provenance<i32>(count_addr(&mut calls, 16));
+        if let p = p3 {
+            discard p;
+            taken = 1;
+        } else {
+            taken = 2;
+        }
+    }
+    if (calls != 1 || taken != 1) { return 4; }
+
+    calls = 0;
+    var e_zero: i32 = 0;
+    unsafe {
+        let p4: i32*? = memory::without_provenance<i32>(count_addr(&mut calls, 0));
+        e_zero = if let p = p4 { 1 } else { 2 };
+    }
+    if (calls != 1 || e_zero != 2) { return 5; }
+
+    calls = 0;
+    var e_nonzero: i32 = 0;
+    unsafe {
+        let p5: i32*? = memory::with_exposed_provenance<i32>(count_addr(&mut calls, 16));
+        e_nonzero = if let p = p5 { 1 } else { 2 };
+    }
+    if (calls != 1 || e_nonzero != 1) { return 6; }
+
+    return 0;
+}
+"""
+            self._build_and_run("cr297", src, opt_level=0)
+            self._build_and_run("cr297", src, opt_level=2)
+
+        def test_cr298_nested_enum_match_drop_flags(self) -> None:
+            src = """module main;
+
+struct Tracked {
+    id: u64;
+    drops: u64*;
+}
+
+drop fn Tracked(self: &mut Tracked) {
+    unsafe {
+        *self.drops += 1;
+    }
+}
+
+struct Wrap {
+    keep: Tracked;
+    extra: Tracked;
+}
+
+enum Outer {
+    pair { w: Wrap },
+    empty,
+}
+
+fn main(): i32 {
+    var outer_drops: u64 = 0;
+    var inner_drops: u64 = 0;
+    unsafe {
+        let a = Outer::pair {
+            w: Wrap {
+                keep: Tracked { id: 1, drops: &raw mut outer_drops },
+                extra: Tracked { id: 2, drops: &raw mut outer_drops },
+            },
+        };
+        let b = Outer::pair {
+            w: Wrap {
+                keep: Tracked { id: 3, drops: &raw mut inner_drops },
+                extra: Tracked { id: 4, drops: &raw mut inner_drops },
+            },
+        };
+        match move a {
+            Outer::pair { w: Wrap { keep: k1, .. } } => {
+                match move b {
+                    Outer::pair { w: Wrap { keep: k2, .. } } => {
+                        if (k1.id + k2.id != 4) { return 1; }
+                    },
+                    Outer::empty => { return 2; },
+                }
+            },
+            Outer::empty => { return 3; },
+        }
+    }
+    if (outer_drops != 2 || inner_drops != 2) {
+        return 4;
+    }
+    return 0;
+}
+"""
+            self._build_and_run("cr298", src, opt_level=0)
+            self._build_and_run("cr298", src, opt_level=2)
+
+        def test_u011_panic_gate_generic_async_frame_lifetime(self) -> None:
+            src = """module main;
+
+import std::task as task;
+
+async fn wrap_value<T: Owned>(v: T): T {
+    return v;
+}
+
+export C fn safe_add(a: c_int, b: c_int): c_int {
+    return a +% b;
+}
+
+fn main(): i32 {
+    let x = task::block_on(wrap_value<i32>(42));
+    if (x != 42) {
+        return 1;
+    }
+    unsafe {
+        if (safe_add(10, 32) != 42) {
+            return 2;
+        }
+    }
+    return 0;
+}
+"""
+            self._build_and_run(
+                "u011",
+                src,
+                opt_level=0,
+                extra_args=["--deny-panic-from=safe_add"],
+            )
+            self._build_and_run(
+                "u011",
+                src,
+                opt_level=2,
+                extra_args=["--deny-panic-from=safe_add"],
+            )
+
+    return [("W2BL4LoweringFixTests", W2BL4LoweringFixTests)]
+
+
 for _factory in (
     _section_daemon_budgets,
     _section_generics_partition,
@@ -8090,6 +8622,7 @@ for _factory in (
     _section_backend_matrix,
     _section_specialization_plan,
     _section_release_closure_inline,
+    _section_w2b_l4_lowering_fixes,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

@@ -932,6 +932,65 @@ fn main() {
                 {"E0201", "E0203", "E0204"},
             )
 
+        def test_cr037_closure_shared_container_mut_result_matches_fn(self):
+            self.check_reject(
+                "cr037_fn_shared_container_reject",
+                """module main;
+ref struct Hold { r: &mut i32; }
+fn bad(h: &Hold): &mut i32 from h { return h.r; }
+fn main() {}
+""",
+                {"E0204"},
+            )
+            self.check_reject(
+                "cr037_closure_shared_container_reject",
+                """module main;
+ref struct Hold { r: &mut i32; }
+fn main() {
+    let f = fn(h: &Hold): &mut i32 => h.r;
+    var v: i32 = 1;
+    let h = Hold { r: &mut v };
+    discard f(&h);
+}
+""",
+                {"E0204"},
+            )
+            self.check_reject(
+                "cr037_closure_shared_container_inferred_reject",
+                """module main;
+ref struct Hold { r: &mut i32; }
+fn main() {
+    var v: i32 = 1;
+    let h = Hold { r: &mut v };
+    let cap: i32 = 0;
+    let f = fn(x: &Hold) => x.r;
+    discard cap;
+    discard f(&h);
+}
+""",
+                {"E0204"},
+            )
+            self.build_and_run(
+                "cr037_closure_exclusive_and_owned_accept",
+                """module main;
+ref struct Hold { r: &mut i32; }
+fn main(): i32 {
+    var v: i32 = 10;
+    var h1 = Hold { r: &mut v };
+    let cap: i32 = 0;
+    let f_mut = fn(h: &mut Hold): &mut i32 {
+        discard cap;
+        return &mut *h.r;
+    };
+    let r1 = f_mut(&mut h1);
+    *r1 += 5;
+    if (v != 15) { return 1; }
+    return 0;
+}
+""",
+                expected_exit=0,
+            )
+
     return [("ClosureTypingTests", L73ClosureTypingTests)]
 
 
@@ -9729,6 +9788,422 @@ fn main(): i32 {
     return [("ErgonomicsTests", FableStdErgonomicsTests)]
 
 
+def _section_pinning_packet_b2() -> list[tuple[str, type[unittest.TestCase]]]:
+    """Packet B2 pinning regressions: CR-027..CR-036 and U-005."""
+
+    import json
+    import os
+    from pathlib import Path
+    import subprocess
+    import tempfile
+    import unittest
+
+    COMPILER = get_compiler()
+
+    _PIN_HEAD = """module main;
+import std::memory::core as memory;
+import std::task;
+
+@task::fixed
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
+fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
+    return task::Poll<i32>::ready { value: self.v };
+}
+"""
+
+    class PacketB2PinningTests(unittest.TestCase):
+        def setUp(self):
+            work = tempfile.TemporaryDirectory(prefix="b2-pin-")
+            self.addCleanup(work.cleanup)
+            self.root = Path(work.name)
+            self.env = dict(
+                os.environ,
+                AGNI_STD_CACHE=str(self.root / "std-cache"),
+                AGNI_INTERNAL_SINK_CHECK="",
+                AGNI_INTERNAL_BORROW_SMALL="",
+            )
+            self.env.pop("AGNI_DAEMON", None)
+
+        def check_report(self, name: str, source: str, extra_files: dict[str, str] | None = None):
+            if extra_files:
+                for rel, text in extra_files.items():
+                    path = self.root / rel
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text, encoding="utf-8")
+            src = self.root / f"{name}.agni"
+            src.write_text(source, encoding="utf-8")
+            res = subprocess.run(
+                [
+                    str(COMPILER),
+                    "check",
+                    "-j",
+                    "1",
+                    str(src),
+                    "--format",
+                    "json",
+                    "--diagnostics-version",
+                    "1.2",
+                    "--cache-root",
+                    str(self.root / "cache"),
+                ],
+                cwd=self.root,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            return res.returncode, json.loads(res.stdout), res.stderr
+
+        def assert_accept(self, name: str, source: str, extra_files: dict[str, str] | None = None):
+            rc, report, stderr = self.check_report(name, source, extra_files)
+            self.assertEqual(rc, 0, (name, report, stderr))
+
+        def assert_reject(self, name: str, source: str, rule: str | None = None):
+            rc, report, stderr = self.check_report(name, source)
+            self.assertNotEqual(rc, 0, (name, report, stderr))
+            errs = [d for d in report["diagnostics"] if d["severity"] == "error"]
+            self.assertTrue(any(d["code"] == "E0211" for d in errs), (name, report))
+            if rule is not None:
+                self.assertTrue(any(d.get("rule") == rule for d in errs), (name, rule, report))
+
+        def test_cr027_match_scrutinee_reset_between_matches(self):
+            src_order_a = _PIN_HEAD + """
+fn main(): i32 {
+    var pinned = FixedLeaf { v: 1 };
+    var unpinned = FixedLeaf { v: 2 };
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    discard pinned.poll(&mut cx);
+    let p_res: Result<&mut FixedLeaf, i32> = ok(&mut pinned);
+    match move p_res {
+        ok(op) => { discard op.v; },
+        err(_) => {},
+    }
+    let u_res: Result<&mut FixedLeaf, i32> = ok(&mut unpinned);
+    match move u_res {
+        ok(op2) => { discard memory::replace(op2, FixedLeaf { v: 3 }); },
+        err(_) => {},
+    }
+    return 0;
+}
+"""
+            src_order_b = _PIN_HEAD + """
+fn main(): i32 {
+    var pinned = FixedLeaf { v: 1 };
+    var unpinned = FixedLeaf { v: 2 };
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    discard pinned.poll(&mut cx);
+    let u_res: Result<&mut FixedLeaf, i32> = ok(&mut unpinned);
+    match move u_res {
+        ok(op2) => { discard memory::replace(op2, FixedLeaf { v: 3 }); },
+        err(_) => {},
+    }
+    let p_res: Result<&mut FixedLeaf, i32> = ok(&mut pinned);
+    match move p_res {
+        ok(op) => { discard op.v; },
+        err(_) => {},
+    }
+    return 0;
+}
+"""
+            self.assert_accept("cr027_order_a", src_order_a)
+            self.assert_accept("cr027_order_b", src_order_b)
+
+        def test_cr028_generic_value_param_mut_ref_vs_owned(self):
+            src_ref = _PIN_HEAD + """
+fn sink<ref T>(x: T) { discard move x; }
+fn bad(pin op: &mut FixedLeaf) {
+    sink(move op);
+}
+fn main(): i32 { return 0; }
+"""
+            src_own = _PIN_HEAD + """
+fn sink<T>(x: T) { discard move x; }
+fn bad(b: own FixedLeaf) {
+    sink(*b);
+}
+fn main(): i32 { return 0; }
+"""
+            self.assert_reject("cr028_pinned_ref_generic", src_ref, "pin.store-ref")
+            self.assert_reject("cr028_owned_unbox_generic", src_own, "pin.own-unbox")
+
+        def test_cr029_loop_origin_growth_converges(self):
+            src = _PIN_HEAD + """
+struct Node {
+    next: (own Node)?;
+    op: FixedLeaf;
+}
+fn make_leaf(): Node {
+    return Node { next: null, op: FixedLeaf { v: 1 } };
+}
+fn advance() {
+    var root = make_leaf();
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    if let a1 = &mut root.next {
+        let r1 = &mut **a1;
+        if let a2 = &mut r1.next {
+            let r2 = &mut **a2;
+            if let a3 = &mut r2.next {
+                let r3 = &mut **a3;
+                if let a4 = &mut r3.next {
+                    let r4 = &mut **a4;
+                    if let a5 = &mut r4.next {
+                        let r5 = &mut **a5;
+                        if let a6 = &mut r5.next {
+                            let r6 = &mut **a6;
+                            if let a7 = &mut r6.next {
+                                let r7 = &mut **a7;
+                                if let a8 = &mut r7.next {
+                                    let r8 = &mut **a8;
+                                    if let a9 = &mut r8.next {
+                                        let r9 = &mut **a9;
+                                        if let a10 = &mut r9.next {
+                                            let r10 = &mut **a10;
+                                            discard r10.op.poll(&mut cx);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+fn main(): i32 { return 0; }
+"""
+            self.assert_reject("cr029_loop_origin_bound", src, "pin.untracked-place")
+
+        def test_cr030_and_cr036_optional_result_mut_ref_tracking(self):
+            src_opt_origin = _PIN_HEAD + """
+fn main(): i32 {
+    var op = FixedLeaf { v: 1 };
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    {
+        let opt: (&mut FixedLeaf)? = &mut op;
+        if let r = move opt {
+            discard r.poll(&mut cx);
+        }
+    }
+    let moved = move op;
+    discard move moved;
+    return 0;
+}
+"""
+            src_opt_unknown = _PIN_HEAD + """
+struct BoxOp { op: FixedLeaf; }
+mut fn BoxOp.maybe_op(): (&mut FixedLeaf)? from self {
+    return &mut self.op;
+}
+fn main(): i32 {
+    var b = BoxOp { op: FixedLeaf { v: 1 } };
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    let opt = b.maybe_op();
+    if let r = move opt {
+        discard r.poll(&mut cx);
+    }
+    return 0;
+}
+"""
+            src_res_origin = _PIN_HEAD + """
+fn main(): i32 {
+    var op = FixedLeaf { v: 1 };
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    {
+        let res: Result<&mut FixedLeaf, i32> = ok(&mut op);
+        match move res {
+            ok(r) => { discard r.poll(&mut cx); },
+            err(_) => {},
+        }
+    }
+    let moved = move op;
+    discard move moved;
+    return 0;
+}
+"""
+            self.assert_reject("cr030_opt_origin_move", src_opt_origin, "pin.move")
+            self.assert_reject("cr036_opt_unknown_origin", src_opt_unknown, "pin.untracked-place")
+            self.assert_reject("cr030_res_origin_move", src_res_origin, "pin.move")
+
+        def test_cr031_match_expr_joins_arm_pin_status(self):
+            src_all_pinned = _PIN_HEAD + """
+fn bad(cond: bool, pin a: &mut FixedLeaf, pin b: &mut FixedLeaf) {
+    let chosen = match cond {
+        true => move a,
+        false => move b,
+    };
+    discard memory::replace(chosen, FixedLeaf { v: 9 });
+}
+fn main(): i32 { return 0; }
+"""
+            src_div_a = _PIN_HEAD + """
+fn bad(cond: bool, pin a: &mut FixedLeaf) {
+    let chosen = match cond {
+        true => move a,
+        false => { return; },
+    };
+    discard memory::replace(chosen, FixedLeaf { v: 9 });
+}
+fn main(): i32 { return 0; }
+"""
+            src_div_b = _PIN_HEAD + """
+fn bad(cond: bool, pin a: &mut FixedLeaf) {
+    let chosen = match cond {
+        false => { return; },
+        true => move a,
+    };
+    discard memory::replace(chosen, FixedLeaf { v: 9 });
+}
+fn main(): i32 { return 0; }
+"""
+            self.assert_reject("cr031_all_pinned", src_all_pinned, "pin.non-pin-mut")
+            self.assert_reject("cr031_diverging_a", src_div_a, "pin.non-pin-mut")
+            self.assert_reject("cr031_diverging_b", src_div_b, "pin.non-pin-mut")
+
+        def test_cr032_derive_pin_from_origins_alias_vs_disjoint(self):
+            src_alias = _PIN_HEAD + """
+fn main(): i32 {
+    var op = FixedLeaf { v: 1 };
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    let r = &mut op;
+    {
+        let r2 = &mut *r;
+        discard r2.poll(&mut cx);
+    }
+    discard memory::replace(r, FixedLeaf { v: 2 });
+    return 0;
+}
+"""
+            src_disjoint = _PIN_HEAD + """
+struct Pair { a: FixedLeaf; b: FixedLeaf; }
+fn main(): i32 {
+    var p = Pair { a: FixedLeaf { v: 1 }, b: FixedLeaf { v: 2 } };
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    let r1 = &mut p.a;
+    let r2 = &mut p.b;
+    discard r1.poll(&mut cx);
+    discard memory::replace(r2, FixedLeaf { v: 3 });
+    return 0;
+}
+"""
+            self.assert_reject("cr032_alias_pinned", src_alias, "pin.non-pin-mut")
+            self.assert_accept("cr032_disjoint_fields", src_disjoint)
+
+        def test_cr033_try_preserves_pin_status(self):
+            src = _PIN_HEAD + """
+fn bad(pin a: &mut FixedLeaf): i32 fails i32 {
+    let res: Result<&mut FixedLeaf, i32> = ok(move a);
+    let unwrapped = try move res;
+    discard memory::replace(unwrapped, FixedLeaf { v: 5 });
+    return ok(0);
+}
+fn main(): i32 { return 0; }
+"""
+            self.assert_reject("cr033_try_pin_preserved", src, "pin.non-pin-mut")
+
+        def test_cr034_dynamic_slice_index_drops_pin_tracking(self):
+            src = _PIN_HEAD + """
+fn bad(pin xs: SliceMut<FixedLeaf>, i: usize) {
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    discard (&mut xs[i]).poll(&mut cx);
+}
+fn main(): i32 { return 0; }
+"""
+            self.assert_reject("cr034_dynamic_slice_index", src, "pin.untracked-place")
+
+        def test_cr035_match_expr_nested_control_flow_and_defer(self):
+            src_if = _PIN_HEAD + """
+fn bad(cond: bool): i32 {
+    var op = FixedLeaf { v: 1 };
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    match cond {
+        true => {
+            if (cond) {
+                discard op.poll(&mut cx);
+                let moved = move op;
+                discard move moved;
+            }
+        },
+        false => {},
+    }
+    return 0;
+}
+fn main(): i32 { return 0; }
+"""
+            src_defer = _PIN_HEAD + """
+fn bad(cond: bool): i32 {
+    var op = FixedLeaf { v: 1 };
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    match cond {
+        true => {
+            defer {
+                let moved = move op;
+                discard move moved;
+            }
+            discard op.poll(&mut cx);
+        },
+        false => {},
+    }
+    return 0;
+}
+fn main(): i32 { return 0; }
+"""
+            self.assert_reject("cr035_expr_match_if", src_if, "pin.move")
+            self.assert_reject("cr035_expr_match_defer", src_defer, "pin.move")
+
+        def test_u005_dyn_interface_same_name_not_hijacked(self):
+            other_unit = """module other_pin;
+import std::task;
+@task::fixed
+pub struct FixedLeaf: task::Operation { pub v: i32; }
+type FixedLeaf::Output = i32;
+pub fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
+    return task::Poll<i32>::ready { value: self.v };
+}
+pub fn step(pin x: &mut FixedLeaf) {
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
+    discard x.poll(&mut cx);
+}
+"""
+            src = """module main;
+import other_pin;
+import std::task;
+
+interface Runner {
+    mut fn step(x: &mut other_pin::FixedLeaf);
+}
+struct Impl: Runner { n: i32; }
+mut fn Impl::Runner.step(x: &mut other_pin::FixedLeaf) {
+    x.v += self.n;
+}
+fn call_dyn(r: &mut Runner, x: &mut other_pin::FixedLeaf) {
+    r.step(x);
+}
+fn main(): i32 {
+    var impl_v = Impl { n: 1 };
+    var p = other_pin::FixedLeaf { v: 2 };
+    call_dyn(&mut impl_v, &mut p);
+    return 0;
+}
+"""
+            self.assert_accept("u005_dyn_not_hijacked", src, extra_files={"other_pin.agni": other_unit})
+
+    return [("PacketB2PinningTests", PacketB2PinningTests)]
+
+
 for _factory in (
     _section_deref,
     _section_closure_typing,
@@ -9751,6 +10226,7 @@ for _factory in (
     _section_defaults_contextual,
     _section_lang_ergonomics,
     _section_std_ergonomics,
+    _section_pinning_packet_b2,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

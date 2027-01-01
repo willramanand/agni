@@ -1,6 +1,7 @@
 #include "sema/body/ClosureContext.hpp"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -10,6 +11,7 @@
 #include "diagnostics/Recovery.hpp"
 #include "model/Function.hpp"
 #include "model/GenericParam.hpp"
+#include "model/Traits.hpp"
 #include "model/Type.hpp"
 #include "sema/body/ClosureBorrows.hpp"
 #include "source/SourceFile.hpp"
@@ -110,6 +112,47 @@ void TestLoanSources()
     closure.m_BorrowFromMore.clear();
     closure.m_Parameters.resize(1);
     ExpectRejected(closure, k_Exclusive, "borrow.missing-input");
+
+    // CR-037: shared reference to a mutable-borrow-carrying container must not
+    // satisfy an exclusive-input requirement for a direct mutable result.
+    Type mutContainer{"Holder"};
+    mutContainer.m_Form = Type::Form::Named;
+    mutContainer.m_Traits = std::make_shared<TypeTraits>();
+    mutContainer.m_Traits->m_Borrows = true;
+    mutContainer.m_Traits->m_MutableBorrows = true;
+    const Type k_SharedContainer = Type::Compose(Type::Form::SharedReference, mutContainer);
+    const Type k_ExclusiveContainer = Type::Compose(Type::Form::MutableReference, mutContainer);
+
+    Function containerClosure;
+    containerClosure.m_Span = {0, 7};
+    containerClosure.m_Parameters.resize(1);
+    containerClosure.m_Parameters[0].m_Name = "holder";
+    containerClosure.m_Parameters[0].m_Type = k_SharedContainer;
+    ExpectRejected(containerClosure, k_Exclusive, "borrow.exclusive-input");
+
+    containerClosure.m_BorrowSource.reset();
+    containerClosure.m_BorrowSourcesMore.reset();
+    ExpectRejected(containerClosure, mutContainer, "borrow.exclusive-input");
+
+    containerClosure.m_BorrowSource.reset();
+    containerClosure.m_BorrowSourcesMore.reset();
+    ClearThreadBail();
+    ValidateClosureBorrowResult(source, containerClosure, k_Shared);
+    Require(!HasThreadBail(), "shared container should allow shared result");
+
+    containerClosure.m_BorrowSource.reset();
+    containerClosure.m_BorrowSourcesMore.reset();
+    containerClosure.m_Parameters[0].m_Type = k_ExclusiveContainer;
+    ClearThreadBail();
+    ValidateClosureBorrowResult(source, containerClosure, k_Exclusive);
+    Require(!HasThreadBail(), "exclusive container should allow mutable result");
+
+    containerClosure.m_BorrowSource.reset();
+    containerClosure.m_BorrowSourcesMore.reset();
+    containerClosure.m_Parameters[0].m_Type = mutContainer;
+    ClearThreadBail();
+    ValidateClosureBorrowResult(source, containerClosure, k_Exclusive);
+    Require(!HasThreadBail(), "owned mutable-borrow container should allow mutable result");
 }
 } // namespace
 } // namespace Agni

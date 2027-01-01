@@ -69,6 +69,11 @@ inline auto RebindExpandedAsyncPoll(Partition& partition, const Function& orig, 
     expPoll->m_AsyncBody = &mutExp;
     Function* pollPtr = expPoll.get();
     mutExp.m_AsyncPoll = pollPtr;
+    partition.m_BoundAsyncOps.Record(orig.m_AsyncOp, orig.m_AsyncOp->m_AsyncFn,
+                                     [](Structure* target, const Function* previous) noexcept
+                                     {
+                                         target->m_AsyncFn = previous;
+                                     });
     orig.m_AsyncOp->m_AsyncFn = &mutExp;
     partition.m_ExpandedFunctions.push_back(std::move(expPoll));
     partition.m_ExpandedUnits.push_back(unitIdx);

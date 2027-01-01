@@ -107,6 +107,14 @@ auto MentionsSelf(const Type& t, const std::string& name) -> bool
     {
         return true;
     }
+    if (t.m_Params && std::ranges::any_of(*t.m_Params,
+                                          [&](const auto& p)
+                                          {
+                                              return MentionsSelf(p, name);
+                                          }))
+    {
+        return true;
+    }
     return t.m_Args && std::ranges::any_of(*t.m_Args,
                                            [&](const auto& a)
                                            {
@@ -157,6 +165,34 @@ private:
         {
             const bool k_ShareQual = t.m_ShareQualified;
             t = m_With;
+            t.m_ShareQualified = t.m_ShareQualified || k_ShareQual;
+            return;
+        }
+        if (t.SignatureLeaf())
+        {
+            const bool k_ShareQual = t.m_ShareQualified;
+            t = t.MapSignature(
+                [this](const Type& part)
+                {
+                    Type copy = part;
+                    Rewrite(copy);
+                    return copy;
+                });
+            t.m_ShareQualified = t.m_ShareQualified || k_ShareQual;
+            return;
+        }
+        if (t.m_Form == Type::Form::Tuple && t.m_Params)
+        {
+            const bool k_ShareQual = t.m_ShareQualified;
+            std::vector<Type> elems;
+            elems.reserve(t.m_Params->size());
+            for (const auto& elem : *t.m_Params)
+            {
+                Type copy = elem;
+                Rewrite(copy);
+                elems.push_back(std::move(copy));
+            }
+            t = Type::Tuple(std::move(elems));
             t.m_ShareQualified = t.m_ShareQualified || k_ShareQual;
             return;
         }
@@ -221,6 +257,15 @@ private:
             Rewrite(ct);
             e.m_CastType = std::move(ct);
         }
+        if (e.m_OwnerTypeArgs)
+        {
+            auto args = *e.m_OwnerTypeArgs;
+            for (auto& a : args)
+            {
+                Rewrite(a.m_Type);
+            }
+            e.m_OwnerTypeArgs = std::make_shared<const TypeArguments>(std::move(args));
+        }
         if (e.m_TypeArgs)
         {
             auto args = *e.m_TypeArgs;
@@ -243,11 +288,19 @@ private:
         // A non-generic owner (`fn Sq.m`, IS1 A2) rewrites with no args; only a
         // composed stand-in (`T?` for Option, `&T[]` for a view) keeps the written
         // `Self`.
-        if ((k_Bare || k_Path) && !e.m_TypeArgs && (m_With.m_Args || m_With.m_Form == Type::Form::Named))
+        if ((k_Bare || k_Path) && (m_With.m_Args || m_With.m_Form == Type::Form::Named))
         {
-            e.m_Text = m_Owner + e.m_Text.substr(k_Head.size());
-            e.m_TypeArgs = m_With.m_Args;
-            e.m_TypeArgsOnType = k_Path;
+            if (!e.m_TypeArgs)
+            {
+                e.m_Text = m_Owner + e.m_Text.substr(k_Head.size());
+                e.m_TypeArgs = m_With.m_Args;
+                e.m_TypeArgsOnType = k_Path;
+            }
+            else if (k_Path && !e.m_TypeArgsOnType && !e.m_OwnerTypeArgs)
+            {
+                e.m_Text = m_Owner + e.m_Text.substr(k_Head.size());
+                e.m_OwnerTypeArgs = m_With.m_Args;
+            }
         }
         if (e.m_Count)
         {
