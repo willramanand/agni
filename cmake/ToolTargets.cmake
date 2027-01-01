@@ -113,7 +113,7 @@ agni_host_core(agni_lsp)
 target_link_libraries(agni_tool PUBLIC agni_lsp agni_package)
 add_dependencies(agni_tool agni_formatter_objects)
 target_include_directories(agni_tool PRIVATE "${AGNI_FMT_DIR}")
-target_link_libraries(agni_tool PUBLIC agni_frontend agni_noop agni_codegen agni_formatter)
+target_link_libraries(agni_tool PUBLIC agni_frontend agni_noop agni_codegen agni_toolchain agni_formatter)
 if(WIN32)
   target_link_libraries(agni_tool PUBLIC ws2_32 shell32)
 endif()
@@ -173,7 +173,7 @@ add_executable(agni src/cli/Main.cpp src/cli/DaemonCommand.cpp src/cli/Symbolize
   src/cli/ProjectPlan.cpp
   src/cli/ProjectCommand.cpp
   src/cli/TerminalMenu.cpp src/cli/SymbolizeSupport.cpp src/ffi/bind_c/BindC.cpp src/ffi/bind_c/Libclang.cpp src/ffi/bind_c/Manifest.cpp src/ffi/bind_c/Overlay.cpp src/ffi/bind_c/Options.cpp src/ffi/bind_c/Watchdog.cpp src/ffi/bind_c/Cache.cpp src/ffi/bind_c/Generator.cpp src/ffi/bind_c/GeneratorMacros.cpp src/ffi/bind_c/GeneratorTypes.cpp src/ffi/bind_c/GeneratorDecls.cpp src/ffi/bind_c/GeneratorCom.cpp)
-target_link_libraries(agni PRIVATE agni_count agni_cache_key agni_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route agni_query)
+target_link_libraries(agni PRIVATE agni_count agni_cache_key agni_tool agni_compiler agni_toolchain agni_veyl_export agni_veyl_project agni_cli_route agni_query)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni)
 

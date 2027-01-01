@@ -45,7 +45,8 @@ void CheckEligibility()
     for (const auto& target : Agni::TargetDescriptions())
     {
         const std::string_view k_Name(target.m_Name);
-        const bool k_Supported = k_Name == "windows-x64" || k_Name == "linux-x64";
+        const bool k_Supported =
+            k_Name == "windows-x64" || k_Name == "windows-x64-gnu" || k_Name == "linux-x64";
         Require(k_Eligible(target) == k_Supported, k_Name);
         if (!k_Supported)
         {
@@ -82,7 +83,7 @@ void CheckEligibility()
         const Agni::Lowering::ErrorTraceScope k_Enabled(true);
         Require(!k_Eligible(target), "error traces");
     }
-    Require(accepted == 2, "expected both supported x64 targets");
+    Require(accepted == 3, "expected all three supported x64 targets");
 }
 
 void CheckCallingConventions()
