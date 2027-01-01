@@ -1,13 +1,18 @@
 #include "link/DevPartition.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <numeric>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
+#include "base/Digest.hpp"
+#include "base/Hash.hpp"
 #include "link/CoffInspection.hpp"
 #include "link/StdBundle.hpp"
 
@@ -565,11 +570,52 @@ auto ShardDevDepsWindows(const std::vector<DevDepsCandidate>& candidates, const 
         }
     }
 
+    const auto k_MemberSortKey = [&](std::size_t idx) -> Digest
+    {
+        const auto& c = candidates[idx];
+        Hasher h;
+        h.Update("agni-dev-deps-shard-member-1\n");
+        std::uint8_t kindByte = 0;
+        switch (c.m_Kind)
+        {
+        case DevDepsCandidate::Kind::StdCgu:
+            kindByte = 0;
+            break;
+        case DevDepsCandidate::Kind::DepCgu:
+            kindByte = 1;
+            break;
+        case DevDepsCandidate::Kind::VendorArchive:
+            kindByte = 2;
+            break;
+        case DevDepsCandidate::Kind::Runtime:
+            kindByte = 3;
+            break;
+        }
+        const std::array<std::uint8_t, 2> k_HeaderBytes = {kindByte, static_cast<std::uint8_t>(c.m_Eligible ? 1U : 0U)};
+        h.Update(k_HeaderBytes.data(), k_HeaderBytes.size());
+        const auto k_HashSorted = [&](std::string_view tag, const std::vector<std::string>& syms)
+        {
+            std::vector<std::string_view> sorted(syms.begin(), syms.end());
+            std::sort(sorted.begin(), sorted.end());
+            h.UpdateField(tag);
+            h.UpdateField(std::to_string(sorted.size()));
+            for (const std::string_view k_Sym : sorted)
+            {
+                h.UpdateField(k_Sym);
+            }
+        };
+        k_HashSorted("code", c.m_Symbols.m_DefinedCode);
+        k_HashSorted("data", c.m_Symbols.m_DefinedData);
+        k_HashSorted("undef", c.m_Symbols.m_Undefined);
+        return h.GetDigest();
+    };
+
     struct Component
     {
         std::size_t m_Root = 0;
         std::vector<std::size_t> m_Members;
         std::size_t m_ExportCount = 0;
+        Digest m_SortKey{};
     };
     std::unordered_map<std::size_t, std::size_t> rootToComp;
     std::vector<Component> comps;
@@ -579,15 +625,18 @@ auto ShardDevDepsWindows(const std::vector<DevDepsCandidate>& candidates, const 
         auto [it, inserted] = rootToComp.emplace(k_Root, comps.size());
         if (inserted)
         {
-            comps.push_back(Component{k_Root, {}, 0});
+            comps.push_back(Component{k_Root, {}, 0, {}});
         }
         comps[it->second].m_Members.push_back(k_I);
     }
     for (auto& comp : comps)
     {
         std::unordered_set<std::string_view> compExports;
+        std::vector<Digest> memberKeys;
+        memberKeys.reserve(comp.m_Members.size());
         for (const std::size_t k_I : comp.m_Members)
         {
+            memberKeys.push_back(k_MemberSortKey(k_I));
             for (const auto& sym : candidates[k_I].m_Symbols.m_DefinedCode)
             {
                 if (IsExportableDevDepsSymbol(sym))
@@ -596,6 +645,15 @@ auto ShardDevDepsWindows(const std::vector<DevDepsCandidate>& candidates, const 
                 }
             }
         }
+        std::sort(memberKeys.begin(), memberKeys.end());
+        Hasher compHasher;
+        compHasher.Update("agni-dev-deps-shard-comp-1\n");
+        compHasher.UpdateField(std::to_string(memberKeys.size()));
+        for (const auto& mk : memberKeys)
+        {
+            compHasher.Update(mk.data(), mk.size());
+        }
+        comp.m_SortKey = compHasher.GetDigest();
         comp.m_ExportCount = compExports.size();
         if (comp.m_ExportCount > maxExportsPerShard)
         {
@@ -609,6 +667,10 @@ auto ShardDevDepsWindows(const std::vector<DevDepsCandidate>& candidates, const 
                   if (a.m_ExportCount != b.m_ExportCount)
                   {
                       return a.m_ExportCount > b.m_ExportCount;
+                  }
+                  if (a.m_SortKey != b.m_SortKey)
+                  {
+                      return a.m_SortKey < b.m_SortKey;
                   }
                   return a.m_Root < b.m_Root;
               });

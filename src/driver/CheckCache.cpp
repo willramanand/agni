@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "backend/llvm/Targets.hpp"
 #include "base/concurrency/WorkerLimits.hpp"
 #include "base/concurrency/WorkerPool.hpp"
 #include "base/Digest.hpp"
@@ -38,6 +39,7 @@
 #include "source/SourceFile.hpp"
 #include "source/SourceLimits.hpp"
 #include "support/Fingerprint.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {
@@ -118,6 +120,26 @@ auto BuildCheckContextFields(const CheckCacheRequest& request, StatIndex* statIn
     if (!fields || fields->empty())
     {
         return std::nullopt;
+    }
+    const std::string k_EffectiveCpu =
+        ResolveEffectiveCpuAndFeatures(*request.m_Noop.m_Target, request.m_Noop.m_Cpu, request.m_Noop.m_TargetFeatures,
+                                       request.m_Noop.m_Sanitize)
+            .first;
+    if (k_EffectiveCpu == "native")
+    {
+        std::string resolvedCpu;
+        std::string resolvedFeatures;
+        ReadLlvmHostCpu(resolvedCpu, resolvedFeatures);
+        if (resolvedCpu.empty() && resolvedFeatures.empty())
+        {
+            return std::nullopt;
+        }
+        if (resolvedCpu.empty())
+        {
+            resolvedCpu = DefaultTargetCpu(*request.m_Noop.m_Target);
+        }
+        fields->emplace_back("check_resolved_cpu=" + resolvedCpu);
+        fields->emplace_back("check_resolved_features=" + resolvedFeatures);
     }
     fields->emplace_back("check_namespace=check-cache-1");
     fields->emplace_back("check_target_name=" + request.m_TargetName);

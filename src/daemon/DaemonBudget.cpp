@@ -6,11 +6,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -133,8 +135,7 @@ void AppendJsonStringField(std::string& out, std::string_view key, std::string_v
     Support::AppendJsonString(out, value);
 }
 
-#if defined(__linux__)
-auto ReadPositiveUint64File(const char* path) -> std::optional<uint64_t>
+auto ReadPositiveUint64File(const std::filesystem::path& path) -> std::optional<uint64_t>
 {
     std::ifstream file(path);
     if (!file)
@@ -167,7 +168,92 @@ auto ReadPositiveUint64File(const char* path) -> std::optional<uint64_t>
     }
     return value > 0 ? std::optional<uint64_t>(value) : std::nullopt;
 }
-#endif
+
+auto HasMemoryController(std::string_view controllers) noexcept -> bool
+{
+    size_t pos = 0;
+    while (pos <= controllers.size())
+    {
+        const size_t k_Comma = controllers.find(',', pos);
+        const std::string_view k_Tok =
+            (k_Comma == std::string_view::npos) ? controllers.substr(pos) : controllers.substr(pos, k_Comma - pos);
+        if (k_Tok == "memory")
+        {
+            return true;
+        }
+        if (k_Comma == std::string_view::npos)
+        {
+            break;
+        }
+        pos = k_Comma + 1;
+    }
+    return false;
+}
+
+auto MinLimitInCgroupHierarchy(const std::filesystem::path& mountRoot, std::string_view relPath,
+                               const char* limitFilename, uint64_t maxFinite) -> std::optional<uint64_t>
+{
+    std::string_view trimmed = TrimAscii(relPath);
+    constexpr std::string_view k_DeletedSuffix = " (deleted)";
+    if (trimmed.ends_with(k_DeletedSuffix))
+    {
+        trimmed.remove_suffix(k_DeletedSuffix.size());
+    }
+    if (trimmed.empty())
+    {
+        trimmed = "/";
+    }
+    if (trimmed.front() != '/')
+    {
+        return std::nullopt;
+    }
+    std::vector<std::string_view> segments;
+    size_t pos = 0;
+    while (pos < trimmed.size())
+    {
+        while (pos < trimmed.size() && trimmed[pos] == '/')
+        {
+            ++pos;
+        }
+        if (pos >= trimmed.size())
+        {
+            break;
+        }
+        const size_t k_Next = trimmed.find('/', pos);
+        const std::string_view k_Seg =
+            (k_Next == std::string_view::npos) ? trimmed.substr(pos) : trimmed.substr(pos, k_Next - pos);
+        if (k_Seg == "..")
+        {
+            return std::nullopt;
+        }
+        if (!k_Seg.empty() && k_Seg != ".")
+        {
+            segments.push_back(k_Seg);
+        }
+        if (k_Next == std::string_view::npos)
+        {
+            break;
+        }
+        pos = k_Next + 1;
+    }
+
+    std::optional<uint64_t> best;
+    std::filesystem::path cur = mountRoot;
+    const auto k_Consider = [&](const std::filesystem::path& dir)
+    {
+        if (const auto k_Val = ReadPositiveUint64File(dir / limitFilename); k_Val.has_value() && *k_Val <= maxFinite)
+        {
+            best = best.has_value() ? std::min(*best, *k_Val) : k_Val;
+        }
+    };
+    k_Consider(cur);
+    for (const std::string_view k_Seg : segments)
+    {
+        cur /= k_Seg;
+        k_Consider(cur);
+    }
+    return best;
+}
 
 #ifndef _WIN32
 auto QueryPosixPhysicalMemoryBytes() noexcept -> uint64_t
@@ -193,6 +279,69 @@ auto QueryPosixPhysicalMemoryBytes() noexcept -> uint64_t
 #endif
 
 } // namespace
+
+namespace DaemonInternal
+{
+
+auto ResolveEffectiveCgroupLimitBytes(const std::filesystem::path& procCgroupPath,
+                                      const std::filesystem::path& cgroupRoot) -> std::optional<uint64_t>
+{
+    constexpr uint64_t k_V2Max = std::numeric_limits<uint64_t>::max();
+    constexpr uint64_t k_V1Max = (uint64_t{1} << 60U) - 1ULL;
+    std::optional<uint64_t> best;
+    const auto k_UpdateBest = [&](std::optional<uint64_t> candidate)
+    {
+        if (candidate.has_value())
+        {
+            best = best.has_value() ? std::min(*best, *candidate) : candidate;
+        }
+    };
+
+    bool sawHierarchy = false;
+    std::ifstream cgroupFile(procCgroupPath);
+    if (cgroupFile)
+    {
+        std::string line;
+        while (std::getline(cgroupFile, line))
+        {
+            const std::string_view k_View = TrimAscii(line);
+            const size_t k_FirstColon = k_View.find(':');
+            if (k_FirstColon == std::string_view::npos)
+            {
+                continue;
+            }
+            const size_t k_SecondColon = k_View.find(':', k_FirstColon + 1);
+            if (k_SecondColon == std::string_view::npos)
+            {
+                continue;
+            }
+            const std::string_view k_HierId = k_View.substr(0, k_FirstColon);
+            const std::string_view k_Controllers = k_View.substr(k_FirstColon + 1, k_SecondColon - k_FirstColon - 1);
+            const std::string_view k_RelPath = k_View.substr(k_SecondColon + 1);
+            if (k_HierId == "0" && k_Controllers.empty())
+            {
+                sawHierarchy = true;
+                k_UpdateBest(MinLimitInCgroupHierarchy(cgroupRoot, k_RelPath, "memory.max", k_V2Max));
+                k_UpdateBest(MinLimitInCgroupHierarchy(cgroupRoot / "unified", k_RelPath, "memory.max", k_V2Max));
+            }
+            else if (HasMemoryController(k_Controllers))
+            {
+                sawHierarchy = true;
+                k_UpdateBest(
+                    MinLimitInCgroupHierarchy(cgroupRoot / "memory", k_RelPath, "memory.limit_in_bytes", k_V1Max));
+            }
+        }
+    }
+
+    if (!sawHierarchy)
+    {
+        k_UpdateBest(MinLimitInCgroupHierarchy(cgroupRoot, "/", "memory.max", k_V2Max));
+        k_UpdateBest(MinLimitInCgroupHierarchy(cgroupRoot / "memory", "/", "memory.limit_in_bytes", k_V1Max));
+    }
+    return best;
+}
+
+} // namespace DaemonInternal
 
 auto ParseDaemonBudgetSize(std::string_view text) -> std::optional<uint64_t>
 {
@@ -449,23 +598,16 @@ auto QueryEffectiveMemoryLimitBytes(std::string* sourceOut) -> uint64_t
     return 0;
 #elif defined(__linux__)
     const uint64_t k_PhysBytes = QueryPosixPhysicalMemoryBytes();
-    std::optional<uint64_t> cgroupLimit = ReadPositiveUint64File("/sys/fs/cgroup/memory.max");
-    if (!cgroupLimit.has_value())
-    {
-        if (const auto k_V1 = ReadPositiveUint64File("/sys/fs/cgroup/memory/memory.limit_in_bytes");
-            k_V1.has_value() && *k_V1 < (uint64_t{1} << 60U))
-        {
-            cgroupLimit = k_V1;
-        }
-    }
+    const std::optional<uint64_t> k_CgroupLimit =
+        DaemonInternal::ResolveEffectiveCgroupLimitBytes("/proc/self/cgroup", "/sys/fs/cgroup");
 
-    if (cgroupLimit.has_value() && (k_PhysBytes == 0 || *cgroupLimit <= k_PhysBytes))
+    if (k_CgroupLimit.has_value() && (k_PhysBytes == 0 || *k_CgroupLimit <= k_PhysBytes))
     {
         if (sourceOut != nullptr)
         {
             *sourceOut = "cgroup_limit";
         }
-        return *cgroupLimit;
+        return *k_CgroupLimit;
     }
     if (k_PhysBytes > 0)
     {

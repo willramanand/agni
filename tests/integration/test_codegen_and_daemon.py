@@ -9103,6 +9103,164 @@ def _section_w3a_l3_publication_safety() -> list[tuple[str, type[unittest.TestCa
     return [("W3AL3PublicationSafetyTests", W3AL3PublicationSafetyTests)]
 
 
+def _section_w3b_l6_daemon_hardening() -> list[tuple[str, type[unittest.TestCase]]]:
+    """Wave 3B Lane 6 regression tests (CR-225 / CR-237 live CLI RPC response deadlines)."""
+
+    class W3BL6DaemonHardeningTests(unittest.TestCase):
+        def test_cr225_cr237_status_and_stop_bound_stalled_peer(self) -> None:
+            import socket as _socket
+            import subprocess as _subprocess
+            import threading as _threading
+            import time as _time
+
+            agni = AGNI_EXE
+            self.assertTrue(agni.is_file(), f"missing agni executable: {agni}")
+
+            for idx, flag in enumerate(("--daemon-status", "--daemon-stop")):
+                stop_evt = _threading.Event()
+                accepted_evt = _threading.Event()
+                ready_evt = _threading.Event()
+
+                if os.name == "nt":
+                    import ctypes
+                    from ctypes import wintypes
+
+                    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                    PIPE_ACCESS_DUPLEX = 0x00000003
+                    PIPE_TYPE_BYTE = 0x00000000
+                    PIPE_READMODE_BYTE = 0x00000000
+                    PIPE_WAIT = 0x00000000
+                    PIPE_REJECT_REMOTE_CLIENTS = 0x00000008
+                    INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+                    ERROR_PIPE_CONNECTED = 535
+
+                    kernel32.CreateNamedPipeW.argtypes = [
+                        wintypes.LPCWSTR,
+                        wintypes.DWORD,
+                        wintypes.DWORD,
+                        wintypes.DWORD,
+                        wintypes.DWORD,
+                        wintypes.DWORD,
+                        wintypes.DWORD,
+                        ctypes.c_void_p,
+                    ]
+                    kernel32.CreateNamedPipeW.restype = wintypes.HANDLE
+                    kernel32.ConnectNamedPipe.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+                    kernel32.ConnectNamedPipe.restype = wintypes.BOOL
+                    kernel32.DisconnectNamedPipe.argtypes = [wintypes.HANDLE]
+                    kernel32.DisconnectNamedPipe.restype = wintypes.BOOL
+                    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+                    kernel32.CloseHandle.restype = wintypes.BOOL
+
+                    endpoint = f"\\\\.\\pipe\\agni-cr237-live-{os.getpid()}-{idx}-{_time.monotonic_ns()}"
+
+                    def _serve_stalled_pipe() -> None:
+                        h = kernel32.CreateNamedPipeW(
+                            endpoint,
+                            PIPE_ACCESS_DUPLEX,
+                            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                            1,
+                            4096,
+                            4096,
+                            0,
+                            None,
+                        )
+                        if h == INVALID_HANDLE_VALUE:
+                            ready_evt.set()
+                            return
+                        ready_evt.set()
+                        ok = bool(kernel32.ConnectNamedPipe(h, None)) or ctypes.get_last_error() == ERROR_PIPE_CONNECTED
+                        if ok:
+                            accepted_evt.set()
+                            stop_evt.wait(timeout=6.0)
+                        kernel32.DisconnectNamedPipe(h)
+                        kernel32.CloseHandle(h)
+
+                    server = _threading.Thread(target=_serve_stalled_pipe, daemon=True)
+                    server.start()
+                    ready_evt.wait(timeout=2.0)
+                    _time.sleep(0.05)
+                    try:
+                        env = os.environ.copy()
+                        env["AGNI_DAEMON_SOCKET"] = endpoint
+                        t0 = _time.monotonic()
+                        res = _subprocess.run(
+                            [str(agni), flag],
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                            timeout=6.0,
+                            check=False,
+                        )
+                        elapsed = _time.monotonic() - t0
+                        self.assertLess(elapsed, 5.0, f"{flag} blocked {elapsed:.2f}s against stalled peer")
+                        self.assertIsNotNone(res.returncode)
+                    finally:
+                        stop_evt.set()
+                        if not accepted_evt.is_set():
+                            try:
+                                with open(endpoint, "r+b", buffering=0):
+                                    pass
+                            except OSError:
+                                pass
+                        server.join(timeout=2.0)
+                        self.assertTrue(accepted_evt.is_set(), f"{flag}: mock stalled pipe never accepted connection")
+                else:
+                    with tempfile.TemporaryDirectory(prefix="cr237_sock_") as tmp:
+                        os.chmod(tmp, 0o700)
+                        sock_path = os.path.join(tmp, f"stalled-{idx}.sock")
+                        srv = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+                        srv.bind(sock_path)
+                        os.chmod(sock_path, 0o600)
+                        srv.listen(4)
+                        srv.settimeout(0.2)
+
+                        def _serve_stalled_sock() -> None:
+                            clients: list[_socket.socket] = []
+                            ready_evt.set()
+                            try:
+                                while not stop_evt.is_set():
+                                    try:
+                                        conn, _ = srv.accept()
+                                    except _socket.timeout:
+                                        continue
+                                    except OSError:
+                                        break
+                                    accepted_evt.set()
+                                    clients.append(conn)
+                            finally:
+                                for conn in clients:
+                                    conn.close()
+                                srv.close()
+
+                        server = _threading.Thread(target=_serve_stalled_sock, daemon=True)
+                        server.start()
+                        ready_evt.wait(timeout=2.0)
+                        try:
+                            env = os.environ.copy()
+                            env["AGNI_DAEMON_SOCKET"] = sock_path
+                            t0 = _time.monotonic()
+                            res = _subprocess.run(
+                                [str(agni), flag],
+                                env=env,
+                                capture_output=True,
+                                text=True,
+                                timeout=6.0,
+                                check=False,
+                            )
+                            elapsed = _time.monotonic() - t0
+                            self.assertLess(elapsed, 5.0, f"{flag} blocked {elapsed:.2f}s against stalled peer")
+                            self.assertIsNotNone(res.returncode)
+                        finally:
+                            stop_evt.set()
+                            server.join(timeout=2.0)
+                            self.assertTrue(
+                                accepted_evt.is_set(), f"{flag}: mock stalled socket never accepted connection"
+                            )
+
+    return [("W3BL6DaemonHardeningTests", W3BL6DaemonHardeningTests)]
+
+
 for _factory in (
     _section_daemon_budgets,
     _section_generics_partition,
@@ -9122,6 +9280,7 @@ for _factory in (
     _section_release_closure_inline,
     _section_w2b_l4_lowering_fixes,
     _section_w3a_l3_publication_safety,
+    _section_w3b_l6_daemon_hardening,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

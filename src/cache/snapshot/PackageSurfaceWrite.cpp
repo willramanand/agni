@@ -243,6 +243,12 @@ void WriteStructLayoutSurface(BinWriter& w, AstWriter& aw, const Program& progra
     k_SetBit(8, s.m_PromisedCopy);
     k_SetBit(9, s.m_PromisedPlain);
     w.WriteVarUint(lflags);
+    w.WriteVarUint(s.m_CEnumMembers.size());
+    for (const auto& member : s.m_CEnumMembers)
+    {
+        w.WriteString(member.m_Name);
+        w.WriteString(member.m_Value);
+    }
     aw.WriteBuiltinAnns(s.m_Annotations);
     if (program.m_NominalLayouts)
     {

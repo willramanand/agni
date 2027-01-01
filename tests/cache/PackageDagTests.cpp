@@ -275,6 +275,74 @@ auto TestBuildResolvedPackageDagChainAndStar() -> bool
                    "star determinism");
 }
 
+auto TestBuildResolvedPackageDagRejectsCycles() -> bool
+{
+    const auto k_AssertEmpty = [](const Agni::ResolvedPackageDag& dag, const char* label) -> bool
+    {
+        return Require(dag.m_EntryPackage == "app" && dag.m_TopoOrder.empty() && dag.m_Levels.empty() &&
+                           dag.m_Nodes.empty() && dag.m_DagDigest == Agni::Digest{},
+                       label);
+    };
+
+    // 1. Direct 2-node cycle.
+    {
+        Agni::SourcePlan plan;
+        plan.m_EntryPackage = "app";
+        plan.m_Identity = "cycle2-v1";
+        AddPackage(plan, "app", {"a"});
+        AddPackage(plan, "a", {"b"});
+        AddPackage(plan, "b", {"a"});
+        if (!k_AssertEmpty(Agni::BuildResolvedPackageDag(plan), "2-node cycle yields empty DAG"))
+        {
+            return false;
+        }
+    }
+
+    // 2. 3-node cycle plus an unrelated valid leaf (must produce no partial ordering).
+    {
+        Agni::SourcePlan plan;
+        plan.m_EntryPackage = "app";
+        plan.m_Identity = "cycle3-partial-v1";
+        AddPackage(plan, "app", {"a", "leaf"});
+        AddPackage(plan, "a", {"b"});
+        AddPackage(plan, "b", {"c"});
+        AddPackage(plan, "c", {"a"});
+        AddPackage(plan, "leaf", {});
+        if (!k_AssertEmpty(Agni::BuildResolvedPackageDag(plan), "3-node cycle with leaf yields empty DAG"))
+        {
+            return false;
+        }
+    }
+
+    // 3. Self-loop cycle.
+    {
+        Agni::SourcePlan plan;
+        plan.m_EntryPackage = "app";
+        plan.m_Identity = "self-cycle-v1";
+        AddPackage(plan, "app", {"self"});
+        AddPackage(plan, "self", {"self"});
+        if (!k_AssertEmpty(Agni::BuildResolvedPackageDag(plan), "self-cycle yields empty DAG"))
+        {
+            return false;
+        }
+    }
+
+    // 4. Cycle through entry package.
+    {
+        Agni::SourcePlan plan;
+        plan.m_EntryPackage = "app";
+        plan.m_Identity = "entry-cycle-v1";
+        AddPackage(plan, "app", {"a"});
+        AddPackage(plan, "a", {"app"});
+        if (!k_AssertEmpty(Agni::BuildResolvedPackageDag(plan), "entry-package cycle yields empty DAG"))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 auto TestPackageUnitIndex() -> bool
 {
     Agni::Program program;
@@ -603,7 +671,8 @@ auto TestSharedPhysicalValidationReuse() -> bool
 auto main() -> int
 {
     if (!TestBuildResolvedPackageDagDiamond() || !TestBuildResolvedPackageDagChainAndStar() ||
-        !TestPackageUnitIndex() || !TestReplaceBitAndDetailedRead() || !TestSharedPhysicalValidationReuse())
+        !TestBuildResolvedPackageDagRejectsCycles() || !TestPackageUnitIndex() || !TestReplaceBitAndDetailedRead() ||
+        !TestSharedPhysicalValidationReuse())
     {
         return 1;
     }

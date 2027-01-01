@@ -340,7 +340,8 @@ auto IsBodyOnlyCompatible(const Unit& oldUnit, const Source& newSource, const Mo
                                    !of.m_ConstFn && !of.m_Builtin && of.m_CAbi != Function::CAbi::Extern && of.m_Body &&
                                    nf.m_Body && of.m_Body->m_Kind == Stmt::Kind::Block &&
                                    nf.m_Body->m_Kind == Stmt::Kind::Block && !of.m_ExpressionBody &&
-                                   !of.m_DefaultBodyTemplate && !of.m_HasDefaultBody && !StmtHasConstFor(*nf.m_Body);
+                                   !of.m_DefaultBodyTemplate && !of.m_HasDefaultBody && !StmtHasConstFor(*of.m_Body) &&
+                                   !StmtHasConstFor(*nf.m_Body);
         if (k_Replaceable)
         {
             const Span k_OldSp = of.m_LazyBody.m_End != 0 ? of.m_LazyBody : of.m_Body->m_Span;

@@ -1,6 +1,7 @@
 #include "driver/PanicGate.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <expected>
 #include <map>
@@ -26,6 +27,7 @@
 #include "partition/PanicGraph.hpp"
 #include "partition/Partition.hpp"
 #include "partition/Reachability.hpp"
+#include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceFile.hpp"
@@ -259,12 +261,41 @@ auto CheckPanicReachability(Program& program, Source& report, const PanicGateOpt
     }
     // The build's own lowering: the same partition and checks give the same
     // calls.
+    const auto k_ParseOptToggle = [](const char* name) -> std::optional<bool>
+    {
+        const auto k_Env = TryEnvironmentValue(name);
+        if (!k_Env || !*k_Env || (*k_Env)->empty())
+        {
+            return std::nullopt;
+        }
+        std::string lower = **k_Env;
+        for (char& ch : lower)
+        {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (lower == "on" || lower == "1" || lower == "true")
+        {
+            return true;
+        }
+        if (lower == "off" || lower == "0" || lower == "false")
+        {
+            return false;
+        }
+        return std::nullopt;
+    };
     LoweringOptions lowering;
     // RF2.d.6 (F-043, D1094): the gate leaves out the P0008 unsafe-precondition
     // checks: they are a dev-build debugging aid (off in release,
     // `--unsafe-checks`), so a dev `agni check` judges the same panics as the
     // release library ships with. The dev binary keeps them.
     lowering.m_UnsafeChecks = false;
+    lowering.m_Optimize = options.m_Release;
+    lowering.m_OptBounds = k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS");
+    lowering.m_OptAggregate = k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE");
+    lowering.m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION");
+    lowering.m_OptRangeProof = k_ParseOptToggle("AGNI_INTERNAL_OPT_RANGE_PROOF");
+    lowering.m_OptAttrs = k_ParseOptToggle("AGNI_INTERNAL_OPT_ATTRS");
+    lowering.m_OptAsync = k_ParseOptToggle("AGNI_INTERNAL_OPT_ASYNC");
     auto plannedCgus = TryPlanPartition(program, options.m_Release, ReachabilityOptions{});
     if (!plannedCgus)
     {

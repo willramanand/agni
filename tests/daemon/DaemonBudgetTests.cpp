@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -14,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -21,8 +23,21 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+// windows.h before process.h
 #include <process.h>
 #else
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -31,12 +46,25 @@
 #include "daemon/DaemonCache.hpp"
 #include "daemon/Lru.hpp"
 #include "daemon/MetadataCache.hpp"
+#include "daemon/ServerSpawn.hpp"
+#include "daemon/Transport.hpp"
 #include "daemon/WarmProgram.hpp"
+#include "daemon/WireProtocol.hpp"
+#include "model/BodyEffects.hpp"
 #include "model/BodySummary.hpp"
+#include "model/Function.hpp"
 #include "model/Program.hpp"
+#include "model/SurfaceHash.hpp"
 #include "model/Unit.hpp"
+#include "partition/Reachability.hpp"
 #include "platform/Environment.hpp"
 #include "source/SourceFile.hpp"
+
+namespace Agni::DaemonInternal
+{
+auto ResolveEffectiveCgroupLimitBytes(const std::filesystem::path& procCgroupPath,
+                                      const std::filesystem::path& cgroupRoot) -> std::optional<uint64_t>;
+} // namespace Agni::DaemonInternal
 
 namespace
 {
@@ -771,6 +799,709 @@ auto TestPinReleaseAndCancellation() -> bool
                    "transient byte accounting mismatch");
 }
 
+auto TestSummaryAndReachSizeEstimates() -> bool
+{
+    const TempSummaryFiles k_TempFiles;
+    Agni::DaemonCacheEvictAll();
+    Agni::DaemonConfigureBudget(MakeEnforceConfig(16ULL * k_MiB, 1U, 0U));
+
+    Agni::Digest secret{};
+    secret[0] = 0x77U;
+    const Fs::path k_SumPath = k_TempFiles.CreateFile("cr230_sum.agnisum");
+    const Fs::path k_ReachPath = k_TempFiles.CreateFile("cr230_reach.agnireach");
+
+    // 1. SummaryFile: fixed entry count (1), vary effects / surface deps / inferred views.
+    const Agni::SummaryFile k_SmallSum = MakeSummaryFile(1);
+    Agni::DaemonStoreSummaryFile(k_SumPath, secret, k_SmallSum);
+    const uint64_t k_SmallSumBytes = Agni::DaemonGetBudgetSnapshot().m_RetainedBytes;
+    Agni::DaemonCacheEvictAll();
+
+    Agni::SummaryFile largeSum = MakeSummaryFile(1);
+    auto& unit = largeSum.m_Units[0];
+    for (int i = 0; i < 64; ++i)
+    {
+        Agni::RecordedEffect fx;
+        fx.m_Kind = Agni::SummaryEffect::TypeInstance;
+        fx.m_Primary.assign(256, 'p');
+        fx.m_Member.assign(256, 'm');
+        for (int a = 0; a < 4; ++a)
+        {
+            fx.m_Args.emplace_back(128, 'a');
+        }
+        unit.m_Effects.push_back(std::move(fx));
+    }
+    unit.m_SurfaceDeps.resize(16);
+    for (int i = 0; i < 8; ++i)
+    {
+        Agni::SummaryReceiverView rv;
+        rv.m_LinkName.assign(64, 'r');
+        rv.m_View.m_Active = true;
+        Agni::ReceiverViewEntry rve;
+        rve.m_FieldNames.emplace_back(64, 'f');
+        rve.m_FieldIndices.resize(8, 1);
+        rv.m_View.m_Entries.push_back(std::move(rve));
+        unit.m_InferredViews.push_back(std::move(rv));
+    }
+    Agni::DaemonStoreSummaryFile(k_SumPath, secret, largeSum);
+    const uint64_t k_LargeSumBytes = Agni::DaemonGetBudgetSnapshot().m_RetainedBytes;
+    constexpr uint64_t k_MinSumDelta =
+        64ULL * (256ULL + 256ULL + 4ULL * 128ULL) + 16ULL * sizeof(Agni::SurfaceDependency);
+    if (!Require(k_LargeSumBytes > k_SmallSumBytes && (k_LargeSumBytes - k_SmallSumBytes) >= k_MinSumDelta,
+                 "CR-230: SummaryFile estimate omitted retained effects/surface deps/views"))
+    {
+        std::cerr << "  small=" << k_SmallSumBytes << " large=" << k_LargeSumBytes << " minDelta=" << k_MinSumDelta
+                  << '\n';
+        return false;
+    }
+
+    // 2. SummaryReachMap: fixed entry count (1), vary callees & nominal types.
+    Agni::DaemonCacheEvictAll();
+    Agni::SummaryReachMap smallReach;
+    smallReach.m_Units["u"]["f"].m_LinkName = "f";
+    smallReach.m_Units["u"]["f"].m_Callees.emplace_back("c");
+    Agni::DaemonStoreSummaryReach(k_ReachPath, secret, smallReach);
+    const uint64_t k_SmallReachBytes = Agni::DaemonGetBudgetSnapshot().m_RetainedBytes;
+    Agni::DaemonCacheEvictAll();
+
+    Agni::SummaryReachMap largeReach;
+    auto& reachFn = largeReach.m_Units["u"]["f"];
+    reachFn.m_LinkName.assign(128, 'l');
+    for (int i = 0; i < 200; ++i)
+    {
+        reachFn.m_Callees.emplace_back(128, 'c');
+    }
+    for (int i = 0; i < 100; ++i)
+    {
+        reachFn.m_NominalTypes.emplace_back(128, 't');
+    }
+    Agni::DaemonStoreSummaryReach(k_ReachPath, secret, largeReach);
+    const uint64_t k_LargeReachBytes = Agni::DaemonGetBudgetSnapshot().m_RetainedBytes;
+    constexpr uint64_t k_MinReachDelta = 300ULL * 128ULL;
+    return Require(k_LargeReachBytes > k_SmallReachBytes && (k_LargeReachBytes - k_SmallReachBytes) >= k_MinReachDelta,
+                   "CR-230: SummaryReachMap estimate omitted retained callees/nominal types");
+}
+
+auto TestHighWatermarkAdmission() -> bool
+{
+    Agni::DaemonCacheEvictAll();
+    Agni::DaemonSetRequestCancelled(false);
+    const uint64_t k_TargetBytes = 256ULL * k_KiB;
+    const auto k_Cfg = MakeEnforceConfig(k_TargetBytes, 1U, 0U);
+    Agni::DaemonConfigureBudget(k_Cfg);
+
+    // Seed an entry well under the high watermark (~120 KiB).
+    {
+        Agni::WarmProgramLease keep;
+        keep.m_ContextKey = "hwm-keep";
+        keep.m_Generation = 0;
+        keep.m_Entry = MakeWarmEntry(keep.m_ContextKey, 112ULL * k_KiB, 'k');
+        if (!Require(Agni::DaemonPublishWarmProgram(std::move(keep)), "CR-231: initial seed publish failed"))
+        {
+            return false;
+        }
+    }
+    const auto k_Before = Agni::DaemonGetBudgetSnapshot();
+
+    // Entry sized between high watermark (90% = 230.4 KiB) and worker target (100% = 256 KiB):
+    // must be blocked at admission without evicting the healthy existing entry.
+    {
+        Agni::WarmProgramLease between;
+        between.m_ContextKey = "hwm-between";
+        between.m_Generation = 0;
+        between.m_Entry = MakeWarmEntry(between.m_ContextKey, 240ULL * k_KiB, 'b');
+        const bool k_Admitted = Agni::DaemonPublishWarmProgram(std::move(between));
+        if (!Require(!k_Admitted, "CR-231: entry above high watermark must be blocked at admission"))
+        {
+            return false;
+        }
+    }
+    const auto k_AfterBlock = Agni::DaemonGetBudgetSnapshot();
+    if (!Require(k_AfterBlock.m_TotalAdmitBlocked > k_Before.m_TotalAdmitBlocked &&
+                     k_AfterBlock.m_TotalEvictions == k_Before.m_TotalEvictions &&
+                     k_AfterBlock.m_RetainedBytes <= k_Cfg.m_HighWatermarkBytes,
+                 "CR-231: rejecting entry in (high_watermark, target] must not evict existing entries"))
+    {
+        return false;
+    }
+
+    // Confirm existing entry stayed intact.
+    auto stillHere = Agni::DaemonTakeWarmProgram("hwm-keep");
+    if (!Require(stillHere != nullptr, "CR-231: healthy entry was evicted when rejecting oversize-for-hwm item"))
+    {
+        return false;
+    }
+    Agni::DaemonStoreWarmProgram(std::move(stillHere));
+
+    // Add a second entry pushing past high watermark (~120 + ~120 > 230.4 KiB):
+    // admission trims BEFORE inserting so the brand-new entry remains cached.
+    {
+        Agni::WarmProgramLease newer;
+        newer.m_ContextKey = "hwm-newer";
+        newer.m_Generation = 0;
+        newer.m_Entry = MakeWarmEntry(newer.m_ContextKey, 112ULL * k_KiB, 'n');
+        if (!Require(Agni::DaemonPublishWarmProgram(std::move(newer)), "CR-231: newer entry publish failed"))
+        {
+            return false;
+        }
+    }
+    const auto k_AfterNewer = Agni::DaemonGetBudgetSnapshot();
+    const bool k_NewerRetained = Agni::DaemonTakeWarmProgram("hwm-newer") != nullptr;
+    return Require(k_NewerRetained && k_AfterNewer.m_RetainedBytes <= k_Cfg.m_HighWatermarkBytes,
+                   "CR-231: newly admitted entry must remain retained within high watermark");
+}
+
+auto TestEffectiveMemoryLimitQuery() -> bool
+{
+    std::string source;
+    const uint64_t k_Limit = Agni::QueryEffectiveMemoryLimitBytes(&source);
+    const bool k_KnownSource =
+        source == "job_limit" || source == "cgroup_limit" || source == "os_phys" || source == "unknown";
+    if (!Require(k_KnownSource && (k_Limit == 0 || source != "unknown"),
+                 "CR-232: QueryEffectiveMemoryLimitBytes returned invalid source"))
+    {
+        return false;
+    }
+    const auto k_Cfg = Agni::ResolveDaemonBudgetConfig("workstation", std::nullopt, 1U);
+    if (!Require(k_Cfg.m_OsMemoryLimitBytes == k_Limit,
+                 "CR-232: ResolveDaemonBudgetConfig did not reuse QueryEffectiveMemoryLimitBytes"))
+    {
+        return false;
+    }
+
+    // Fixture cgroup trees: v2 unlimited, v2 parent-limited, v2 child-tighter, v1 nested + sentinel,
+    // hybrid v1+v2, traversal (".."), deleted suffix, and missing /proc/self/cgroup root fallback.
+    const TempSummaryFiles k_TempFiles;
+    const Fs::path k_Root = k_TempFiles.CreateFile("cg_anchor").parent_path() / "cg";
+    const auto k_WriteFile = [](const Fs::path& p, std::string_view text)
+    {
+        std::error_code ec;
+        Fs::create_directories(p.parent_path(), ec);
+        std::ofstream out(p, std::ios::binary);
+        out << text;
+        out.flush();
+    };
+    const Fs::path k_Proc = k_Root / "proc_cgroup";
+
+    // 1. v2 unlimited -> nullopt (host fallback).
+    k_WriteFile(k_Root / "v2_unlim" / "memory.max", "max\n");
+    k_WriteFile(k_Root / "v2_unlim" / "a" / "b" / "memory.max", "max\n");
+    k_WriteFile(k_Proc, "0::/a/b\n");
+    if (!Require(!Agni::DaemonInternal::ResolveEffectiveCgroupLimitBytes(k_Proc, k_Root / "v2_unlim").has_value(),
+                 "CR-232: unlimited v2 cgroup must return nullopt"))
+    {
+        return false;
+    }
+
+    // 2. v2 nested: parent limit tighter than unlimited child.
+    k_WriteFile(k_Root / "v2_parent" / "memory.max", "max\n");
+    k_WriteFile(k_Root / "v2_parent" / "slice" / "memory.max", "536870912\n");
+    k_WriteFile(k_Root / "v2_parent" / "slice" / "svc" / "memory.max", "max\n");
+    k_WriteFile(k_Proc, "0::/slice/svc\n");
+    const auto k_ParentLim = Agni::DaemonInternal::ResolveEffectiveCgroupLimitBytes(k_Proc, k_Root / "v2_parent");
+    if (!Require(k_ParentLim.has_value() && *k_ParentLim == 536870912ULL,
+                 "CR-232: v2 nested cgroup missed parent limit"))
+    {
+        return false;
+    }
+
+    // 3. v2 nested with deleted suffix: child limit tighter than parent.
+    k_WriteFile(k_Root / "v2_parent" / "slice" / "svc" / "memory.max", "268435456\n");
+    k_WriteFile(k_Proc, "0::/slice/svc (deleted)\n");
+    const auto k_ChildLim = Agni::DaemonInternal::ResolveEffectiveCgroupLimitBytes(k_Proc, k_Root / "v2_parent");
+    if (!Require(k_ChildLim.has_value() && *k_ChildLim == 268435456ULL,
+                 "CR-232: v2 nested cgroup missed tighter child limit"))
+    {
+        return false;
+    }
+
+    // 4. v1 memory controller nested + PAGE_COUNTER_MAX sentinel ignored.
+    k_WriteFile(k_Root / "v1" / "memory" / "memory.limit_in_bytes", "9223372036854771712\n");
+    k_WriteFile(k_Root / "v1" / "memory" / "pod" / "memory.limit_in_bytes", "402653184\n");
+    k_WriteFile(k_Root / "v1" / "memory" / "pod" / "c" / "memory.limit_in_bytes", "9223372036854771712\n");
+    k_WriteFile(k_Proc, "4:cpu,memory:/pod/c\n");
+    const auto k_V1Lim = Agni::DaemonInternal::ResolveEffectiveCgroupLimitBytes(k_Proc, k_Root / "v1");
+    if (!Require(k_V1Lim.has_value() && *k_V1Lim == 402653184ULL,
+                 "CR-232: v1 nested memory cgroup missed parent limit"))
+    {
+        return false;
+    }
+
+    // 5. Hybrid v1 + v2: picks minimum finite limit.
+    k_WriteFile(k_Root / "hybrid" / "unified" / "grp" / "memory.max", "300000000\n");
+    k_WriteFile(k_Root / "hybrid" / "memory" / "grp" / "memory.limit_in_bytes", "200000000\n");
+    k_WriteFile(k_Proc, "0::/grp\n3:memory:/grp\n");
+    const auto k_HybridLim = Agni::DaemonInternal::ResolveEffectiveCgroupLimitBytes(k_Proc, k_Root / "hybrid");
+    if (!Require(k_HybridLim.has_value() && *k_HybridLim == 200000000ULL,
+                 "CR-232: hybrid cgroup did not pick minimum finite limit"))
+    {
+        return false;
+    }
+
+    // 6. Path traversal ("..") rejected.
+    k_WriteFile(k_Root / "escape" / "memory.max", "123456\n");
+    k_WriteFile(k_Proc, "0::/slice/../../escape\n");
+    if (!Require(!Agni::DaemonInternal::ResolveEffectiveCgroupLimitBytes(k_Proc, k_Root / "trav" / "sub").has_value(),
+                 "CR-232: cgroup path traversal must be rejected"))
+    {
+        return false;
+    }
+
+    // 7. Missing /proc/self/cgroup falls back to mount roots.
+    k_WriteFile(k_Root / "fallback" / "memory.max", "134217728\n");
+    const auto k_FallbackLim =
+        Agni::DaemonInternal::ResolveEffectiveCgroupLimitBytes(k_Root / "missing_proc", k_Root / "fallback");
+    return Require(k_FallbackLim.has_value() && *k_FallbackLim == 134217728ULL,
+                   "CR-232: missing /proc/self/cgroup must fall back to root");
+}
+
+auto TestRpcControlDeadlines() -> bool
+{
+    using Agni::DaemonFrame;
+    using Agni::DaemonMsgType;
+    using Agni::EncodeDaemonFrame;
+    using Agni::EncodeStopResp;
+    using Agni::DaemonInternal::SendRpc;
+
+    const auto k_StatusReq = EncodeDaemonFrame(DaemonMsgType::StatusReq, {});
+    const auto k_StopReq = EncodeDaemonFrame(DaemonMsgType::StopReq, {});
+    if (!k_StatusReq.has_value() || !k_StopReq.has_value())
+    {
+        Fail("CR-237: failed to encode control requests");
+        return false;
+    }
+
+#ifdef _WIN32
+    const std::wstring k_PipeName = L"\\\\.\\pipe\\agni-cr237-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                                    std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count());
+    const std::string k_Addr = Agni::DaemonInternal::Utf16ToUtf8(k_PipeName);
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (!Require(Agni::DaemonInternal::BuildOwnerOnlySd(sd), "CR-237: BuildOwnerOnlySd failed"))
+    {
+        return false;
+    }
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.lpSecurityDescriptor = sd;
+    sa.bInheritHandle = FALSE;
+    HANDLE pipe = CreateNamedPipeW(k_PipeName.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+                                   PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 2,
+                                   4096, 4096, 0, &sa);
+    LocalFree(sd);
+    if (!Require(pipe != INVALID_HANDLE_VALUE, "CR-237: CreateNamedPipeW failed"))
+    {
+        return false;
+    }
+    std::atomic<bool> stopServer{false};
+    std::array<std::atomic<bool>, 2> releaseStall{{false, false}};
+    std::thread server(
+        [&]()
+        {
+            for (int iter = 0; iter < 3 && !stopServer.load(std::memory_order_acquire); ++iter)
+            {
+                HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                if (!ev)
+                {
+                    return;
+                }
+                OVERLAPPED ov{};
+                ov.hEvent = ev;
+                BOOL connected = ConnectNamedPipe(pipe, &ov);
+                if (!connected)
+                {
+                    const DWORD k_Err = GetLastError();
+                    if (k_Err == ERROR_PIPE_CONNECTED)
+                    {
+                        connected = TRUE;
+                    }
+                    else if (k_Err == ERROR_IO_PENDING)
+                    {
+                        while (!stopServer.load(std::memory_order_acquire))
+                        {
+                            if (WaitForSingleObject(ev, 50) == WAIT_OBJECT_0)
+                            {
+                                DWORD dummy = 0;
+                                connected = GetOverlappedResult(pipe, &ov, &dummy, FALSE);
+                                break;
+                            }
+                        }
+                        if (!connected)
+                        {
+                            CancelIoEx(pipe, &ov);
+                            DWORD dummy = 0;
+                            (void)GetOverlappedResult(pipe, &ov, &dummy, TRUE);
+                        }
+                    }
+                }
+                CloseHandle(ev);
+                if (connected)
+                {
+                    DaemonFrame req;
+                    if (iter < 2)
+                    {
+                        // Accept and deliberately withhold response until client times out.
+                        (void)Agni::DaemonInternal::ReadFrameFromPipeOverlapped(pipe, req, 2000);
+                        const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
+                        while (!stopServer.load(std::memory_order_acquire) &&
+                               !releaseStall[static_cast<size_t>(iter)].load(std::memory_order_acquire) &&
+                               std::chrono::steady_clock::now() < k_Deadline)
+                        {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                        }
+                    }
+                    else
+                    {
+                        // Third request: healthy StopResp.
+                        if (Agni::DaemonInternal::ReadFrameFromPipeOverlapped(pipe, req, 2000))
+                        {
+                            if (const auto k_Body = EncodeStopResp(true))
+                            {
+                                if (const auto k_Frame = EncodeDaemonFrame(DaemonMsgType::StopResp, *k_Body))
+                                {
+                                    (void)Agni::DaemonInternal::PipeWriteExactOverlapped(pipe, k_Frame->data(),
+                                                                                         k_Frame->size(), 2000);
+                                    (void)FlushFileBuffers(pipe);
+                                }
+                            }
+                        }
+                    }
+                    DisconnectNamedPipe(pipe);
+                }
+            }
+        });
+
+    bool ok = true;
+    for (int i = 0; i < 2; ++i)
+    {
+        DaemonFrame resp;
+        bool notFound = false;
+        const std::string& req = (i == 0) ? *k_StatusReq : *k_StopReq;
+        const auto k_Start = std::chrono::steady_clock::now();
+        const bool k_Got = SendRpc(k_Addr, req, resp, Agni::k_DaemonConnectTimeoutMs, notFound);
+        const auto k_ElapsedMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - k_Start).count();
+        releaseStall[static_cast<size_t>(i)].store(true, std::memory_order_release);
+        if (!Require(!k_Got && !notFound && k_ElapsedMs < 4000,
+                     "CR-237/CR-225: stalled Windows control RPC did not time out promptly"))
+        {
+            std::cerr << "  iter=" << i << " got=" << k_Got << " notFound=" << notFound << " elapsedMs=" << k_ElapsedMs
+                      << '\n';
+            ok = false;
+            break;
+        }
+    }
+    if (ok)
+    {
+        DaemonFrame resp;
+        bool notFound = false;
+        bool got = false;
+        for (int attempt = 0; attempt < 20 && !got; ++attempt)
+        {
+            got = SendRpc(k_Addr, *k_StopReq, resp, Agni::k_DaemonConnectTimeoutMs, notFound);
+            if (!got)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        }
+        ok = Require(got && resp.m_Type == DaemonMsgType::StopResp,
+                     "CR-237/CR-225: subsequent healthy Windows control RPC failed");
+    }
+    stopServer.store(true, std::memory_order_release);
+    server.join();
+    CloseHandle(pipe);
+    return ok;
+#else
+    const TempSummaryFiles k_TempFiles;
+    const Fs::path k_SockDir = k_TempFiles.CreateFile("sock_anchor").parent_path() / "sock";
+    if (!Require(Agni::DaemonInternal::EnsureSecureSocketDir(k_SockDir), "CR-237: EnsureSecureSocketDir failed"))
+    {
+        return false;
+    }
+    const std::string k_SockPath = (k_SockDir / "cr237.sock").string();
+    const int k_ListenFd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    if (!Require(k_ListenFd >= 0, "CR-237: socket() failed"))
+    {
+        return false;
+    }
+    struct sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    if (!Require(k_SockPath.size() < sizeof(addr.sun_path), "CR-237: socket path too long"))
+    {
+        ::close(k_ListenFd);
+        return false;
+    }
+    std::memcpy(addr.sun_path, k_SockPath.data(), k_SockPath.size() + 1);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    if (!Require(::bind(k_ListenFd, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr)) == 0 &&
+                     ::chmod(k_SockPath.c_str(), 0600U) == 0 && ::listen(k_ListenFd, 4) == 0,
+                 "CR-237: bind/listen failed"))
+    {
+        ::close(k_ListenFd);
+        return false;
+    }
+
+    std::atomic<bool> stopServer{false};
+    std::array<std::atomic<bool>, 2> releaseStall{{false, false}};
+    std::thread server(
+        [&]()
+        {
+            for (int iter = 0; iter < 3 && !stopServer.load(std::memory_order_acquire); ++iter)
+            {
+                int clientFd = -1;
+                while (!stopServer.load(std::memory_order_acquire))
+                {
+                    struct pollfd pfd{};
+                    pfd.fd = k_ListenFd;
+                    pfd.events = POLLIN;
+                    const int k_Prc = ::poll(&pfd, 1, 50);
+                    if (k_Prc < 0)
+                    {
+                        if (errno == EINTR)
+                        {
+                            continue;
+                        }
+                        break;
+                    }
+                    if (k_Prc == 0)
+                    {
+                        continue;
+                    }
+                    clientFd = ::accept(k_ListenFd, nullptr, nullptr);
+                    break;
+                }
+                if (clientFd < 0)
+                {
+                    break;
+                }
+                DaemonFrame req;
+                if (iter < 2)
+                {
+                    (void)Agni::DaemonInternal::ReadFrameFromFd(clientFd, req, 2000);
+                    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
+                    while (!stopServer.load(std::memory_order_acquire) &&
+                           !releaseStall[static_cast<size_t>(iter)].load(std::memory_order_acquire) &&
+                           std::chrono::steady_clock::now() < k_Deadline)
+                    {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    }
+                }
+                else
+                {
+                    if (Agni::DaemonInternal::ReadFrameFromFd(clientFd, req, 2000))
+                    {
+                        if (const auto k_Body = EncodeStopResp(true))
+                        {
+                            if (const auto k_Frame = EncodeDaemonFrame(DaemonMsgType::StopResp, *k_Body))
+                            {
+                                (void)Agni::DaemonInternal::FdWriteExact(clientFd, k_Frame->data(), k_Frame->size(),
+                                                                         2000);
+                            }
+                        }
+                    }
+                }
+                ::close(clientFd);
+            }
+        });
+
+    bool ok = true;
+    for (int i = 0; i < 2; ++i)
+    {
+        DaemonFrame resp;
+        bool notFound = false;
+        const std::string& req = (i == 0) ? *k_StatusReq : *k_StopReq;
+        const auto k_Start = std::chrono::steady_clock::now();
+        const bool k_Got = SendRpc(k_SockPath, req, resp, Agni::k_DaemonConnectTimeoutMs, notFound);
+        const auto k_ElapsedMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - k_Start).count();
+        releaseStall[static_cast<size_t>(i)].store(true, std::memory_order_release);
+        if (!Require(!k_Got && !notFound && k_ElapsedMs < 4000,
+                     "CR-237/CR-225: stalled POSIX control RPC did not time out promptly"))
+        {
+            ok = false;
+            break;
+        }
+    }
+    if (ok)
+    {
+        DaemonFrame resp;
+        bool notFound = false;
+        const bool k_Got = SendRpc(k_SockPath, *k_StopReq, resp, Agni::k_DaemonConnectTimeoutMs, notFound);
+        ok = Require(k_Got && resp.m_Type == DaemonMsgType::StopResp,
+                     "CR-237/CR-225: subsequent healthy POSIX control RPC failed");
+    }
+    stopServer.store(true, std::memory_order_release);
+    server.join();
+    ::close(k_ListenFd);
+    ::unlink(k_SockPath.c_str());
+    return ok;
+#endif
+}
+
+#ifndef _WIN32
+auto TestPosixTransportAndInheritedFds() -> bool
+{
+    // CR-228: Nonblocking FdWriteExact must enforce deadline on an idle reader and recover on a healthy write.
+    int pair[2] = {-1, -1};
+    if (!Require(::socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0, "CR-228: socketpair failed"))
+    {
+        return false;
+    }
+    const int k_SmallBuf = 4096;
+    (void)::setsockopt(pair[0], SOL_SOCKET, SO_SNDBUF, &k_SmallBuf, sizeof(k_SmallBuf));
+    (void)::setsockopt(pair[1], SOL_SOCKET, SO_RCVBUF, &k_SmallBuf, sizeof(k_SmallBuf));
+    const std::string k_Payload(4U * k_MiB, 'W');
+    const auto k_WriteStart = std::chrono::steady_clock::now();
+    const bool k_TimedOutWrite = Agni::DaemonInternal::FdWriteExact(pair[0], k_Payload.data(), k_Payload.size(), 150);
+    const auto k_WriteElapsedMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - k_WriteStart).count();
+    ::close(pair[0]);
+    ::close(pair[1]);
+    if (!Require(!k_TimedOutWrite && k_WriteElapsedMs < 2000,
+                 "CR-228: FdWriteExact did not enforce write deadline on idle reader"))
+    {
+        return false;
+    }
+
+    // Subsequent healthy transfer on a fresh socketpair succeeds.
+    if (!Require(::socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0, "CR-228: healthy socketpair failed"))
+    {
+        return false;
+    }
+    const std::string k_Msg = "healthy-write-payload";
+    std::string received(k_Msg.size(), '\0');
+    const bool k_HealthyWrite = Agni::DaemonInternal::FdWriteExact(pair[0], k_Msg.data(), k_Msg.size(), 500);
+    const bool k_HealthyRead =
+        k_HealthyWrite && Agni::DaemonInternal::FdReadExact(pair[1], received.data(), received.size(), 500);
+    ::close(pair[0]);
+    ::close(pair[1]);
+    if (!Require(k_HealthyWrite && k_HealthyRead && received == k_Msg, "CR-228: healthy write/read failed"))
+    {
+        return false;
+    }
+
+    // CR-227: Nonblocking connect with bounded deadline when backlog is full.
+    const TempSummaryFiles k_TempFiles;
+    const Fs::path k_SockDir = k_TempFiles.CreateFile("c227_anchor").parent_path() / "s227";
+    if (!Require(Agni::DaemonInternal::EnsureSecureSocketDir(k_SockDir), "CR-227: EnsureSecureSocketDir failed"))
+    {
+        return false;
+    }
+    const std::string k_SockPath = (k_SockDir / "backlog.sock").string();
+    const int k_ListenFd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    struct sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    if (!Require(k_ListenFd >= 0 && k_SockPath.size() < sizeof(addr.sun_path), "CR-227: listen socket failed"))
+    {
+        if (k_ListenFd >= 0)
+        {
+            ::close(k_ListenFd);
+        }
+        return false;
+    }
+    std::memcpy(addr.sun_path, k_SockPath.data(), k_SockPath.size() + 1);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    if (!Require(::bind(k_ListenFd, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr)) == 0 &&
+                     ::listen(k_ListenFd, 1) == 0,
+                 "CR-227: bind/listen failed"))
+    {
+        ::close(k_ListenFd);
+        return false;
+    }
+    std::vector<int> fillers;
+    for (int i = 0; i < 64; ++i)
+    {
+        bool notFound = false;
+        const int k_Fd = Agni::DaemonInternal::ConnectPosixSocket(k_SockPath, 50, notFound);
+        if (k_Fd < 0)
+        {
+            break;
+        }
+        fillers.push_back(k_Fd);
+    }
+    bool notFound = false;
+    const auto k_ConnStart = std::chrono::steady_clock::now();
+    const int k_BlockedFd = Agni::DaemonInternal::ConnectPosixSocket(k_SockPath, 120, notFound);
+    const auto k_ConnElapsedMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - k_ConnStart).count();
+    for (const int k_Fd : fillers)
+    {
+        ::close(k_Fd);
+    }
+    if (k_BlockedFd >= 0)
+    {
+        ::close(k_BlockedFd);
+    }
+    ::close(k_ListenFd);
+    ::unlink(k_SockPath.c_str());
+    if (!Require(k_BlockedFd < 0 && k_ConnElapsedMs < 2000, "CR-227: ConnectPosixSocket exceeded deadline"))
+    {
+        return false;
+    }
+
+    // CR-229: DaemonCloseInheritedFds closes descriptors both below and above 4095 while keeping 0..2 open.
+    const pid_t k_Pid = ::fork();
+    if (!Require(k_Pid >= 0, "CR-229: fork failed"))
+    {
+        return false;
+    }
+    if (k_Pid == 0)
+    {
+        int pfd[2] = {-1, -1};
+        if (::pipe(pfd) != 0)
+        {
+            ::_exit(10);
+        }
+        const int k_LowFd = 42;
+        if (::dup2(pfd[1], k_LowFd) != k_LowFd)
+        {
+            ::_exit(11);
+        }
+        struct rlimit rl{};
+        int highFd = -1;
+        if (::getrlimit(RLIMIT_NOFILE, &rl) == 0)
+        {
+            if (rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur <= 4200 &&
+                (rl.rlim_max == RLIM_INFINITY || rl.rlim_max > 4200))
+            {
+                rl.rlim_cur = 4300;
+                (void)::setrlimit(RLIMIT_NOFILE, &rl);
+            }
+            if (rl.rlim_cur == RLIM_INFINITY || rl.rlim_cur > 4200)
+            {
+                highFd = 4200;
+                if (::dup2(pfd[1], highFd) != highFd)
+                {
+                    ::_exit(12);
+                }
+            }
+        }
+        Agni::DaemonCloseInheritedFds();
+        if (::fcntl(0, F_GETFD) < 0 || ::fcntl(1, F_GETFD) < 0 || ::fcntl(2, F_GETFD) < 0)
+        {
+            ::_exit(13);
+        }
+        if (::fcntl(k_LowFd, F_GETFD) != -1 || errno != EBADF)
+        {
+            ::_exit(14);
+        }
+        if (highFd >= 0 && (::fcntl(highFd, F_GETFD) != -1 || errno != EBADF))
+        {
+            ::_exit(15);
+        }
+        if (::fcntl(pfd[0], F_GETFD) != -1 || errno != EBADF || ::fcntl(pfd[1], F_GETFD) != -1 || errno != EBADF)
+        {
+            ::_exit(16);
+        }
+        ::_exit(0);
+    }
+    int status = 0;
+    while (::waitpid(k_Pid, &status, 0) < 0 && errno == EINTR)
+    {
+    }
+    return Require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+                   "CR-229: DaemonCloseInheritedFds leaked descriptors or closed stdio");
+}
+#endif
+
 } // namespace
 
 auto main() -> int
@@ -778,9 +1509,16 @@ auto main() -> int
     Agni::DaemonSetServerProcess(true);
     Agni::DaemonCacheEvictAll();
 
+#ifndef _WIN32
+    const bool k_PlatformOk = TestPosixTransportAndInheritedFds();
+#else
+    const bool k_PlatformOk = true;
+#endif
     const bool k_Ok = TestParseDaemonBudgetSize() && TestProfilesAndConfigResolution() && TestSegmentedLru() &&
                       TestPressureTrimAndOversizeBlock() && TestModesAndOwnerDisable() &&
-                      TestGenerationLeasesAndStalePublish() && TestPinReleaseAndCancellation();
+                      TestGenerationLeasesAndStalePublish() && TestPinReleaseAndCancellation() &&
+                      TestSummaryAndReachSizeEstimates() && TestHighWatermarkAdmission() &&
+                      TestEffectiveMemoryLimitQuery() && TestRpcControlDeadlines() && k_PlatformOk;
 
     Agni::DaemonSetRequestCancelled(false);
     Agni::DaemonClearTransientBytes();

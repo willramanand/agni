@@ -496,8 +496,9 @@ auto NativeCommandPlan::Prepare(Source& source, const SharedDependencies& shared
 }
 auto NativeCommand::Execute(Source& source, Timings& timings) const -> bool
 {
+    const bool k_CoopEnabled = CoopAdmissionEnabled();
     const AdmissionLease k_LinkLease =
-        CoopAdmissionEnabled() ? DefaultAdmissionBudget().Acquire(ResourceClass::Linker, 1, 1) : AdmissionLease{};
+        k_CoopEnabled ? DefaultAdmissionBudget().Acquire(ResourceClass::Linker, 1, 1) : AdmissionLease{};
     const bool k_TraceEnabled = SchedulerTraceEnabled();
     const auto k_Start = k_TraceEnabled ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     int status = 0;
@@ -579,7 +580,7 @@ auto NativeCommand::Execute(Source& source, Timings& timings) const -> bool
         record.m_Stage = "link";
         record.m_ResourceClass = ResourceClass::Linker;
         record.m_RequestedWorkers = 1;
-        record.m_AdmittedWorkers = k_LinkLease.Workers() ? k_LinkLease.Workers() : 1;
+        record.m_AdmittedWorkers = k_CoopEnabled ? k_LinkLease.Workers() : 1;
         record.m_PeakActiveWorkers = 1;
         record.m_TasksTotal = 1;
         record.m_BatchesDispatched = 1;
@@ -587,6 +588,7 @@ auto NativeCommand::Execute(Source& source, Timings& timings) const -> bool
         record.m_WallUs = k_WallUs;
         record.m_CriticalTaskUs = k_WallUs;
         record.m_BytesReserved = k_LinkLease.ReservedBytes();
+        record.m_LocalFallbacks = (k_CoopEnabled && k_LinkLease.Workers() == 0) ? 1 : 0;
         record.m_Failures = (launchFailed || status != 0) ? 1 : 0;
         RecordStageSchedule(record);
     }

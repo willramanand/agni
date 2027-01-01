@@ -79,7 +79,8 @@ auto TryDevDepsFastHitWindows(const Digest& secret, const DevDepsKeyInput& allCa
     {
         return std::nullopt;
     }
-    if (allCandidatesKey.m_VendorMembers.empty() && allCandidatesKey.m_StdMembers.size() < k_StdBundleMinObjects)
+    const std::size_t k_MinMembers = allCandidatesKey.m_HasDepPackages ? 1U : k_StdBundleMinObjects;
+    if (allCandidatesKey.m_VendorMembers.empty() && allCandidatesKey.m_StdMembers.size() < k_MinMembers)
     {
         return std::nullopt;
     }
@@ -173,7 +174,7 @@ auto TryDevDepsFastHitWindows(const Digest& secret, const DevDepsKeyInput& allCa
     {
         return std::nullopt;
     }
-    const auto k_Expected = ParseDevDepsMeta(secret, k_MetaRead.m_Text);
+    const auto k_Expected = ParseDevDepsMeta(secret, k_Key32, k_MetaRead.m_Text);
     if (!k_Expected || k_Expected->m_Implib.m_Size == 0)
     {
         return std::nullopt;

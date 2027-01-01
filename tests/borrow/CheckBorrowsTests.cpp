@@ -70,8 +70,8 @@ void Run(const Case& test, bool dense)
     BorrowFacts facts;
     uint64_t work = 0;
     const bool k_Stopped = !TryCheckBorrows(program, work, false, &facts);
-    Require(k_Stopped == !test.m_Error.empty() && program.m_BorrowsChecked && program.m_BorrowRun == 0 &&
-                BorrowFactsSink() == nullptr,
+    Require(k_Stopped == !test.m_Error.empty() && program.m_BorrowsChecked == test.m_Error.empty() &&
+                program.m_BorrowRun == 0 && BorrowFactsSink() == nullptr,
             "borrow pass cleanup");
     Require(work == (dense ? test.m_DenseWork : test.m_SparseWork), "charged work");
     Require(source.m_Diagnostics.size() == (k_Stopped ? 1u : 0u), "diagnostic count");

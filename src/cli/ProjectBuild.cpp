@@ -643,6 +643,7 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     request.m_Option = option;
     request.m_Debug = m_DebugLevel;
     request.m_Sanitize = m_SanitizeKey;
+    request.m_UnsafeChecks = m_Options.m_Build.m_Release ? "off" : "on";
     request.m_Library = m_LibraryKind;
     request.m_Header = m_Header;
     request.m_LinkArchives = m_LinkArchives;
@@ -772,6 +773,7 @@ auto BuildPlan::CheckCachedCheck(const std::string& option, const std::string& b
     request.m_Noop.m_Option = option;
     request.m_Noop.m_Debug = "none";
     request.m_Noop.m_Sanitize = m_SanitizeKey;
+    request.m_Noop.m_UnsafeChecks = m_Options.m_Build.m_Release ? "off" : "on";
     request.m_Noop.m_Library = {};
     request.m_Noop.m_Header = {};
     request.m_Noop.m_LinkCpp = false;

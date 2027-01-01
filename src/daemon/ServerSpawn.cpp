@@ -7,8 +7,11 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,6 +28,10 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <sys/resource.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -242,9 +249,160 @@ auto DaemonStartDetached(const Fs::path& compilerExe, std::string_view buildId, 
 void DaemonCloseInheritedFds() noexcept
 {
 #ifndef _WIN32
-    const long k_MaxFd = ::sysconf(_SC_OPEN_MAX);
-    const int k_Limit = k_MaxFd > 3 ? static_cast<int>(std::min<long>(k_MaxFd, 4096L)) : 256;
-    for (int fd = 3; fd < k_Limit; ++fd)
+#if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+    ::closefrom(3);
+    return;
+#endif
+#if defined(__linux__)
+#ifdef SYS_close_range
+    if (::syscall(SYS_close_range, 3U, ~0U, 0U) == 0)
+    {
+        return;
+    }
+#endif
+#ifdef SYS_getdents64
+    constexpr size_t k_DirentRecLenOffset = 16U;
+    constexpr size_t k_DirentHeaderBytes = 19U;
+    const auto k_ParseNonNegFd = [](const char* name, size_t maxLen) noexcept -> int
+    {
+        if (maxLen == 0 || name[0] == '\0')
+        {
+            return -1;
+        }
+        int val = 0;
+        size_t i = 0;
+        for (; i < maxLen && name[i] != '\0'; ++i)
+        {
+            const char k_Ch = name[i];
+            if (k_Ch < '0' || k_Ch > '9')
+            {
+                return -1;
+            }
+            const int k_Digit = k_Ch - '0';
+            if (val > (std::numeric_limits<int>::max() - k_Digit) / 10)
+            {
+                return -1;
+            }
+            val = val * 10 + k_Digit;
+        }
+        return (i > 0 && i < maxLen && name[i] == '\0') ? val : -1;
+    };
+    int dirFlags = O_RDONLY | O_DIRECTORY;
+#ifdef O_CLOEXEC
+    dirFlags |= O_CLOEXEC;
+#endif
+    const int k_DirFd = ::open("/proc/self/fd", dirFlags);
+    if (k_DirFd >= 0)
+    {
+        alignas(8) char buf[4096];
+        int toClose[256];
+        for (;;)
+        {
+            if (::lseek(k_DirFd, 0, SEEK_SET) < 0)
+            {
+                ::close(k_DirFd);
+                break;
+            }
+            size_t count = 0;
+            bool readErr = false;
+            for (;;)
+            {
+                const long k_Nread = ::syscall(SYS_getdents64, k_DirFd, buf, sizeof(buf));
+                if (k_Nread < 0)
+                {
+                    if (errno == EINTR)
+                    {
+                        continue;
+                    }
+                    readErr = true;
+                    break;
+                }
+                if (k_Nread == 0)
+                {
+                    break;
+                }
+                long pos = 0;
+                while (pos < k_Nread)
+                {
+                    if (pos + static_cast<long>(k_DirentHeaderBytes) > k_Nread)
+                    {
+                        readErr = true;
+                        break;
+                    }
+                    unsigned short recLen = 0;
+                    std::memcpy(&recLen, buf + pos + k_DirentRecLenOffset, sizeof(recLen));
+                    if (recLen <= k_DirentHeaderBytes || pos + static_cast<long>(recLen) > k_Nread)
+                    {
+                        readErr = true;
+                        break;
+                    }
+                    const char* name = buf + pos + k_DirentHeaderBytes;
+                    const size_t k_NameMaxLen = static_cast<size_t>(recLen) - k_DirentHeaderBytes;
+                    const int k_Fd = k_ParseNonNegFd(name, k_NameMaxLen);
+                    if (k_Fd >= 3 && k_Fd != k_DirFd)
+                    {
+                        toClose[count++] = k_Fd;
+                        if (count == (sizeof(toClose) / sizeof(toClose[0])))
+                        {
+                            break;
+                        }
+                    }
+                    pos += static_cast<long>(recLen);
+                }
+                if (readErr || count == (sizeof(toClose) / sizeof(toClose[0])))
+                {
+                    break;
+                }
+            }
+            if (count == 0)
+            {
+                ::close(k_DirFd);
+                if (!readErr)
+                {
+                    return;
+                }
+                break;
+            }
+            for (size_t i = 0; i < count; ++i)
+            {
+                ::close(toClose[i]);
+            }
+            if (readErr)
+            {
+                ::close(k_DirFd);
+                break;
+            }
+        }
+    }
+#endif
+#endif
+    int limit = 0;
+    struct rlimit rl{};
+    if (::getrlimit(RLIMIT_NOFILE, &rl) == 0)
+    {
+        const auto k_MaxInt = static_cast<rlim_t>(std::numeric_limits<int>::max());
+        if (rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur > 3)
+        {
+            limit = static_cast<int>(std::min<rlim_t>(rl.rlim_cur, k_MaxInt));
+        }
+        else if (rl.rlim_max != RLIM_INFINITY && rl.rlim_max > 3)
+        {
+            limit = static_cast<int>(std::min<rlim_t>(rl.rlim_max, k_MaxInt));
+        }
+    }
+    if (limit <= 3)
+    {
+        const long k_MaxFd = ::sysconf(_SC_OPEN_MAX);
+        if (k_MaxFd > 3)
+        {
+            limit = static_cast<int>(std::min<long>(k_MaxFd, std::numeric_limits<int>::max()));
+        }
+        else
+        {
+            limit = 65536;
+        }
+    }
+    for (int fd = 3; fd < limit; ++fd)
     {
         ::close(fd);
     }

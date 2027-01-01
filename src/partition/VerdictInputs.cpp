@@ -1,6 +1,8 @@
 #include "partition/VerdictInputs.hpp"
 
+#include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <set>
 #include <string>
 #include <string_view>
@@ -188,7 +190,7 @@ auto ImplementationDigest(const Program& program, const std::vector<Type>& args,
 auto ConstantDigest(const std::vector<Type>& args, const Function& f) -> Digest
 {
     Hasher h;
-    h.Update("iver-const-1\n");
+    h.Update("iver-const-2\n");
     for (size_t ai = 0; ai < args.size(); ++ai)
     {
         if (IsConstArgument(args[ai]))
@@ -206,10 +208,17 @@ auto ConstantDigest(const std::vector<Type>& args, const Function& f) -> Digest
             void operator()(const Expr& e)
             {
                 if (e.m_Kind == Expr::Kind::Integer || e.m_Kind == Expr::Kind::Boolean ||
-                    (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "static_assert"))
+                    (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "static_assert") || e.m_Constant ||
+                    e.m_FloatingConstant)
                 {
+                    VerdictU64(m_H, static_cast<uint64_t>(e.m_Kind));
                     VerdictField(m_H, e.m_Text);
                     HashWideConst(m_H, e.m_Constant);
+                    VerdictU64(m_H, e.m_FloatingConstant ? 1u : 0u);
+                    if (e.m_FloatingConstant)
+                    {
+                        VerdictU64(m_H, std::bit_cast<uint64_t>(*e.m_FloatingConstant));
+                    }
                 }
                 if (e.m_Type.m_Form == Type::Form::Array)
                 {
@@ -232,7 +241,7 @@ auto ConstantDigest(const std::vector<Type>& args, const Function& f) -> Digest
 auto ReceiverDigest(const Function& f) -> Digest
 {
     Hasher h;
-    h.Update("iver-recv-1\n");
+    h.Update("iver-recv-2\n");
     HashTypeStructural(h, f.m_Result);
     VerdictU64(h, f.m_Parameters.size());
     for (const auto& p : f.m_Parameters)
@@ -242,12 +251,37 @@ auto ReceiverDigest(const Function& f) -> Digest
     }
     VerdictField(h, f.m_BorrowFrom);
     VerdictU64(h, f.m_BorrowSource ? *f.m_BorrowSource + 1 : 0);
+    VerdictU64(h, f.m_BorrowCarried ? 1u : 0u);
+    VerdictU64(h, f.m_BorrowFromFields.size());
+    for (const auto& bf : f.m_BorrowFromFields)
+    {
+        VerdictField(h, bf);
+    }
+    VerdictU64(h, f.m_BorrowField.size());
+    for (const size_t k_Bf : f.m_BorrowField)
+    {
+        VerdictU64(h, k_Bf);
+    }
+    VerdictU64(h, f.m_BorrowFromMore.size());
+    for (const auto& bm : f.m_BorrowFromMore)
+    {
+        VerdictField(h, bm);
+    }
+    VerdictU64(h, f.m_BorrowSourcesMore ? f.m_BorrowSourcesMore->size() : 0);
+    if (f.m_BorrowSourcesMore)
+    {
+        for (const size_t k_Bs : *f.m_BorrowSourcesMore)
+        {
+            VerdictU64(h, k_Bs);
+        }
+    }
     HashStorePlan(h, f.m_StoreInto);
     VerdictU64(h, f.m_StoreResult ? 1u : 0u);
     VerdictU64(h, f.m_LinearConsumer ? 1u : 0u);
     VerdictU64(h, f.m_FreshLoan ? 1u : 0u);
     VerdictU64(h, f.m_CarriedView ? 1u : 0u);
     HashReceiverView(h, f.m_ExportedReceiverView);
+    HashReceiverView(h, f.m_InferredReceiverView);
     VerdictU64(h, f.m_AsyncFunction ? 1u : 0u);
     VerdictField(h, f.m_AsyncOp ? f.m_AsyncOp->m_Type.m_Name.Str() : std::string_view{});
     VerdictField(h, f.m_AsyncBody ? f.m_AsyncBody->m_LinkName : std::string_view{});

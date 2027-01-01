@@ -50,8 +50,8 @@ struct DevDepsMeta
 };
 
 auto DevDepsKey(const Digest& secret, const DevDepsKeyInput& input) -> Digest;
-auto FormatDevDepsMeta(const Digest& secret, const DevDepsMeta& meta) -> std::string;
-auto ParseDevDepsMeta(const Digest& secret, std::string_view bytes) -> std::optional<DevDepsMeta>;
+auto FormatDevDepsMeta(const Digest& secret, std::string_view key, const DevDepsMeta& meta) -> std::string;
+auto ParseDevDepsMeta(const Digest& secret, std::string_view key, std::string_view bytes) -> std::optional<DevDepsMeta>;
 
 struct DevDepsShardArtifact
 {

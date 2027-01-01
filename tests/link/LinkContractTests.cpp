@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +18,9 @@
 #include "link/CoffInspection.hpp"
 #include "link/CrossLinkPlan.hpp"
 #include "link/DevDeps.hpp"
+#include "link/DevIndex.hpp"
+#include "link/DevPartition.hpp"
+#include "link/DevRetention.hpp"
 #include "link/ElfInspection.hpp"
 #include "link/LinkOptions.hpp"
 #include "link/LinkPlan.hpp"
@@ -65,6 +69,7 @@ void CheckMetadata(const Fs::path& root)
         members.push_back({Agni::HashBytes(k_Data), Agni::ProductDigest(k_Secret, k_Data), k_File});
     }
     const auto k_BundleKey = Agni::StdBundleKey(k_Secret, "x86_64-unknown-linux-gnu", "x86_64", members);
+    const std::string k_BundleKeyHex = Agni::ToHex(k_BundleKey);
     const auto k_Bundle = Agni::WriteStdBundleArchive(k_Secret, members, root / "bundle.a", false);
     if (!k_Bundle)
     {
@@ -72,7 +77,7 @@ void CheckMetadata(const Fs::path& root)
         std::exit(EXIT_FAILURE);
     }
     const auto& bundleRef = *k_Bundle;
-    const std::string k_Meta = Agni::FormatStdBundleMeta(k_Secret, bundleRef);
+    const std::string k_Meta = Agni::FormatStdBundleMeta(k_Secret, k_BundleKeyHex, bundleRef);
     Agni::DevDepsKeyInput deps;
     deps.m_Triple = "x86_64-pc-windows-msvc";
     deps.m_Arch = "x86_64";
@@ -85,19 +90,31 @@ void CheckMetadata(const Fs::path& root)
     deps.m_VendorMembers = {{"z.lib", "z", {}}, {"a.lib", "a", {}}};
     deps.m_IncludeRuntime = true;
     const auto k_Key = Agni::DevDepsKey(k_Secret, deps);
+    const std::string k_Key32 = Agni::ToHex(k_Key).substr(0, 32U);
     const Agni::DevDepsMeta k_Pair{bundleRef, {members.front().m_ProductDigest, 4}};
-    const auto k_Sidecar = Agni::FormatDevDepsMeta(k_Secret, k_Pair);
+    const auto k_Sidecar = Agni::FormatDevDepsMeta(k_Secret, k_Key32, k_Pair);
     // Captured before extracting the native linker. The data is synthetic,
     // path-independent and identical on both supported hosts.
-    Require(Agni::ToHex(k_BundleKey) == "f508a1bbe75a2054aa29e69c9a84abc2720c243f56cf3b0be036e0ca2d4673ac",
-            "bundle key");
+    Require(k_BundleKeyHex == "f508a1bbe75a2054aa29e69c9a84abc2720c243f56cf3b0be036e0ca2d4673ac", "bundle key");
     Require(Agni::ToHex(bundleRef.m_Digest) == "6493d76c384b28a737fe9e4cf62b1e1f48c90240c889f7ba9954511e42448e0c",
             "archive bytes");
-    Require(Agni::HashHex(k_Meta) == "8abaa1db18f21ec7fb956eea96246d45e080d63d1fb62ccd2951f7f692f30d95",
+    Require(k_Meta.starts_with("agni-std-bundle-meta-2\n") &&
+                k_Meta.find("\nkey " + k_BundleKeyHex + "\n") != std::string::npos,
             "bundle metadata");
+    const auto k_ParsedMeta = Agni::ParseStdBundleMeta(k_Secret, k_BundleKeyHex, k_Meta);
+    Require(k_ParsedMeta.has_value() && k_ParsedMeta->m_Size == bundleRef.m_Size &&
+                Agni::DigestEqual(k_ParsedMeta->m_Digest, bundleRef.m_Digest),
+            "bundle metadata round-trip");
     Require(Agni::ToHex(k_Key) == "46ebad7a5efe1bba31ea498691ad75dc30dd196f5a2d4f8882c78ab6fd4b2768", "dev deps key");
-    Require(Agni::HashHex(k_Sidecar) == "29c8e7eb3c2c42ebfb9299632ffa8b5ab7802fb937599fc0a04c78815432aeee",
+    Require(k_Sidecar.starts_with("agni-dev-deps-meta-2\n") &&
+                k_Sidecar.find("\nkey " + k_Key32 + "\n") != std::string::npos,
             "dev deps metadata");
+    const auto k_ParsedSidecar = Agni::ParseDevDepsMeta(k_Secret, k_Key32, k_Sidecar);
+    Require(k_ParsedSidecar.has_value() && k_ParsedSidecar->m_Dll.m_Size == k_Pair.m_Dll.m_Size &&
+                k_ParsedSidecar->m_Implib.m_Size == k_Pair.m_Implib.m_Size &&
+                Agni::DigestEqual(k_ParsedSidecar->m_Dll.m_Digest, k_Pair.m_Dll.m_Digest) &&
+                Agni::DigestEqual(k_ParsedSidecar->m_Implib.m_Digest, k_Pair.m_Implib.m_Digest),
+            "dev deps metadata round-trip");
     Require(Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", bundleRef.m_Size, bundleRef),
             "verified archive");
     Require(!Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", bundleRef.m_Size - 1, bundleRef),
@@ -107,8 +124,14 @@ void CheckMetadata(const Fs::path& root)
     Require(!Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", stale.m_Size, stale),
             "recorded size mismatch");
     const auto k_Wrong = Agni::HashBytes("different key");
-    Require(!Agni::ParseStdBundleMeta(k_Wrong, k_Meta), "bundle under wrong key");
-    Require(!Agni::ParseDevDepsMeta(k_Wrong, k_Sidecar), "pair under wrong key");
+    Require(!Agni::ParseStdBundleMeta(k_Wrong, k_BundleKeyHex, k_Meta), "bundle under wrong key");
+    Require(!Agni::ParseDevDepsMeta(k_Wrong, k_Key32, k_Sidecar), "pair under wrong key");
+    const std::string k_OtherBundleKey = "0000000000000000000000000000000000000000000000000000000000000000";
+    const std::string k_OtherDepsKey = "11111111111111111111111111111111";
+    Require(!Agni::ParseStdBundleMeta(k_Secret, k_OtherBundleKey, k_Meta),
+            "bundle metadata copied to another logical key rejected");
+    Require(!Agni::ParseDevDepsMeta(k_Secret, k_OtherDepsKey, k_Sidecar),
+            "dev deps metadata copied to another logical key rejected");
     deps.m_SystemLinks = {"a", "b"};
     std::swap(deps.m_StdMembers.front(), deps.m_StdMembers.back());
     std::swap(deps.m_VendorMembers.front(), deps.m_VendorMembers.back());
@@ -1014,6 +1037,308 @@ void CheckVendorNotices(const Fs::path& root)
     Fs::remove_all(k_Out.parent_path(), ec);
     Require(!ec, "clean up notices-out dir");
 }
+
+auto MakeTestKey32(std::size_t idx) -> std::string
+{
+    return Agni::HashHex("dev-deps-retention-key-" + std::to_string(idx)).substr(0, 32U);
+}
+
+void CheckDevRetention(const Fs::path& root)
+{
+    // CR-123: Shard-aware grouping keeps active generation (even oldest) and evicts whole shard sets.
+    {
+        const Fs::path k_DepsDir = root / "dev-deps-retention-shards";
+        std::error_code ec;
+        Fs::remove_all(k_DepsDir, ec);
+        ec.clear();
+        Fs::create_directories(k_DepsDir, ec);
+        Require(!ec, "create shard retention dir");
+
+        const auto k_Now = Fs::file_time_type::clock::now();
+        std::vector<std::string> keys;
+        keys.reserve(10U);
+        for (std::size_t i = 0; i < 10U; ++i)
+        {
+            const std::string k_Key = MakeTestKey32(i);
+            keys.push_back(k_Key);
+            const auto k_Time = k_Now - std::chrono::seconds(static_cast<long long>((10U - i) * 60U));
+            for (const std::size_t k_S : {std::size_t{0}, std::size_t{1}})
+            {
+                const std::string k_Tag = k_Key + "-s" + std::to_string(k_S);
+                for (const Fs::path& p : {k_DepsDir / ("dev-deps-" + k_Tag + ".dll"),
+                                          k_DepsDir / ("dev-deps-" + k_Tag + ".lib"), k_DepsDir / (k_Tag + ".sha")})
+                {
+                    Require(Agni::TryWriteWholeFile(p, "shard-payload").has_value(), "write shard file");
+                    Fs::last_write_time(p, k_Time, ec);
+                    Require(!ec, "set shard mtime");
+                }
+            }
+        }
+        // Non-canonical shard names must be ignored by retention grouping.
+        const std::string k_BadKey = MakeTestKey32(99U);
+        const Fs::path k_BadEmptyShard = k_DepsDir / ("dev-deps-" + k_BadKey + "-s.dll");
+        const Fs::path k_BadLeadingZero = k_DepsDir / ("dev-deps-" + k_BadKey + "-s01.dll");
+        Require(Agni::TryWriteWholeFile(k_BadEmptyShard, "bad").has_value(), "write bad empty shard");
+        Require(Agni::TryWriteWholeFile(k_BadLeadingZero, "bad").has_value(), "write bad leading zero shard");
+
+        // Keep gen 0 (oldest!) to prove active generation pin protects all companions.
+        Agni::LinkInternal::TrimDevDepsCache(k_DepsDir, keys[0]);
+
+        const auto k_GenExists = [&](std::size_t i, bool expectAll)
+        {
+            for (const std::size_t k_S : {std::size_t{0}, std::size_t{1}})
+            {
+                const std::string k_Tag = keys[i] + "-s" + std::to_string(k_S);
+                for (const Fs::path& p : {k_DepsDir / ("dev-deps-" + k_Tag + ".dll"),
+                                          k_DepsDir / ("dev-deps-" + k_Tag + ".lib"), k_DepsDir / (k_Tag + ".sha")})
+                {
+                    std::error_code exEc;
+                    const bool k_Exists = Fs::exists(p, exEc);
+                    Require(!exEc && k_Exists == expectAll, "shard retention generation state");
+                }
+            }
+        };
+        k_GenExists(0U, true);
+        k_GenExists(1U, false);
+        k_GenExists(2U, false);
+        for (std::size_t i = 3U; i < 10U; ++i)
+        {
+            k_GenExists(i, true);
+        }
+        Require(Fs::exists(k_BadEmptyShard, ec) && !ec, "malformed empty shard ignored");
+        Require(Fs::exists(k_BadLeadingZero, ec) && !ec, "malformed leading-zero shard ignored");
+        Fs::remove_all(k_DepsDir, ec);
+    }
+
+#ifdef _WIN32
+    // CR-134: Partial deletion (busy companion DLL) must NOT decrement remaining group count.
+    {
+        const Fs::path k_DepsDir = root / "dev-deps-retention-busy";
+        std::error_code ec;
+        Fs::remove_all(k_DepsDir, ec);
+        ec.clear();
+        Fs::create_directories(k_DepsDir, ec);
+        Require(!ec, "create busy retention dir");
+
+        const auto k_Now = Fs::file_time_type::clock::now();
+        std::vector<std::string> keys;
+        keys.reserve(9U);
+        for (std::size_t i = 0; i < 9U; ++i)
+        {
+            const std::string k_Key = MakeTestKey32(100U + i);
+            keys.push_back(k_Key);
+            const auto k_Time = k_Now - std::chrono::seconds(static_cast<long long>((9U - i) * 60U));
+            for (const Fs::path& p : {k_DepsDir / ("dev-deps-" + k_Key + "-s0.dll"),
+                                      k_DepsDir / ("dev-deps-" + k_Key + "-s0.lib"), k_DepsDir / (k_Key + "-s0.sha")})
+            {
+                Require(Agni::TryWriteWholeFile(p, "busy-test-payload").has_value(), "write busy test file");
+                Fs::last_write_time(p, k_Time, ec);
+                Require(!ec, "set busy test mtime");
+            }
+        }
+        const Fs::path k_LockedDll = k_DepsDir / ("dev-deps-" + keys[0] + "-s0.dll");
+        HANDLE lockHandle =
+            CreateFileW(k_LockedDll.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        Require(lockHandle != INVALID_HANDLE_VALUE, "lock busy companion dll");
+        Agni::LinkInternal::TrimDevDepsCache(k_DepsDir, keys[8]);
+        CloseHandle(lockHandle);
+
+        Require(Fs::exists(k_LockedDll, ec) && !ec, "locked companion dll remains");
+        // Gen 0 was only partially removed, so eviction MUST continue and remove gen 1 to reach 8 groups.
+        Require(!Fs::exists(k_DepsDir / ("dev-deps-" + keys[1] + "-s0.dll"), ec) && !ec,
+                "next oldest generation evicted after partial deletion");
+        Require(Fs::exists(k_DepsDir / ("dev-deps-" + keys[8] + "-s0.dll"), ec) && !ec,
+                "active generation preserved in busy test");
+        Fs::remove_all(k_DepsDir, ec);
+    }
+#endif
+
+    // CR-135: Directory errors during trim must not throw or abort.
+    {
+        const Fs::path k_NotADir = root / "dev-deps-not-a-dir";
+        Require(Agni::TryWriteWholeFile(k_NotADir, "regular file").has_value(), "write not-a-dir file");
+        Agni::LinkInternal::TrimDevDepsCache(k_NotADir, MakeTestKey32(200U));
+        Agni::LinkInternal::TrimDevDepsCache(root / "dev-deps-missing-dir", MakeTestKey32(201U));
+        std::error_code ec;
+        Fs::remove(k_NotADir, ec);
+#ifndef _WIN32
+        if (::geteuid() != 0)
+        {
+            const Fs::path k_NoPerm = root / "dev-deps-no-perm";
+            Fs::create_directories(k_NoPerm, ec);
+            Require(!ec, "create no-perm dir");
+            Require(::chmod(k_NoPerm.c_str(), 0) == 0, "chmod 000 dir");
+            Agni::LinkInternal::TrimDevDepsCache(k_NoPerm, MakeTestKey32(202U));
+            Require(::chmod(k_NoPerm.c_str(), 0755) == 0, "restore chmod dir");
+            Fs::remove_all(k_NoPerm, ec);
+        }
+#endif
+    }
+}
+
+void CheckDevIndexMinMembers(const Fs::path& root)
+{
+    // CR-124: Fast-path index must enforce the same dep-package minimum (1 vs 4) as PrepareDevDeps.
+    const Agni::Digest k_Secret = Agni::HashBytes("dev-index-min-members-secret");
+    const Fs::path k_CacheRoot = root / "dev-index-min";
+    const Fs::path k_DepsDir = k_CacheRoot / "dev-deps";
+    std::error_code ec;
+    Fs::remove_all(k_CacheRoot, ec);
+    ec.clear();
+    Fs::create_directories(k_DepsDir, ec);
+    Require(!ec, "create dev-index-min dir");
+
+    Agni::DevDepsCandidate cand;
+    cand.m_Kind = Agni::DevDepsCandidate::Kind::StdCgu;
+    cand.m_Symbols.m_DefinedCode = {"dep_helper_fn"};
+    const std::vector<Agni::DevDepsCandidate> k_Cands{cand};
+    Agni::CoffSymbolSummary exeObj;
+    exeObj.m_DefinedCode = {"main"};
+    exeObj.m_Undefined = {"dep_helper_fn"};
+
+    for (std::size_t count = 1U; count <= 4U; ++count)
+    {
+        Agni::DevDepsKeyInput key;
+        key.m_Triple = "x86_64-pc-windows-msvc";
+        key.m_Arch = "x86_64";
+        key.m_DebugName = "none";
+        key.m_LinkerIdentity = "lld-link";
+        key.m_RuntimeFp = "rt1";
+        key.m_Int128Fp = "i128";
+        key.m_IncludeRuntime = true;
+        for (std::size_t m = 0; m < count; ++m)
+        {
+            const std::string k_Tag = "m-" + std::to_string(count) + "-" + std::to_string(m);
+            key.m_StdMembers.push_back(
+                Agni::StdBundleMember{Agni::HashBytes(k_Tag), Agni::HashBytes("p-" + k_Tag), {}});
+        }
+        const std::string k_Key32 = Agni::ToHex(Agni::DevDepsKey(k_Secret, key)).substr(0, 32U);
+        const std::string k_Dll = "dll-bytes-" + std::to_string(count);
+        const std::string k_Lib = "lib-bytes-" + std::to_string(count);
+        Require(Agni::TryWriteWholeFile(k_DepsDir / ("dev-deps-" + k_Key32 + ".dll"), k_Dll).has_value(),
+                "write min-member dll");
+        Require(Agni::TryWriteWholeFile(k_DepsDir / ("dev-deps-" + k_Key32 + ".lib"), k_Lib).has_value(),
+                "write min-member lib");
+        const Agni::DevDepsMeta k_Meta{Agni::FileDigest{Agni::ProductDigest(k_Secret, k_Dll), k_Dll.size()},
+                                       Agni::FileDigest{Agni::ProductDigest(k_Secret, k_Lib), k_Lib.size()}};
+        Require(
+            Agni::TryWriteWholeFile(k_DepsDir / (k_Key32 + ".sha"), Agni::FormatDevDepsMeta(k_Secret, k_Key32, k_Meta))
+                .has_value(),
+            "write min-member sha");
+        Agni::WriteDevDepsFastIndexWindows(k_Secret, key, k_Cands, k_CacheRoot);
+
+        key.m_HasDepPackages = false;
+        const auto k_WithoutDep = Agni::TryDevDepsFastHitWindows(k_Secret, key, {exeObj}, k_CacheRoot, nullptr);
+        key.m_HasDepPackages = true;
+        const auto k_WithDep = Agni::TryDevDepsFastHitWindows(k_Secret, key, {exeObj}, k_CacheRoot, nullptr);
+
+        if (count < Agni::k_StdBundleMinObjects)
+        {
+            Require(!k_WithoutDep.has_value(), "1..3 members without dep packages must miss fast path");
+            if (Agni::SharedLinkAvailable())
+            {
+                Require(k_WithDep.has_value() && k_WithDep->m_CacheHit,
+                        "1..3 members with dep packages must hit fast path");
+            }
+        }
+        else if (Agni::SharedLinkAvailable())
+        {
+            Require(k_WithoutDep.has_value() && k_WithDep.has_value(),
+                    "4 members must hit fast path with or without dep");
+        }
+    }
+    Fs::remove_all(k_CacheRoot, ec);
+}
+
+void CheckDevShardDeterminism(const Fs::path& root)
+{
+    // CR-125 + U-014: Permuting equal-sized candidates must produce the exact same shard assignment
+    // and runtime owner shard index.
+    Agni::DevDepsCandidate cA;
+    cA.m_Kind = Agni::DevDepsCandidate::Kind::DepCgu;
+    cA.m_Symbols.m_DefinedCode = {"alpha_0", "alpha_1"};
+    Agni::DevDepsCandidate cB;
+    cB.m_Kind = Agni::DevDepsCandidate::Kind::DepCgu;
+    cB.m_Symbols.m_DefinedCode = {"beta_0", "beta_1"};
+    Agni::DevDepsCandidate cC;
+    cC.m_Kind = Agni::DevDepsCandidate::Kind::StdCgu;
+    cC.m_Symbols.m_DefinedCode = {"gamma_0", "gamma_1"};
+    Agni::DevDepsCandidate cRt;
+    cRt.m_Kind = Agni::DevDepsCandidate::Kind::Runtime;
+    cRt.m_Symbols.m_DefinedCode = {"agni_allocate"};
+
+    const std::vector<Agni::DevDepsCandidate> k_Base{cA, cB, cC, cRt};
+    const std::vector<bool> k_AllIn(k_Base.size(), true);
+    const auto k_Canonical =
+        [&](const std::vector<std::size_t>& perm, const std::vector<std::vector<std::size_t>>& shards)
+    {
+        std::vector<std::vector<std::size_t>> mapped(shards.size());
+        for (std::size_t s = 0; s < shards.size(); ++s)
+        {
+            for (const std::size_t k_Idx : shards[s])
+            {
+                mapped[s].push_back(perm[k_Idx]);
+            }
+            std::sort(mapped[s].begin(), mapped[s].end());
+        }
+        return mapped;
+    };
+
+    std::vector<std::size_t> perm{0U, 1U, 2U, 3U};
+    const auto k_RefRaw = Agni::ShardDevDepsWindows(k_Base, k_AllIn, 3U);
+    Require(k_RefRaw.size() >= 2U, "shard determinism fixture must produce multiple shards");
+    const auto k_RefMapped = k_Canonical(perm, k_RefRaw);
+
+    std::size_t refRtShard = k_RefMapped.size();
+    for (std::size_t s = 0; s < k_RefMapped.size(); ++s)
+    {
+        if (std::find(k_RefMapped[s].begin(), k_RefMapped[s].end(), 3U) != k_RefMapped[s].end())
+        {
+            refRtShard = s;
+        }
+    }
+    Require(refRtShard < k_RefMapped.size(), "runtime must belong to a shard");
+
+    while (std::next_permutation(perm.begin(), perm.end()))
+    {
+        std::vector<Agni::DevDepsCandidate> permuted;
+        permuted.reserve(k_Base.size());
+        for (const std::size_t k_Orig : perm)
+        {
+            permuted.push_back(k_Base[k_Orig]);
+        }
+        const auto k_GotRaw = Agni::ShardDevDepsWindows(permuted, k_AllIn, 3U);
+        const auto k_GotMapped = k_Canonical(perm, k_GotRaw);
+        Require(k_GotMapped == k_RefMapped, "permuting equal-sized candidates must not change shard assignment");
+    }
+
+    // CR-125: PrepareDevDepsShardedWindows must reject inconsistent runtime ownership across shards.
+    const Agni::Digest k_Secret = Agni::HashBytes("dev-deps-shard-owner-secret");
+    Agni::DevDepsKeyInput keyIn;
+    keyIn.m_Triple = "x86_64-pc-windows-msvc";
+    keyIn.m_Arch = "x86_64";
+    keyIn.m_DebugName = "none";
+    keyIn.m_LinkerIdentity = "lld-link";
+    keyIn.m_RuntimeFp = "rt1";
+    keyIn.m_Int128Fp = "i128";
+    keyIn.m_IncludeRuntime = true;
+    Agni::DevDepsShardInput s0;
+    s0.m_ExportSymbols = {"alpha_0"};
+    s0.m_IncludeRuntime = true;
+    Agni::DevDepsShardInput s1;
+    s1.m_ExportSymbols = {"beta_0"};
+    s1.m_IncludeRuntime = true;
+    Require(!Agni::PrepareDevDepsShardedWindows(k_Secret, keyIn, {s0, s1}, {}, {}, {}, root / "rt-dup",
+                                                root / "rt-dup-stage", nullptr, 1U)
+                 .has_value(),
+            "duplicate runtime shard ownership rejected");
+    s0.m_IncludeRuntime = false;
+    s1.m_IncludeRuntime = false;
+    Require(!Agni::PrepareDevDepsShardedWindows(k_Secret, keyIn, {s0, s1}, {}, {}, {}, root / "rt-none",
+                                                root / "rt-none-stage", nullptr, 1U)
+                 .has_value(),
+            "missing runtime shard ownership rejected");
+}
 } // namespace
 
 // Standard main signature requires char**. NOLINTNEXTLINE(misc-const-correctness)
@@ -1040,5 +1365,8 @@ auto main(int argc, char** argv) -> int
     CheckThinLtoLinkerCase(k_Root);
     CheckResponseFileEncoding(k_Root);
     CheckVendorNotices(k_Root);
+    CheckDevRetention(k_Root);
+    CheckDevIndexMinMembers(k_Root);
+    CheckDevShardDeterminism(k_Root);
     return 0;
 }

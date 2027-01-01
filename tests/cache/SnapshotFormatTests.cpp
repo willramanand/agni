@@ -19,21 +19,26 @@
 #include "base/FileMetadata.hpp"
 #include "base/Hash.hpp"
 #include "base/StringHash.hpp"
+#include "cache/SurfaceDependencies.hpp"
 #include "cache/snapshot/Binary.hpp"
 #include "cache/snapshot/Format.hpp"
 #include "cache/snapshot/Manifest.hpp"
 #include "cache/snapshot/ModelReader.hpp"
 #include "cache/snapshot/ModelWriter.hpp"
 #include "cache/snapshot/PackageStore.hpp"
+#include "cache/snapshot/PackageSurface.hpp"
 #include "cache/snapshot/PointerLookup.hpp"
+#include "cache/snapshot/ProgramTables.hpp"
 #include "cache/snapshot/References.hpp"
 #include "cache/snapshot/SnapshotStore.hpp"
+#include "cache/snapshot/SnapshotWriterInternal.hpp"
 #include "model/Arena.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
+#include "model/SurfaceHash.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "platform/FileStat.hpp"
@@ -707,12 +712,547 @@ auto CheckStmtAsyncLetAndConsumeSelfRoundTrip() -> bool
     }
     return true;
 }
+// CR-215: nominal type scans and nominal symbol imports must record BorrowExport
+// because capability markers, destructors, and cap formulas live there.
+auto CheckNominalCapabilityFacetDep() -> bool
+{
+    const uint8_t k_Decl = Agni::SurfaceFacetMask(Agni::SurfaceFacet::Decl);
+    const uint8_t k_Borrow = Agni::SurfaceFacetMask(Agni::SurfaceFacet::BorrowExport);
+    const uint8_t k_Layout = Agni::SurfaceFacetMask(Agni::SurfaceFacet::Layout);
+
+    const auto k_MakeProgram = [](bool byRef) -> Agni::Program
+    {
+        Agni::Program p;
+        auto up = std::make_unique<Agni::Unit>();
+        up->m_Module.m_Name = "up.mod";
+        up->m_PackageId = "up_pkg";
+        auto& st = up->m_Module.m_Structures.emplace_back();
+        st.m_Name = "Token";
+        st.m_ModuleName = "up.mod";
+        st.m_Type.m_Form = Agni::Type::Form::Named;
+        st.m_Type.m_Name = "up.mod::Token";
+        st.m_PublicSymbol = true;
+        p.m_Units.push_back(std::move(up));
+
+        auto down = std::make_unique<Agni::Unit>();
+        down->m_Module.m_Name = "down.mod";
+        down->m_PackageId = "down_pkg";
+        auto& fn = down->m_Module.m_Functions.emplace_back();
+        fn.m_Name = "use_token";
+        fn.m_LinkName = "down.use_token";
+        fn.m_PublicSymbol = true;
+        Agni::Type tokType;
+        tokType.m_Form = Agni::Type::Form::Named;
+        tokType.m_Name = "up.mod::Token";
+        Agni::Parameter param;
+        param.m_Name = "tok";
+        if (byRef)
+        {
+            param.m_Type.m_Form = Agni::Type::Form::SharedReference;
+            param.m_Type.m_Element = std::make_shared<Agni::Type>(std::move(tokType));
+        }
+        else
+        {
+            param.m_Type = std::move(tokType);
+        }
+        fn.m_Parameters.push_back(std::move(param));
+        fn.m_Result = Agni::Type{"void"};
+        p.m_Units.push_back(std::move(down));
+        return p;
+    };
+
+    const Agni::Program k_RefProg = k_MakeProgram(true);
+    const Agni::SplitSurfaceHash k_UpBase = Agni::ComputePackageSplitSurface(k_RefProg, "up_pkg");
+    Agni::Program toggledProg = k_MakeProgram(true);
+    toggledProg.m_Units[0]->m_Module.m_Structures[0].m_NotShare = true;
+    const Agni::SplitSurfaceHash k_UpToggled = Agni::ComputePackageSplitSurface(toggledProg, "up_pkg");
+
+    if (!Require(Agni::DigestEqual(k_UpBase.m_Decl, k_UpToggled.m_Decl) &&
+                     Agni::DigestEqual(k_UpBase.m_Layout, k_UpToggled.m_Layout) &&
+                     !Agni::DigestEqual(k_UpBase.m_BorrowExport, k_UpToggled.m_BorrowExport),
+                 "CR-215: toggling m_NotShare must change BorrowExport without changing Decl/Layout"))
+    {
+        return false;
+    }
+
+    const std::unordered_map<std::string, std::pair<Agni::SplitSurfaceHash, bool>> k_UpStates{
+        {"up_pkg", {k_UpBase, false}}};
+    const std::unordered_map<std::string, Agni::Digest> k_UpKeys{{"up_pkg", Agni::HashBytes("up-key")}};
+
+    const auto k_RefDeps = Agni::ComputePackageSnapshotDeps(k_RefProg, "down_pkg", k_UpStates, k_UpKeys);
+    if (!Require(k_RefDeps.has_value() && k_RefDeps->size() == 1 && ((*k_RefDeps)[0].m_ConsumedMask & k_Decl) != 0 &&
+                     ((*k_RefDeps)[0].m_ConsumedMask & k_Borrow) != 0,
+                 "CR-215: reference nominal use must consume Decl and BorrowExport"))
+    {
+        return false;
+    }
+
+    const Agni::Program k_ValProg = k_MakeProgram(false);
+    const auto k_ValDeps = Agni::ComputePackageSnapshotDeps(k_ValProg, "down_pkg", k_UpStates, k_UpKeys);
+    if (!Require(k_ValDeps.has_value() && k_ValDeps->size() == 1 && ((*k_ValDeps)[0].m_ConsumedMask & k_Decl) != 0 &&
+                     ((*k_ValDeps)[0].m_ConsumedMask & k_Layout) != 0 &&
+                     ((*k_ValDeps)[0].m_ConsumedMask & k_Borrow) != 0,
+                 "CR-215: by-value nominal use must consume Decl, Layout, and BorrowExport"))
+    {
+        return false;
+    }
+
+    // ImportedSymbol::Kind::Structure must also record BorrowExport.
+    Agni::Program impProg;
+    auto impUp = std::make_unique<Agni::Unit>();
+    impUp->m_Module.m_Name = "up.mod";
+    impUp->m_PackageId = "up_pkg";
+    impUp->m_Module.m_Structures.emplace_back().m_Name = "Token";
+    impProg.m_Units.push_back(std::move(impUp));
+    auto impDown = std::make_unique<Agni::Unit>();
+    impDown->m_Module.m_Name = "down.mod";
+    impDown->m_PackageId = "down_pkg";
+    Agni::Unit::ImportedSymbol sym{};
+    sym.m_Kind = Agni::Unit::ImportedSymbol::Kind::Structure;
+    sym.m_Unit = 0;
+    sym.m_Name = "Token";
+    impDown->m_ImportedSymbols.emplace("Token", std::move(sym));
+    impProg.m_Units.push_back(std::move(impDown));
+    const auto k_ImpDeps = Agni::ComputePackageSnapshotDeps(impProg, "down_pkg", k_UpStates, k_UpKeys);
+    return Require(k_ImpDeps.has_value() && k_ImpDeps->size() == 1 && ((*k_ImpDeps)[0].m_ConsumedMask & k_Borrow) != 0,
+                   "CR-215: imported nominal symbol must consume BorrowExport");
+}
+
+// CR-217: module-qualified constant reads (non-Call exprs with m_LinkName) must
+// track Decl | Inline on the defining package and leave unrelated packages out.
+auto CheckQualifiedConstReadDep() -> bool
+{
+    const uint8_t k_Decl = Agni::SurfaceFacetMask(Agni::SurfaceFacet::Decl);
+    const uint8_t k_Inline = Agni::SurfaceFacetMask(Agni::SurfaceFacet::Inline);
+
+    Agni::Program p;
+    auto up = std::make_unique<Agni::Unit>();
+    up->m_Module.m_Name = "up.mod";
+    up->m_PackageId = "up_pkg";
+    {
+        auto& cst = up->m_Module.m_Constants.emplace_back();
+        cst.m_Name = "LIMIT";
+        cst.m_LinkName = "agni_const_up.mod$LIMIT";
+        cst.m_PublicSymbol = true;
+        cst.m_Type = Agni::Type{"i32"};
+        cst.m_Expr = Agni::MakeExpr();
+        cst.m_Expr->m_Kind = Agni::Expr::Kind::Integer;
+        cst.m_Expr->m_Text = "42";
+    }
+    p.m_Units.push_back(std::move(up));
+
+    auto other = std::make_unique<Agni::Unit>();
+    other->m_Module.m_Name = "other.mod";
+    other->m_PackageId = "other_pkg";
+    p.m_Units.push_back(std::move(other));
+
+    auto down = std::make_unique<Agni::Unit>();
+    down->m_Module.m_Name = "down.mod";
+    down->m_PackageId = "down_pkg";
+    down->m_Imports.emplace("up", size_t{0});
+    {
+        auto& fn = down->m_Module.m_Functions.emplace_back();
+        fn.m_Name = "read_limit";
+        fn.m_LinkName = "down.read_limit";
+        fn.m_PublicSymbol = true;
+        fn.m_Result = Agni::Type{"i32"};
+        auto body = Agni::MakeStmt();
+        body->m_Kind = Agni::Stmt::Kind::Block;
+        auto ret = Agni::MakeStmt();
+        ret->m_Kind = Agni::Stmt::Kind::Return;
+        auto read = Agni::MakeExpr();
+        read->m_Kind = Agni::Expr::Kind::Name;
+        read->m_Text = "up::LIMIT";
+        read->m_LinkName = "agni_const_up.mod$LIMIT";
+        read->m_Type = Agni::Type{"i32"};
+        ret->m_Expr = std::move(read);
+        body->m_Statements.push_back(std::move(ret));
+        fn.m_Body = std::move(body);
+    }
+    p.m_Units.push_back(std::move(down));
+
+    const Agni::SplitSurfaceHash k_UpSurf = Agni::ComputePackageSplitSurface(p, "up_pkg");
+    const std::unordered_map<std::string, std::pair<Agni::SplitSurfaceHash, bool>> k_UpStates{
+        {"up_pkg", {k_UpSurf, false}}, {"other_pkg", {Agni::SplitSurfaceHash{}, false}}};
+    const std::unordered_map<std::string, Agni::Digest> k_UpKeys{{"up_pkg", Agni::HashBytes("up-k")},
+                                                                 {"other_pkg", Agni::HashBytes("other-k")}};
+
+    const auto k_Deps = Agni::ComputePackageSnapshotDeps(p, "down_pkg", k_UpStates, k_UpKeys);
+    if (!k_Deps)
+    {
+        return Require(false, "CR-217: qualified const read returned no deps");
+    }
+    if (!Require(k_Deps->size() == 1 && (*k_Deps)[0].m_PackageId == "up_pkg",
+                 "CR-217: qualified const read must record only owning package"))
+    {
+        return false;
+    }
+    const uint8_t k_Mask = (*k_Deps)[0].m_ConsumedMask;
+    if (!Require((k_Mask & k_Decl) != 0 && (k_Mask & k_Inline) != 0,
+                 "CR-217: qualified const read must consume Decl and Inline facets"))
+    {
+        return false;
+    }
+
+    // Folded view/composite constants lose m_LinkName and rely on m_ConsumedConstModules.
+    Agni::Program foldedProg;
+    auto foldedUp = std::make_unique<Agni::Unit>();
+    foldedUp->m_Module.m_Name = "up.mod";
+    foldedUp->m_PackageId = "up_pkg";
+    const Agni::Module* foldedUpMod = &foldedUp->m_Module;
+    foldedProg.m_Units.push_back(std::move(foldedUp));
+    auto foldedDown = std::make_unique<Agni::Unit>();
+    foldedDown->m_Module.m_Name = "down.mod";
+    foldedDown->m_PackageId = "down_pkg";
+    foldedDown->m_ConsumedConstModules.push_back(foldedUpMod);
+    foldedProg.m_Units.push_back(std::move(foldedDown));
+    const auto k_FoldedDeps = Agni::ComputePackageSnapshotDeps(foldedProg, "down_pkg", k_UpStates, k_UpKeys);
+    if (!k_FoldedDeps)
+    {
+        return Require(false, "CR-217: m_ConsumedConstModules returned no deps");
+    }
+    return Require(k_FoldedDeps->size() == 1 && (*k_FoldedDeps)[0].m_PackageId == "up_pkg" &&
+                       ((*k_FoldedDeps)[0].m_ConsumedMask & k_Decl) != 0 &&
+                       ((*k_FoldedDeps)[0].m_ConsumedMask & k_Inline) != 0,
+                   "CR-217: m_ConsumedConstModules must consume Decl and Inline facets");
+}
+
+// CR-218: private helpers used only in exported parameter default expressions must
+// contribute to ComputePackageSplitSurface, and callers/importers of functions with
+// parameter defaults must consume Inline.
+auto CheckParamDefaultPrivateHelperSurface() -> bool
+{
+    const auto k_MakeProg = [](std::string_view helperBodyText) -> Agni::Program
+    {
+        Agni::Program p;
+        auto up = std::make_unique<Agni::Unit>();
+        up->m_Module.m_Name = "up.mod";
+        up->m_PackageId = "up_pkg";
+        {
+            auto& priv = up->m_Module.m_Functions.emplace_back();
+            priv.m_Name = "priv_default";
+            priv.m_LinkName = "up.priv_default";
+            priv.m_PublicSymbol = false;
+            priv.m_Result = Agni::Type{"i32"};
+            auto body = Agni::MakeStmt();
+            body->m_Kind = Agni::Stmt::Kind::Return;
+            auto lit = Agni::MakeExpr();
+            lit->m_Kind = Agni::Expr::Kind::Integer;
+            lit->m_Text = std::string(helperBodyText);
+            lit->m_Type = Agni::Type{"i32"};
+            body->m_Expr = std::move(lit);
+            priv.m_Body = std::move(body);
+
+            auto& pub = up->m_Module.m_Functions.emplace_back();
+            pub.m_Name = "entry";
+            pub.m_LinkName = "up.entry";
+            pub.m_PublicSymbol = true;
+            pub.m_Result = Agni::Type{"i32"};
+            Agni::Parameter param;
+            param.m_Name = "x";
+            param.m_Type = Agni::Type{"i32"};
+            param.m_HasDefault = true;
+            auto def = std::make_shared<Agni::Expr>();
+            def->m_Kind = Agni::Expr::Kind::Call;
+            def->m_LinkName = "up.priv_default";
+            def->m_Type = Agni::Type{"i32"};
+            param.m_DefaultExpr = std::move(def);
+            pub.m_Parameters.push_back(std::move(param));
+        }
+        p.m_Units.push_back(std::move(up));
+
+        auto down = std::make_unique<Agni::Unit>();
+        down->m_Module.m_Name = "down.mod";
+        down->m_PackageId = "down_pkg";
+        Agni::Unit::ImportedSymbol sym{};
+        sym.m_Kind = Agni::Unit::ImportedSymbol::Kind::Function;
+        sym.m_Unit = 0;
+        sym.m_Name = "entry";
+        down->m_ImportedSymbols.emplace("entry", std::move(sym));
+        p.m_Units.push_back(std::move(down));
+        return p;
+    };
+
+    const Agni::Program k_ProgA = k_MakeProg("1");
+    const Agni::Program k_ProgB = k_MakeProg("2");
+    const Agni::SplitSurfaceHash k_SurfA = Agni::ComputePackageSplitSurface(k_ProgA, "up_pkg");
+    const Agni::SplitSurfaceHash k_SurfB = Agni::ComputePackageSplitSurface(k_ProgB, "up_pkg");
+    if (!Require(!Agni::DigestEqual(k_SurfA.m_InlineBody, k_SurfB.m_InlineBody),
+                 "CR-218: changing private helper used only in exported default must change InlineBody hash"))
+    {
+        return false;
+    }
+
+    const std::unordered_map<std::string, std::pair<Agni::SplitSurfaceHash, bool>> k_UpStates{
+        {"up_pkg", {k_SurfA, false}}};
+    const std::unordered_map<std::string, Agni::Digest> k_UpKeys{{"up_pkg", Agni::HashBytes("up-k")}};
+    const auto k_Deps = Agni::ComputePackageSnapshotDeps(k_ProgA, "down_pkg", k_UpStates, k_UpKeys);
+    const uint8_t k_Inline = Agni::SurfaceFacetMask(Agni::SurfaceFacet::Inline);
+    return Require(k_Deps.has_value() && k_Deps->size() == 1 && ((*k_Deps)[0].m_ConsumedMask & k_Inline) != 0,
+                   "CR-218: consumer of non-inline fn with default param must consume Inline");
+}
+
+// U-025: Structure::m_CEnumMembers names and values must be hashed into the package
+// split surface (Decl and Layout for exported C enums; Layout and Inline for private).
+auto CheckCEnumMembersSurfaceHash() -> bool
+{
+    const auto k_MakeProg = [](std::string_view memberName, std::string_view memberValue,
+                               bool isPublic) -> Agni::Program
+    {
+        Agni::Program p;
+        auto up = std::make_unique<Agni::Unit>();
+        up->m_Module.m_Name = "up.mod";
+        up->m_PackageId = "up_pkg";
+        auto& st = up->m_Module.m_Structures.emplace_back();
+        st.m_Name = "Mode";
+        st.m_ModuleName = "up.mod";
+        st.m_Type.m_Form = Agni::Type::Form::Named;
+        st.m_Type.m_Name = "up.mod::Mode";
+        st.m_PublicSymbol = isPublic;
+        st.m_Distinct = true;
+        st.m_CEnum = true;
+        st.m_CEnumMembers.push_back({std::string(memberName), std::string(memberValue), {0, 1}});
+        if (!isPublic)
+        {
+            auto& pub = up->m_Module.m_Functions.emplace_back();
+            pub.m_Name = "get";
+            pub.m_LinkName = "up.get";
+            pub.m_PublicSymbol = true;
+            pub.m_InlineHint = "inline";
+            pub.m_Result = st.m_Type;
+        }
+        p.m_Units.push_back(std::move(up));
+        return p;
+    };
+
+    const auto k_Base = Agni::ComputePackageSplitSurface(k_MakeProg("A", "1", true), "up_pkg");
+    const auto k_ValChg = Agni::ComputePackageSplitSurface(k_MakeProg("A", "2", true), "up_pkg");
+    const auto k_NameChg = Agni::ComputePackageSplitSurface(k_MakeProg("B", "1", true), "up_pkg");
+    if (!Require(!Agni::DigestEqual(k_Base.m_Decl, k_ValChg.m_Decl) &&
+                     !Agni::DigestEqual(k_Base.m_Layout, k_ValChg.m_Layout) &&
+                     !Agni::DigestEqual(k_Base.m_Decl, k_NameChg.m_Decl) &&
+                     !Agni::DigestEqual(k_Base.m_Layout, k_NameChg.m_Layout),
+                 "U-025: exported C enum member value/name edits must change Decl and Layout"))
+    {
+        return false;
+    }
+
+    const auto k_PrivBase = Agni::ComputePackageSplitSurface(k_MakeProg("A", "1", false), "up_pkg");
+    const auto k_PrivValChg = Agni::ComputePackageSplitSurface(k_MakeProg("A", "9", false), "up_pkg");
+    return Require(!Agni::DigestEqual(k_PrivBase.m_Layout, k_PrivValChg.m_Layout) &&
+                       !Agni::DigestEqual(k_PrivBase.m_InlineBody, k_PrivValChg.m_InlineBody),
+                   "U-025: reachable private C enum member edits must change Layout and InlineBody");
+}
+
+// CR-222, CR-223, CR-224: MergeExistingSnapshot must drop stale conformances owned by
+// refreshed modules, drop stale nominal layouts/depths for dropped/changed/unknown owners,
+// and prune direct + transitive retained consumers when a dependency changes.
+auto CheckMergeExistingSnapshotCorrectness() -> bool
+{
+    namespace Fs = std::filesystem;
+    std::error_code ec;
+    const Fs::path k_TempDir =
+        Fs::temp_directory_path(ec) / ("agni_snap_c4_merge_" + std::to_string(Agni::StdSnapshotNowNs()));
+    if (ec || !Fs::create_directories(k_TempDir, ec) || ec)
+    {
+        return Require(false, "C4 merge: failed creating temp dir");
+    }
+    struct TempGuard
+    {
+        Fs::path m_Dir;
+        ~TempGuard()
+        {
+            std::error_code rmEc;
+            Fs::remove_all(m_Dir, rmEc);
+        }
+    };
+    const TempGuard k_Guard{k_TempDir};
+
+    const auto k_WriteUnitFile =
+        [&](const std::string& rel,
+            const std::string& text) -> std::optional<Agni::SnapshotInternal::SnapshotUnitRecord>
+    {
+        const Fs::path k_Full = k_TempDir / rel;
+        std::ofstream out(k_Full, std::ios::binary);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        out.close();
+        const auto k_Stat = Agni::QueryFileStat(k_Full);
+        if (!k_Stat)
+        {
+            return std::nullopt;
+        }
+        Agni::SnapshotInternal::SnapshotUnitRecord rec;
+        rec.m_Index.m_RelPath = rel;
+        rec.m_Index.m_SourceBlake3 = Agni::HashBytes(text);
+        rec.m_Index.m_Stat = *k_Stat;
+        rec.m_Index.m_StoredAtNs = 0;
+        rec.m_SourceBytes = text;
+        return rec;
+    };
+
+    const auto k_EncodeUnitBlob = [](const std::string& modName, const std::string& structName) -> std::string
+    {
+        Agni::Unit u;
+        u.m_Module.m_Name = modName;
+        auto& st = u.m_Module.m_Structures.emplace_back();
+        st.m_Name = structName;
+        st.m_ModuleName = modName;
+        st.m_Type.m_Form = Agni::Type::Form::Named;
+        st.m_Type.m_Name = modName + "::" + structName;
+        st.m_PublicSymbol = true;
+        const Agni::SnapshotInternal::PtrLookup k_Ptrs;
+        Agni::SnapshotInternal::BinWriter bw;
+        Agni::SnapshotInternal::AstWriter aw{bw, k_Ptrs, true};
+        aw.WriteUnitBlob(u, false);
+        return bw.FinishWithStrings();
+    };
+
+    const auto k_Secret = Agni::HashBytes("c4-merge-secret");
+    const auto k_Ctx = Agni::HashBytes("c4-merge-ctx");
+    const Agni::Program k_EmptyProg;
+
+    const auto k_MkRec =
+        [&](const std::string& mod, const std::string& file, const std::string& text, const std::string& structName,
+            const std::vector<std::string>& deps) -> std::optional<Agni::SnapshotInternal::SnapshotUnitRecord>
+    {
+        auto rec = k_WriteUnitFile(file, text);
+        if (!rec)
+        {
+            return std::nullopt;
+        }
+        rec->m_Index.m_ModuleName = mod;
+        rec->m_Index.m_DepModules = deps;
+        rec->m_BlobBytes = k_EncodeUnitBlob(mod, structName);
+        return rec;
+    };
+
+    // Build existing snapshot with: base (leaf), mid -> base, top -> mid,
+    // keep -> unchanged, and dropped (not kept in new build).
+    auto baseOld = k_MkRec("std.base", "base.agni", "module std::base; // v1\n", "BaseType", {});
+    auto midOld = k_MkRec("std.mid", "mid.agni", "module std::mid; // v1\n", "MidType", {"std.base"});
+    auto topOld = k_MkRec("std.top", "top.agni", "module std::top; // v1\n", "TopType", {"std.mid"});
+    auto sameOld = k_MkRec("std.same", "same.agni", "module std::same;\n", "SameType", {});
+    auto keepOld = k_MkRec("std.keep", "keep.agni", "module std::keep;\n", "KeepType", {"std.same"});
+    auto droppedOld = k_MkRec("std.dropped", "dropped.agni", "module std::dropped;\n", "DropType", {});
+    if (!baseOld || !midOld || !topOld || !sameOld || !keepOld || !droppedOld)
+    {
+        return Require(false, "C4 merge: creating fixture unit records failed");
+    }
+    Fs::remove(k_TempDir / "dropped.agni", ec);
+
+    std::map<std::string, Agni::SnapshotInternal::SnapshotUnitRecord> existingUnits;
+    existingUnits.emplace("std.base", *baseOld);
+    existingUnits.emplace("std.mid", *midOld);
+    existingUnits.emplace("std.top", *topOld);
+    existingUnits.emplace("std.same", *sameOld);
+    existingUnits.emplace("std.keep", *keepOld);
+    existingUnits.emplace("std.dropped", *droppedOld);
+
+    Agni::SnapshotInternal::ProgramTablesBlob oldPt;
+    oldPt.m_Conformances.push_back({"removed_on_same", {"std.same"}, "old-same"});
+    oldPt.m_Conformances.push_back({"cross_keep_same", {"std.keep", "std.same"}, "keep-same"});
+    oldPt.m_Conformances.push_back({"on_mid", {"std.mid"}, "old-mid"});
+    oldPt.m_Conformances.push_back({"on_dropped", {"std.dropped"}, "old-drop"});
+    oldPt.m_TupleStructures.push_back({"Tuple_i32_i32", {}, "prim-tuple"});
+    oldPt.m_NominalLayouts.emplace("Tuple_i32_i32", Agni::StorageLayout{8, 4});
+    oldPt.m_NominalDepths.emplace("Tuple_i32_i32", 1);
+    oldPt.m_NominalLayouts.emplace("std.keep::KeepType", Agni::StorageLayout{8, 8});
+    oldPt.m_NominalDepths.emplace("std.keep::KeepType", 2);
+    oldPt.m_NominalLayouts.emplace("std.dropped::DropType", Agni::StorageLayout{16, 8});
+    oldPt.m_NominalDepths.emplace("std.dropped::DropType", 4);
+    oldPt.m_NominalLayouts.emplace("std.mid::MidType", Agni::StorageLayout{24, 8});
+    oldPt.m_NominalDepths.emplace("std.mid::MidType", 3);
+    oldPt.m_NominalLayouts.emplace("std.same::SameType", Agni::StorageLayout{4, 4});
+    oldPt.m_NominalDepths.emplace("std.same::SameType", 1);
+    oldPt.m_NominalLayouts.emplace("orphan::Unknown", Agni::StorageLayout{32, 8});
+    oldPt.m_NominalDepths.emplace("orphan::Unknown", 5);
+
+    const auto k_OldBytes = Agni::SnapshotInternal::AssembleSnapshotBytes(k_Secret, k_Ctx, k_EmptyProg, nullptr,
+                                                                          existingUnits, oldPt, false);
+    if (!k_OldBytes)
+    {
+        return Require(false, "C4 merge: AssembleSnapshotBytes failed");
+    }
+    const auto k_OldSnap = Agni::ParseStdSnapshot(k_Secret, k_Ctx, *k_OldBytes);
+    if (!k_OldSnap)
+    {
+        return Require(false, "C4 merge: ParseStdSnapshot failed");
+    }
+
+    // New build refreshes std.base (changed text!) and std.same (same text, removed conformance!).
+    auto baseNew = k_MkRec("std.base", "base.agni", "module std::base; // v2 changed\n", "BaseType", {});
+    auto sameNew = k_MkRec("std.same", "same.agni", "module std::same;\n", "SameType", {});
+    if (!baseNew || !sameNew)
+    {
+        return Require(false, "C4 merge: creating refreshed unit records failed");
+    }
+    std::map<std::string, Agni::SnapshotInternal::SnapshotUnitRecord> mergedUnits;
+    mergedUnits.emplace("std.base", *baseNew);
+    mergedUnits.emplace("std.same", *sameNew);
+    Agni::SnapshotInternal::ProgramTablesBlob newPt;
+    newPt.m_NominalLayouts.emplace("std.same::SameType", Agni::StorageLayout{12, 4});
+    newPt.m_NominalDepths.emplace("std.same::SameType", 7);
+
+    const int64_t k_Now = Agni::StdSnapshotNowNs();
+    Agni::SnapshotInternal::MergeExistingSnapshot(k_Ctx, k_TempDir, &*k_OldSnap, k_Now, mergedUnits, newPt);
+
+    // CR-224: std.mid and std.top must be pruned because std.base changed without renaming.
+    if (!Require(mergedUnits.contains("std.base") && mergedUnits.contains("std.same") &&
+                     mergedUnits.contains("std.keep") && !mergedUnits.contains("std.mid") &&
+                     !mergedUnits.contains("std.top") && !mergedUnits.contains("std.dropped"),
+                 "CR-224: direct and transitive consumers of changed dependency must be pruned"))
+    {
+        return false;
+    }
+
+    // CR-222: removed_on_same (owned solely by refreshed std.same) must NOT survive,
+    // while cross_keep_same (involving retained-only std.keep and unchanged std.same) MUST survive.
+    const auto k_HasConf = [&](std::string_view key) -> bool
+    {
+        for (const auto& e : newPt.m_Conformances)
+        {
+            if (e.m_Key == key)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!Require(!k_HasConf("removed_on_same") && !k_HasConf("on_mid") && !k_HasConf("on_dropped") &&
+                     k_HasConf("cross_keep_same"),
+                 "CR-222: stale conformances dropped while live retained conformance kept"))
+    {
+        return false;
+    }
+
+    // CR-223: layouts/depths for dropped, pruned, and unknown owners must NOT survive,
+    // refreshed std.same keeps its NEW layout/depth, and retained std.keep keeps its layout/depth.
+    const auto k_SameLay = newPt.m_NominalLayouts.find("std.same::SameType");
+    const auto k_SameDepth = newPt.m_NominalDepths.find("std.same::SameType");
+    const bool k_HasPrimTuple = !newPt.m_TupleStructures.empty() && newPt.m_TupleStructures[0].m_Key == "Tuple_i32_i32";
+    return Require(
+        k_SameLay != newPt.m_NominalLayouts.end() && k_SameLay->second.m_Size == 12 &&
+            k_SameDepth != newPt.m_NominalDepths.end() && k_SameDepth->second == 7 &&
+            newPt.m_NominalLayouts.contains("std.keep::KeepType") &&
+            newPt.m_NominalDepths.contains("std.keep::KeepType") && k_HasPrimTuple &&
+            newPt.m_NominalLayouts.contains("Tuple_i32_i32") && newPt.m_NominalDepths.contains("Tuple_i32_i32") &&
+            !newPt.m_NominalLayouts.contains("std.dropped::DropType") &&
+            !newPt.m_NominalDepths.contains("std.dropped::DropType") &&
+            !newPt.m_NominalLayouts.contains("std.mid::MidType") &&
+            !newPt.m_NominalDepths.contains("std.mid::MidType") &&
+            !newPt.m_NominalLayouts.contains("orphan::Unknown") && !newPt.m_NominalDepths.contains("orphan::Unknown"),
+        "CR-223: nominal layouts and depths filtered strictly by live retained owner");
+}
+
 } // namespace
 auto main() -> int
 {
     return (CheckSnapshot(false) && CheckSnapshot(true) && CheckRefIndexBounds() && CheckCanonicalLocalSym() &&
             CheckRelPathValidation() && CheckHydrateRejectsDuplicatePackage() && CheckHydrateForwardsPkgRoots() &&
-            CheckStableIdentityRefResolution() && CheckStmtAsyncLetAndConsumeSelfRoundTrip())
+            CheckStableIdentityRefResolution() && CheckStmtAsyncLetAndConsumeSelfRoundTrip() &&
+            CheckNominalCapabilityFacetDep() && CheckQualifiedConstReadDep() &&
+            CheckParamDefaultPrivateHelperSurface() && CheckCEnumMembersSurfaceHash() &&
+            CheckMergeExistingSnapshotCorrectness())
                ? 0
                : 1;
 }
