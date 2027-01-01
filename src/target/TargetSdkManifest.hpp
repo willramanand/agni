@@ -15,6 +15,8 @@ namespace Agni
 {
 
 inline constexpr int64_t k_TargetSdkSchemaVersion = 1;
+inline constexpr int64_t k_TargetSdkSchemaVersionV2 = 2;
+inline constexpr int64_t k_TargetSdkRuntimeAbiVersion = 1;
 
 struct TargetSdkRuntimeVariant
 {
@@ -55,11 +57,18 @@ struct TargetSdkManifest
     std::string m_Triple;
     std::string m_Abi;
     std::string m_Libc;
+    std::string m_Environment;
     std::string m_Cpu;
+    std::string m_ObjectFormat;
+    std::string m_LinkRecipe;
     std::string m_Sysroot;
     std::string m_Interpreter;
     std::vector<std::string> m_IncludeRoots;
     std::vector<std::string> m_LibraryRoots;
+    std::string m_VendorCatalogPath;
+    std::string m_VendorCatalogMode;
+    std::vector<std::string> m_CrtStartup;
+    std::vector<std::string> m_ImportLibs;
     std::string m_RuntimeAbi;
     std::vector<TargetSdkRuntimeVariant> m_RuntimeVariants;
     TargetSdkBuiltins m_Builtins;
@@ -95,7 +104,7 @@ auto ValidateSymlinkTargetInsideRoot(std::string_view linkPath, std::string_view
 [[nodiscard]]
 auto CheckPathCaseCollisions(std::span<const std::string> paths) -> std::expected<void, TargetError>;
 
-// Parses and validates `target-sdk.json` schema v1.
+// Parses and validates `target-sdk.json` schema v1 or v2.
 // Rejects duplicate keys anywhere in JSON, unsupported mandatory extensions, invalid paths,
 // case collisions, and malformed sha256 digests.
 [[nodiscard]]

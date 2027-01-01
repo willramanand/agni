@@ -40,10 +40,24 @@ enum class ExecutionSupport : uint8_t
     Emulator,
     Unavailable
 };
+enum class LinkFlavor : uint8_t
+{
+    None,
+    ElfGnu,
+    CoffMsvc,
+    CoffGnu,
+    MachO
+};
+[[nodiscard]]
+auto TargetLinkFlavor(const TargetDescription& target) noexcept -> LinkFlavor;
 [[nodiscard]]
 auto IsHostTarget(const TargetDescription& target) noexcept -> bool;
 [[nodiscard]]
 auto IsHostTarget(const TargetDescription& target, const TargetDescription& host) noexcept -> bool;
+[[nodiscard]]
+auto CanRunOnHost(const TargetDescription& target) noexcept -> bool;
+[[nodiscard]]
+auto CanRunOnHost(const TargetDescription& target, const TargetDescription& host) noexcept -> bool;
 [[nodiscard]]
 auto AllowsHostCpu(const TargetDescription& target) noexcept -> bool;
 [[nodiscard]]
@@ -198,7 +212,7 @@ inline constexpr size_t k_MaxLinkLibraryName = 128, k_MaxLinkLibraries = 256;
 // VG G3a / CI.2: Agni `--link-archive=PATH` entries ([c-source] archives + project libraries).
 inline constexpr size_t k_MaxLinkArchives = 64;
 auto ValidLinkLibrary(std::string_view name) -> bool;
-// The linker argument for library `name` on `target`: `name.lib` (COFF) or `-lname`.
+// The linker argument for library `name` on `target`: `name.lib` (CoffMsvc) or `-lname` (CoffGnu/ElfGnu/MachO).
 auto LinkLibraryArgument(const TargetDescription& target, std::string_view name) -> std::string;
 // The build-cache / no-op key part for a library list: empty for none (keys unchanged), else
 // `libs=a,b`.

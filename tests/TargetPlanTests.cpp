@@ -102,6 +102,45 @@ auto MakeValidManifestJson(std::string_view profile = "linux-arm64",
     return json;
 }
 
+auto MakeValidManifestV2Json(std::string_view profile, std::string_view triple, std::string_view abi,
+                             std::string_view libc, std::string_view env, std::string_view cpu,
+                             std::string_view objectFormat, std::string_view linkRecipe,
+                             std::optional<std::string_view> interp = std::nullopt,
+                             std::string_view runtimeAbi = "1", std::string_view extraTopLevel = {}) -> std::string
+{
+    std::string json = "{";
+    json += "\"schema\":2,";
+    json += "\"profile\":\"" + std::string(profile) + "\",";
+    json += "\"triple\":\"" + std::string(triple) + "\",";
+    json += "\"abi\":\"" + std::string(abi) + "\",";
+    json += "\"libc\":\"" + std::string(libc) + "\",";
+    json += "\"environment\":\"" + std::string(env) + "\",";
+    json += "\"cpu\":\"" + std::string(cpu) + "\",";
+    json += "\"objectFormat\":\"" + std::string(objectFormat) + "\",";
+    json += "\"linkRecipe\":\"" + std::string(linkRecipe) + "\",";
+    json += "\"sysroot\":\"sysroot\",";
+    if (interp.has_value())
+    {
+        json += "\"interpreter\":\"" + std::string(*interp) + "\",";
+    }
+    json += "\"includeRoots\":[\"sysroot/include\"],";
+    json += "\"libraryRoots\":[\"sysroot/lib\"],";
+    json += "\"runtimeAbi\":" + std::string(runtimeAbi) + ",";
+    json += "\"runtimeVariants\":{";
+    json += "\"O0\":{\"path\":\"rt/libagni_rt_o0.o\",\"sha256\":\"" + MakeDummySha('1') + "\",\"pic\":false},";
+    json += "\"O2\":{\"path\":\"rt/libagni_rt_o2.o\",\"sha256\":\"" + MakeDummySha('2') + "\",\"pic\":false}";
+    json += "},";
+    json += "\"builtins\":{\"path\":\"rt/libagni_builtins.a\",\"sha256\":\"" + MakeDummySha('3') + "\",\"pic\":false},";
+    json += "\"inventory\":\"files.json\"";
+    if (!extraTopLevel.empty())
+    {
+        json += ',';
+        json += extraTopLevel;
+    }
+    json += '}';
+    return json;
+}
+
 void TestReasonCodesRoundTrip()
 {
     using namespace Agni;
@@ -131,7 +170,7 @@ void TestFull6x3Matrix()
 {
     using namespace Agni;
     const auto k_Targets = TargetDescriptions();
-    Require(k_Targets.size() == 6, "expected 6 target profiles");
+    Require(k_Targets.size() == 7, "expected 7 target profiles");
 
     const std::array<HostContext, 3> k_Hosts = {
         MakeHost("windows-x64", "windows", "x86_64", true),
@@ -154,13 +193,16 @@ void TestFull6x3Matrix()
         for (const auto& target : k_Targets)
         {
             const bool k_IsHost = host.m_HostProfile == target.m_Name;
+            const bool k_CanRun =
+                host.m_HostOs == target.m_Os && host.m_HostArch == target.m_Arch && target.m_PointerBits == 64;
             const auto k_Sem = DeriveTargetSemantics(target, host, false, false);
             Require(k_Sem.m_IsHost == k_IsHost, "semantics host flag mismatch");
+            Require(k_Sem.m_CanRunOnHost == k_CanRun, "semantics CanRunOnHost flag mismatch");
             Require(k_Sem.m_AllowsHostCpu == k_IsHost, "semantics AllowsHostCpu mismatch");
-            Require(k_Sem.m_CanEmitObject, "all 6 profiles must allow object emission");
+            Require(k_Sem.m_CanEmitObject, "all 7 profiles must allow object emission");
             Require(k_Sem.m_LinkSupport == (k_IsHost ? LinkSupport::HostNative : LinkSupport::Unavailable),
                     "link support without SDK mismatch");
-            Require(k_Sem.m_ExecutionSupport == (k_IsHost ? ExecutionSupport::Direct : ExecutionSupport::Unavailable),
+            Require(k_Sem.m_ExecutionSupport == (k_CanRun ? ExecutionSupport::Direct : ExecutionSupport::Unavailable),
                     "execution support without runner mismatch");
 
             // Check --cpu=native policy across all 6x3 pairs.
@@ -325,20 +367,23 @@ void TestSdkManifestAndInventoryNegativeFixtures()
                 "valid manifest must pass target validation with default expected runtimeAbi 1");
     }
 
-    // Wrong schema version.
+    // Wrong schema version (and bare schema-1 fixture labeled schema 2 missing v2 fields).
     {
-        std::string bad = MakeValidManifestJson();
-        const auto k_Pos = bad.find("\"schema\":1");
-        bad.replace(k_Pos, 10, "\"schema\":2");
-        Require(!ParseTargetSdkManifest(bad).has_value(), "schema != 1 must be rejected");
+        for (const char* badSchema : {"\"schema\":0", "\"schema\":2", "\"schema\":3", "\"schema\":-1"})
+        {
+            std::string bad = MakeValidManifestJson();
+            const auto k_Pos = bad.find("\"schema\":1");
+            bad.replace(k_Pos, 10, badSchema);
+            Require(!ParseTargetSdkManifest(bad).has_value(), "invalid or incomplete schema must be rejected");
+        }
     }
 
-    // runtimeAbi must be a positive integer (§5.1 lock).
-    for (const auto* badRtAbi : {"\"agni-rt-v1\"", "0", "-1", "true", "null"})
+    // runtimeAbi must be integer 1 (§5.1 lock).
+    for (const auto* badRtAbi : {"\"agni-rt-v1\"", "0", "-1", "2", "true", "null"})
     {
         const std::string k_Bad = MakeValidManifestJson("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc",
                                                         "/lib/ld-linux-aarch64.so.1", badRtAbi, true);
-        Require(!ParseTargetSdkManifest(k_Bad).has_value(), "non-positive/non-integer runtimeAbi must be rejected");
+        Require(!ParseTargetSdkManifest(k_Bad).has_value(), "runtimeAbi != 1 must be rejected");
     }
 
     // Duplicate keys (plain and unicode-escaped).
@@ -698,6 +743,267 @@ void TestRealDiskSdkVerificationAndExecution(const Fs::path& workDir)
             "unknown target profile must fail with target_unknown");
 }
 
+void TestWindowsX64GnuSemanticsAndSdkSelection()
+{
+    using namespace Agni;
+    const auto k_WinHost = MakeHost("windows-x64", "windows", "x86_64", true);
+    const auto k_LinuxHost = MakeHost("linux-x64", "linux", "x86_64", false);
+    const auto& winMsvc = *FindTarget("windows-x64");
+    const auto& winGnu = *FindTarget("windows-x64-gnu");
+    const auto& linuxX64 = *FindTarget("linux-x64");
+    const auto& linuxArm64 = *FindTarget("linux-arm64");
+
+    // TargetSemantics checks for windows-x64-gnu, windows-x64, linux-x64, linux-arm64.
+    const auto k_WinGnuSem = DeriveTargetSemantics(winGnu, k_WinHost, true, false);
+    Require(k_WinGnuSem.m_ObjectFormat == ObjectFormat::Coff && k_WinGnuSem.m_LinkFlavor == LinkFlavor::CoffGnu &&
+                k_WinGnuSem.m_Libc == "ucrt" && k_WinGnuSem.m_ExpectedMachine == 0x8664U &&
+                k_WinGnuSem.m_ExecutableSuffix == ".exe" && k_WinGnuSem.m_SharedLibrarySuffix == ".dll" &&
+                k_WinGnuSem.m_StaticLibraryPrefix == "lib" && k_WinGnuSem.m_StaticLibrarySuffix == ".a" &&
+                k_WinGnuSem.m_ObjectSuffix == ".o" && k_WinGnuSem.m_ImportLibrarySuffix == ".dll.a" &&
+                k_WinGnuSem.m_DebugInfoFormat == "dwarf" && k_WinGnuSem.m_DefaultElfInterpreter.empty() &&
+                !k_WinGnuSem.m_IsHost && !k_WinGnuSem.m_AllowsHostCpu && k_WinGnuSem.m_CanRunOnHost &&
+                k_WinGnuSem.m_LinkSupport == LinkSupport::ExternalSdk &&
+                k_WinGnuSem.m_ExecutionSupport == ExecutionSupport::Direct,
+            "windows-x64-gnu semantics mismatch on Windows x64 host");
+
+    const auto k_WinMsvcSem = DeriveTargetSemantics(winMsvc, k_WinHost, false, false);
+    Require(k_WinMsvcSem.m_ObjectFormat == ObjectFormat::Coff && k_WinMsvcSem.m_LinkFlavor == LinkFlavor::CoffMsvc &&
+                k_WinMsvcSem.m_Libc == "msvc" && k_WinMsvcSem.m_ExpectedMachine == 0x8664U &&
+                k_WinMsvcSem.m_StaticLibraryPrefix.empty() && k_WinMsvcSem.m_StaticLibrarySuffix == ".lib" &&
+                k_WinMsvcSem.m_ImportLibrarySuffix == ".lib" && k_WinMsvcSem.m_DebugInfoFormat == "codeview" &&
+                k_WinMsvcSem.m_IsHost && k_WinMsvcSem.m_CanRunOnHost,
+            "windows-x64 MSVC semantics must remain intact");
+
+    const auto k_LinuxX64Sem = DeriveTargetSemantics(linuxX64, k_WinHost, false, false);
+    Require(k_LinuxX64Sem.m_ObjectFormat == ObjectFormat::Elf && k_LinuxX64Sem.m_LinkFlavor == LinkFlavor::ElfGnu &&
+                k_LinuxX64Sem.m_Libc == "glibc" && k_LinuxX64Sem.m_ExpectedMachine == 62U &&
+                k_LinuxX64Sem.m_DefaultElfInterpreter == "/lib64/ld-linux-x86-64.so.2" &&
+                !k_LinuxX64Sem.m_CanRunOnHost,
+            "linux-x64 semantics mismatch");
+
+    const auto k_LinuxArm64Sem = DeriveTargetSemantics(linuxArm64, k_WinHost, false, false);
+    Require(k_LinuxArm64Sem.m_ObjectFormat == ObjectFormat::Elf && k_LinuxArm64Sem.m_LinkFlavor == LinkFlavor::ElfGnu &&
+                k_LinuxArm64Sem.m_Libc == "glibc" && k_LinuxArm64Sem.m_ExpectedMachine == 183U &&
+                k_LinuxArm64Sem.m_DefaultElfInterpreter == "/lib/ld-linux-aarch64.so.1" &&
+                !k_LinuxArm64Sem.m_CanRunOnHost,
+            "linux-arm64 semantics mismatch");
+
+    // PlanExecutionPure: Windows MSVC host executes windows-x64-gnu directly without emulator.
+    const auto k_WinDirect = PlanExecutionPure(k_WinGnuSem, k_WinHost, "out/app.exe", "", "", "");
+    Require(k_WinDirect.has_value() && k_WinDirect->m_Mode == ExecutionSupport::Direct,
+            "windows-x64 host must run windows-x64-gnu directly via PlanExecutionPure");
+
+    // On Linux host, windows-x64-gnu is NOT directly runnable.
+    const auto k_WinGnuOnLinuxSem = DeriveTargetSemantics(winGnu, k_LinuxHost, true, false);
+    Require(!k_WinGnuOnLinuxSem.m_CanRunOnHost &&
+                k_WinGnuOnLinuxSem.m_ExecutionSupport == ExecutionSupport::Unavailable,
+            "windows-x64-gnu must not be directly runnable on Linux host");
+    const auto k_WinOnLinuxRun = PlanExecutionPure(k_WinGnuOnLinuxSem, k_LinuxHost, "out/app.exe", "", "", "");
+    Require(!k_WinOnLinuxRun.has_value() && k_WinOnLinuxRun.error().m_Reason == TargetErrorReason::RunnerMissing,
+            "windows-x64-gnu on Linux host without runner must fail with runner_missing");
+
+    // SelectSdk precedence for host and foreign targets.
+    ToolchainRequirements buildReq;
+    buildReq.m_NeedsSdk = true;
+    ToolchainRequirements checkReq;
+    checkReq.m_NeedsSdk = false;
+
+    const auto k_NoSdkNeeded = SelectSdk(winMsvc, k_WinHost, checkReq, "/explicit", "/bundled");
+    Require(k_NoSdkNeeded.has_value() && k_NoSdkNeeded->m_Mode == SdkSelectionMode::None,
+            "SelectSdk must return None when SDK is not required");
+
+    const auto k_HostExplicit = SelectSdk(winMsvc, k_WinHost, buildReq, "/explicit/sdk", "/bundled/sdk");
+    Require(k_HostExplicit.has_value() && k_HostExplicit->m_Mode == SdkSelectionMode::ExternalDirectory &&
+                k_HostExplicit->m_RootPath == "/explicit/sdk",
+            "host target must allow explicit SDK and prefer it over bundled SDK");
+
+    const auto k_HostBundled = SelectSdk(winMsvc, k_WinHost, buildReq, "", "/bundled/sdk");
+    Require(k_HostBundled.has_value() && k_HostBundled->m_Mode == SdkSelectionMode::ExternalDirectory &&
+                k_HostBundled->m_RootPath == "/bundled/sdk",
+            "host target must allow bundled SDK for portable mode");
+
+    const auto k_HostEmbedded = SelectSdk(winMsvc, k_WinHost, buildReq, "", "");
+    Require(k_HostEmbedded.has_value() && k_HostEmbedded->m_Mode == SdkSelectionMode::HostEmbedded,
+            "host target must fall back to HostEmbedded when no explicit/bundled SDK is configured");
+
+    const auto k_GnuBundled = SelectSdk(winGnu, k_WinHost, buildReq, "", "/bundled/gnu-sdk");
+    Require(k_GnuBundled.has_value() && k_GnuBundled->m_Mode == SdkSelectionMode::ExternalDirectory &&
+                k_GnuBundled->m_RootPath == "/bundled/gnu-sdk",
+            "windows-x64-gnu must select bundled SDK when provided");
+
+    const auto k_GnuMissing = SelectSdk(winGnu, k_WinHost, buildReq, "", "");
+    Require(!k_GnuMissing.has_value() && k_GnuMissing.error().m_Reason == TargetErrorReason::SdkMissing,
+            "windows-x64-gnu without explicit or bundled SDK must fail with sdk_missing");
+}
+
+void TestSchema2Manifests()
+{
+    using namespace Agni;
+    const auto& winGnu = *FindTarget("windows-x64-gnu");
+    const auto& linuxX64 = *FindTarget("linux-x64");
+    const auto& linuxArm64 = *FindTarget("linux-arm64");
+
+    // Valid windows-x64-gnu schema 2 manifest with omitted interpreter, vendorCatalog, crtStartup, importLibs.
+    {
+        const std::string k_Extra =
+            "\"vendorCatalog\":{\"mode\":\"sdk-only\",\"path\":\"vendor\"},"
+            "\"crtStartup\":[\"sysroot/lib/crt2.o\"],"
+            "\"importLibs\":[\"sysroot/lib/libucrt.a\",\"sysroot/lib/libkernel32.a\"]";
+        const auto k_Json =
+            MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt", "ucrt", "x86-64",
+                                    "coff-x86-64", "coff-gnu", std::nullopt, "1", k_Extra);
+        const auto k_Parsed = ParseTargetSdkManifest(k_Json);
+        Require(k_Parsed.has_value(), "valid windows-x64-gnu schema 2 manifest must parse");
+        Require(k_Parsed->m_Schema == 2 && k_Parsed->m_ObjectFormat == "coff-x86-64" &&
+                    k_Parsed->m_LinkRecipe == "coff-gnu" && k_Parsed->m_Environment == "ucrt" &&
+                    k_Parsed->m_Interpreter.empty() && k_Parsed->m_VendorCatalogMode == "sdk-only" &&
+                    k_Parsed->m_VendorCatalogPath == "vendor" && k_Parsed->m_CrtStartup.size() == 1 &&
+                    k_Parsed->m_ImportLibs.size() == 2,
+                "schema 2 fields did not round-trip");
+        Require(ValidateManifestForTarget(*k_Parsed, winGnu, RuntimeVariantKind::O2).has_value(),
+                "valid windows-x64-gnu schema 2 manifest must validate");
+    }
+
+    // Valid windows-x64-gnu schema 2 with pe-x64 and explicit empty interpreter.
+    {
+        const auto k_Json = MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt", "ucrt",
+                                                    "x86-64", "pe-x64", "coff-gnu", "");
+        const auto k_Parsed = ParseTargetSdkManifest(k_Json);
+        Require(k_Parsed.has_value() && ValidateManifestForTarget(*k_Parsed, winGnu).has_value(),
+                "pe-x64 windows-x64-gnu schema 2 with empty interpreter must validate");
+    }
+
+    // Valid linux-x64 and linux-arm64 schema 2 manifests.
+    {
+        const auto k_Lx = MakeValidManifestV2Json("linux-x64", "x86_64-unknown-linux-gnu", "sysv", "glibc", "gnu",
+                                                  "x86-64", "elf64-x86-64", "elf-gnu", "/lib64/ld-linux-x86-64.so.2");
+        const auto k_LxParsed = ParseTargetSdkManifest(k_Lx);
+        Require(k_LxParsed.has_value() && ValidateManifestForTarget(*k_LxParsed, linuxX64).has_value(),
+                "valid linux-x64 schema 2 manifest must validate");
+
+        const auto k_La =
+            MakeValidManifestV2Json("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc", "gnu", "generic",
+                                    "elf64-aarch64", "elf-gnu", "/lib/ld-linux-aarch64.so.1");
+        const auto k_LaParsed = ParseTargetSdkManifest(k_La);
+        Require(k_LaParsed.has_value() && ValidateManifestForTarget(*k_LaParsed, linuxArm64).has_value(),
+                "valid linux-arm64 schema 2 manifest must validate");
+    }
+
+    // Negative schema 2 checks.
+    {
+        // Mismatched linkRecipe vs objectFormat.
+        const auto k_BadCombo1 = MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt",
+                                                         "ucrt", "x86-64", "elf64-x86-64", "coff-gnu");
+        const auto k_ComboRes1 = ParseTargetSdkManifest(k_BadCombo1);
+        Require(!k_ComboRes1.has_value() && k_ComboRes1.error().m_Reason == TargetErrorReason::SdkTargetMismatch,
+                "coff-gnu with ELF objectFormat must fail");
+
+        const auto k_BadCombo2 = MakeValidManifestV2Json("linux-x64", "x86_64-unknown-linux-gnu", "sysv", "glibc",
+                                                         "gnu", "x86-64", "coff-x86-64", "elf-gnu", "/lib64/ld.so");
+        const auto k_ComboRes2 = ParseTargetSdkManifest(k_BadCombo2);
+        Require(!k_ComboRes2.has_value() && k_ComboRes2.error().m_Reason == TargetErrorReason::SdkTargetMismatch,
+                "elf-gnu with COFF objectFormat must fail");
+
+        // Unknown linkRecipe & objectFormat.
+        const auto k_BadRecipe = MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt",
+                                                         "ucrt", "x86-64", "coff-x86-64", "macho-magic");
+        const auto k_RecipeRes = ParseTargetSdkManifest(k_BadRecipe);
+        Require(!k_RecipeRes.has_value() && k_RecipeRes.error().m_Reason == TargetErrorReason::UnsupportedMode,
+                "unknown linkRecipe must fail with unsupported_mode");
+
+        const auto k_BadFmt = MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt",
+                                                      "ucrt", "x86-64", "aout-x64", "coff-gnu");
+        const auto k_FmtRes = ParseTargetSdkManifest(k_BadFmt);
+        Require(!k_FmtRes.has_value() && k_FmtRes.error().m_Reason == TargetErrorReason::UnsupportedMode,
+                "unknown objectFormat must fail with unsupported_mode");
+
+        // elf-gnu requires valid absolute ELF interpreter.
+        for (const auto* badInterp : {"", "lib64/ld.so", "/bad//ld.so", "/bad\\ld.so"})
+        {
+            const auto k_LxBad = MakeValidManifestV2Json("linux-x64", "x86_64-unknown-linux-gnu", "sysv", "glibc",
+                                                         "gnu", "x86-64", "elf64-x86-64", "elf-gnu", badInterp);
+            Require(!ParseTargetSdkManifest(k_LxBad).has_value(),
+                    "elf-gnu schema 2 with invalid/empty interpreter must fail");
+        }
+
+        // Wrong libc, ABI, CPU, environment, profile, and runtime variant for windows-x64-gnu.
+        const auto k_WrongLibc = ParseTargetSdkManifest(MakeValidManifestV2Json(
+            "windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "glibc", "ucrt", "x86-64", "coff-x86-64", "coff-gnu"));
+        Require(k_WrongLibc.has_value() && !ValidateManifestForTarget(*k_WrongLibc, winGnu).has_value(),
+                "glibc libc must be rejected for windows-x64-gnu");
+
+        const auto k_WrongCpu = ParseTargetSdkManifest(MakeValidManifestV2Json(
+            "windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt", "ucrt", "x86-64-v3", "coff-x86-64",
+            "coff-gnu"));
+        Require(k_WrongCpu.has_value() &&
+                    ValidateManifestForTarget(*k_WrongCpu, winGnu).error().m_Reason ==
+                        TargetErrorReason::SdkTargetMismatch,
+                "wrong CPU baseline must be rejected");
+
+        const auto k_WrongEnv = ParseTargetSdkManifest(MakeValidManifestV2Json(
+            "windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt", "gnu", "x86-64", "coff-x86-64", "coff-gnu"));
+        Require(k_WrongEnv.has_value() &&
+                    ValidateManifestForTarget(*k_WrongEnv, winGnu).error().m_Reason ==
+                        TargetErrorReason::SdkTargetMismatch,
+                "wrong environment must be rejected for schema 2 windows-x64-gnu");
+
+        const auto k_WrongAbi = ParseTargetSdkManifest(MakeValidManifestV2Json(
+            "windows-x64-gnu", "x86_64-w64-windows-gnu", "msvc", "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu"));
+        Require(k_WrongAbi.has_value() &&
+                    ValidateManifestForTarget(*k_WrongAbi, winGnu).error().m_Reason ==
+                        TargetErrorReason::SdkTargetMismatch,
+                "wrong ABI must be rejected");
+
+        const auto k_LxManifest = ParseTargetSdkManifest(
+            MakeValidManifestV2Json("linux-x64", "x86_64-unknown-linux-gnu", "sysv", "glibc", "gnu", "x86-64",
+                                    "elf64-x86-64", "elf-gnu", "/lib64/ld-linux-x86-64.so.2"));
+        Require(k_LxManifest.has_value() &&
+                    ValidateManifestForTarget(*k_LxManifest, winGnu).error().m_Reason ==
+                        TargetErrorReason::SdkTargetMismatch,
+                "linux-x64 schema 2 manifest must be rejected for windows-x64-gnu");
+
+        const auto k_MsvcTarget = *FindTarget("windows-x64");
+        const auto k_MsvcCoffGnu = ParseTargetSdkManifest(MakeValidManifestV2Json(
+            "windows-x64", "x86_64-pc-windows-msvc", "msvc", "msvc", "msvc", "x86-64", "coff-x86-64", "coff-gnu"));
+        Require(k_MsvcCoffGnu.has_value() &&
+                    ValidateManifestForTarget(*k_MsvcCoffGnu, k_MsvcTarget).error().m_Reason ==
+                        TargetErrorReason::SdkTargetMismatch,
+                "coff-gnu linkRecipe must be rejected for windows-x64 MSVC target");
+
+        // Bad vendorCatalog & crtStartup / importLibs.
+        Require(!ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu",
+                                                                "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu",
+                                                                std::nullopt, "1",
+                                                                "\"vendorCatalog\":{\"mode\":\"sdk-only\"}"))
+                     .has_value(),
+                "vendorCatalog mode sdk-only without path must fail");
+        Require(!ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu",
+                                                                "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu",
+                                                                std::nullopt, "1",
+                                                                "\"vendorCatalog\":{\"mode\":\"bad\",\"path\":\"vendor\"}"))
+                     .has_value(),
+                "vendorCatalog unknown mode must fail");
+        Require(!ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu",
+                                                                "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu",
+                                                                std::nullopt, "1",
+                                                                "\"crtStartup\":[\"a/Foo.o\",\"a/foo.o\"]"))
+                     .has_value(),
+                "crtStartup case collision must fail");
+        Require(!ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu",
+                                                                "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu",
+                                                                std::nullopt, "1",
+                                                                "\"importLibs\":[\"../escape.a\"]"))
+                     .has_value(),
+                "importLibs path traversal must fail");
+        Require(!ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu",
+                                                                "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu",
+                                                                std::nullopt, "1",
+                                                                "\"mandatoryExtensions\":[\"ext-v9\"]"))
+                     .has_value(),
+                "schema 2 unknown mandatory extension must fail");
+    }
+}
+
 void TestSyntheticFuturePlatformQualifier()
 {
     using namespace Agni;
@@ -751,6 +1057,8 @@ auto main(int argc, const char* const* argv) -> int
     TestRuntimeVariantNoSilentFallback();
     TestSdkManifestAndInventoryNegativeFixtures();
     TestRealDiskSdkVerificationAndExecution(k_WorkDir);
+    TestWindowsX64GnuSemanticsAndSdkSelection();
+    TestSchema2Manifests();
     TestSyntheticFuturePlatformQualifier();
     std::puts("Target plan tests passed.");
     return 0;
