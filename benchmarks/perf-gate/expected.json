@@ -457,7 +457,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 3078739,
+     "link_input_bytes": 3082127,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -557,7 +557,7 @@
      "object_bytes_reused": 2117127,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2117127,
-     "link_input_bytes": 3078875,
+     "link_input_bytes": 3082263,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -607,7 +607,7 @@
      "object_bytes_reused": 2006749,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2006749,
-     "link_input_bytes": 3079235,
+     "link_input_bytes": 3082623,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -645,9 +645,9 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-31T16:32:10+00:00",
-   "reason": "Pillar 5b AGNI_FLIGHT_RECORDER dev -O0 runtime (~24.7 KB)",
-   "agni_version": "agni 0.19.2"
+   "recorded_utc": "2027-01-01T05:55:13+00:00",
+   "reason": "Wave 2A runtime crash/panic/args hardening (+3388 bytes in agni_runtime.lib)",
+   "agni_version": "agni 0.20.0"
   }
  },
  "history": [
@@ -1130,6 +1130,11 @@
    "platform": "linux-aarch64",
    "recorded_utc": "2026-12-31T18:25:00+00:00",
    "reason": "Pillar 5b AGNI_FLIGHT_RECORDER dev -O0 runtime (+21680 B Linux ARM64 O0 runtime object on upstream LLVM 23.1.6 CI); all compiler work counters unchanged"
+  },
+  {
+   "platform": "windows-amd64",
+   "recorded_utc": "2027-01-01T05:55:13+00:00",
+   "reason": "Wave 2A runtime crash/panic/args hardening (+3388 bytes in agni_runtime.lib)"
   }
  ]
 }
