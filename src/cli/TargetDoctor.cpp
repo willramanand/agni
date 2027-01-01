@@ -17,6 +17,7 @@
 
 #include "cli/TargetStore.hpp"
 #include "DiagnosticRender.hpp"
+#include "NativeTools.hpp"
 #include "config.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
@@ -437,6 +438,90 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
 {
     TargetToolInfo info;
     info.m_Name = logicalName;
+    const auto k_Mode = NativeTools::ToolchainModeName();
+    const char* envKey = nullptr;
+    const char* bundledRole = nullptr;
+    if (logicalName == "clang")
+    {
+        envKey = "AGNI_CLANG";
+        bundledRole = "clang";
+    }
+    else if (logicalName == "ld.lld")
+    {
+        envKey = "AGNI_LLD";
+        bundledRole = "lldElf";
+    }
+    else if (logicalName == "lld")
+    {
+        envKey = "AGNI_LLD";
+        bundledRole = k_IsWindowsHost ? "lldCoff" : "lldElf";
+    }
+    else if (logicalName == "llvm-ar")
+    {
+        envKey = "AGNI_LLVM_AR";
+        bundledRole = "ar";
+    }
+    else if (logicalName == "llvm-symbolizer")
+    {
+        envKey = "AGNI_LLVM_SYMBOLIZER";
+        bundledRole = "symbolizer";
+    }
+    if (envKey != nullptr && NativeTools::IsExplicitEnvSet(envKey))
+    {
+        Fs::path explicitPath;
+        if (logicalName == "clang")
+        {
+            explicitPath = NativeTools::Clang();
+        }
+        else if (logicalName == "ld.lld")
+        {
+            explicitPath = NativeTools::GnuLinker(false);
+        }
+        else if (logicalName == "lld")
+        {
+            explicitPath = NativeTools::Linker();
+        }
+        else if (logicalName == "llvm-ar")
+        {
+            explicitPath = NativeTools::GnuArchiver();
+        }
+        else if (logicalName == "llvm-symbolizer")
+        {
+            explicitPath = NativeTools::Symbolizer();
+        }
+        if (!explicitPath.empty())
+        {
+            info.m_Path = explicitPath.string();
+            info.m_Provenance = "custom";
+            if (probeVersion)
+            {
+                info.m_Version = ProbeToolVersion(info.m_Path);
+            }
+            return info;
+        }
+        info.m_Provenance = "missing";
+        return info;
+    }
+    if (k_Mode == "bundled" && bundledRole != nullptr)
+    {
+        if (const Fs::path k_Bundled = NativeTools::BundledTool(bundledRole); !k_Bundled.empty())
+        {
+            info.m_Path = k_Bundled.string();
+            info.m_Provenance = "bundled";
+            if (probeVersion)
+            {
+                info.m_Version = ProbeToolVersion(info.m_Path);
+            }
+            return info;
+        }
+        info.m_Provenance = "missing";
+        return info;
+    }
+    if (k_Mode == "invalid" && bundledRole != nullptr)
+    {
+        info.m_Provenance = "missing";
+        return info;
+    }
     if (sdkTools && sdkTools->IsObject())
     {
         if (const auto* configured = sdkTools->StringAt(logicalName); configured && !configured->empty())
