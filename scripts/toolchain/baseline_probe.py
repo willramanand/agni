@@ -487,18 +487,32 @@ def run_baseline_probes(
             )
         )
 
-        # 4. --emit-obj
-        obj_out = work / f"math_probe{obj_ext}"
+        # 4. --emit-obj (Agni --emit-obj -o expects an output directory for CGU objects)
+        obj_dir = work / "math_probe_objs"
+        obj_dir.mkdir(parents=True, exist_ok=True)
+
+        def _check_emit_obj(proc: subprocess.CompletedProcess[str]) -> tuple[bool, dict[str, Any]]:
+            emitted = sorted(
+                p for p in obj_dir.rglob("*") if p.is_file() and p.suffix.lower() in {".o", ".obj"}
+            )
+            if not emitted:
+                return False, {"missingObjectsIn": str(obj_dir)}
+            return True, {
+                "objectCount": len(emitted),
+                "objects": [p.name for p in emitted[:8]],
+                "totalBytes": sum(p.stat().st_size for p in emitted),
+            }
+
         probes.append(
             _record_simple_probe(
                 probe_id="emit_obj",
                 category="codegen",
-                cmd=[str(agni_abs), "build", str(math_src), "--emit-obj", "-o", str(obj_out), "--format", "json"],
+                cmd=[str(agni_abs), "build", str(math_src), "--emit-obj", "-o", str(obj_dir), "--format", "json"],
                 cwd=work,
                 env=env,
                 timeout=timeout,
-                artifact_path=obj_out,
                 trace_llvm=True,
+                validator=_check_emit_obj,
             )
         )
 
