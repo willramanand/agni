@@ -21,6 +21,7 @@
 #include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
+#include "model/QualifiedMember.hpp"
 #include "model/Unit.hpp"
 #include "source/Span.hpp"
 
@@ -54,9 +55,37 @@ auto ResolveUniqueByIdentity(Vec& vec, std::string_view name, const MatchFn& mat
     return matchCount == 1 ? found : nullptr;
 }
 
-auto MatchesFnIdentity(const Function& fn, std::string_view name) -> bool
+auto ExpectedLinkName(const Unit& u, const Function& fn) -> std::string
 {
-    return (fn.m_LinkName.empty() ? std::string_view(fn.m_Name) : std::string_view(fn.m_LinkName)) == name;
+    if (!fn.m_LinkName.empty())
+    {
+        return fn.m_LinkName;
+    }
+    if (fn.m_CAbi == Function::CAbi::Extern || (fn.m_CAbi == Function::CAbi::Export && fn.m_Generics.empty()))
+    {
+        for (const auto& a : fn.m_Annotations)
+        {
+            if (a.m_Space == "link" && a.m_Name == "name" && a.m_Text)
+            {
+                return *a.m_Text;
+            }
+        }
+        return fn.m_Name;
+    }
+    if (u.m_Module.m_Name.empty())
+    {
+        return fn.m_Name;
+    }
+    return "agni_fn_" + u.m_Module.m_Name + '$' + (fn.m_ConformanceQualifier ? QualifiedMemberName(fn) : fn.m_Name);
+}
+
+auto MatchesFnIdentity(const Unit& u, const Function& fn, std::string_view name) -> bool
+{
+    if (!fn.m_LinkName.empty())
+    {
+        return fn.m_LinkName == name;
+    }
+    return ExpectedLinkName(u, fn) == name || fn.m_Name == name;
 }
 } // namespace
 
@@ -79,9 +108,13 @@ auto ResolveUnitIface(const Unit& u, const SnapIfaceRef& ref) -> const Interface
 // any ref resolves.
 auto ResolveUnitFn(Unit& u, const SnapFnRef& ref) -> Function*
 {
+    const auto k_Match = [&](const Function& fn, std::string_view name)
+    {
+        return MatchesFnIdentity(u, fn, name);
+    };
     if (ref.m_Kind == 1)
     {
-        return ResolveUniqueByIdentity(u.m_Module.m_Functions, ref.m_Name, MatchesFnIdentity,
+        return ResolveUniqueByIdentity(u.m_Module.m_Functions, ref.m_Name, k_Match,
                                        [](Function& fn)
                                        {
                                            return &fn;
@@ -91,9 +124,9 @@ auto ResolveUnitFn(Unit& u, const SnapFnRef& ref) -> Function*
     {
         return ResolveUniqueByIdentity(
             u.m_Module.m_SynthesizedMethods, ref.m_Name,
-            [](const std::unique_ptr<Function>& fn, std::string_view name)
+            [&](const std::unique_ptr<Function>& fn, std::string_view name)
             {
-                return fn && MatchesFnIdentity(*fn, name);
+                return fn && k_Match(*fn, name);
             },
             [](const std::unique_ptr<Function>& fn)
             {
@@ -102,7 +135,7 @@ auto ResolveUnitFn(Unit& u, const SnapFnRef& ref) -> Function*
     }
     if (ref.m_Kind == 3)
     {
-        return ResolveUniqueByIdentity(u.m_Module.m_Functions, ref.m_Name, MatchesFnIdentity,
+        return ResolveUniqueByIdentity(u.m_Module.m_Functions, ref.m_Name, k_Match,
                                        [](Function& fn)
                                        {
                                            return fn.m_AsyncPoll;
@@ -115,10 +148,17 @@ auto ResolveUnitStruct(const Unit& u, const SnapStructRef& ref) -> const Structu
 {
     return ResolveUniqueByIdentity(
         u.m_Module.m_Structures, ref.m_Name,
-        [](const Structure& st, std::string_view name)
+        [&](const Structure& st, std::string_view name)
         {
-            return (st.m_Type.m_Name.Empty() ? std::string_view(st.m_Name)
-                                             : std::string_view(st.m_Type.m_Name.Str())) == name;
+            if (!st.m_ModuleName.empty() && !st.m_Type.m_Name.Empty() && st.m_Type.m_Name != "void")
+            {
+                return st.m_Type.m_Name.Str() == name;
+            }
+            if (!u.m_Module.m_Name.empty() && (u.m_Module.m_Name + '.' + st.m_Name) == name)
+            {
+                return true;
+            }
+            return st.m_Name == name;
         },
         [](const Structure& st)
         {
@@ -130,10 +170,17 @@ auto ResolveUnitEnum(const Unit& u, const SnapEnumRef& ref) -> const Enumeration
 {
     return ResolveUniqueByIdentity(
         u.m_Module.m_Enumerations, ref.m_Name,
-        [](const Enumeration& en, std::string_view name)
+        [&](const Enumeration& en, std::string_view name)
         {
-            return (en.m_Type.m_Name.Empty() ? std::string_view(en.m_Name)
-                                             : std::string_view(en.m_Type.m_Name.Str())) == name;
+            if (!en.m_ModuleName.empty() && !en.m_Type.m_Name.Empty() && en.m_Type.m_Name != "void")
+            {
+                return en.m_Type.m_Name.Str() == name;
+            }
+            if (!u.m_Module.m_Name.empty() && (u.m_Module.m_Name + '.' + en.m_Name) == name)
+            {
+                return true;
+            }
+            return en.m_Name == name;
         },
         [](const Enumeration& en)
         {
@@ -145,9 +192,17 @@ auto ResolveUnitConst(const Unit& u, const SnapConstRef& ref) -> const Constant*
 {
     return ResolveUniqueByIdentity(
         u.m_Module.m_Constants, ref.m_Name,
-        [](const Constant& c, std::string_view name)
+        [&](const Constant& c, std::string_view name)
         {
-            return (c.m_LinkName.empty() ? std::string_view(c.m_Name) : std::string_view(c.m_LinkName)) == name;
+            if (!c.m_LinkName.empty())
+            {
+                return c.m_LinkName == name;
+            }
+            if (!u.m_Module.m_Name.empty() && ("agni_const_" + u.m_Module.m_Name + '$' + c.m_Name) == name)
+            {
+                return true;
+            }
+            return c.m_Name == name;
         },
         [](const Constant& c)
         {

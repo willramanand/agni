@@ -187,12 +187,13 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
         // (register_conditions).
         size_t added = 0;
         bool covered = true;
-        const auto k_IsNonConditionBound = [](const std::string& b) -> bool
+        const auto& param = f.m_Generics[i];
+        const auto k_IsNonConditionBound = [&](const std::string& b) -> bool
         {
             return b == "Copy" || b == "Linear" || b == "Plain" || b == "Share" || b == "Transfer" ||
-                   b == "ReloadSafe" || b == "Record" || b == "Enum" || b == "NoDrop" || b == "Owned" ||
-                   b == "meta.Record" || b == "meta.Enum" || b == "std.meta.Record" || b == "std.meta.Enum" ||
-                   b == "Fn" || b == "FnMut" || b == "FnOnce";
+                   b == "ReloadSafe" || b == "NoDrop" || b == "Owned" || b == "Fn" || b == "FnMut" || b == "FnOnce" ||
+                   (param.m_RecordBound && (b == "Record" || b.ends_with(".Record"))) ||
+                   (param.m_EnumBound && (b == "Enum" || b.ends_with(".Enum")));
         };
         for (const auto& b : f.m_OwnerBounds[i].m_Bounds)
         {
@@ -205,7 +206,6 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
                 ++added;
             }
         }
-        const auto& param = f.m_Generics[i];
         const auto k_Count = param.m_Interfaces.size();
         if (added > k_Count)
         {

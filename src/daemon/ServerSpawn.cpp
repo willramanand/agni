@@ -287,11 +287,11 @@ void DaemonCloseInheritedFds() noexcept
         }
         return (i > 0 && i < maxLen && name[i] == '\0') ? val : -1;
     };
-    int dirFlags = O_RDONLY | O_DIRECTORY;
+    unsigned dirFlags = static_cast<unsigned>(O_RDONLY) | static_cast<unsigned>(O_DIRECTORY);
 #ifdef O_CLOEXEC
-    dirFlags |= O_CLOEXEC;
+    dirFlags |= static_cast<unsigned>(O_CLOEXEC);
 #endif
-    const int k_DirFd = ::open("/proc/self/fd", dirFlags);
+    const int k_DirFd = ::open("/proc/self/fd", static_cast<int>(dirFlags));
     if (k_DirFd >= 0)
     {
         alignas(8) char buf[4096];

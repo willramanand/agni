@@ -48,16 +48,20 @@ auto RunSymbolizeCommand(int argc, const char* const* argv) -> int
     };
     if (argc == 4)
     {
-        std::FILE* rawFile = nullptr;
-#ifdef _WIN32
-        if (fopen_s(&rawFile, argv[3], "rb") != 0)
+        const auto k_OpenRead = [](const char* path) -> std::unique_ptr<std::FILE, decltype(&std::fclose)>
         {
-            rawFile = nullptr;
-        }
+#ifdef _WIN32
+            std::FILE* rawFile = nullptr;
+            if (fopen_s(&rawFile, path, "rb") != 0)
+            {
+                return {nullptr, &std::fclose};
+            }
+            return {rawFile, &std::fclose};
 #else
-        rawFile = std::fopen(argv[3], "rb");
+            return {std::fopen(path, "rb"), &std::fclose};
 #endif
-        const std::unique_ptr<std::FILE, decltype(&std::fclose)> k_File(rawFile, &std::fclose);
+        };
+        const auto k_File = k_OpenRead(argv[3]);
         if (!k_File)
         {
             std::cerr << Agni::k_ToolName << ": error: cannot read " << argv[3] << '\n';

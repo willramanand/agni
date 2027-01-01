@@ -12,12 +12,15 @@ auto ProjectRequest::Command() const -> std::string_view
 
 auto ProjectRequest::WantsJson() const -> bool
 {
-    // Match ProjectOptions::Parse: stop at `--` and honor the last effective format flag.
+    // Match ProjectOptions::Parse: stop at `--` for passthrough commands (`run`, `fuzz`)
+    // and honor the last effective format flag.
+    const std::string_view k_Cmd = Command();
+    const bool k_PassthroughCmd = k_Cmd == "run" || k_Cmd == "fuzz";
     bool json = false;
     for (std::size_t i = 2; i < m_Arguments.size(); ++i)
     {
         const std::string_view k_Arg = m_Arguments[i];
-        if (k_Arg == "--")
+        if (k_PassthroughCmd && k_Arg == "--")
         {
             break;
         }

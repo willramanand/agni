@@ -92,7 +92,7 @@ auto CheckedIrShape(Lowering::IrTypes& types, const Program& program, const Type
         if (const auto k_Cached = types.FindCheckedShape(*k_CacheKey))
         {
             open.erase(k_Name);
-            return *k_Cached;
+            return k_Cached;
         }
         std::vector<Lowering::IrType> unionMembers;
         std::vector<Lowering::IrType> variantPayloads;

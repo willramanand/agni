@@ -919,7 +919,7 @@ auto WaitFdReady(int fd, short events, const OptionalDeadline& deadline, short* 
         {
             return false;
         }
-        if ((pfd.revents & POLLNVAL) != 0)
+        if ((static_cast<unsigned>(pfd.revents) & static_cast<unsigned>(POLLNVAL)) != 0U)
         {
             return false;
         }
@@ -944,7 +944,8 @@ auto FdReadExactDeadline(int fd, void* dst, size_t len, const OptionalDeadline& 
             {
                 return false;
             }
-            if ((revents & (POLLIN | POLLHUP | POLLERR)) == 0)
+            if ((static_cast<unsigned>(revents) & (static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLHUP) |
+                                                   static_cast<unsigned>(POLLERR))) == 0U)
             {
                 return false;
             }
@@ -984,12 +985,12 @@ auto FdWriteExactDeadline(int fd, const void* src, size_t len, const OptionalDea
     }
     const auto* bytes = static_cast<const unsigned char*>(src);
     size_t sentTotal = 0;
-    int sendFlags = 0;
+    unsigned sendFlags = 0U;
 #ifdef MSG_NOSIGNAL
-    sendFlags |= MSG_NOSIGNAL;
+    sendFlags |= static_cast<unsigned>(MSG_NOSIGNAL);
 #endif
 #ifdef MSG_DONTWAIT
-    sendFlags |= MSG_DONTWAIT;
+    sendFlags |= static_cast<unsigned>(MSG_DONTWAIT);
 #else
     bool prevNonBlocking = false;
     if (!SetFdNonBlocking(fd, true, &prevNonBlocking))
@@ -1012,7 +1013,7 @@ auto FdWriteExactDeadline(int fd, const void* src, size_t len, const OptionalDea
         {
             return false;
         }
-        const ssize_t k_N = ::send(fd, bytes + sentTotal, len - sentTotal, sendFlags);
+        const ssize_t k_N = ::send(fd, bytes + sentTotal, len - sentTotal, static_cast<int>(sendFlags));
         if (k_N > 0)
         {
             sentTotal += static_cast<size_t>(k_N);
@@ -1033,7 +1034,9 @@ auto FdWriteExactDeadline(int fd, const void* src, size_t len, const OptionalDea
             {
                 return false;
             }
-            if ((revents & POLLOUT) == 0 && (revents & (POLLERR | POLLHUP)) != 0)
+            if ((static_cast<unsigned>(revents) & static_cast<unsigned>(POLLOUT)) == 0U &&
+                (static_cast<unsigned>(revents) & (static_cast<unsigned>(POLLERR) | static_cast<unsigned>(POLLHUP))) !=
+                    0U)
             {
                 return false;
             }
@@ -1114,21 +1117,23 @@ auto ConnectPosixSocket(const std::string& sockPath, uint32_t timeoutMs, bool& n
     const auto k_Deadline = SteadyClock::now() + std::chrono::milliseconds(timeoutMs);
     for (;;)
     {
-        int sockFlags = SOCK_STREAM;
+        unsigned sockFlags = static_cast<unsigned>(SOCK_STREAM);
 #ifdef SOCK_CLOEXEC
-        sockFlags |= SOCK_CLOEXEC;
+        sockFlags |= static_cast<unsigned>(SOCK_CLOEXEC);
 #endif
 #ifdef SOCK_NONBLOCK
-        sockFlags |= SOCK_NONBLOCK;
+        sockFlags |= static_cast<unsigned>(SOCK_NONBLOCK);
 #endif
-        const int k_Fd = ::socket(AF_UNIX, sockFlags, 0);
+        const int k_Fd = ::socket(AF_UNIX, static_cast<int>(sockFlags), 0);
         if (k_Fd < 0)
         {
             return -1;
         }
 #ifndef SOCK_CLOEXEC
         const int k_FdFlags = ::fcntl(k_Fd, F_GETFD, 0);
-        if (k_FdFlags < 0 || ::fcntl(k_Fd, F_SETFD, k_FdFlags | FD_CLOEXEC) != 0)
+        if (k_FdFlags < 0 ||
+            ::fcntl(k_Fd, F_SETFD,
+                    static_cast<int>(static_cast<unsigned>(k_FdFlags) | static_cast<unsigned>(FD_CLOEXEC))) != 0)
         {
             ::close(k_Fd);
             return -1;

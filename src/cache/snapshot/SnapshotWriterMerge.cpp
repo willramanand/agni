@@ -38,32 +38,25 @@ namespace
 
 auto ShouldKeepExistingEntry(const std::vector<std::string>& reqModules,
                              const std::unordered_set<std::string>& validMods,
-                             const std::unordered_set<std::string>& refreshedMods,
                              const std::unordered_set<std::string>& changedMods, bool hasRetainedUnits,
                              bool allowEmptyIfRetained = false) -> bool
 {
     if (reqModules.empty())
     {
-        return allowEmptyIfRetained && hasRetainedUnits;
+        return allowEmptyIfRetained && (hasRetainedUnits || changedMods.empty());
     }
-    bool hasRetainedOnly = false;
     for (const auto& m : reqModules)
     {
         if (!validMods.contains(m) || changedMods.contains(m))
         {
             return false;
         }
-        if (!refreshedMods.contains(m))
-        {
-            hasRetainedOnly = true;
-        }
     }
-    return hasRetainedOnly;
+    return true;
 }
 
 void MergeFilteredEntries(std::vector<RawProgramEntry>& dst, const std::vector<RawProgramEntry>& extra,
                           const std::unordered_set<std::string>& validMods,
-                          const std::unordered_set<std::string>& refreshedMods,
                           const std::unordered_set<std::string>& changedMods, bool hasRetainedUnits,
                           bool allowEmptyIfRetained = false)
 {
@@ -79,8 +72,7 @@ void MergeFilteredEntries(std::vector<RawProgramEntry>& dst, const std::vector<R
         {
             continue;
         }
-        if (ShouldKeepExistingEntry(e.m_ReqModules, validMods, refreshedMods, changedMods, hasRetainedUnits,
-                                    allowEmptyIfRetained))
+        if (ShouldKeepExistingEntry(e.m_ReqModules, validMods, changedMods, hasRetainedUnits, allowEmptyIfRetained))
         {
             seen.insert(e.m_Key);
             dst.push_back(e);
@@ -231,7 +223,7 @@ void MergeExistingSnapshot(const Digest& contextDigest, const Fs::path& rootDir,
         {
             for (const auto& e : entries)
             {
-                if (ShouldKeepExistingEntry(e.m_ReqModules, validMods, refreshedMods, changedMods, k_HasRetainedUnits,
+                if (ShouldKeepExistingEntry(e.m_ReqModules, validMods, changedMods, k_HasRetainedUnits,
                                             allowEmptyIfRetained))
                 {
                     retainedNominalKeys.insert(e.m_Key);
@@ -278,16 +270,12 @@ void MergeExistingSnapshot(const Digest& contextDigest, const Fs::path& rootDir,
     pt.m_HasConstFor = pt.m_HasConstFor || ept.m_HasConstFor;
     pt.m_AliasResultPositions = std::max(pt.m_AliasResultPositions, ept.m_AliasResultPositions);
     pt.m_TypeNameBytesSpent = std::max(pt.m_TypeNameBytesSpent, ept.m_TypeNameBytesSpent);
-    MergeFilteredEntries(pt.m_StructInstances, ept.m_StructInstances, validMods, refreshedMods, changedMods,
+    MergeFilteredEntries(pt.m_StructInstances, ept.m_StructInstances, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_EnumInstances, ept.m_EnumInstances, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_TupleStructures, ept.m_TupleStructures, validMods, changedMods, k_HasRetainedUnits, true);
+    MergeFilteredEntries(pt.m_ClosureEnvironments, ept.m_ClosureEnvironments, validMods, changedMods,
                          k_HasRetainedUnits);
-    MergeFilteredEntries(pt.m_EnumInstances, ept.m_EnumInstances, validMods, refreshedMods, changedMods,
-                         k_HasRetainedUnits);
-    MergeFilteredEntries(pt.m_TupleStructures, ept.m_TupleStructures, validMods, refreshedMods, changedMods,
-                         k_HasRetainedUnits, true);
-    MergeFilteredEntries(pt.m_ClosureEnvironments, ept.m_ClosureEnvironments, validMods, refreshedMods, changedMods,
-                         k_HasRetainedUnits);
-    MergeFilteredEntries(pt.m_ResultShapes, ept.m_ResultShapes, validMods, refreshedMods, changedMods,
-                         k_HasRetainedUnits, true);
+    MergeFilteredEntries(pt.m_ResultShapes, ept.m_ResultShapes, validMods, changedMods, k_HasRetainedUnits, true);
     for (const auto& [k_K, k_Lay] : ept.m_NominalLayouts)
     {
         if (retainedNominalKeys.contains(k_K))
@@ -302,24 +290,16 @@ void MergeExistingSnapshot(const Digest& contextDigest, const Fs::path& rootDir,
             pt.m_NominalDepths.try_emplace(k_K, k_D);
         }
     }
-    MergeFilteredEntries(pt.m_Conformances, ept.m_Conformances, validMods, refreshedMods, changedMods,
+    MergeFilteredEntries(pt.m_Conformances, ept.m_Conformances, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_AssociatedTypes, ept.m_AssociatedTypes, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_AssociatedConsts, ept.m_AssociatedConsts, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_ConformanceMethods, ept.m_ConformanceMethods, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_ConformanceHomes, ept.m_ConformanceHomes, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_StructInterfaceMethods, ept.m_StructInterfaceMethods, validMods, changedMods,
                          k_HasRetainedUnits);
-    MergeFilteredEntries(pt.m_AssociatedTypes, ept.m_AssociatedTypes, validMods, refreshedMods, changedMods,
-                         k_HasRetainedUnits);
-    MergeFilteredEntries(pt.m_AssociatedConsts, ept.m_AssociatedConsts, validMods, refreshedMods, changedMods,
-                         k_HasRetainedUnits);
-    MergeFilteredEntries(pt.m_ConformanceMethods, ept.m_ConformanceMethods, validMods, refreshedMods, changedMods,
-                         k_HasRetainedUnits);
-    MergeFilteredEntries(pt.m_ConformanceHomes, ept.m_ConformanceHomes, validMods, refreshedMods, changedMods,
-                         k_HasRetainedUnits);
-    MergeFilteredEntries(pt.m_StructInterfaceMethods, ept.m_StructInterfaceMethods, validMods, refreshedMods,
-                         changedMods, k_HasRetainedUnits);
-    MergeFilteredEntries(pt.m_ConstForReqs, ept.m_ConstForReqs, validMods, refreshedMods, changedMods,
-                         k_HasRetainedUnits);
-    MergeFilteredEntries(pt.m_GenericEdges, ept.m_GenericEdges, validMods, refreshedMods, changedMods,
-                         k_HasRetainedUnits);
-    MergeFilteredEntries(pt.m_StaticAssertReqs, ept.m_StaticAssertReqs, validMods, refreshedMods, changedMods,
-                         k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_ConstForReqs, ept.m_ConstForReqs, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_GenericEdges, ept.m_GenericEdges, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_StaticAssertReqs, ept.m_StaticAssertReqs, validMods, changedMods, k_HasRetainedUnits);
 }
 
 auto AssembleSnapshotBytes(const Digest& secret, const Digest& contextDigest, const Program& program,

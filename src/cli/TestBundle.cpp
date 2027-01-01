@@ -121,16 +121,27 @@ auto StageTestProgramForBundle(const Fs::path& file, size_t bundleSlot, const Ag
         // `--agni-run-prog=<idx>` as argv[1] and reports the bundle path as
         // argv[0]/current_exe(). `std::env::args()` reads OS argv directly
         // without stripping dispatch flags, so fall back to standalone bins.
-        if (imp.m_Path == "std::env::args" || imp.m_Path == "std.env.args" || imp.m_Path == "std::env::current_exe" ||
-            imp.m_Path == "std.env.current_exe" || imp.m_Path.starts_with("std::env::args:") ||
-            imp.m_Path.starts_with("std.env.args.") || imp.m_Path.starts_with("std::env::current_exe:") ||
-            imp.m_Path.starts_with("std.env.current_exe."))
+        std::vector<std::string_view> segs;
+        for (size_t pos = 0; pos < imp.m_Path.size();)
         {
-            return std::nullopt;
+            const size_t k_Next = imp.m_Path.find_first_of(".:", pos);
+            if (k_Next == std::string::npos)
+            {
+                segs.emplace_back(imp.m_Path.data() + pos, imp.m_Path.size() - pos);
+                break;
+            }
+            if (k_Next > pos)
+            {
+                segs.emplace_back(imp.m_Path.data() + pos, k_Next - pos);
+            }
+            pos = k_Next + 1;
         }
-        if (imp.m_Path == "std::env" || imp.m_Path == "std.env" || imp.m_Path.starts_with("std::env::") ||
-            imp.m_Path.starts_with("std.env."))
+        if (segs.size() >= 2 && segs[0] == "std" && segs[1] == "env")
         {
+            if (segs.size() >= 3 && (segs[2] == "args" || segs[2] == "current_exe"))
+            {
+                return std::nullopt;
+            }
             importsStdEnv = true;
         }
     }

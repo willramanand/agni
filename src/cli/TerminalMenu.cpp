@@ -136,7 +136,7 @@ auto ReadByte(int timeout) -> int
     {
         return -1;
     }
-    if (k_Ready < 0 || (input.revents & POLLNVAL) != 0)
+    if (k_Ready < 0 || (static_cast<unsigned>(input.revents) & static_cast<unsigned>(POLLNVAL)) != 0U)
     {
         return -3;
     }

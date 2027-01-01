@@ -1033,6 +1033,8 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     const auto& root = projectBuild.m_Root;
     const std::string k_ConfigKey = ConfigKeyForLedger(projectBuild, featureSets);
     const SnapshotExclusions k_SnapExclusions = BuildSnapshotExclusions(projectBuild);
+    SnapshotExclusions baselineExclusions;
+    baselineExclusions.m_Dirs = k_SnapExclusions.m_Dirs;
     const Fs::path k_LedgerPath = root / ".agni" / "test-failures.v1";
     const Fs::path k_BaselinePath = root / ".agni" / "test-affected-baseline.v1";
     const Fs::path k_ImpactGraphPath = root / ".agni" / "test-impact-graph.v1";
@@ -1066,6 +1068,10 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
         report.m_Graph ? report.m_Graph->m_Packages.at(report.m_Graph->m_Entry).m_Name : std::string{};
     const auto k_StartSnapOpt =
         SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr, &k_SnapExclusions);
+    const auto k_AffectedCurrSnapOpt =
+        options.m_Test.m_Affected
+            ? SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr, &baselineExclusions)
+            : std::nullopt;
     const bool k_CoverageActive = options.m_Test.m_Coverage && !options.m_Test.m_List && !options.m_Test.m_NoRun;
     std::error_code covAbsEc;
     const Fs::path k_CoverageDirRaw = projectBuild.m_EffectiveBuildRoot / "coverage";
@@ -1232,7 +1238,7 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     else if (options.m_Test.m_Affected)
     {
         std::map<std::string, std::string> prevSnap;
-        const auto& currSnapOpt = k_StartSnapOpt;
+        const auto& currSnapOpt = k_AffectedCurrSnapOpt;
         const auto k_PrevImpactGraph = LoadTestImpactGraph(k_ImpactGraphPath, k_ConfigKey);
         const auto k_PriorLedger = LoadFailureLedger(k_LedgerPath, k_ConfigKey);
         if (!currSnapOpt || !LoadAffectedBaseline(k_BaselinePath, k_ConfigKey, prevSnap))
@@ -1636,8 +1642,11 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                 // excluding generated test/timings/coverage/impact report outputs consistently.
                 if (*k_StartSnapOpt == *k_EndSnap)
                 {
-                    SaveAffectedBaseline(k_BaselinePath, k_ConfigKey, *k_EndSnap);
-                    const auto k_Graph = BuildPackageImpactGraph(root, k_ConfigKey, *k_EndSnap, k_PackageName);
+                    const auto k_BaselineSnap =
+                        SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr, &baselineExclusions);
+                    const auto& snapToSave = k_BaselineSnap ? *k_BaselineSnap : *k_EndSnap;
+                    SaveAffectedBaseline(k_BaselinePath, k_ConfigKey, snapToSave);
+                    const auto k_Graph = BuildPackageImpactGraph(root, k_ConfigKey, snapToSave, k_PackageName);
                     (void)SaveTestImpactGraph(k_ImpactGraphPath, k_Graph);
                 }
             }
