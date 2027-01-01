@@ -147,12 +147,15 @@ struct TargetSemantics
     std::string m_Arch;
     std::string m_Abi;
     std::string m_Environment;
+    std::string m_Libc;
     std::string m_LlvmTriple;
     std::string m_LlvmDatalayout;
     std::string m_DefaultCpu;
     ObjectFormat m_ObjectFormat = ObjectFormat::Elf;
+    LinkFlavor m_LinkFlavor = LinkFlavor::None;
     unsigned m_PointerBits = 0;
     bool m_IsHost = false;
+    bool m_CanRunOnHost = false;
     bool m_AllowsHostCpu = false;
     bool m_CanEmitObject = false;
     LinkSupport m_LinkSupport = LinkSupport::Unavailable;
@@ -277,10 +280,11 @@ auto DeriveToolchainRequirements(const TargetRequest& request) noexcept
 auto ValidateTargetCpuRequest(const TargetDescription& target, const HostContext& host, std::string_view cpu,
                               const std::vector<std::string>& featureChanges) -> std::expected<void, TargetError>;
 
-// Selects host embedded runtime or explicit external target SDK based on requirements.
+// Selects host embedded runtime or compatible bundled/explicit external target SDK based on requirements.
 [[nodiscard]]
 auto SelectSdk(const TargetDescription& target, const HostContext& host, const ToolchainRequirements& requirements,
-               std::string_view explicitSdkPath) -> std::expected<SdkSelection, TargetError>;
+               std::string_view explicitSdkPath, std::string_view bundledSdkPath = {})
+    -> std::expected<SdkSelection, TargetError>;
 
 // Pure artifact output planning and conflict detection (case-aware for Windows).
 [[nodiscard]]

@@ -1,6 +1,7 @@
 #include "Target.hpp"
 
 #include "support/json_escape/JsonEscape.hpp"
+#include "target/ObjectFormat.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,7 +37,7 @@ auto ValidLinkLibrary(std::string_view name) -> bool
 }
 auto LinkLibraryArgument(const TargetDescription& target, std::string_view name) -> std::string
 {
-    return std::string_view(target.m_Os) == "windows" ? std::string(name) + ".lib" : "-l" + std::string(name);
+    return TargetLinkFlavor(target) == LinkFlavor::CoffMsvc ? std::string(name) + ".lib" : "-l" + std::string(name);
 }
 auto LinkLibrariesKey(const std::vector<std::string>& names) -> std::string
 {
@@ -62,7 +63,9 @@ constexpr std::array k_Targets = {
                       "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-"
                       "n32:64-S128-Fn32"},
     TargetDescription{"macos-x64", "macos", "x86_64", "darwin", "darwin", "x86_64-apple-darwin", 64,
-                      "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"}};
+                      "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"},
+    TargetDescription{"windows-x64-gnu", "windows", "x86_64", "gnu", "ucrt", "x86_64-w64-windows-gnu", 64,
+                      "e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"}};
 } // namespace
 auto CScalarType(const TargetDescription& target, std::string_view name) -> const char*
 {
@@ -278,6 +281,32 @@ auto IsSupportedNativeHostProfile(const TargetDescription& target) noexcept -> b
            (k_Os == "linux" && (k_Arch == "x86_64" || k_Arch == "aarch64"));
 }
 } // namespace
+auto TargetLinkFlavor(const TargetDescription& target) noexcept -> LinkFlavor
+{
+    if (target.m_Name == nullptr || target.m_Os == nullptr || target.m_LlvmTriple == nullptr ||
+        std::string_view(target.m_Name) == "unsupported" || std::string_view(target.m_LlvmTriple).empty())
+    {
+        return LinkFlavor::None;
+    }
+    const std::string_view k_Triple = target.m_LlvmTriple;
+    const std::string_view k_Abi = target.m_Abi != nullptr ? target.m_Abi : "";
+    const std::string_view k_Env = target.m_Environment != nullptr ? target.m_Environment : "";
+    switch (ObjectFormatForTriple(k_Triple))
+    {
+    case ObjectFormat::Coff:
+        if (k_Abi == "gnu" || k_Env == "gnu" || k_Env == "ucrt" || k_Env == "mingw" || k_Triple.ends_with("-gnu") ||
+            k_Triple.ends_with("-mingw32"))
+        {
+            return LinkFlavor::CoffGnu;
+        }
+        return LinkFlavor::CoffMsvc;
+    case ObjectFormat::Elf:
+        return LinkFlavor::ElfGnu;
+    case ObjectFormat::MachO:
+        return LinkFlavor::MachO;
+    }
+    return LinkFlavor::None;
+}
 auto IsHostTarget(const TargetDescription& target, const TargetDescription& host) noexcept -> bool
 {
     return target.m_Name != nullptr && host.m_Name != nullptr &&
@@ -287,6 +316,27 @@ auto IsHostTarget(const TargetDescription& target, const TargetDescription& host
 auto IsHostTarget(const TargetDescription& target) noexcept -> bool
 {
     return IsHostTarget(target, HostTarget());
+}
+auto CanRunOnHost(const TargetDescription& target, const TargetDescription& host) noexcept -> bool
+{
+    if (target.m_Name == nullptr || host.m_Name == nullptr || target.m_Os == nullptr || host.m_Os == nullptr ||
+        target.m_Arch == nullptr || host.m_Arch == nullptr)
+    {
+        return false;
+    }
+    const std::string_view k_TargetName = target.m_Name;
+    const std::string_view k_HostName = host.m_Name;
+    if (k_TargetName.empty() || k_TargetName == "unsupported" || k_HostName.empty() || k_HostName == "unsupported")
+    {
+        return false;
+    }
+    return std::string_view(target.m_Os) == std::string_view(host.m_Os) &&
+           std::string_view(target.m_Arch) == std::string_view(host.m_Arch) &&
+           target.m_PointerBits == host.m_PointerBits && IsSupportedNativeHostProfile(target);
+}
+auto CanRunOnHost(const TargetDescription& target) noexcept -> bool
+{
+    return CanRunOnHost(target, HostTarget());
 }
 auto AllowsHostCpu(const TargetDescription& target, const TargetDescription& host) noexcept -> bool
 {
@@ -336,7 +386,7 @@ auto ResolveExecution(const TargetDescription& target, const TargetDescription& 
     {
         return ExecutionSupport::Unavailable;
     }
-    if (AllowsHostCpu(target, host))
+    if (CanRunOnHost(target, host))
     {
         return ExecutionSupport::Direct;
     }
@@ -378,13 +428,13 @@ namespace
 struct PredicateValues
 {
     std::string_view m_Predicate;
-    std::array<std::string_view, 5> m_Values;
+    std::array<std::string_view, 6> m_Values;
 };
 constexpr PredicateValues k_PredicateValues[] = {{"os", {"windows", "linux", "macos", "none", "uefi"}},
                                                  {"arch", {"x86_64", "aarch64", "riscv64"}},
                                                  {"family", {"posix", "windows", "freestanding"}},
-                                                 {"abi", {"msvc", "sysv", "aapcs64", "darwin", "efiapi"}},
-                                                 {"env", {"msvc", "gnu", "darwin", "none"}},
+                                                 {"abi", {"msvc", "sysv", "aapcs64", "darwin", "efiapi", "gnu"}},
+                                                 {"env", {"msvc", "gnu", "ucrt", "darwin", "none"}},
                                                  {"endian", {"little", "big"}},
                                                  {"pointer_width", {"16", "32", "64"}}};
 } // namespace
