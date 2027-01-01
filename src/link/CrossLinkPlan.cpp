@@ -112,9 +112,8 @@ auto IsWindowsCoffLinkerFlag(std::string_view arg) -> bool
         }
     }
     static constexpr std::string_view k_WinLibs[] = {
-        "kernel32.lib", "libcpmt.lib",  "libcmt.lib",   "libucrt.lib", "synchronization.lib",
-        "advapi32.lib", "bcrypt.lib",   "crypt32.lib",  "ws2_32.lib",  "msvcrt.lib",
-        "ucrt.lib",     "vcruntime.lib",
+        "kernel32.lib", "libcpmt.lib", "libcmt.lib", "libucrt.lib", "synchronization.lib", "advapi32.lib", "bcrypt.lib",
+        "crypt32.lib",  "ws2_32.lib",  "msvcrt.lib", "ucrt.lib",    "vcruntime.lib",
     };
     for (const auto k_Lib : k_WinLibs)
     {
@@ -133,9 +132,8 @@ auto IsWindowsCoffLinkerFlag(std::string_view arg) -> bool
 auto IsElfOnlyLinkerFlagForCoffGnu(std::string_view arg) -> bool
 {
     static constexpr std::string_view k_ElfPrefixes[] = {
-        "--dynamic-linker", "-Wl,--dynamic-linker", "--build-id",    "-Wl,--build-id", "-fPIC",
-        "-fpic",            "-soname",              "-Wl,-soname",   "--version-script",
-        "-Wl,--version-script", "-pie",             "-Wl,-pie",
+        "--dynamic-linker", "-Wl,--dynamic-linker", "--build-id",       "-Wl,--build-id",       "-fPIC", "-fpic",
+        "-soname",          "-Wl,-soname",          "--version-script", "-Wl,--version-script", "-pie",  "-Wl,-pie",
     };
     for (const auto k_Prefix : k_ElfPrefixes)
     {
@@ -229,8 +227,7 @@ auto ValidateNoForbiddenRpaths(const std::vector<std::string>& extraArgs, const 
                 {
                     if (k_Comma == std::string_view::npos)
                     {
-                        return std::unexpected("forbidden RPATH flag with missing value: '" + std::string(k_Arg) +
-                                               "'");
+                        return std::unexpected("forbidden RPATH flag with missing value: '" + std::string(k_Arg) + "'");
                     }
                     const std::string_view k_Rest = rem.substr(k_Comma + 1);
                     const std::size_t k_NextComma = k_Rest.find(',');
@@ -511,7 +508,8 @@ auto ValidateCoffArchiveMachine(std::string_view bytes, std::uint16_t expectedMa
             if (HasElfMagicBytes(k_Payload))
             {
                 return std::unexpected("archive '" + std::string(archiveLabel) + "' member '" + memberName +
-                                       "' is an ELF object, expected " + std::string(CoffArchMachineName(expectedMachine)));
+                                       "' is an ELF object, expected " +
+                                       std::string(CoffArchMachineName(expectedMachine)));
             }
             if (!HasBitcodeMagicBytes(k_Payload))
             {
@@ -532,10 +530,9 @@ auto ValidateCoffArchiveMachine(std::string_view bytes, std::uint16_t expectedMa
                         const std::uint16_t k_ObjMachine = LinkInternal::ReadLe16(k_Payload.data() + 6);
                         if (k_ObjMachine != expectedMachine)
                         {
-                            return std::unexpected("archive '" + std::string(archiveLabel) + "' member '" +
-                                                   memberName + "' has machine " +
-                                                   std::string(CoffArchMachineName(k_ObjMachine)) + ", expected " +
-                                                   std::string(CoffArchMachineName(expectedMachine)));
+                            return std::unexpected("archive '" + std::string(archiveLabel) + "' member '" + memberName +
+                                                   "' has machine " + std::string(CoffArchMachineName(k_ObjMachine)) +
+                                                   ", expected " + std::string(CoffArchMachineName(expectedMachine)));
                         }
                     }
                     else
@@ -950,8 +947,7 @@ auto PlanCoffGnuCrossLink(const CrossLinkOptions& options) -> std::expected<Cros
     {
         if (options.m_Tools.m_Archiver.empty())
         {
-            return std::unexpected("missing archiver (llvm-ar) for CoffGnu target '" + options.m_Target.m_Triple +
-                                   "'");
+            return std::unexpected("missing archiver (llvm-ar) for CoffGnu target '" + options.m_Target.m_Triple + "'");
         }
         const std::string k_ArLeaf = AsciiLowerCopy(options.m_Tools.m_Archiver.filename().string());
         if (k_ArLeaf.find("lld-link") != std::string::npos || k_ArLeaf.find("llvm-lib") != std::string::npos ||
@@ -1025,13 +1021,12 @@ auto PlanCoffGnuCrossLink(const CrossLinkOptions& options) -> std::expected<Cros
     }
     if (!IsGnuCoffLinkerPath(options.m_Tools.m_Lld))
     {
-        return std::unexpected("CoffGnu link to '" + options.m_Target.m_Triple +
-                               "' requires GNU/MinGW ld.lld, got '" + options.m_Tools.m_Lld.string() + "'");
+        return std::unexpected("CoffGnu link to '" + options.m_Target.m_Triple + "' requires GNU/MinGW ld.lld, got '" +
+                               options.m_Tools.m_Lld.string() + "'");
     }
     if (options.m_Sdk.m_Sysroot.empty())
     {
-        return std::unexpected("CoffGnu link to '" + options.m_Target.m_Triple +
-                               "' requires an explicit --sysroot");
+        return std::unexpected("CoffGnu link to '" + options.m_Target.m_Triple + "' requires an explicit --sysroot");
     }
     for (const auto& extra : options.m_ExtraLinkerArgs)
     {

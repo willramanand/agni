@@ -127,9 +127,8 @@ auto ListLocalSdks(const std::filesystem::path& agniHome, const std::filesystem:
 // its deterministic immutable content-id.
 [[nodiscard]]
 auto VerifyAndHashSdkTree(const std::filesystem::path& sdkDir, std::string_view profile,
-                          std::string_view expectedRuntimeAbi, std::string& outContentId,
-                          std::string& outManifestId, std::string& outRuntimeAbi, std::string& outTriple)
-    -> std::expected<void, TargetStoreError>;
+                          std::string_view expectedRuntimeAbi, std::string& outContentId, std::string& outManifestId,
+                          std::string& outRuntimeAbi, std::string& outTriple) -> std::expected<void, TargetStoreError>;
 
 // Imports an offline bundle (directory, `.tar.gz`, `.tgz`, or `.zip`) into
 // `<agni_home>/sdks/<profile>/<content-id>/` and atomically activates `active.json`.

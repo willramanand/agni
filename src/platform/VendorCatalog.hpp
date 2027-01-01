@@ -39,8 +39,7 @@ auto VendorLinkInputs(const std::vector<std::string>& needed, const std::filesys
 [[nodiscard]]
 auto VendorLinkInputsStrict(const std::vector<std::string>& needed, const std::filesystem::path& sdkVendorRoot,
                             std::string_view targetProfile, std::string_view expectedTriple = {},
-                            std::string_view expectedAbi = {}, std::string_view providerIdentity = "sdk")
-    -> VendorLink;
+                            std::string_view expectedAbi = {}, std::string_view providerIdentity = "sdk") -> VendorLink;
 // `bin/../lib/agni/vendor` for a compiler at `compiler`.
 auto VendorRootFor(const std::filesystem::path& compiler) -> std::filesystem::path;
 // `bin/../lib/agni/vendor/<targetProfile>` for a compiler at `compiler`.

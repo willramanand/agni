@@ -597,7 +597,12 @@ class TestBaselineProbe(unittest.TestCase):
                         )
                 out_idx = args.index("-o") + 1
                 if build_exit_code == 0:
-                    Path(args[out_idx]).write_bytes(b"FAKE-BIN-" + Path(args[out_idx]).name.encode("ascii"))
+                    out_target = Path(args[out_idx])
+                    if "--emit-obj" in args:
+                        out_target.mkdir(parents=True, exist_ok=True)
+                        (out_target / "main.obj").write_bytes(b"FAKE-OBJ")
+                    else:
+                        out_target.write_bytes(b"FAKE-BIN-" + out_target.name.encode("ascii"))
                 return (
                     subprocess.CompletedProcess(args, build_exit_code, stdout=json.dumps({"diagnostics": []}), stderr=""),
                     1.0,

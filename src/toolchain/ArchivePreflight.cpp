@@ -302,7 +302,11 @@ auto ParseTarUint(std::span<const uint8_t> field) -> std::expected<uint64_t, Arc
 [[nodiscard]]
 auto IsAllZeroBlock(std::span<const uint8_t> block) noexcept -> bool
 {
-    return std::all_of(block.begin(), block.end(), [](uint8_t b) { return b == 0U; });
+    return std::all_of(block.begin(), block.end(),
+                       [](uint8_t b)
+                       {
+                           return b == 0U;
+                       });
 }
 
 [[nodiscard]]
@@ -348,8 +352,7 @@ auto ParsePaxRecords(std::string_view payload, PaxOverrides& out, const ArchiveL
             return MakeArchiveError(ArchiveErrorReason::InvalidFormat, "malformed PAX extended header record");
         }
         size_t recordLen = 0;
-        const auto [k_Ptr, k_Ec] =
-            std::from_chars(payload.data() + pos, payload.data() + k_Space, recordLen);
+        const auto [k_Ptr, k_Ec] = std::from_chars(payload.data() + pos, payload.data() + k_Space, recordLen);
         if (k_Ec != std::errc{} || k_Ptr != payload.data() + k_Space || recordLen == 0 ||
             recordLen > payload.size() - pos)
         {
@@ -540,8 +543,7 @@ auto PreflightZipGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadChu
     {
         return MakeArchiveError(ArchiveErrorReason::TruncatedArchive, "ZIP central directory extends beyond archive");
     }
-    const uint64_t k_MaxCdBytes =
-        std::min<uint64_t>(limits.m_MaxCompressedBytes, uint64_t{256} * 1024 * 1024);
+    const uint64_t k_MaxCdBytes = std::min<uint64_t>(limits.m_MaxCompressedBytes, uint64_t{256} * 1024 * 1024);
     if (cdSize > k_MaxCdBytes)
     {
         return MakeArchiveError(ArchiveErrorReason::CompressedSizeLimit,
@@ -559,14 +561,12 @@ auto PreflightZipGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadChu
     {
         if (cd.size() - pos < k_ZipCentralHeaderMinSize)
         {
-            return MakeArchiveError(ArchiveErrorReason::TruncatedArchive,
-                                    "truncated ZIP central directory header");
+            return MakeArchiveError(ArchiveErrorReason::TruncatedArchive, "truncated ZIP central directory header");
         }
         const std::span<const uint8_t> k_Hdr(cd.data() + pos, k_ZipCentralHeaderMinSize);
         if (ReadLe32(k_Hdr, 0U) != k_ZipCentralHeaderSig)
         {
-            return MakeArchiveError(ArchiveErrorReason::InvalidFormat,
-                                    "invalid ZIP central directory entry signature");
+            return MakeArchiveError(ArchiveErrorReason::InvalidFormat, "invalid ZIP central directory entry signature");
         }
         const uint16_t k_VersionMadeBy = ReadLe16(k_Hdr, 4U);
         (void)k_VersionMadeBy;
@@ -596,9 +596,8 @@ auto PreflightZipGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadChu
         const bool k_NeedOffset = localOffset == 0xFFFFFFFFU;
         if (k_NeedUncomp || k_NeedComp || k_NeedOffset)
         {
-            if (const auto k_Ok =
-                    ParseZip64CentralExtra(k_Extra, uncompSize, compSize, localOffset, k_NeedUncomp, k_NeedComp,
-                                           k_NeedOffset);
+            if (const auto k_Ok = ParseZip64CentralExtra(k_Extra, uncompSize, compSize, localOffset, k_NeedUncomp,
+                                                         k_NeedComp, k_NeedOffset);
                 !k_Ok)
             {
                 return std::unexpected(k_Ok.error());
@@ -607,8 +606,8 @@ auto PreflightZipGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadChu
 
         if (!CheckZipEntryOffsetBounds(localOffset, cdOffset, k_ZipLocalHeaderMinSize))
         {
-            return MakeArchiveError(ArchiveErrorReason::TruncatedArchive,
-                                    "ZIP local file header offset out of bounds", k_Name);
+            return MakeArchiveError(ArchiveErrorReason::TruncatedArchive, "ZIP local file header offset out of bounds",
+                                    k_Name);
         }
         // Verify local file header consistency to prevent parser-differential spoofing.
         std::vector<uint8_t> lfh;
@@ -649,16 +648,15 @@ auto PreflightZipGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadChu
         if (!k_HasDataDescriptor && (lfhUncompSize == 0xFFFFFFFFU || lfhCompSize == 0xFFFFFFFFU))
         {
             std::vector<uint8_t> lfhExtra;
-            if (const auto k_Ok =
-                    readAt(localOffset + k_ZipLocalHeaderMinSize + k_LfhNameLen, k_LfhExtraLen, lfhExtra);
+            if (const auto k_Ok = readAt(localOffset + k_ZipLocalHeaderMinSize + k_LfhNameLen, k_LfhExtraLen, lfhExtra);
                 !k_Ok)
             {
                 return std::unexpected(k_Ok.error());
             }
             uint64_t dummyOff = 0;
-            if (const auto k_Ok = ParseZip64CentralExtra(lfhExtra, lfhUncompSize, lfhCompSize, dummyOff,
-                                                          lfhUncompSize == 0xFFFFFFFFU, lfhCompSize == 0xFFFFFFFFU,
-                                                          false);
+            if (const auto k_Ok =
+                    ParseZip64CentralExtra(lfhExtra, lfhUncompSize, lfhCompSize, dummyOff, lfhUncompSize == 0xFFFFFFFFU,
+                                           lfhCompSize == 0xFFFFFFFFU, false);
                 !k_Ok)
             {
                 return std::unexpected(k_Ok.error());
@@ -669,8 +667,7 @@ auto PreflightZipGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadChu
             return MakeArchiveError(ArchiveErrorReason::InvalidFormat,
                                     "ZIP size mismatch between local and central headers", k_Name);
         }
-        const uint64_t k_PayloadStart =
-            localOffset + k_ZipLocalHeaderMinSize + k_LfhNameLen + k_LfhExtraLen;
+        const uint64_t k_PayloadStart = localOffset + k_ZipLocalHeaderMinSize + k_LfhNameLen + k_LfhExtraLen;
         if (!CheckZipEntryOffsetBounds(k_PayloadStart, cdOffset, compSize))
         {
             return MakeArchiveError(ArchiveErrorReason::TruncatedArchive,
@@ -820,8 +817,8 @@ auto PreflightTarGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadBlo
         {
             if (entrySize > k_MaxTarMetaBytes)
             {
-                return MakeArchiveError(ArchiveErrorReason::FileSizeLimit,
-                                        "tar metadata header exceeds 64 KiB bound", rawName);
+                return MakeArchiveError(ArchiveErrorReason::FileSizeLimit, "tar metadata header exceeds 64 KiB bound",
+                                        rawName);
             }
             std::vector<uint8_t> metaBytes;
             if (entrySize > 0U)
@@ -934,8 +931,7 @@ auto PreflightTarGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadBlo
     }
     if (pendingLongName || pendingLongLink || pendingPax.m_Path || pendingPax.m_Size)
     {
-        return MakeArchiveError(ArchiveErrorReason::TruncatedArchive,
-                                "tar archive ends with dangling extended header");
+        return MakeArchiveError(ArchiveErrorReason::TruncatedArchive, "tar archive ends with dangling extended header");
     }
     return validator.Finalize();
 }
@@ -1073,7 +1069,8 @@ auto ArchivePreflightValidator::AddEntry(const ArchiveEntryMeta& entry) -> std::
     if (m_Limits.m_SingleEnclosingRoot)
     {
         const std::string_view k_Root = FirstSegment(path);
-        const bool k_IsTopLevelFile = (entry.m_Kind == ArchiveEntryKind::RegularFile && path.find('/') == std::string::npos);
+        const bool k_IsTopLevelFile =
+            (entry.m_Kind == ArchiveEntryKind::RegularFile && path.find('/') == std::string::npos);
         if (k_IsTopLevelFile)
         {
             return MakeArchiveError(ArchiveErrorReason::MissingEnclosingRoot,
@@ -1110,10 +1107,9 @@ auto ArchivePreflightValidator::AddEntry(const ArchiveEntryMeta& entry) -> std::
         }
         if (entry.m_UncompressedBytes > m_Limits.m_MaxExpandedBytes - m_ExpandedBytes)
         {
-            return MakeArchiveError(ArchiveErrorReason::ExpandedSizeLimit,
-                                    "archive expanded size exceeds limit " +
-                                        std::to_string(m_Limits.m_MaxExpandedBytes),
-                                    path);
+            return MakeArchiveError(
+                ArchiveErrorReason::ExpandedSizeLimit,
+                "archive expanded size exceeds limit " + std::to_string(m_Limits.m_MaxExpandedBytes), path);
         }
         m_ExpandedBytes += entry.m_UncompressedBytes;
         ++m_FileCount;
@@ -1175,19 +1171,18 @@ auto PreflightArchiveEntries(std::span<const ArchiveEntryMeta> entries, uint64_t
 auto PreflightZipBuffer(std::span<const uint8_t> zipBytes, const ArchiveLimits& limits)
     -> std::expected<ArchivePreflightReport, ArchiveError>
 {
-    return PreflightZipGeneric(zipBytes.size(), limits,
-                               [zipBytes](uint64_t offset, size_t count, std::vector<uint8_t>& out)
-                                   -> std::expected<void, ArchiveError>
-                               {
-                                   if (offset > zipBytes.size() || count > zipBytes.size() - offset)
-                                   {
-                                       return MakeArchiveError(ArchiveErrorReason::TruncatedArchive,
-                                                               "ZIP read out of bounds");
-                                   }
-                                   out.assign(zipBytes.begin() + static_cast<ptrdiff_t>(offset),
-                                              zipBytes.begin() + static_cast<ptrdiff_t>(offset + count));
-                                   return {};
-                               });
+    return PreflightZipGeneric(
+        zipBytes.size(), limits,
+        [zipBytes](uint64_t offset, size_t count, std::vector<uint8_t>& out) -> std::expected<void, ArchiveError>
+        {
+            if (offset > zipBytes.size() || count > zipBytes.size() - offset)
+            {
+                return MakeArchiveError(ArchiveErrorReason::TruncatedArchive, "ZIP read out of bounds");
+            }
+            out.assign(zipBytes.begin() + static_cast<ptrdiff_t>(offset),
+                       zipBytes.begin() + static_cast<ptrdiff_t>(offset + count));
+            return {};
+        });
 }
 
 auto PreflightTarBuffer(std::span<const uint8_t> tarBytes, const ArchiveLimits& limits)
@@ -1205,7 +1200,10 @@ auto PreflightTarBuffer(std::span<const uint8_t> tarBytes, const ArchiveLimits& 
                        tarBytes.begin() + static_cast<ptrdiff_t>(offset + count));
             return {};
         },
-        [](uint64_t /*nextOffset*/) -> std::expected<void, ArchiveError> { return {}; });
+        [](uint64_t /*nextOffset*/) -> std::expected<void, ArchiveError>
+        {
+            return {};
+        });
 }
 
 auto PreflightZipFile(const std::filesystem::path& path, const ArchiveLimits& limits)
@@ -1227,34 +1225,31 @@ auto PreflightZipFile(const std::filesystem::path& path, const ArchiveLimits& li
     {
         return MakeArchiveError(ArchiveErrorReason::IoError, "unable to open archive file", path.string());
     }
-    return PreflightZipGeneric(k_FileSize, limits,
-                               [&file, &path](uint64_t offset, size_t count, std::vector<uint8_t>& out)
-                                   -> std::expected<void, ArchiveError>
-                               {
-                                   if (offset > static_cast<uint64_t>(std::numeric_limits<std::streamoff>::max()))
-                                   {
-                                       return MakeArchiveError(ArchiveErrorReason::IoError, "seek offset overflow",
-                                                               path.string());
-                                   }
-                                   file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
-                                   if (!file)
-                                   {
-                                       return MakeArchiveError(ArchiveErrorReason::IoError,
-                                                               "failed to seek in ZIP archive", path.string());
-                                   }
-                                   out.resize(count);
-                                   if (count > 0U)
-                                   {
-                                       file.read(reinterpret_cast<char*>(out.data()),
-                                                 static_cast<std::streamsize>(count));
-                                       if (!file || static_cast<size_t>(file.gcount()) != count)
-                                       {
-                                           return MakeArchiveError(ArchiveErrorReason::TruncatedArchive,
-                                                                   "failed to read ZIP archive bytes", path.string());
-                                       }
-                                   }
-                                   return {};
-                               });
+    return PreflightZipGeneric(
+        k_FileSize, limits,
+        [&file, &path](uint64_t offset, size_t count, std::vector<uint8_t>& out) -> std::expected<void, ArchiveError>
+        {
+            if (offset > static_cast<uint64_t>(std::numeric_limits<std::streamoff>::max()))
+            {
+                return MakeArchiveError(ArchiveErrorReason::IoError, "seek offset overflow", path.string());
+            }
+            file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+            if (!file)
+            {
+                return MakeArchiveError(ArchiveErrorReason::IoError, "failed to seek in ZIP archive", path.string());
+            }
+            out.resize(count);
+            if (count > 0U)
+            {
+                file.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(count));
+                if (!file || static_cast<size_t>(file.gcount()) != count)
+                {
+                    return MakeArchiveError(ArchiveErrorReason::TruncatedArchive, "failed to read ZIP archive bytes",
+                                            path.string());
+                }
+            }
+            return {};
+        });
 }
 
 auto PreflightTarFile(const std::filesystem::path& path, const ArchiveLimits& limits)
@@ -1306,8 +1301,7 @@ auto PreflightTarFile(const std::filesystem::path& path, const ArchiveLimits& li
             file.seekg(static_cast<std::streamoff>(nextOffset), std::ios::beg);
             if (!file)
             {
-                return MakeArchiveError(ArchiveErrorReason::IoError, "failed to skip tar entry payload",
-                                        path.string());
+                return MakeArchiveError(ArchiveErrorReason::IoError, "failed to skip tar entry payload", path.string());
             }
             return {};
         });

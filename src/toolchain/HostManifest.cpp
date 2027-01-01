@@ -117,9 +117,8 @@ auto CheckNoDuplicateKeys(const Protocol::Json& node, ToolchainErrorReason reaso
         {
             if (!seen.insert(k_Key).second)
             {
-                return MakeError(reason,
-                                 "duplicate JSON key '" + k_Key + "' in " + std::string(context),
-                                 context, {}, k_Key);
+                return MakeError(reason, "duplicate JSON key '" + k_Key + "' in " + std::string(context), context, {},
+                                 k_Key);
             }
             const auto k_Child = CheckNoDuplicateKeys(k_Value, reason, context);
             if (!k_Child)
@@ -149,10 +148,9 @@ auto RequireString(const Protocol::Json& obj, std::string_view key, ToolchainErr
     const auto* k_Val = obj.Get(key);
     if (!k_Val || !k_Val->IsString() || k_Val->Text().empty())
     {
-        return MakeError(reason,
-                         std::string(context) + ": missing or invalid non-empty string field '" + std::string(key) +
-                             "'",
-                         context, {}, key);
+        return MakeError(
+            reason, std::string(context) + ": missing or invalid non-empty string field '" + std::string(key) + "'",
+            context, {}, key);
     }
     return k_Val->Text();
 }
@@ -180,9 +178,8 @@ auto RequireSha256Field(const Protocol::Json& obj, std::string_view key, Toolcha
     }
     if (!IsValidSha256Hex(*k_Raw))
     {
-        return MakeError(reason,
-                         std::string(context) + ": invalid sha256 digest in '" + std::string(key) + "'", context, {},
-                         *k_Raw);
+        return MakeError(reason, std::string(context) + ": invalid sha256 digest in '" + std::string(key) + "'",
+                         context, {}, *k_Raw);
     }
     return *k_Raw;
 }
@@ -307,8 +304,8 @@ auto IsUnderExcludedDir(std::string_view relPath, const std::vector<std::string>
         {
             continue;
         }
-        if (relPath == k_Dir || (relPath.size() > k_Dir.size() && relPath.starts_with(k_Dir) &&
-                                 relPath[k_Dir.size()] == '/'))
+        if (relPath == k_Dir ||
+            (relPath.size() > k_Dir.size() && relPath.starts_with(k_Dir) && relPath[k_Dir.size()] == '/'))
         {
             return true;
         }
@@ -438,8 +435,7 @@ auto Utf8PathToString(const std::filesystem::path& path) -> std::string
 
 auto StringToUtf8Path(std::string_view utf8) -> std::filesystem::path
 {
-    return std::filesystem::path(
-        std::u8string_view(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
+    return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
 }
 
 auto ValidateHostRelativePath(std::string_view rawPath) -> std::expected<std::string, ToolchainError>
@@ -705,10 +701,11 @@ auto ParseHostManifest(std::string_view jsonText) -> std::expected<HostManifest,
     {
         if (!k_Item.IsObject())
         {
-            return MakeError(ToolchainErrorReason::ManifestInvalid,
-                             "toolchain.json 'targets' entries must be objects", k_Ctx);
+            return MakeError(ToolchainErrorReason::ManifestInvalid, "toolchain.json 'targets' entries must be objects",
+                             k_Ctx);
         }
-        auto profile = RequireString(k_Item, "profile", ToolchainErrorReason::ManifestInvalid, "toolchain.json.targets");
+        auto profile =
+            RequireString(k_Item, "profile", ToolchainErrorReason::ManifestInvalid, "toolchain.json.targets");
         if (!profile)
         {
             return std::unexpected(profile.error());
@@ -723,8 +720,8 @@ auto ParseHostManifest(std::string_view jsonText) -> std::expected<HostManifest,
         {
             return std::unexpected(targetManifest.error());
         }
-        auto targetSha = RequireSha256Field(k_Item, "sha256", ToolchainErrorReason::ManifestInvalid,
-                                            "toolchain.json.targets");
+        auto targetSha =
+            RequireSha256Field(k_Item, "sha256", ToolchainErrorReason::ManifestInvalid, "toolchain.json.targets");
         if (!targetSha)
         {
             return std::unexpected(targetSha.error());
@@ -734,19 +731,19 @@ auto ParseHostManifest(std::string_view jsonText) -> std::expected<HostManifest,
             foundDefaultProfile = true;
         }
         boundPaths.push_back(*targetManifest);
-        manifest.m_Targets.push_back(HostTargetRef{std::move(*profile), std::move(*targetManifest),
-                                                   std::move(*targetSha)});
+        manifest.m_Targets.push_back(
+            HostTargetRef{std::move(*profile), std::move(*targetManifest), std::move(*targetSha)});
     }
     if (!manifest.m_Targets.empty() && !foundDefaultProfile)
     {
         return MakeError(ToolchainErrorReason::ManifestInvalid,
-                         "toolchain.json defaultProfile '" + manifest.m_DefaultProfile +
-                             "' is not listed in 'targets'",
+                         "toolchain.json defaultProfile '" + manifest.m_DefaultProfile + "' is not listed in 'targets'",
                          k_Ctx, {}, manifest.m_DefaultProfile);
     }
     if (const auto k_Col = CheckPathCaseCollisions(boundPaths); !k_Col)
     {
-        return MakeError(ToolchainErrorReason::CaseCollision, k_Col.error().m_Message, k_Ctx, {}, k_Col.error().m_Detail);
+        return MakeError(ToolchainErrorReason::CaseCollision, k_Col.error().m_Message, k_Ctx, {},
+                         k_Col.error().m_Detail);
     }
     return manifest;
 }
@@ -906,8 +903,7 @@ auto VerifyHostInventory(const std::filesystem::path& root, const HostManifest& 
     if (k_RootManifestRead.m_Status != BoundedRead::Status::Ok)
     {
         return MakeError(ToolchainErrorReason::InventoryMismatch,
-                         "toolchain.json missing, hardlinked, symlinked, or unreadable at root",
-                         "toolchain.json");
+                         "toolchain.json missing, hardlinked, symlinked, or unreadable at root", "toolchain.json");
     }
     const std::filesystem::path k_InvFilePath = k_CanonRoot / StringToUtf8Path(manifest.m_Inventory.m_Path);
     if (!rawInventoryBytes.empty())
@@ -1000,8 +996,7 @@ auto VerifyHostInventory(const std::filesystem::path& root, const HostManifest& 
         {
             return MakeError(ToolchainErrorReason::InventoryMismatch,
                              "host inventory file size mismatch for '" + k_Entry.m_Path + "': expected " +
-                                 std::to_string(k_Entry.m_SizeBytes) + ", got " +
-                                 std::to_string(k_Read.m_Text.size()),
+                                 std::to_string(k_Entry.m_SizeBytes) + ", got " + std::to_string(k_Read.m_Text.size()),
                              manifest.m_Inventory.m_Path, k_Entry.m_Role, k_Entry.m_Path);
         }
         const std::string k_ActualSha = ComputeSha256Hex(k_Read.m_Text);
@@ -1043,8 +1038,8 @@ auto VerifyHostInventory(const std::filesystem::path& root, const HostManifest& 
         const std::filesystem::file_status k_SymStatus = std::filesystem::symlink_status(k_Abs, ec);
         if (ec)
         {
-            return MakeError(ToolchainErrorReason::IoError, "failed to stat entry under toolchain root: '" + k_Rel + "'",
-                             k_Rel);
+            return MakeError(ToolchainErrorReason::IoError,
+                             "failed to stat entry under toolchain root: '" + k_Rel + "'", k_Rel);
         }
         if (std::filesystem::is_symlink(k_SymStatus))
         {

@@ -196,18 +196,17 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
     const auto k_SdkSel = k_ShouldSelectSdk
                               ? Cli::ResolveSdkSelection(*m_Selected, request.m_TargetSdk, {}, k_BundledTargets)
                               : Cli::SdkSelectionInfo{};
-    const bool k_HasHostSdkSelection =
-        !request.m_TargetSdk.empty() || (k_SdkSel.m_Source == Cli::SdkSource::UserStore) ||
-        (k_SdkSel.m_Source == Cli::SdkSource::Conventional && k_Mode != "system");
-    const bool k_NeedsExternalSdk =
-        !request.m_TargetSdk.empty() ||
-        (!k_CheckOrObj && (!NativeTargetAvailable(*m_Selected) || k_HasHostSdkSelection));
+    const bool k_HasHostSdkSelection = !request.m_TargetSdk.empty() ||
+                                       (k_SdkSel.m_Source == Cli::SdkSource::UserStore) ||
+                                       (k_SdkSel.m_Source == Cli::SdkSource::Conventional && k_Mode != "system");
+    const bool k_NeedsExternalSdk = !request.m_TargetSdk.empty() ||
+                                    (!k_CheckOrObj && (!NativeTargetAvailable(*m_Selected) || k_HasHostSdkSelection));
     if (k_NeedsExternalSdk)
     {
         if (k_SdkSel.m_Source == Cli::SdkSource::None || k_SdkSel.m_Path.empty())
         {
-            return k_Fail("E0901", "target SDK for '" + request.m_Target + "' is invalid (reason: " +
-                                       std::string(Cli::k_ReasonSdkMissing) + ")");
+            return k_Fail("E0901", "target SDK for '" + request.m_Target +
+                                       "' is invalid (reason: " + std::string(Cli::k_ReasonSdkMissing) + ")");
         }
         const std::optional<RuntimeVariantKind> k_RequiredVariant = [&]() -> std::optional<RuntimeVariantKind>
         {
@@ -220,8 +219,8 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
             if (!k_Variant)
             {
                 RecordFailure(source, Diagnostic{"E0901",
-                                                 k_Variant.error().m_Message + " (reason: " +
-                                                     std::string(k_Variant.error().ReasonCode()) + ")",
+                                                 k_Variant.error().m_Message +
+                                                     " (reason: " + std::string(k_Variant.error().ReasonCode()) + ")",
                                                  {0, 0},
                                                  source.Locate({0, 0})});
                 return std::nullopt;
@@ -235,8 +234,8 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
         auto verified = LoadAndVerifyTargetSdk(k_SdkSel.m_Path, *m_Selected, k_RequiredVariant, "1", false);
         if (!verified)
         {
-            return k_Fail("E0901", verified.error().m_Message +
-                                       " (reason: " + std::string(verified.error().ReasonCode()) + ")");
+            return k_Fail("E0901",
+                          verified.error().m_Message + " (reason: " + std::string(verified.error().ReasonCode()) + ")");
         }
         if (!k_CheckOrObj)
         {

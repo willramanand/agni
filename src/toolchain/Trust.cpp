@@ -141,26 +141,22 @@ constexpr auto Rotr64(uint64_t x, unsigned n) noexcept -> uint64_t
 }
 
 constexpr std::array<uint64_t, 80> k_Sha512K = {
-    0x428a2f98d728ae22ULL, 0x7137449123ef65cdULL, 0xb5c0fbcfec4d3b2fULL, 0xe9b5dba58189dbbcULL,
-    0x3956c25bf348b538ULL, 0x59f111f1b605d019ULL, 0x923f82a4af194f9bULL, 0xab1c5ed5da6d8118ULL,
-    0xd807aa98a3030242ULL, 0x12835b0145706fbeULL, 0x243185be4ee4b28cULL, 0x550c7dc3d5ffb4e2ULL,
-    0x72be5d74f27b896fULL, 0x80deb1fe3b1696b1ULL, 0x9bdc06a725c71235ULL, 0xc19bf174cf692694ULL,
-    0xe49b69c19ef14ad2ULL, 0xefbe4786384f25e3ULL, 0x0fc19dc68b8cd5b5ULL, 0x240ca1cc77ac9c65ULL,
-    0x2de92c6f592b0275ULL, 0x4a7484aa6ea6e483ULL, 0x5cb0a9dcbd41fbd4ULL, 0x76f988da831153b5ULL,
-    0x983e5152ee66dfabULL, 0xa831c66d2db43210ULL, 0xb00327c898fb213fULL, 0xbf597fc7beef0ee4ULL,
-    0xc6e00bf33da88fc2ULL, 0xd5a79147930aa725ULL, 0x06ca6351e003826fULL, 0x142929670a0e6e70ULL,
-    0x27b70a8546d22ffcULL, 0x2e1b21385c26c926ULL, 0x4d2c6dfc5ac42aedULL, 0x53380d139d95b3dfULL,
-    0x650a73548baf63deULL, 0x766a0abb3c77b2a8ULL, 0x81c2c92e47edaee6ULL, 0x92722c851482353bULL,
-    0xa2bfe8a14cf10364ULL, 0xa81a664bbc423001ULL, 0xc24b8b70d0f89791ULL, 0xc76c51a30654be30ULL,
-    0xd192e819d6ef5218ULL, 0xd69906245565a910ULL, 0xf40e35855771202aULL, 0x106aa07032bbd1b8ULL,
-    0x19a4c116b8d2d0c8ULL, 0x1e376c085141ab53ULL, 0x2748774cdf8eeb99ULL, 0x34b0bcb5e19b48a8ULL,
-    0x391c0cb3c5c95a63ULL, 0x4ed8aa4ae3418acbULL, 0x5b9cca4f7763e373ULL, 0x682e6ff3d6b2b8a3ULL,
-    0x748f82ee5defb2fcULL, 0x78a5636f43172f60ULL, 0x84c87814a1f0ab72ULL, 0x8cc702081a6439ecULL,
-    0x90befffa23631e28ULL, 0xa4506cebde82bde9ULL, 0xbef9a3f7b2c67915ULL, 0xc67178f2e372532bULL,
-    0xca273eceea26619cULL, 0xd186b8c721c0c207ULL, 0xeada7dd6cde0eb1eULL, 0xf57d4f7fee6ed178ULL,
-    0x06f067aa72176fbaULL, 0x0a637dc5a2c898a6ULL, 0x113f9804bef90daeULL, 0x1b710b35131c471bULL,
-    0x28db77f523047d84ULL, 0x32caab7b40c72493ULL, 0x3c9ebe0a15c9bebcULL, 0x431d67c49c100d4cULL,
-    0x4cc5d4becb3e42b6ULL, 0x597f299cfc657e2aULL, 0x5fcb6fab3ad6faecULL, 0x6c44198c4a475817ULL};
+    0x428a2f98d728ae22ULL, 0x7137449123ef65cdULL, 0xb5c0fbcfec4d3b2fULL, 0xe9b5dba58189dbbcULL, 0x3956c25bf348b538ULL,
+    0x59f111f1b605d019ULL, 0x923f82a4af194f9bULL, 0xab1c5ed5da6d8118ULL, 0xd807aa98a3030242ULL, 0x12835b0145706fbeULL,
+    0x243185be4ee4b28cULL, 0x550c7dc3d5ffb4e2ULL, 0x72be5d74f27b896fULL, 0x80deb1fe3b1696b1ULL, 0x9bdc06a725c71235ULL,
+    0xc19bf174cf692694ULL, 0xe49b69c19ef14ad2ULL, 0xefbe4786384f25e3ULL, 0x0fc19dc68b8cd5b5ULL, 0x240ca1cc77ac9c65ULL,
+    0x2de92c6f592b0275ULL, 0x4a7484aa6ea6e483ULL, 0x5cb0a9dcbd41fbd4ULL, 0x76f988da831153b5ULL, 0x983e5152ee66dfabULL,
+    0xa831c66d2db43210ULL, 0xb00327c898fb213fULL, 0xbf597fc7beef0ee4ULL, 0xc6e00bf33da88fc2ULL, 0xd5a79147930aa725ULL,
+    0x06ca6351e003826fULL, 0x142929670a0e6e70ULL, 0x27b70a8546d22ffcULL, 0x2e1b21385c26c926ULL, 0x4d2c6dfc5ac42aedULL,
+    0x53380d139d95b3dfULL, 0x650a73548baf63deULL, 0x766a0abb3c77b2a8ULL, 0x81c2c92e47edaee6ULL, 0x92722c851482353bULL,
+    0xa2bfe8a14cf10364ULL, 0xa81a664bbc423001ULL, 0xc24b8b70d0f89791ULL, 0xc76c51a30654be30ULL, 0xd192e819d6ef5218ULL,
+    0xd69906245565a910ULL, 0xf40e35855771202aULL, 0x106aa07032bbd1b8ULL, 0x19a4c116b8d2d0c8ULL, 0x1e376c085141ab53ULL,
+    0x2748774cdf8eeb99ULL, 0x34b0bcb5e19b48a8ULL, 0x391c0cb3c5c95a63ULL, 0x4ed8aa4ae3418acbULL, 0x5b9cca4f7763e373ULL,
+    0x682e6ff3d6b2b8a3ULL, 0x748f82ee5defb2fcULL, 0x78a5636f43172f60ULL, 0x84c87814a1f0ab72ULL, 0x8cc702081a6439ecULL,
+    0x90befffa23631e28ULL, 0xa4506cebde82bde9ULL, 0xbef9a3f7b2c67915ULL, 0xc67178f2e372532bULL, 0xca273eceea26619cULL,
+    0xd186b8c721c0c207ULL, 0xeada7dd6cde0eb1eULL, 0xf57d4f7fee6ed178ULL, 0x06f067aa72176fbaULL, 0x0a637dc5a2c898a6ULL,
+    0x113f9804bef90daeULL, 0x1b710b35131c471bULL, 0x28db77f523047d84ULL, 0x32caab7b40c72493ULL, 0x3c9ebe0a15c9bebcULL,
+    0x431d67c49c100d4cULL, 0x4cc5d4becb3e42b6ULL, 0x597f299cfc657e2aULL, 0x5fcb6fab3ad6faecULL, 0x6c44198c4a475817ULL};
 
 void Sha512Compress(std::array<uint64_t, 8>& state, const uint8_t block[128]) noexcept
 {
@@ -228,7 +224,8 @@ public:
         while (pos < data.size())
         {
             const size_t k_Take = std::min<size_t>(128U - m_BufLen, data.size() - pos);
-            std::copy_n(data.begin() + static_cast<ptrdiff_t>(pos), k_Take, m_Buf.begin() + static_cast<ptrdiff_t>(m_BufLen));
+            std::copy_n(data.begin() + static_cast<ptrdiff_t>(pos), k_Take,
+                        m_Buf.begin() + static_cast<ptrdiff_t>(m_BufLen));
             m_BufLen += k_Take;
             pos += k_Take;
             m_TotalBytes += k_Take;
@@ -298,14 +295,14 @@ constexpr Gf k_Ed25519By = {0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x66
                             0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666};
 
 // Group order L (little-endian bytes) for canonical scalar checking and reduction.
-constexpr std::array<uint8_t, 32> k_Ed25519Order = {
-    0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10};
+constexpr std::array<uint8_t, 32> k_Ed25519Order = {0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7,
+                                                    0xa2, 0xde, 0xf9, 0xde, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10};
 
 // Field prime p = 2^255 - 19 (little-endian bytes) for strict non-canonical encoding checks.
-constexpr std::array<uint8_t, 32> k_Ed25519Prime = {
-    0xed, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f};
+constexpr std::array<uint8_t, 32> k_Ed25519Prime = {0xed, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                                                    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                                                    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f};
 
 [[nodiscard]]
 auto IsLessLe(std::span<const uint8_t, 32> a, std::span<const uint8_t, 32> b) noexcept -> bool
@@ -530,7 +527,11 @@ auto EdUnpackPoint(const std::array<uint8_t, 32>& encoded) noexcept -> std::opti
         x = GfMul(x, k_Ed25519I);
     }
     const auto k_Px = Pack25519(x);
-    if (k_Px[0] == 0U && std::all_of(k_Px.begin(), k_Px.end(), [](uint8_t b) { return b == 0U; }))
+    if (k_Px[0] == 0U && std::all_of(k_Px.begin(), k_Px.end(),
+                                     [](uint8_t b)
+                                     {
+                                         return b == 0U;
+                                     }))
     {
         if (k_SignBit != 0U)
         {
@@ -681,7 +682,10 @@ void DumpCanonicalJson(const Protocol::Json& node, std::string& out)
             sorted.push_back(&member);
         }
         std::sort(sorted.begin(), sorted.end(),
-                  [](const auto* lhs, const auto* rhs) { return lhs->first < rhs->first; });
+                  [](const auto* lhs, const auto* rhs)
+                  {
+                      return lhs->first < rhs->first;
+                  });
         out.push_back('{');
         for (size_t i = 0; i < sorted.size(); ++i)
         {
@@ -830,7 +834,8 @@ auto ParseRolePolicy(const Protocol::Json& rolesObj, std::string_view roleName,
     const auto* roleObj = rolesObj.Get(roleName);
     if (roleObj == nullptr || !roleObj->IsObject())
     {
-        return MakeTrustError(TrustErrorReason::InvalidJson, "root metadata missing role '" + std::string(roleName) + "'");
+        return MakeTrustError(TrustErrorReason::InvalidJson,
+                              "root metadata missing role '" + std::string(roleName) + "'");
     }
     const auto k_Threshold = RequirePositiveInt(*roleObj, "threshold", roleName);
     if (!k_Threshold)
@@ -858,8 +863,8 @@ auto ParseRolePolicy(const Protocol::Json& rolesObj, std::string_view roleName,
         }
         if (!keys.contains(item.Text()))
         {
-            return MakeTrustError(TrustErrorReason::InvalidKey,
-                                  "role '" + std::string(roleName) + "' references unknown keyid '" + item.Text() + "'");
+            return MakeTrustError(TrustErrorReason::InvalidKey, "role '" + std::string(roleName) +
+                                                                    "' references unknown keyid '" + item.Text() + "'");
         }
         policy.m_KeyIds.push_back(item.Text());
     }
@@ -941,8 +946,7 @@ auto VerifyThresholdSignatures(const std::map<std::string, TrustKey, std::less<>
     {
         return MakeTrustError(TrustErrorReason::ThresholdNotMet,
                               std::string(label) + ": verified " + std::to_string(verifiedKeyIds.size()) +
-                                  " unique valid signatures, required threshold " +
-                                  std::to_string(role.m_Threshold));
+                                  " unique valid signatures, required threshold " + std::to_string(role.m_Threshold));
     }
     return {};
 }
@@ -1029,7 +1033,8 @@ auto ComputeEd25519KeyId(const std::array<uint8_t, 32>& publicKey) -> std::strin
 {
     const std::string k_PubHex = BytesToLowerHex(publicKey);
     const std::string k_Canonical = "{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"" + k_PubHex + "\"}}";
-    return Sha256Hex(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(k_Canonical.data()), k_Canonical.size()));
+    return Sha256Hex(
+        std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(k_Canonical.data()), k_Canonical.size()));
 }
 
 auto VerifyEd25519Signature(const std::array<uint8_t, 32>& publicKey, std::span<const uint8_t> message,
@@ -1103,8 +1108,7 @@ auto ParseIso8601Utc(std::string_view timestamp) -> std::expected<int64_t, Trust
     {
         return MakeTrustError(TrustErrorReason::InvalidTimestamp, "timestamp date/time value out of range");
     }
-    const int64_t k_Days =
-        DaysFromCivil(*k_Year, static_cast<unsigned>(*k_Month), static_cast<unsigned>(*k_Day));
+    const int64_t k_Days = DaysFromCivil(*k_Year, static_cast<unsigned>(*k_Month), static_cast<unsigned>(*k_Day));
     return k_Days * 86400 + static_cast<int64_t>(*k_Hour) * 3600 + static_cast<int64_t>(*k_Min) * 60 + *k_Sec;
 }
 
@@ -1339,8 +1343,9 @@ auto ParseReleaseTargetsMetadata(std::string_view targetsJson) -> std::expected<
         const auto k_Url = RequireString(*customObj, "immutableUrl", "target.custom");
         if (!k_RecChannel || !k_Seq || !k_Ver || !k_Flavor || !k_Host || !k_Profile || !k_RuntimeAbiInt || !k_Url)
         {
-            return MakeTrustError(TrustErrorReason::InvalidJson,
-                                  "target.custom missing required compatibility binding fields (runtimeAbi must be positive integer)");
+            return MakeTrustError(
+                TrustErrorReason::InvalidJson,
+                "target.custom missing required compatibility binding fields (runtimeAbi must be positive integer)");
         }
         const std::string k_RuntimeAbi = std::to_string(*k_RuntimeAbiInt);
         const auto* compatArr = customObj->Get("compatibleCompilerVersions");
@@ -1427,9 +1432,8 @@ auto TrustStore::ProvisionInitialRoot(std::string_view rootJson, int64_t nowUtc)
     {
         return MakeTrustError(TrustErrorReason::MetadataExpired, "initial root metadata is expired");
     }
-    if (const auto k_Ok = VerifyThresholdSignatures(parsed->m_Keys, parsed->m_RootRole,
-                                                    parsed->m_CanonicalSignedBytes, parsed->m_Signatures,
-                                                    "initial root self-signature");
+    if (const auto k_Ok = VerifyThresholdSignatures(parsed->m_Keys, parsed->m_RootRole, parsed->m_CanonicalSignedBytes,
+                                                    parsed->m_Signatures, "initial root self-signature");
         !k_Ok)
     {
         return std::unexpected(k_Ok.error());
@@ -1472,9 +1476,8 @@ auto TrustStore::RotateRoot(std::string_view nextRootJson, int64_t nowUtc) -> st
                                   " to " + std::to_string(m_Root->m_Version + 1U));
     }
     // Dual threshold requirement: signed by threshold of previous root N AND new root N+1.
-    if (const auto k_OldOk =
-            VerifyThresholdSignatures(m_Root->m_Keys, m_Root->m_RootRole, next->m_CanonicalSignedBytes,
-                                      next->m_Signatures, "root rotation previous-root verification");
+    if (const auto k_OldOk = VerifyThresholdSignatures(m_Root->m_Keys, m_Root->m_RootRole, next->m_CanonicalSignedBytes,
+                                                       next->m_Signatures, "root rotation previous-root verification");
         !k_OldOk)
     {
         return MakeTrustError(TrustErrorReason::RootRotationInvalid, k_OldOk.error().m_Message);
@@ -1497,9 +1500,9 @@ auto TrustStore::RotateRoot(std::string_view nextRootJson, int64_t nowUtc) -> st
     // Drop cached targets metadata if it no longer verifies under the rotated root's targets role.
     if (m_Targets)
     {
-        const auto k_StillValid = VerifyThresholdSignatures(
-            m_Root->m_Keys, m_Root->m_TargetsRole, m_Targets->m_CanonicalSignedBytes, m_Targets->m_Signatures,
-            "re-verify cached targets under rotated root");
+        const auto k_StillValid =
+            VerifyThresholdSignatures(m_Root->m_Keys, m_Root->m_TargetsRole, m_Targets->m_CanonicalSignedBytes,
+                                      m_Targets->m_Signatures, "re-verify cached targets under rotated root");
         if (!k_StillValid || m_Targets->m_Channel != m_Root->m_Channel)
         {
             m_Targets.reset();
@@ -1531,7 +1534,8 @@ auto TrustStore::VerifyAndUpdateTargets(std::string_view targetsJson, int64_t no
     }
     if (parsed->m_Channel != m_Root->m_Channel)
     {
-        return MakeTrustError(TrustErrorReason::ChannelMismatch, "targets metadata channel does not match trusted root");
+        return MakeTrustError(TrustErrorReason::ChannelMismatch,
+                              "targets metadata channel does not match trusted root");
     }
     if (const auto k_SigOk =
             VerifyThresholdSignatures(m_Root->m_Keys, m_Root->m_TargetsRole, parsed->m_CanonicalSignedBytes,
@@ -1544,17 +1548,16 @@ auto TrustStore::VerifyAndUpdateTargets(std::string_view targetsJson, int64_t no
     {
         if (parsed->m_Version < m_Targets->m_Version)
         {
-            return MakeTrustError(TrustErrorReason::VersionRollback,
-                                  "targets metadata rollback rejected: version " +
-                                      std::to_string(parsed->m_Version) + " < " +
-                                      std::to_string(m_Targets->m_Version));
+            return MakeTrustError(TrustErrorReason::VersionRollback, "targets metadata rollback rejected: version " +
+                                                                         std::to_string(parsed->m_Version) + " < " +
+                                                                         std::to_string(m_Targets->m_Version));
         }
         if (parsed->m_Version == m_Targets->m_Version &&
             parsed->m_CanonicalSignedBytes != m_Targets->m_CanonicalSignedBytes)
         {
-            return MakeTrustError(TrustErrorReason::VersionRollback,
-                                  "targets metadata version " + std::to_string(parsed->m_Version) +
-                                      " reused with different payload");
+            return MakeTrustError(TrustErrorReason::VersionRollback, "targets metadata version " +
+                                                                         std::to_string(parsed->m_Version) +
+                                                                         " reused with different payload");
         }
     }
     if (nowUtc > parsed->m_ExpiresUtc)
@@ -1739,10 +1742,9 @@ auto TrustStore::LoadStateJson(std::string_view jsonText) -> std::expected<Trust
                 return MakeTrustError(TrustErrorReason::ChannelMismatch,
                                       "stored targets channel conflicts with stored root");
             }
-            if (const auto k_Ok =
-                    VerifyThresholdSignatures(store.m_Root->m_Keys, store.m_Root->m_TargetsRole,
-                                              parsedTargets->m_CanonicalSignedBytes, parsedTargets->m_Signatures,
-                                              "stored targets verification");
+            if (const auto k_Ok = VerifyThresholdSignatures(store.m_Root->m_Keys, store.m_Root->m_TargetsRole,
+                                                            parsedTargets->m_CanonicalSignedBytes,
+                                                            parsedTargets->m_Signatures, "stored targets verification");
                 !k_Ok)
             {
                 return std::unexpected(k_Ok.error());

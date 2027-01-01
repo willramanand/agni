@@ -644,10 +644,10 @@ auto PlanExecutionPure(const TargetSemantics& semantics, const HostContext& host
     plan.m_Interpreter = std::string(interpreter);
 
     const TargetDescription k_HostDesc = HostDescriptionFromContext(host);
-    const TargetDescription k_TargetDesc{semantics.m_Profile.c_str(), semantics.m_Os.c_str(),
-                                         semantics.m_Arch.c_str(), semantics.m_Abi.c_str(),
+    const TargetDescription k_TargetDesc{semantics.m_Profile.c_str(),     semantics.m_Os.c_str(),
+                                         semantics.m_Arch.c_str(),        semantics.m_Abi.c_str(),
                                          semantics.m_Environment.c_str(), semantics.m_LlvmTriple.c_str(),
-                                         semantics.m_PointerBits, semantics.m_LlvmDatalayout.c_str()};
+                                         semantics.m_PointerBits,         semantics.m_LlvmDatalayout.c_str()};
     if (CanRunOnHost(k_TargetDesc, k_HostDesc))
     {
         plan.m_Mode = ExecutionSupport::Direct;

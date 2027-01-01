@@ -616,9 +616,8 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
         if (verifyInventory)
         {
             AddReason(report, "verify", k_ReasonSdkChanged, "cannot read toolchain.json");
-            AddOrReplaceStage(report.m_Verify,
-                              {"inventory", ProbeStatus::Failed, 0, std::string(k_ReasonSdkChanged),
-                               "cannot read toolchain.json", "re-extract portable archive"});
+            AddOrReplaceStage(report.m_Verify, {"inventory", ProbeStatus::Failed, 0, std::string(k_ReasonSdkChanged),
+                                                "cannot read toolchain.json", "re-extract portable archive"});
             report.m_Verify.m_FilesVerified = false;
         }
         return;
@@ -629,9 +628,8 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
         if (verifyInventory)
         {
             AddReason(report, "verify", k_ReasonSdkChanged, "invalid toolchain.json");
-            AddOrReplaceStage(report.m_Verify,
-                              {"inventory", ProbeStatus::Failed, 0, std::string(k_ReasonSdkChanged),
-                               "invalid toolchain.json", "re-extract portable archive"});
+            AddOrReplaceStage(report.m_Verify, {"inventory", ProbeStatus::Failed, 0, std::string(k_ReasonSdkChanged),
+                                                "invalid toolchain.json", "re-extract portable archive"});
             report.m_Verify.m_FilesVerified = false;
         }
         return;
@@ -666,10 +664,9 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
     if (!IsSafeSdkRelativePath(invRel))
     {
         AddReason(report, "verify", k_ReasonSysrootIncomplete, "unsafe host inventory path: " + invRel);
-        AddOrReplaceStage(report.m_Verify,
-                          {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
-                           std::string(k_ReasonSysrootIncomplete), "unsafe host inventory path: " + invRel,
-                           "re-extract portable archive"});
+        AddOrReplaceStage(report.m_Verify, {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
+                                            std::string(k_ReasonSysrootIncomplete),
+                                            "unsafe host inventory path: " + invRel, "re-extract portable archive"});
         report.m_Verify.m_FilesVerified = false;
         return;
     }
@@ -737,10 +734,9 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
         if (!rel || !sha || !IsSafeSdkRelativePath(*rel))
         {
             AddReason(report, "verify", k_ReasonSdkChanged, "malformed entry in " + invRel);
-            AddOrReplaceStage(report.m_Verify,
-                              {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
-                               std::string(k_ReasonSdkChanged), "malformed entry in " + invRel,
-                               "re-extract portable archive"});
+            AddOrReplaceStage(report.m_Verify, {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
+                                                std::string(k_ReasonSdkChanged), "malformed entry in " + invRel,
+                                                "re-extract portable archive"});
             report.m_Verify.m_FilesVerified = false;
             return;
         }
@@ -759,10 +755,9 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
         if (k_Bytes.m_Status != BoundedRead::Status::Ok)
         {
             AddReason(report, "verify", k_ReasonSdkChanged, "cannot read host file: " + *rel);
-            AddOrReplaceStage(report.m_Verify,
-                              {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
-                               std::string(k_ReasonSdkChanged), "cannot read host file: " + *rel,
-                               "re-extract portable archive"});
+            AddOrReplaceStage(report.m_Verify, {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
+                                                std::string(k_ReasonSdkChanged), "cannot read host file: " + *rel,
+                                                "re-extract portable archive"});
             report.m_Verify.m_FilesVerified = false;
             return;
         }
@@ -770,10 +765,9 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
             k_Sz && static_cast<std::uint64_t>(*k_Sz) != k_Bytes.m_Text.size())
         {
             AddReason(report, "verify", k_ReasonSdkChanged, "size mismatch for host file: " + *rel);
-            AddOrReplaceStage(report.m_Verify,
-                              {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
-                               std::string(k_ReasonSdkChanged), "size mismatch for host file: " + *rel,
-                               "re-extract portable archive"});
+            AddOrReplaceStage(report.m_Verify, {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
+                                                std::string(k_ReasonSdkChanged), "size mismatch for host file: " + *rel,
+                                                "re-extract portable archive"});
             report.m_Verify.m_FilesVerified = false;
             return;
         }
@@ -790,9 +784,12 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
         ++checked;
     }
     report.m_Verify.m_FilesVerified = true;
-    AddOrReplaceStage(report.m_Verify,
-                      {"inventory", ProbeStatus::Passed, ElapsedMsSince(k_Start), {},
-                       "verified " + std::to_string(checked) + " host file(s) from " + invRel, {}});
+    AddOrReplaceStage(report.m_Verify, {"inventory",
+                                        ProbeStatus::Passed,
+                                        ElapsedMsSince(k_Start),
+                                        {},
+                                        "verified " + std::to_string(checked) + " host file(s) from " + invRel,
+                                        {}});
 }
 
 void VerifyFilesInventory(TargetDoctorReport& report, const Fs::path& sdkRootCanon)
@@ -880,8 +877,7 @@ void VerifyFilesInventory(TargetDoctorReport& report, const Fs::path& sdkRootCan
         report.m_Verify.m_FilesVerified = false;
         AddOrReplaceStage(report.m_Verify,
                           {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start), std::string(k_ReasonSdkChanged),
-                           "files.json must contain a non-empty 'files' array",
-                           "re-import a valid target SDK bundle"});
+                           "files.json must contain a non-empty 'files' array", "re-import a valid target SDK bundle"});
         return;
     }
     std::set<std::string> lowerPaths;
@@ -995,18 +991,30 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
     const auto k_Guard = TryEnvironmentValue(std::string(k_DoctorProbeGuardEnv).c_str());
     if (k_Guard && *k_Guard && **k_Guard == "1")
     {
-        AddOrReplaceStage(report.m_Verify,
-                          {"compile", ProbeStatus::Skipped, 0, "recursive_probe_guard",
-                           "already executing inside AGNI_DOCTOR_PROBE=1", {}});
-        AddOrReplaceStage(report.m_Verify,
-                          {"link", ProbeStatus::Skipped, 0, "recursive_probe_guard",
-                           "already executing inside AGNI_DOCTOR_PROBE=1", {}});
-        AddOrReplaceStage(report.m_Verify,
-                          {"machine_check", ProbeStatus::Skipped, 0, "recursive_probe_guard",
-                           "already executing inside AGNI_DOCTOR_PROBE=1", {}});
-        AddOrReplaceStage(report.m_Verify,
-                          {"run", ProbeStatus::Skipped, 0, "recursive_probe_guard",
-                           "already executing inside AGNI_DOCTOR_PROBE=1", {}});
+        AddOrReplaceStage(report.m_Verify, {"compile",
+                                            ProbeStatus::Skipped,
+                                            0,
+                                            "recursive_probe_guard",
+                                            "already executing inside AGNI_DOCTOR_PROBE=1",
+                                            {}});
+        AddOrReplaceStage(report.m_Verify, {"link",
+                                            ProbeStatus::Skipped,
+                                            0,
+                                            "recursive_probe_guard",
+                                            "already executing inside AGNI_DOCTOR_PROBE=1",
+                                            {}});
+        AddOrReplaceStage(report.m_Verify, {"machine_check",
+                                            ProbeStatus::Skipped,
+                                            0,
+                                            "recursive_probe_guard",
+                                            "already executing inside AGNI_DOCTOR_PROBE=1",
+                                            {}});
+        AddOrReplaceStage(report.m_Verify, {"run",
+                                            ProbeStatus::Skipped,
+                                            0,
+                                            "recursive_probe_guard",
+                                            "already executing inside AGNI_DOCTOR_PROBE=1",
+                                            {}});
         report.m_Verify.m_LinkProbe = "skipped";
         report.m_Verify.m_Detail = "skipped recursive probe under AGNI_DOCTOR_PROBE=1";
         return;
@@ -1031,8 +1039,7 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
                            "cannot locate running agni executable", "invoke via installed agni binary"});
         AddOrReplaceStage(report.m_Verify,
                           {"machine_check", ProbeStatus::Skipped, 0, std::string(k_ReasonToolMissing), {}, {}});
-        AddOrReplaceStage(report.m_Verify,
-                          {"run", ProbeStatus::Skipped, 0, std::string(k_ReasonToolMissing), {}, {}});
+        AddOrReplaceStage(report.m_Verify, {"run", ProbeStatus::Skipped, 0, std::string(k_ReasonToolMissing), {}, {}});
         report.m_Verify.m_LinkProbe = "failed";
         report.m_Verify.m_Detail = "cannot locate running agni executable for probe";
         AddReason(report, "verify", k_ReasonToolMissing, report.m_Verify.m_Detail);
@@ -1042,12 +1049,10 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
     const Fs::path k_ProbeDir = MakeTempProbeDir();
     if (k_ProbeDir.empty())
     {
-        AddOrReplaceStage(report.m_Verify,
-                          {"compile", ProbeStatus::Failed, 0, std::string(k_ReasonUnsupportedMode),
-                           "failed to create temp directory", "check TEMP/TMPDIR permissions"});
-        AddOrReplaceStage(report.m_Verify,
-                          {"link", ProbeStatus::Failed, 0, std::string(k_ReasonUnsupportedMode),
-                           "failed to create temp directory", "check TEMP/TMPDIR permissions"});
+        AddOrReplaceStage(report.m_Verify, {"compile", ProbeStatus::Failed, 0, std::string(k_ReasonUnsupportedMode),
+                                            "failed to create temp directory", "check TEMP/TMPDIR permissions"});
+        AddOrReplaceStage(report.m_Verify, {"link", ProbeStatus::Failed, 0, std::string(k_ReasonUnsupportedMode),
+                                            "failed to create temp directory", "check TEMP/TMPDIR permissions"});
         report.m_Verify.m_LinkProbe = "failed";
         report.m_Verify.m_Detail = "failed to create private temp directory for doctor probe";
         AddReason(report, "verify", k_ReasonUnsupportedMode, report.m_Verify.m_Detail);
@@ -1105,34 +1110,30 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
     // 1. Compile stage (real LLVM-backed release object emission).
     const auto k_CompileStart = SteadyClock::now();
     std::vector<std::string> compileArgs = {
-        agniExe.string(), "build",        k_Src.string(),          "--release",
-        "--backend=llvm", "--emit-obj",   "--cache-root",          k_PartCacheDir.string(),
-        "-o",             k_ObjDir.string(),
+        agniExe.string(), "build",        k_Src.string(),          "--release", "--backend=llvm",
+        "--emit-obj",     "--cache-root", k_PartCacheDir.string(), "-o",        k_ObjDir.string(),
     };
     k_AppendTargetArgs(compileArgs);
-    const auto k_CompileRes =
-        TryCaptureProcess(compileArgs, k_MaxProbeStderrBytes, false, options.m_BuildTimeoutMs, nullptr, nullptr,
-                          &k_ProbeEnv);
+    const auto k_CompileRes = TryCaptureProcess(compileArgs, k_MaxProbeStderrBytes, false, options.m_BuildTimeoutMs,
+                                                nullptr, nullptr, &k_ProbeEnv);
     const auto k_CompileMs = ElapsedMsSince(k_CompileStart);
     if (!k_CompileRes || k_CompileRes->m_ExitCode != 0)
     {
-        const std::string k_Err = k_CompileRes
-                                      ? TrimExcerpt(k_CompileRes->m_Err.empty() ? k_CompileRes->m_Out
-                                                                                : k_CompileRes->m_Err)
-                                      : k_CompileRes.error();
-        const std::string k_Combined = k_CompileRes ? (k_CompileRes->m_Out + "\n" + k_CompileRes->m_Err)
-                                                    : k_CompileRes.error();
-        const std::string k_Reason =
-            k_Combined.find("E9000") != std::string::npos ? std::string(k_ReasonToolMissing)
-                                                          : std::string(k_ReasonSysrootIncomplete);
-        AddOrReplaceStage(report.m_Verify,
-                          {"compile", ProbeStatus::Failed, k_CompileMs, k_Reason, k_Err,
-                           "inspect compiler/LLVM configuration and run with --format json"});
+        const std::string k_Err =
+            k_CompileRes ? TrimExcerpt(k_CompileRes->m_Err.empty() ? k_CompileRes->m_Out : k_CompileRes->m_Err)
+                         : k_CompileRes.error();
+        const std::string k_Combined =
+            k_CompileRes ? (k_CompileRes->m_Out + "\n" + k_CompileRes->m_Err) : k_CompileRes.error();
+        const std::string k_Reason = k_Combined.find("E9000") != std::string::npos
+                                         ? std::string(k_ReasonToolMissing)
+                                         : std::string(k_ReasonSysrootIncomplete);
+        AddOrReplaceStage(report.m_Verify, {"compile", ProbeStatus::Failed, k_CompileMs, k_Reason, k_Err,
+                                            "inspect compiler/LLVM configuration and run with --format json"});
         AddOrReplaceStage(report.m_Verify,
                           {"link", ProbeStatus::Skipped, 0, k_Reason, "skipped because compile stage failed", {}});
-        AddOrReplaceStage(report.m_Verify,
-                          {"machine_check", ProbeStatus::Skipped, 0, k_Reason,
-                           "skipped because compile stage failed", {}});
+        AddOrReplaceStage(
+            report.m_Verify,
+            {"machine_check", ProbeStatus::Skipped, 0, k_Reason, "skipped because compile stage failed", {}});
         AddOrReplaceStage(report.m_Verify,
                           {"run", ProbeStatus::Skipped, 0, k_Reason, "skipped because compile stage failed", {}});
         report.m_Verify.m_LinkProbe = "failed";
@@ -1146,8 +1147,8 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
     // 2. Link stage (real LLVM-backed release executable build + link).
     const auto k_LinkStart = SteadyClock::now();
     std::vector<std::string> linkArgs = {
-        agniExe.string(), "build",        k_Src.string(), "--release",
-        "--backend=llvm", "--cache-root", k_PartCacheDir.string(), "-o", k_Exe.string(),
+        agniExe.string(),        "build", k_Src.string(), "--release", "--backend=llvm", "--cache-root",
+        k_PartCacheDir.string(), "-o",    k_Exe.string(),
     };
     k_AppendTargetArgs(linkArgs);
     const auto k_LinkRes = TryCaptureProcess(linkArgs, k_MaxProbeStderrBytes, false, options.m_BuildTimeoutMs, nullptr,
@@ -1155,9 +1156,8 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
     const auto k_LinkMs = ElapsedMsSince(k_LinkStart);
     if (!k_LinkRes || k_LinkRes->m_ExitCode != 0 || !Fs::is_regular_file(k_Exe, ec) || ec)
     {
-        const std::string k_Err = k_LinkRes
-                                      ? TrimExcerpt(k_LinkRes->m_Err.empty() ? k_LinkRes->m_Out : k_LinkRes->m_Err)
-                                      : k_LinkRes.error();
+        const std::string k_Err =
+            k_LinkRes ? TrimExcerpt(k_LinkRes->m_Err.empty() ? k_LinkRes->m_Out : k_LinkRes->m_Err) : k_LinkRes.error();
         const std::string k_Combined = k_LinkRes ? (k_LinkRes->m_Out + "\n" + k_LinkRes->m_Err) : k_LinkRes.error();
         const std::string k_Reason =
             (k_Combined.find("E9000") != std::string::npos || k_Combined.find("lld") != std::string::npos ||
@@ -1165,11 +1165,11 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
                 ? std::string(k_ReasonToolMissing)
                 : std::string(k_ReasonSysrootIncomplete);
         report.m_Link.m_Executable = false;
-        AddOrReplaceStage(report.m_Verify,
-                          {"link", ProbeStatus::Failed, k_LinkMs, k_Reason, k_Err,
-                           "verify linker (ld.lld/lld-link), runtime library, and target SDK"});
-        AddOrReplaceStage(report.m_Verify,
-                          {"machine_check", ProbeStatus::Skipped, 0, k_Reason, "skipped because link stage failed", {}});
+        AddOrReplaceStage(report.m_Verify, {"link", ProbeStatus::Failed, k_LinkMs, k_Reason, k_Err,
+                                            "verify linker (ld.lld/lld-link), runtime library, and target SDK"});
+        AddOrReplaceStage(
+            report.m_Verify,
+            {"machine_check", ProbeStatus::Skipped, 0, k_Reason, "skipped because link stage failed", {}});
         AddOrReplaceStage(report.m_Verify,
                           {"run", ProbeStatus::Skipped, 0, k_Reason, "skipped because link stage failed", {}});
         report.m_Verify.m_LinkProbe = "failed";
@@ -1190,9 +1190,12 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
         AddOrReplaceStage(report.m_Verify,
                           {"machine_check", ProbeStatus::Failed, k_MachMs, std::string(k_ReasonWrongMachine),
                            machineDetail, "verify target SDK and linker architecture match " + report.m_Target});
-        AddOrReplaceStage(report.m_Verify,
-                          {"run", ProbeStatus::Skipped, 0, std::string(k_ReasonWrongMachine),
-                           "skipped because machine_check failed", {}});
+        AddOrReplaceStage(report.m_Verify, {"run",
+                                            ProbeStatus::Skipped,
+                                            0,
+                                            std::string(k_ReasonWrongMachine),
+                                            "skipped because machine_check failed",
+                                            {}});
         report.m_Verify.m_LinkProbe = "failed";
         report.m_Verify.m_Detail = machineDetail;
         AddReason(report, "link.executable", k_ReasonWrongMachine, machineDetail);
@@ -1276,9 +1279,8 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
         const std::string k_Detail =
             k_RunRes ? ("runner exited with " + std::to_string(k_RunRes->m_ExitCode) + " (expected 42)")
                      : k_RunRes.error();
-        AddOrReplaceStage(report.m_Verify,
-                          {"run", ProbeStatus::Failed, k_RunMs, std::string(k_ReasonUnsupportedMode), k_Detail,
-                           "verify configured runner supports " + report.m_Target});
+        AddOrReplaceStage(report.m_Verify, {"run", ProbeStatus::Failed, k_RunMs, std::string(k_ReasonUnsupportedMode),
+                                            k_Detail, "verify configured runner supports " + report.m_Target});
         report.m_Verify.m_Detail = k_Detail;
         AddReason(report, "execution", k_ReasonUnsupportedMode, k_Detail);
         return;
@@ -1589,8 +1591,7 @@ auto FormatInstalledSdkListJson(const std::vector<InstalledSdkEntry>& entries) -
                ",\"id\":" + Agni::Support::JsonString(e.m_Id) +
                ",\"manifest_id\":" + Agni::Support::JsonString(e.m_ManifestId) +
                ",\"source\":" + Agni::Support::JsonString(InstalledSdkSourceName(e.m_Source)) +
-               ",\"active\":" + (e.m_Active ? "true" : "false") +
-               ",\"verified\":" + (e.m_Verified ? "true" : "false") +
+               ",\"active\":" + (e.m_Active ? "true" : "false") + ",\"verified\":" + (e.m_Verified ? "true" : "false") +
                ",\"compatible\":" + (e.m_Compatible ? "true" : "false") +
                ",\"runtime_abi\":" + Agni::Support::JsonString(e.m_RuntimeAbi) +
                ",\"toolchain_id\":" + Agni::Support::JsonString(e.m_ToolchainId) +
@@ -1878,8 +1879,7 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     report.m_Sdk = ResolveSdkSelection(target, explicitSdkPath, options.m_AgniHome, options.m_BundledTargetsDir);
 
     const bool k_IsHost = Agni::IsHostTarget(target);
-    const Fs::path k_HostPrefix =
-        options.m_HostPrefixDir.empty() ? DefaultHostPrefixDir() : options.m_HostPrefixDir;
+    const Fs::path k_HostPrefix = options.m_HostPrefixDir.empty() ? DefaultHostPrefixDir() : options.m_HostPrefixDir;
     InspectPortableHostManifest(report, k_HostPrefix, options.m_Verify && k_IsHost);
 
     // Host native path when no explicit --target-sdk overrides it.
@@ -1913,9 +1913,9 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
                 else
                 {
                     report.m_Verify.m_FilesVerified = true;
-                    AddOrReplaceStage(report.m_Verify,
-                                      {"inventory", ProbeStatus::Skipped, 0, {},
-                                       "no host manifest inventory present", {}});
+                    AddOrReplaceStage(
+                        report.m_Verify,
+                        {"inventory", ProbeStatus::Skipped, 0, {}, "no host manifest inventory present", {}});
                 }
             }
             if (options.m_ProbeAgniExecutable)
@@ -1924,12 +1924,18 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
             }
             else
             {
-                AddOrReplaceStage(report.m_Verify,
-                                  {"compile", ProbeStatus::Skipped, 0, "probe_disabled",
-                                   "Agni executable probe disabled by caller", {}});
-                AddOrReplaceStage(report.m_Verify,
-                                  {"link", ProbeStatus::Skipped, 0, "probe_disabled",
-                                   "Agni executable probe disabled by caller", {}});
+                AddOrReplaceStage(report.m_Verify, {"compile",
+                                                    ProbeStatus::Skipped,
+                                                    0,
+                                                    "probe_disabled",
+                                                    "Agni executable probe disabled by caller",
+                                                    {}});
+                AddOrReplaceStage(report.m_Verify, {"link",
+                                                    ProbeStatus::Skipped,
+                                                    0,
+                                                    "probe_disabled",
+                                                    "Agni executable probe disabled by caller",
+                                                    {}});
                 report.m_Verify.m_LinkProbe = "skipped";
             }
             report.m_Verify.m_Passed = ComputeVerifyPassed(report, true, true);
@@ -2330,8 +2336,7 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
             report.m_Verify.m_LinkProbe = "skipped";
             report.m_Verify.m_Detail = "Agni executable probe disabled by caller";
         }
-        report.m_Verify.m_Passed =
-            ComputeVerifyPassed(report, k_IsHost, options.m_RunRequested || k_IsHost);
+        report.m_Verify.m_Passed = ComputeVerifyPassed(report, k_IsHost, options.m_RunRequested || k_IsHost);
         report.m_Verify.m_ElapsedMs = ElapsedMsSince(k_TotalStart);
     }
     return report;
@@ -2349,25 +2354,25 @@ auto FormatDoctorText(const TargetDoctorReport& report) -> std::string
 
 auto FormatTargetDoctorJson(const TargetDoctorReport& report) -> std::string
 {
-    std::string out =
-        "{\"schema\":" + std::to_string(report.m_Schema) +
-        ",\"doctor_schema\":" + std::to_string(report.m_DoctorSchema) +
-        ",\"compiler_version\":" + Agni::Support::JsonString(report.m_CompilerVersion) +
-        ",\"toolchain_id\":" + Agni::Support::JsonString(report.m_ToolchainId) +
-        ",\"host_mode\":" + Agni::Support::JsonString(report.m_HostMode) +
-        ",\"inventory_id\":" + Agni::Support::JsonString(report.m_InventoryId) +
-        ",\"host\":" + Agni::Support::JsonString(report.m_Host) +
-        ",\"host_os\":" + Agni::Support::JsonString(report.m_HostOs) +
-        ",\"target\":" + Agni::Support::JsonString(report.m_Target) +
-        ",\"triple\":" + Agni::Support::JsonString(report.m_Triple) +
-        ",\"provider\":" + Agni::Support::JsonString(TargetProviderName(report.m_Provider)) +
-        ",\"check\":" + (report.m_Check ? "true" : "false") + ",\"objects\":" + (report.m_Objects ? "true" : "false") +
-        ",\"link\":{\"executable\":" + (report.m_Link.m_Executable ? "true" : "false") +
-        ",\"static\":" + (report.m_Link.m_Static ? "true" : "false") +
-        ",\"shared\":" + (report.m_Link.m_Shared ? "true" : "false") + "}" +
-        ",\"execution\":{\"direct\":" + (report.m_Execution.m_Direct ? "true" : "false") +
-        ",\"runner\":" + Agni::Support::JsonString(report.m_Execution.m_Runner) + "}" +
-        ",\"remediation\":" + Agni::Support::JsonString(report.m_Remediation) + ",\"reasons\":[";
+    std::string out = "{\"schema\":" + std::to_string(report.m_Schema) +
+                      ",\"doctor_schema\":" + std::to_string(report.m_DoctorSchema) +
+                      ",\"compiler_version\":" + Agni::Support::JsonString(report.m_CompilerVersion) +
+                      ",\"toolchain_id\":" + Agni::Support::JsonString(report.m_ToolchainId) +
+                      ",\"host_mode\":" + Agni::Support::JsonString(report.m_HostMode) +
+                      ",\"inventory_id\":" + Agni::Support::JsonString(report.m_InventoryId) +
+                      ",\"host\":" + Agni::Support::JsonString(report.m_Host) +
+                      ",\"host_os\":" + Agni::Support::JsonString(report.m_HostOs) +
+                      ",\"target\":" + Agni::Support::JsonString(report.m_Target) +
+                      ",\"triple\":" + Agni::Support::JsonString(report.m_Triple) +
+                      ",\"provider\":" + Agni::Support::JsonString(TargetProviderName(report.m_Provider)) +
+                      ",\"check\":" + (report.m_Check ? "true" : "false") +
+                      ",\"objects\":" + (report.m_Objects ? "true" : "false") +
+                      ",\"link\":{\"executable\":" + (report.m_Link.m_Executable ? "true" : "false") +
+                      ",\"static\":" + (report.m_Link.m_Static ? "true" : "false") +
+                      ",\"shared\":" + (report.m_Link.m_Shared ? "true" : "false") + "}" +
+                      ",\"execution\":{\"direct\":" + (report.m_Execution.m_Direct ? "true" : "false") +
+                      ",\"runner\":" + Agni::Support::JsonString(report.m_Execution.m_Runner) + "}" +
+                      ",\"remediation\":" + Agni::Support::JsonString(report.m_Remediation) + ",\"reasons\":[";
     for (std::size_t i = 0; i < report.m_Reasons.size(); ++i)
     {
         if (i > 0)
@@ -2454,8 +2459,8 @@ auto FormatTargetDoctorHuman(const TargetDoctorReport& report) -> std::string
     }
     if (report.m_Sdk.m_Source != SdkSource::None)
     {
-        out += "sdk_source: " + std::string(SdkSourceName(report.m_Sdk.m_Source)) +
-               " (" + report.m_Sdk.m_Path.generic_string() + ")\n";
+        out += "sdk_source: " + std::string(SdkSourceName(report.m_Sdk.m_Source)) + " (" +
+               report.m_Sdk.m_Path.generic_string() + ")\n";
     }
     out += "check: " + std::string(report.m_Check ? "yes" : "no") + ", objects: " + (report.m_Objects ? "yes" : "no") +
            "\n";
@@ -2469,8 +2474,7 @@ auto FormatTargetDoctorHuman(const TargetDoctorReport& report) -> std::string
         out += "tools:\n";
         for (const auto& t : report.m_Tools)
         {
-            out += "  - " + t.m_Name + ": " + (t.m_Path.empty() ? "missing" : t.m_Path) +
-                   " [" + t.m_Provenance + "]\n";
+            out += "  - " + t.m_Name + ": " + (t.m_Path.empty() ? "missing" : t.m_Path) + " [" + t.m_Provenance + "]\n";
         }
     }
     if (!report.m_Reasons.empty())
@@ -2494,8 +2498,8 @@ auto FormatTargetDoctorHuman(const TargetDoctorReport& report) -> std::string
                ", elapsed_ms=" + std::to_string(report.m_Verify.m_ElapsedMs) + ")\n";
         for (const auto& s : report.m_Verify.m_Stages)
         {
-            out += "  - " + s.m_Name + ": " + std::string(ProbeStatusName(s.m_Status)) +
-                   " (" + std::to_string(s.m_ElapsedMs) + "ms)";
+            out += "  - " + s.m_Name + ": " + std::string(ProbeStatusName(s.m_Status)) + " (" +
+                   std::to_string(s.m_ElapsedMs) + "ms)";
             if (!s.m_Reason.empty())
             {
                 out += " [" + s.m_Reason + "]";
@@ -2677,10 +2681,8 @@ auto RunTargetListCommand(std::span<const char* const> arguments) -> int
     for (const auto& e : k_Entries)
     {
         std::cout << e.m_Profile << "  " << e.m_Id << "  source=" << InstalledSdkSourceName(e.m_Source)
-                  << "  active=" << (e.m_Active ? "yes" : "no")
-                  << "  verified=" << (e.m_Verified ? "yes" : "no")
-                  << "  runtime_abi=" << e.m_RuntimeAbi
-                  << "  path=" << e.m_Path.generic_string() << '\n';
+                  << "  active=" << (e.m_Active ? "yes" : "no") << "  verified=" << (e.m_Verified ? "yes" : "no")
+                  << "  runtime_abi=" << e.m_RuntimeAbi << "  path=" << e.m_Path.generic_string() << '\n';
     }
     return 0;
 }
@@ -2854,10 +2856,10 @@ auto RunTargetRemoveCommand(std::span<const char* const> arguments) -> int
     }
     if (!parseError.empty() || profile.empty())
     {
-        const TargetStoreError k_Err{std::string(k_ReasonUnsupportedMode),
-                                     !parseError.empty() ? parseError
-                                                         : "expected 'agni target remove <profile> [--id <content-id>] [--force]'",
-                                     "pass a target profile name"};
+        const TargetStoreError k_Err{
+            std::string(k_ReasonUnsupportedMode),
+            !parseError.empty() ? parseError : "expected 'agni target remove <profile> [--id <content-id>] [--force]'",
+            "pass a target profile name"};
         if (k_Json)
         {
             std::cout << FormatStoreErrorJson(k_Err);
@@ -3058,8 +3060,7 @@ auto RunTargetCommand(std::span<const char* const> arguments) -> int
     {
         TargetDoctorReport report = UnknownTargetDoctorReport(targetName, sdkPath, options.m_Verify);
         report.m_Reasons.clear();
-        AddReason(report, "check", k_ReasonUnsupportedMode,
-                  "expected 'agni target <doctor|list|add|remove> ...'");
+        AddReason(report, "check", k_ReasonUnsupportedMode, "expected 'agni target <doctor|list|add|remove> ...'");
         if (json)
         {
             std::cout << FormatDoctorJson(report);

@@ -141,9 +141,9 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
             const std::string k_Provider = !filePlan.m_VerifiedSdk->m_Manifest.m_Id.empty()
                                                ? ("sdk:" + filePlan.m_VerifiedSdk->m_Manifest.m_Id)
                                                : ("sdk:" + filePlan.m_VerifiedSdk->m_Root.string());
-            const std::string_view k_ExpectedTriple =
-                filePlan.m_Triple ? std::string_view(filePlan.m_Triple)
-                                  : std::string_view(filePlan.m_Selected->m_LlvmTriple);
+            const std::string_view k_ExpectedTriple = filePlan.m_Triple
+                                                          ? std::string_view(filePlan.m_Triple)
+                                                          : std::string_view(filePlan.m_Selected->m_LlvmTriple);
             const std::string_view k_ExpectedAbi =
                 filePlan.m_Selected->m_Abi ? std::string_view(filePlan.m_Selected->m_Abi) : std::string_view{};
             m_Vendored = VendorLinkInputsStrict(vendorNeeded, m_VendorDir, k_TargetName, k_ExpectedTriple,

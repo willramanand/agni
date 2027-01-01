@@ -309,8 +309,7 @@ constexpr Topic k_Topics[] = {
      "agni yank --help"},
     {"owner", "List or change a registry package's owners.", "owner (add|remove|list) PKG [LOGIN] [--registry R]",
      "List the current owners before changing their access.", "agni owner list PKG"},
-    {"upgrade", "Check for or install an Agni update.",
-     "upgrade [--check] [--version VER] [--force] [--stage-dir DIR]",
+    {"upgrade", "Check for or install an Agni update.", "upgrade [--check] [--version VER] [--force] [--stage-dir DIR]",
      "Use --check to see available updates. Use --repo OWNER/REPO or\n"
      "--api-url URL to select an alternate release source.\n"
      "Use --stage-dir DIR to stage a portable install side-by-side\n"

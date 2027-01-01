@@ -215,8 +215,7 @@ void Run()
         const auto& winGnu = *winGnuPtr;
         Require(std::string_view(winGnu.m_Os) == "windows" && std::string_view(winGnu.m_Arch) == "x86_64" &&
                     std::string_view(winGnu.m_Abi) == "gnu" && std::string_view(winGnu.m_Environment) == "ucrt" &&
-                    std::string_view(winGnu.m_LlvmTriple) == "x86_64-w64-windows-gnu" &&
-                    winGnu.m_PointerBits == 64 &&
+                    std::string_view(winGnu.m_LlvmTriple) == "x86_64-w64-windows-gnu" && winGnu.m_PointerBits == 64 &&
                     std::string_view(winGnu.m_LlvmDatalayout) == std::string_view(winX64.m_LlvmDatalayout),
                 "windows-x64-gnu descriptor mismatch");
         Require(std::string_view(winX64.m_Abi) == "msvc" && std::string_view(winX64.m_Environment) == "msvc" &&

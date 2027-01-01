@@ -196,8 +196,8 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     Write(k_GnuLib / "NOTICE.txt", "Public Domain\n");
     Write(k_GnuLib / "TARGET", "windows-x64-gnu x86_64-w64-windows-gnu ucrt\n");
 
-    auto strictOk = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu",
-                                                 "x86_64-w64-windows-gnu", "ucrt", "test-sdk-v1");
+    auto strictOk = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu", "x86_64-w64-windows-gnu",
+                                                 "ucrt", "test-sdk-v1");
     Expect("strict windows-x64-gnu valid", strictOk.m_Error.empty() && strictOk.m_Archives.size() == 1,
            strictOk.m_Error);
 
@@ -214,8 +214,8 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     Write(k_NoNotice / "ARCHIVES", "nonotice.a\n");
     Write(k_NoNotice / "DEPS", "");
     Write(k_NoNotice / "TARGET", "windows-x64-gnu x86_64-w64-windows-gnu ucrt\n");
-    auto noNotice = Agni::VendorLinkInputsStrict({"nonotice"}, k_SdkVendor, "windows-x64-gnu",
-                                                 "x86_64-w64-windows-gnu", "ucrt", "sdk-notice");
+    auto noNotice = Agni::VendorLinkInputsStrict({"nonotice"}, k_SdkVendor, "windows-x64-gnu", "x86_64-w64-windows-gnu",
+                                                 "ucrt", "sdk-notice");
     Expect("strict missing NOTICE refused",
            !noNotice.m_Error.empty() && noNotice.m_Error.find("NOTICE.txt") != std::string::npos &&
                noNotice.m_Error.find("sdk-notice") != std::string::npos,
@@ -223,8 +223,8 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
 
     // Empty whitespace NOTICE.txt refused.
     Write(k_NoNotice / "NOTICE.txt", "   \r\n");
-    noNotice = Agni::VendorLinkInputsStrict({"nonotice"}, k_SdkVendor, "windows-x64-gnu",
-                                            "x86_64-w64-windows-gnu", "ucrt", "sdk-notice");
+    noNotice = Agni::VendorLinkInputsStrict({"nonotice"}, k_SdkVendor, "windows-x64-gnu", "x86_64-w64-windows-gnu",
+                                            "ucrt", "sdk-notice");
     Expect("strict empty NOTICE refused",
            !noNotice.m_Error.empty() && noNotice.m_Error.find("NOTICE.txt") != std::string::npos, noNotice.m_Error);
 
@@ -241,12 +241,12 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
            untagged.m_Error);
 
     // Profile / triple / ABI mismatch refused.
-    auto badTriple = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu",
-                                                  "aarch64-w64-windows-gnu", "ucrt", "sdk-t");
+    auto badTriple = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu", "aarch64-w64-windows-gnu",
+                                                  "ucrt", "sdk-t");
     Expect("strict triple mismatch refused",
            !badTriple.m_Error.empty() && badTriple.m_Error.find("triple") != std::string::npos, badTriple.m_Error);
-    auto badAbi = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu",
-                                               "x86_64-w64-windows-gnu", "msvc", "sdk-a");
+    auto badAbi = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu", "x86_64-w64-windows-gnu",
+                                               "msvc", "sdk-a");
     Expect("strict ABI mismatch refused",
            !badAbi.m_Error.empty() && badAbi.m_Error.find("ABI/CRT") != std::string::npos, badAbi.m_Error);
 
@@ -257,8 +257,8 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     Write(k_Spoofed / "DEPS", "");
     Write(k_Spoofed / "NOTICE.txt", "MIT\n");
     Write(k_Spoofed / "TARGET", "windows-x64-gnu x86_64-w64-windows-gnu ucrt\n");
-    auto spoofRes = Agni::VendorLinkInputsStrict({"spoofed"}, k_SdkVendor, "windows-x64-gnu",
-                                                 "x86_64-w64-windows-gnu", "ucrt", "sdk-spoof");
+    auto spoofRes = Agni::VendorLinkInputsStrict({"spoofed"}, k_SdkVendor, "windows-x64-gnu", "x86_64-w64-windows-gnu",
+                                                 "ucrt", "sdk-spoof");
     Expect("strict rejects MSVC /DEFAULTLIB archive in windows-x64-gnu",
            !spoofRes.m_Error.empty() && spoofRes.m_Error.find("DEFAULTLIB") != std::string::npos &&
                spoofRes.m_Error.find("sdk-spoof") != std::string::npos,
@@ -286,8 +286,8 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     Write(k_ArmVendor / "libz.a", "!<thin>\n");
     auto thinBad = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64", "aarch64-unknown-linux-gnu",
                                                 "glibc", "sdk-thin");
-    Expect("strict rejects thin archive",
-           !thinBad.m_Error.empty() && thinBad.m_Error.find("thin") != std::string::npos, thinBad.m_Error);
+    Expect("strict rejects thin archive", !thinBad.m_Error.empty() && thinBad.m_Error.find("thin") != std::string::npos,
+           thinBad.m_Error);
 
     // Empty archive and unrecognized member rejected in strict mode.
     Write(k_ArmVendor / "libz.a", "!<arch>\n");
@@ -333,8 +333,8 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     const std::string k_BigMsvcObj =
         makeBigObj(0x8664U, std::string_view("/DEFAULTLIB:LIBCMT\0/DEFAULTLIB:OLDNAMES\0", 39));
     Write(k_Spoofed / "spoofed.a", MakeArchive("big.obj", k_BigMsvcObj));
-    auto bigSpoof = Agni::VendorLinkInputsStrict({"spoofed"}, k_SdkVendor, "windows-x64-gnu",
-                                                 "x86_64-w64-windows-gnu", "ucrt", "sdk-big");
+    auto bigSpoof = Agni::VendorLinkInputsStrict({"spoofed"}, k_SdkVendor, "windows-x64-gnu", "x86_64-w64-windows-gnu",
+                                                 "ucrt", "sdk-big");
     Expect("strict rejects BigObj MSVC /DEFAULTLIB with NUL delimiter",
            !bigSpoof.m_Error.empty() && bigSpoof.m_Error.find("DEFAULTLIB:LIBCMT") != std::string::npos &&
                bigSpoof.m_Error.find("OLDNAMES") == std::string::npos,
@@ -391,19 +391,17 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     Expect("ElfGnu DSO plan ok", elfDso.has_value(), elfDso ? "" : elfDso.error());
     if (elfDso)
     {
-        Expect("ElfGnu DSO omits Scrt1.o",
-               std::none_of(elfDso->m_Arguments.begin(), elfDso->m_Arguments.end(),
-                            [](const std::string& a)
-                            {
-                                return a.find("Scrt1.o") != std::string::npos;
-                            }));
+        Expect("ElfGnu DSO omits Scrt1.o", std::none_of(elfDso->m_Arguments.begin(), elfDso->m_Arguments.end(),
+                                                        [](const std::string& a)
+                                                        {
+                                                            return a.find("Scrt1.o") != std::string::npos;
+                                                        }));
     }
 
     // ElfGnu rejects builder/host RPATHs (including -Wl,-rpath-link, and -R / -Wl,-R aliases).
     elfOpts.m_Kind = Agni::CrossProductKind::Executable;
-    for (const char* badRp :
-         {"-rpath=/home/builder/lib", "-Wl,-rpath-link,/home/builder/lib", "-R/home/builder/lib",
-          "-Wl,-R,/home/builder/lib"})
+    for (const char* badRp : {"-rpath=/home/builder/lib", "-Wl,-rpath-link,/home/builder/lib", "-R/home/builder/lib",
+                              "-Wl,-R,/home/builder/lib"})
     {
         elfOpts.m_ExtraLinkerArgs = {badRp};
         auto elfBadRpath = Agni::PlanCrossLink(elfOpts);
@@ -464,25 +462,22 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
         Expect("CoffGnu has -lmingwex", HasArg(coffDll->m_Arguments, "-lmingwex"));
         Expect("CoffGnu has -lkernel32", HasArg(coffDll->m_Arguments, "-lkernel32"));
         Expect("CoffGnu has -lsynchronization", HasArg(coffDll->m_Arguments, "-lsynchronization"));
-        Expect("CoffGnu has no --dynamic-linker",
-               std::none_of(coffDll->m_Arguments.begin(), coffDll->m_Arguments.end(),
-                            [](const std::string& a)
-                            {
-                                return a.find("dynamic-linker") != std::string::npos;
-                            }));
-        Expect("CoffGnu has no --build-id",
-               std::none_of(coffDll->m_Arguments.begin(), coffDll->m_Arguments.end(),
-                            [](const std::string& a)
-                            {
-                                return a.find("build-id") != std::string::npos;
-                            }));
+        Expect("CoffGnu has no --dynamic-linker", std::none_of(coffDll->m_Arguments.begin(), coffDll->m_Arguments.end(),
+                                                               [](const std::string& a)
+                                                               {
+                                                                   return a.find("dynamic-linker") != std::string::npos;
+                                                               }));
+        Expect("CoffGnu has no --build-id", std::none_of(coffDll->m_Arguments.begin(), coffDll->m_Arguments.end(),
+                                                         [](const std::string& a)
+                                                         {
+                                                             return a.find("build-id") != std::string::npos;
+                                                         }));
         Expect("CoffGnu has no -fPIC", !HasArg(coffDll->m_Arguments, "-fPIC"));
-        Expect("CoffGnu has no /DEFAULTLIB",
-               std::none_of(coffDll->m_Arguments.begin(), coffDll->m_Arguments.end(),
-                            [](const std::string& a)
-                            {
-                                return a.find("DEFAULTLIB") != std::string::npos;
-                            }));
+        Expect("CoffGnu has no /DEFAULTLIB", std::none_of(coffDll->m_Arguments.begin(), coffDll->m_Arguments.end(),
+                                                          [](const std::string& a)
+                                                          {
+                                                              return a.find("DEFAULTLIB") != std::string::npos;
+                                                          }));
     }
 
     // CoffGnu rejects lld-link.exe, MSVC flags, .lib inputs, ELF flags, wrong machine, MSVC triple.
@@ -529,8 +524,7 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     const std::string k_CtorObj = Agni::LinkInternal::MakeWindowsMarkExecutableCtorObj();
     Expect("WindowsCtor AMD64 magic and .CRT$XCU",
            k_CtorObj.size() > 100 && static_cast<unsigned char>(k_CtorObj[0]) == 0x64U &&
-               static_cast<unsigned char>(k_CtorObj[1]) == 0x86U &&
-               k_CtorObj.find(".CRT$XCU") != std::string::npos);
+               static_cast<unsigned char>(k_CtorObj[1]) == 0x86U && k_CtorObj.find(".CRT$XCU") != std::string::npos);
 }
 auto Run(int argc, const char* const* argv) -> int
 {

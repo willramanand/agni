@@ -317,12 +317,8 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
     std::optional<Fs::path> builtinInclude;
     Fs::path resourceDir;
     std::vector<Fs::path> sysrootIncludeDirs;
-    std::vector<std::string> arguments{"--no-default-config",
-                                       "-x",
-                                       "c",
-                                       "-std=c11",
-                                       "--target=" + std::string(target->m_LlvmTriple),
-                                       "-nostdinc"};
+    std::vector<std::string> arguments{
+        "--no-default-config", "-x", "c", "-std=c11", "--target=" + std::string(target->m_LlvmTriple), "-nostdinc"};
     if (options.m_ClangBuiltins)
     {
         const auto k_Builtins =

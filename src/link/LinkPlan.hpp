@@ -56,8 +56,7 @@ auto ArchiveCommand(const std::vector<std::string>& members, const std::filesyst
 // calls can resolve against each other's import libraries before linking.
 [[nodiscard]]
 auto ImportLibFromDefCommand(const std::filesystem::path& defPath, std::string_view arch,
-                             const std::filesystem::path& output,
-                             const std::filesystem::path& archiverOverride = {})
+                             const std::filesystem::path& output, const std::filesystem::path& archiverOverride = {})
     -> std::expected<std::vector<std::string>, std::string>;
 
 } // namespace Agni

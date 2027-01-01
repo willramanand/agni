@@ -320,8 +320,9 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         }
     }
 
-    const auto k_Cmd = SharedLinkCommand(dllInputs, k_StagedDll, stagingDir / ("dev-deps-" + k_Suffix + ".rsp"),
-                                         dllExtra, k_GnuWindows ? std::string_view(input.m_Triple) : std::string_view{});
+    const auto k_Cmd =
+        SharedLinkCommand(dllInputs, k_StagedDll, stagingDir / ("dev-deps-" + k_Suffix + ".rsp"), dllExtra,
+                          k_GnuWindows ? std::string_view(input.m_Triple) : std::string_view{});
     if (!k_Cmd)
     {
         return std::nullopt;

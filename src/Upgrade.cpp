@@ -709,9 +709,8 @@ auto ExtractPortableArchiveChecked(const Fs::path& archivePath, const Fs::path& 
     const Fs::path k_Payload = extractDir / std::string(expectedRoot);
     if (!Fs::is_directory(k_Payload, ec) || ec)
     {
-        return MakeError("PKG0007",
-                         "portable archive missing expected enclosing root directory '" + std::string(expectedRoot) +
-                             "'");
+        return MakeError("PKG0007", "portable archive missing expected enclosing root directory '" +
+                                        std::string(expectedRoot) + "'");
     }
     return k_Payload;
 }
@@ -2442,8 +2441,8 @@ auto IsPortableInstallRoot(const Fs::path& installRoot) -> std::expected<bool, E
 #if defined(AGNI_PORTABLE_BUILD) && AGNI_PORTABLE_BUILD
     if (!k_Exists || k_St.type() != Fs::file_type::regular)
     {
-        return MakeError("PKG0003", "broken portable installation: missing or invalid toolchain.json at " +
-                                        installRoot.string());
+        return MakeError("PKG0003",
+                         "broken portable installation: missing or invalid toolchain.json at " + installRoot.string());
     }
 #else
     if (!k_Exists)
@@ -2584,13 +2583,13 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
         const auto k_ParentSt = Fs::symlink_status(stageParentDir, ec);
         if (ec || k_ParentSt.type() != Fs::file_type::directory)
         {
-            return MakeError("PKG0003",
-                             "parent directory of --stage-dir must be an existing directory: " +
-                                 stageParentDir.string());
+            return MakeError("PKG0003", "parent directory of --stage-dir must be an existing directory: " +
+                                            stageParentDir.string());
         }
         const auto k_InstallNorm = k_InstallRoot.lexically_normal();
         if (stageTargetDir == k_InstallNorm ||
-            stageTargetDir.string().starts_with(k_InstallNorm.string() + std::string(1, Fs::path::preferred_separator)) ||
+            stageTargetDir.string().starts_with(k_InstallNorm.string() +
+                                                std::string(1, Fs::path::preferred_separator)) ||
             k_InstallNorm.string().starts_with(stageTargetDir.string() + std::string(1, Fs::path::preferred_separator)))
         {
             return MakeError("PKG0003", "--stage-dir must be separate from the active installation root");

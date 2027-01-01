@@ -236,9 +236,8 @@ auto IsImplicitCompilerEnvVar(std::string_view key) noexcept -> bool
 auto IsOsEssentialEnvVar(std::string_view key) noexcept -> bool
 {
     static constexpr std::array<std::string_view, 17> k_Vars = {
-        "SYSTEMROOT",   "WINDIR",       "COMSPEC",     "SYSTEMDRIVE", "TEMP",    "TMP",
-        "TMPDIR",       "HOME",         "USERPROFILE", "HOMEDRIVE",   "HOMEPATH", "LOCALAPPDATA",
-        "APPDATA",      "LANG",         "TZ",          "TERM",        "PATH",
+        "SYSTEMROOT", "WINDIR",   "COMSPEC",      "SYSTEMDRIVE", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE",
+        "HOMEDRIVE",  "HOMEPATH", "LOCALAPPDATA", "APPDATA",     "LANG", "TZ",  "TERM",   "PATH",
     };
     if (StartsWithIgnoreCaseAscii(key, "LC_"))
     {

@@ -40,8 +40,8 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
     }
     m_Request.m_Toolchain = MakeNoopToolchain(*k_Exe, m_CompilerIdentity);
     const bool k_PureCheck = fileRequest.m_Command == "check" && !fileRequest.HasEmitKind("dylib");
-    const bool k_EmitObjFast = fileRequest.m_EmitObj && filePlan.m_BackendKey == "fast" &&
-                               !NativeTools::IsExplicitEnvSet("AGNI_LLVM_LIBRARY");
+    const bool k_EmitObjFast =
+        fileRequest.m_EmitObj && filePlan.m_BackendKey == "fast" && !NativeTools::IsExplicitEnvSet("AGNI_LLVM_LIBRARY");
     m_LlvmMissing = !k_PureCheck && !k_EmitObjFast && m_Request.m_Toolchain.m_LlvmMissing;
     const bool k_CrossStatic = fileRequest.m_LibraryKind == "static";
     const bool k_CrossLinkerMissing =
@@ -110,14 +110,12 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
     m_Request.m_RelocationModel = "pic";
     m_Request.m_CodeModel = "default";
     m_Request.m_Pic = true;
-    m_Request.m_RuntimeAbi =
-        filePlan.m_VerifiedSdk && !filePlan.m_VerifiedSdk->m_Manifest.m_RuntimeAbi.empty()
-            ? filePlan.m_VerifiedSdk->m_Manifest.m_RuntimeAbi
-            : std::string("1");
+    m_Request.m_RuntimeAbi = filePlan.m_VerifiedSdk && !filePlan.m_VerifiedSdk->m_Manifest.m_RuntimeAbi.empty()
+                                 ? filePlan.m_VerifiedSdk->m_Manifest.m_RuntimeAbi
+                                 : std::string("1");
     m_Request.m_RuntimeVariant =
         ResolveRuntimeVariantKey(filePlan.m_Option, fileRequest.m_TraceResources, filePlan.m_SanitizeKey);
-    m_Request.m_SdkRoot =
-        filePlan.m_VerifiedSdk ? filePlan.m_VerifiedSdk->m_Root.string() : fileRequest.m_TargetSdk;
+    m_Request.m_SdkRoot = filePlan.m_VerifiedSdk ? filePlan.m_VerifiedSdk->m_Root.string() : fileRequest.m_TargetSdk;
     m_Request.m_LinkFlags = fileRequest.m_LinkLibraries;
 }
 

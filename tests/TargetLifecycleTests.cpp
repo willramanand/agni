@@ -107,9 +107,9 @@ auto BuildSdkFixture(const Fs::path& dir, std::string_view idTag, std::string_vi
         {
             inv += ',';
         }
-        inv += "{\"path\":\"" + k_Files[i].m_Rel + "\",\"kind\":\"file\",\"size\":" +
-               std::to_string(k_Files[i].m_Bytes.size()) + ",\"sha256\":\"" + Agni::Sha256Hex(k_Files[i].m_Bytes) +
-               "\"}";
+        inv += "{\"path\":\"" + k_Files[i].m_Rel +
+               "\",\"kind\":\"file\",\"size\":" + std::to_string(k_Files[i].m_Bytes.size()) + ",\"sha256\":\"" +
+               Agni::Sha256Hex(k_Files[i].m_Bytes) + "\"}";
     }
     inv += "]}\n";
     WriteFile(dir / "files.json", inv);
@@ -408,10 +408,11 @@ void TestReviewer8Regressions()
         manifest += "\",\"libc\":\"msvc\",\"cpu\":\"generic\",\"sysroot\":\"sysroot\",\"interpreter\":\"\",";
         manifest += "\"includeRoots\":[\"sysroot/include\"],\"libraryRoots\":[\"sysroot/lib\"],\"runtimeAbi\":1,";
         manifest += "\"runtimeVariants\":{\"O0\":{\"path\":\"rt/libagni_rt_o0.o\",\"sha256\":\"" +
-                    Agni::Sha256Hex(k_RtO0) + "\",\"pic\":false},\"O2\":{\"path\":\"rt/libagni_rt_o2.o\",\"sha256\":\"" +
+                    Agni::Sha256Hex(k_RtO0) +
+                    "\",\"pic\":false},\"O2\":{\"path\":\"rt/libagni_rt_o2.o\",\"sha256\":\"" +
                     Agni::Sha256Hex(k_RtO2) + "\",\"pic\":false}},";
-        manifest += "\"builtins\":{\"path\":\"rt/libagni_builtins.a\",\"sha256\":\"" +
-                    Agni::Sha256Hex(k_Builtins) + "\",\"pic\":false},\"inventory\":\"files.json\"}";
+        manifest += "\"builtins\":{\"path\":\"rt/libagni_builtins.a\",\"sha256\":\"" + Agni::Sha256Hex(k_Builtins) +
+                    "\",\"pic\":false},\"inventory\":\"files.json\"}";
         WriteFile(k_WinSdk / "target-sdk.json", manifest);
         Agni::Cli::DoctorVerifyOptions winOpts;
         winOpts.m_Verify = false;

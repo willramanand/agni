@@ -252,8 +252,7 @@ auto FindMsvcDefaultLibDirective(std::string_view payload) -> std::string
             if (k_Pos != std::string::npos)
             {
                 const std::size_t k_End = k_Lower.find_first_of(std::string_view(" \t\r\n\0", 5), k_Pos);
-                const std::size_t k_Len =
-                    k_End == std::string::npos ? (k_Lower.size() - k_Pos) : (k_End - k_Pos);
+                const std::size_t k_Len = k_End == std::string::npos ? (k_Lower.size() - k_Pos) : (k_End - k_Pos);
                 return std::string(payload.substr(k_RawPtr + k_Pos, k_Len));
             }
         }
@@ -371,15 +370,14 @@ auto ValidateVendorArchiveAbi(const Fs::path& archivePath, std::string_view libN
                 return std::string(providerPrefix) + "nested archive inside '" + archivePath.filename().string() +
                        "' of '" + std::string(libName) + "' rejected";
             }
-            const bool k_IsBitcode =
-                k_Payload.size() >= 4U &&
-                ((static_cast<unsigned char>(k_Payload[0]) == 'B' && static_cast<unsigned char>(k_Payload[1]) == 'C' &&
-                  static_cast<unsigned char>(k_Payload[2]) == 0xC0U &&
-                  static_cast<unsigned char>(k_Payload[3]) == 0xDEU) ||
-                 (static_cast<unsigned char>(k_Payload[0]) == 0xDEU &&
-                  static_cast<unsigned char>(k_Payload[1]) == 0xC0U &&
-                  static_cast<unsigned char>(k_Payload[2]) == 0x17U &&
-                  static_cast<unsigned char>(k_Payload[3]) == 0x0BU));
+            const bool k_IsBitcode = k_Payload.size() >= 4U && ((static_cast<unsigned char>(k_Payload[0]) == 'B' &&
+                                                                 static_cast<unsigned char>(k_Payload[1]) == 'C' &&
+                                                                 static_cast<unsigned char>(k_Payload[2]) == 0xC0U &&
+                                                                 static_cast<unsigned char>(k_Payload[3]) == 0xDEU) ||
+                                                                (static_cast<unsigned char>(k_Payload[0]) == 0xDEU &&
+                                                                 static_cast<unsigned char>(k_Payload[1]) == 0xC0U &&
+                                                                 static_cast<unsigned char>(k_Payload[2]) == 0x17U &&
+                                                                 static_cast<unsigned char>(k_Payload[3]) == 0x0BU));
             const bool k_IsElf = k_Payload.size() >= 20U && k_Payload[0] == '\x7f' && k_Payload[1] == 'E' &&
                                  k_Payload[2] == 'L' && k_Payload[3] == 'F';
             if (!k_IsBitcode)
@@ -397,10 +395,11 @@ auto ValidateVendorArchiveAbi(const Fs::path& archivePath, std::string_view libN
                         const std::uint16_t k_Machine = ReadLe16At(k_Payload, 18);
                         if (k_Machine != k_ExpectedElfMachine)
                         {
-                            return std::string(providerPrefix) + "vendored archive '" + archivePath.filename().string() +
-                                   "' of '" + std::string(libName) + "' has ELF machine " + std::to_string(k_Machine) +
-                                   ", expected " + std::to_string(k_ExpectedElfMachine) + " for target '" +
-                                   std::string(targetProfile) + "'";
+                            return std::string(providerPrefix) + "vendored archive '" +
+                                   archivePath.filename().string() + "' of '" + std::string(libName) +
+                                   "' has ELF machine " + std::to_string(k_Machine) + ", expected " +
+                                   std::to_string(k_ExpectedElfMachine) + " for target '" + std::string(targetProfile) +
+                                   "'";
                         }
                     }
                 }
@@ -460,8 +459,7 @@ auto ValidateVendorArchiveAbi(const Fs::path& archivePath, std::string_view libN
             }
             ++memberCount;
         }
-        const std::size_t k_Padded =
-            static_cast<std::size_t>(memberSize) + (static_cast<std::size_t>(memberSize) & 1U);
+        const std::size_t k_Padded = static_cast<std::size_t>(memberSize) + (static_cast<std::size_t>(memberSize) & 1U);
         if (k_Padded > bytes.size() - k_DataStart)
         {
             return std::string(providerPrefix) + "truncated archive padding in '" + archivePath.filename().string() +
@@ -503,8 +501,8 @@ auto ReadLines(const Fs::path& path, std::vector<std::string>& lines) -> bool
 } // namespace
 
 auto ResolveVendorLinkInputs(const std::vector<std::string>& needed, const Fs::path& vendorRoot,
-                              std::string_view targetProfile, bool strictMode, std::string_view expectedTriple,
-                              std::string_view expectedAbi, std::string_view providerIdentity) -> VendorLink
+                             std::string_view targetProfile, bool strictMode, std::string_view expectedTriple,
+                             std::string_view expectedAbi, std::string_view providerIdentity) -> VendorLink
 {
     VendorLink result;
     if (needed.empty())
@@ -635,8 +633,8 @@ auto ResolveVendorLinkInputs(const std::vector<std::string>& needed, const Fs::p
             {
                 if (k_Meta.m_Abi.empty())
                 {
-                    result.m_Error = k_Prefix + "vendored library '" + name + "' TARGET metadata missing ABI/CRT tag '" +
-                                     std::string(expectedAbi) + "'";
+                    result.m_Error = k_Prefix + "vendored library '" + name +
+                                     "' TARGET metadata missing ABI/CRT tag '" + std::string(expectedAbi) + "'";
                     return false;
                 }
                 if (!AsciiIEquals(k_Meta.m_Abi, expectedAbi))
@@ -685,13 +683,12 @@ auto ResolveVendorLinkInputs(const std::vector<std::string>& needed, const Fs::p
             std::error_code error;
             if (name.find_first_of("/\\:") != std::string::npos || name == ".." || !Fs::is_regular_file(k_File, error))
             {
-                return {{},
-                        {},
-                        k_Prefix + "vendored archive '" + name + "' of '" + lib + "' is missing"};
+                return {{}, {}, k_Prefix + "vendored archive '" + name + "' of '" + lib + "' is missing"};
             }
             if (strictMode)
             {
-                const std::string k_AbiErr = ValidateVendorArchiveAbi(k_File, lib, targetProfile, expectedAbi, k_Prefix);
+                const std::string k_AbiErr =
+                    ValidateVendorArchiveAbi(k_File, lib, targetProfile, expectedAbi, k_Prefix);
                 if (!k_AbiErr.empty())
                 {
                     return {{}, {}, k_AbiErr};

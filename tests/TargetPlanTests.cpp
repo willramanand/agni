@@ -105,8 +105,8 @@ auto MakeValidManifestJson(std::string_view profile = "linux-arm64",
 auto MakeValidManifestV2Json(std::string_view profile, std::string_view triple, std::string_view abi,
                              std::string_view libc, std::string_view env, std::string_view cpu,
                              std::string_view objectFormat, std::string_view linkRecipe,
-                             std::optional<std::string_view> interp = std::nullopt,
-                             std::string_view runtimeAbi = "1", std::string_view extraTopLevel = {}) -> std::string
+                             std::optional<std::string_view> interp = std::nullopt, std::string_view runtimeAbi = "1",
+                             std::string_view extraTopLevel = {}) -> std::string
 {
     std::string json = "{";
     json += "\"schema\":2,";
@@ -777,8 +777,7 @@ void TestWindowsX64GnuSemanticsAndSdkSelection()
     const auto k_LinuxX64Sem = DeriveTargetSemantics(linuxX64, k_WinHost, false, false);
     Require(k_LinuxX64Sem.m_ObjectFormat == ObjectFormat::Elf && k_LinuxX64Sem.m_LinkFlavor == LinkFlavor::ElfGnu &&
                 k_LinuxX64Sem.m_Libc == "glibc" && k_LinuxX64Sem.m_ExpectedMachine == 62U &&
-                k_LinuxX64Sem.m_DefaultElfInterpreter == "/lib64/ld-linux-x86-64.so.2" &&
-                !k_LinuxX64Sem.m_CanRunOnHost,
+                k_LinuxX64Sem.m_DefaultElfInterpreter == "/lib64/ld-linux-x86-64.so.2" && !k_LinuxX64Sem.m_CanRunOnHost,
             "linux-x64 semantics mismatch");
 
     const auto k_LinuxArm64Sem = DeriveTargetSemantics(linuxArm64, k_WinHost, false, false);
@@ -845,13 +844,11 @@ void TestSchema2Manifests()
 
     // Valid windows-x64-gnu schema 2 manifest with omitted interpreter, vendorCatalog, crtStartup, importLibs.
     {
-        const std::string k_Extra =
-            "\"vendorCatalog\":{\"mode\":\"sdk-only\",\"path\":\"vendor\"},"
-            "\"crtStartup\":[\"sysroot/lib/crt2.o\"],"
-            "\"importLibs\":[\"sysroot/lib/libucrt.a\",\"sysroot/lib/libkernel32.a\"]";
-        const auto k_Json =
-            MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt", "ucrt", "x86-64",
-                                    "coff-x86-64", "coff-gnu", std::nullopt, "1", k_Extra);
+        const std::string k_Extra = "\"vendorCatalog\":{\"mode\":\"sdk-only\",\"path\":\"vendor\"},"
+                                    "\"crtStartup\":[\"sysroot/lib/crt2.o\"],"
+                                    "\"importLibs\":[\"sysroot/lib/libucrt.a\",\"sysroot/lib/libkernel32.a\"]";
+        const auto k_Json = MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt", "ucrt",
+                                                    "x86-64", "coff-x86-64", "coff-gnu", std::nullopt, "1", k_Extra);
         const auto k_Parsed = ParseTargetSdkManifest(k_Json);
         Require(k_Parsed.has_value(), "valid windows-x64-gnu schema 2 manifest must parse");
         Require(k_Parsed->m_Schema == 2 && k_Parsed->m_ObjectFormat == "coff-x86-64" &&
@@ -881,9 +878,8 @@ void TestSchema2Manifests()
         Require(k_LxParsed.has_value() && ValidateManifestForTarget(*k_LxParsed, linuxX64).has_value(),
                 "valid linux-x64 schema 2 manifest must validate");
 
-        const auto k_La =
-            MakeValidManifestV2Json("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc", "gnu", "generic",
-                                    "elf64-aarch64", "elf-gnu", "/lib/ld-linux-aarch64.so.1");
+        const auto k_La = MakeValidManifestV2Json("linux-arm64", "aarch64-unknown-linux-gnu", "aapcs64", "glibc", "gnu",
+                                                  "generic", "elf64-aarch64", "elf-gnu", "/lib/ld-linux-aarch64.so.1");
         const auto k_LaParsed = ParseTargetSdkManifest(k_La);
         Require(k_LaParsed.has_value() && ValidateManifestForTarget(*k_LaParsed, linuxArm64).has_value(),
                 "valid linux-arm64 schema 2 manifest must validate");
@@ -932,75 +928,69 @@ void TestSchema2Manifests()
         Require(k_WrongLibc.has_value() && !ValidateManifestForTarget(*k_WrongLibc, winGnu).has_value(),
                 "glibc libc must be rejected for windows-x64-gnu");
 
-        const auto k_WrongCpu = ParseTargetSdkManifest(MakeValidManifestV2Json(
-            "windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt", "ucrt", "x86-64-v3", "coff-x86-64",
-            "coff-gnu"));
-        Require(k_WrongCpu.has_value() &&
-                    ValidateManifestForTarget(*k_WrongCpu, winGnu).error().m_Reason ==
-                        TargetErrorReason::SdkTargetMismatch,
+        const auto k_WrongCpu =
+            ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt",
+                                                           "ucrt", "x86-64-v3", "coff-x86-64", "coff-gnu"));
+        Require(k_WrongCpu.has_value() && ValidateManifestForTarget(*k_WrongCpu, winGnu).error().m_Reason ==
+                                              TargetErrorReason::SdkTargetMismatch,
                 "wrong CPU baseline must be rejected");
 
         const auto k_WrongEnv = ParseTargetSdkManifest(MakeValidManifestV2Json(
             "windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt", "gnu", "x86-64", "coff-x86-64", "coff-gnu"));
-        Require(k_WrongEnv.has_value() &&
-                    ValidateManifestForTarget(*k_WrongEnv, winGnu).error().m_Reason ==
-                        TargetErrorReason::SdkTargetMismatch,
+        Require(k_WrongEnv.has_value() && ValidateManifestForTarget(*k_WrongEnv, winGnu).error().m_Reason ==
+                                              TargetErrorReason::SdkTargetMismatch,
                 "wrong environment must be rejected for schema 2 windows-x64-gnu");
 
         const auto k_WrongAbi = ParseTargetSdkManifest(MakeValidManifestV2Json(
             "windows-x64-gnu", "x86_64-w64-windows-gnu", "msvc", "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu"));
-        Require(k_WrongAbi.has_value() &&
-                    ValidateManifestForTarget(*k_WrongAbi, winGnu).error().m_Reason ==
-                        TargetErrorReason::SdkTargetMismatch,
+        Require(k_WrongAbi.has_value() && ValidateManifestForTarget(*k_WrongAbi, winGnu).error().m_Reason ==
+                                              TargetErrorReason::SdkTargetMismatch,
                 "wrong ABI must be rejected");
 
         const auto k_LxManifest = ParseTargetSdkManifest(
             MakeValidManifestV2Json("linux-x64", "x86_64-unknown-linux-gnu", "sysv", "glibc", "gnu", "x86-64",
                                     "elf64-x86-64", "elf-gnu", "/lib64/ld-linux-x86-64.so.2"));
-        Require(k_LxManifest.has_value() &&
-                    ValidateManifestForTarget(*k_LxManifest, winGnu).error().m_Reason ==
-                        TargetErrorReason::SdkTargetMismatch,
+        Require(k_LxManifest.has_value() && ValidateManifestForTarget(*k_LxManifest, winGnu).error().m_Reason ==
+                                                TargetErrorReason::SdkTargetMismatch,
                 "linux-x64 schema 2 manifest must be rejected for windows-x64-gnu");
 
         const auto k_MsvcTarget = *FindTarget("windows-x64");
         const auto k_MsvcCoffGnu = ParseTargetSdkManifest(MakeValidManifestV2Json(
             "windows-x64", "x86_64-pc-windows-msvc", "msvc", "msvc", "msvc", "x86-64", "coff-x86-64", "coff-gnu"));
-        Require(k_MsvcCoffGnu.has_value() &&
-                    ValidateManifestForTarget(*k_MsvcCoffGnu, k_MsvcTarget).error().m_Reason ==
-                        TargetErrorReason::SdkTargetMismatch,
+        Require(k_MsvcCoffGnu.has_value() && ValidateManifestForTarget(*k_MsvcCoffGnu, k_MsvcTarget).error().m_Reason ==
+                                                 TargetErrorReason::SdkTargetMismatch,
                 "coff-gnu linkRecipe must be rejected for windows-x64 MSVC target");
 
         // Bad vendorCatalog & crtStartup / importLibs.
-        Require(!ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu",
-                                                                "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu",
-                                                                std::nullopt, "1",
-                                                                "\"vendorCatalog\":{\"mode\":\"sdk-only\"}"))
-                     .has_value(),
-                "vendorCatalog mode sdk-only without path must fail");
-        Require(!ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu",
-                                                                "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu",
-                                                                std::nullopt, "1",
-                                                                "\"vendorCatalog\":{\"mode\":\"bad\",\"path\":\"vendor\"}"))
+        Require(
+            !ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt",
+                                                            "ucrt", "x86-64", "coff-x86-64", "coff-gnu", std::nullopt,
+                                                            "1", "\"vendorCatalog\":{\"mode\":\"sdk-only\"}"))
+                 .has_value(),
+            "vendorCatalog mode sdk-only without path must fail");
+        Require(!ParseTargetSdkManifest(
+                     MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt", "ucrt",
+                                             "x86-64", "coff-x86-64", "coff-gnu", std::nullopt, "1",
+                                             "\"vendorCatalog\":{\"mode\":\"bad\",\"path\":\"vendor\"}"))
                      .has_value(),
                 "vendorCatalog unknown mode must fail");
+        Require(
+            !ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt",
+                                                            "ucrt", "x86-64", "coff-x86-64", "coff-gnu", std::nullopt,
+                                                            "1", "\"crtStartup\":[\"a/Foo.o\",\"a/foo.o\"]"))
+                 .has_value(),
+            "crtStartup case collision must fail");
         Require(!ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu",
                                                                 "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu",
-                                                                std::nullopt, "1",
-                                                                "\"crtStartup\":[\"a/Foo.o\",\"a/foo.o\"]"))
-                     .has_value(),
-                "crtStartup case collision must fail");
-        Require(!ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu",
-                                                                "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu",
-                                                                std::nullopt, "1",
-                                                                "\"importLibs\":[\"../escape.a\"]"))
+                                                                std::nullopt, "1", "\"importLibs\":[\"../escape.a\"]"))
                      .has_value(),
                 "importLibs path traversal must fail");
-        Require(!ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu",
-                                                                "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu",
-                                                                std::nullopt, "1",
-                                                                "\"mandatoryExtensions\":[\"ext-v9\"]"))
-                     .has_value(),
-                "schema 2 unknown mandatory extension must fail");
+        Require(
+            !ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu", "ucrt",
+                                                            "ucrt", "x86-64", "coff-x86-64", "coff-gnu", std::nullopt,
+                                                            "1", "\"mandatoryExtensions\":[\"ext-v9\"]"))
+                 .has_value(),
+            "schema 2 unknown mandatory extension must fail");
     }
 }
 

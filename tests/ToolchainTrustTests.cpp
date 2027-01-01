@@ -58,7 +58,7 @@ struct ZipSpecEntry
     std::string m_Name;
     std::string m_Payload;
     uint16_t m_Flags = 0;
-    uint16_t m_VersionMadeBy = 0x031E; // Unix
+    uint16_t m_VersionMadeBy = 0x031E;      // Unix
     uint32_t m_ExternalAttrs = 0x81A40000U; // regular 0644
     uint64_t m_OverrideUncomp = 0;
     bool m_UseOverrideUncomp = false;
@@ -165,9 +165,8 @@ void TestShaAndEd25519Rfc8032Vectors()
 
     // RFC 8032 §7.1 TEST 1 (empty message)
     const auto k_Pk1 = MustHex<32>("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
-    const auto k_Sig1 = MustHex<64>(
-        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
-        "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
+    const auto k_Sig1 = MustHex<64>("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
+                                    "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
     Require(VerifyEd25519Signature(k_Pk1, {}, k_Sig1), "RFC 8032 vector 1 valid");
 
     // 1-bit flip in signature must fail
@@ -179,17 +178,15 @@ void TestShaAndEd25519Rfc8032Vectors()
     // RFC 8032 §7.1 TEST 2 (message = 0x72)
     const auto k_Pk2 = MustHex<32>("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c");
     const uint8_t k_Msg2[] = {0x72};
-    const auto k_Sig2 = MustHex<64>(
-        "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
-        "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00");
+    const auto k_Sig2 = MustHex<64>("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+                                    "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00");
     Require(VerifyEd25519Signature(k_Pk2, k_Msg2, k_Sig2), "RFC 8032 vector 2 valid");
 
     // RFC 8032 §7.1 TEST 3 (message = 0xaf82)
     const auto k_Pk3 = MustHex<32>("fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025");
     const uint8_t k_Msg3[] = {0xaf, 0x82};
-    const auto k_Sig3 = MustHex<64>(
-        "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac"
-        "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a");
+    const auto k_Sig3 = MustHex<64>("6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac"
+                                    "18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a");
     Require(VerifyEd25519Signature(k_Pk3, k_Msg3, k_Sig3), "RFC 8032 vector 3 valid");
 
     // Non-canonical S >= L must be rejected
@@ -319,8 +316,7 @@ void TestArchivePreflight()
 
     // Windows reserved device name & trailing dot rejected
     ArchiveEntryMeta resEntry{"agni-pkg/CON.txt", ArchiveEntryKind::RegularFile, 1, 1, false, false, 0};
-    Require(!PreflightArchiveEntries(std::span(&resEntry, 1), 1, limits).has_value(),
-            "Windows reserved name rejected");
+    Require(!PreflightArchiveEntries(std::span(&resEntry, 1), 1, limits).has_value(), "Windows reserved name rejected");
     ArchiveEntryMeta dotEntry{"agni-pkg/file.", ArchiveEntryKind::RegularFile, 1, 1, false, false, 0};
     Require(!PreflightArchiveEntries(std::span(&dotEntry, 1), 1, limits).has_value(), "trailing dot rejected");
 }
@@ -350,8 +346,7 @@ void TestTrustStateMachine()
     unprovisioned.RecordInstalledVerified("agni-0.20.0-portable-linux-x64-gnu");
     Require(unprovisioned.CheckInstalledOffline("agni-0.20.0-portable-linux-x64-gnu", *k_Now + 99999999),
             "previously verified installed target remains usable offline after expiry");
-    Require(!unprovisioned.CheckInstalledOffline("unknown-target", *k_Now),
-            "unverified target rejected offline");
+    Require(!unprovisioned.CheckInstalledOffline("unknown-target", *k_Now), "unverified target rejected offline");
 
     // Save/load round-trip preserves offline verified list
     const std::string k_Saved = unprovisioned.SaveStateJson();

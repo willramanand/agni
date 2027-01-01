@@ -349,7 +349,8 @@ auto WriteActiveAtomically(const Fs::path& agniHome, const ActiveSdkRef& ref) ->
     return {};
 }
 
-auto NormalizeArchiveEntryPath(std::string_view raw, std::size_t maxDepth) -> std::expected<std::string, TargetStoreError>
+auto NormalizeArchiveEntryPath(std::string_view raw, std::size_t maxDepth)
+    -> std::expected<std::string, TargetStoreError>
 {
     while (!raw.empty() && (raw.back() == '\r' || raw.back() == '\n'))
     {
@@ -385,8 +386,8 @@ auto NormalizeArchiveEntryPath(std::string_view raw, std::size_t maxDepth) -> st
     }
     if (CountPathDepth(*k_Validated) > maxDepth)
     {
-        return MakeError(k_ReasonSysrootIncomplete,
-                         "archive entry exceeds maximum path depth (" + std::to_string(maxDepth) + "): " + *k_Validated);
+        return MakeError(k_ReasonSysrootIncomplete, "archive entry exceeds maximum path depth (" +
+                                                        std::to_string(maxDepth) + "): " + *k_Validated);
     }
     return *k_Validated;
 }
@@ -564,9 +565,8 @@ auto ExtractArchiveToStaging(const Fs::path& archivePath, const Fs::path& extrac
     }
     if (k_Size > limits.m_MaxCompressedBytes)
     {
-        return MakeError(k_ReasonUnsupportedMode,
-                         "bundle archive exceeds max compressed size (" + std::to_string(limits.m_MaxCompressedBytes) +
-                             " bytes)");
+        return MakeError(k_ReasonUnsupportedMode, "bundle archive exceeds max compressed size (" +
+                                                      std::to_string(limits.m_MaxCompressedBytes) + " bytes)");
     }
     const std::string k_Name = archivePath.filename().string();
     const bool k_IsZip = EndsWithIgnoreCase(k_Name, ".zip");
@@ -591,8 +591,8 @@ auto ExtractArchiveToStaging(const Fs::path& archivePath, const Fs::path& extrac
 #endif
 
     // 1. Pre-flight listing: validate entry count, path safety, depth, and case collisions.
-    const auto k_ListRes =
-        TryCaptureProcess({k_TarExe, listFlag, archivePath.string()}, k_MaxArchiveListBytes, false, k_ArchiveToolTimeoutMs);
+    const auto k_ListRes = TryCaptureProcess({k_TarExe, listFlag, archivePath.string()}, k_MaxArchiveListBytes, false,
+                                             k_ArchiveToolTimeoutMs);
     if (!k_ListRes || k_ListRes->m_ExitCode != 0)
     {
         return MakeError(k_ReasonSdkChanged,
@@ -615,8 +615,8 @@ auto ExtractArchiveToStaging(const Fs::path& archivePath, const Fs::path& extrac
             }
             if (++entryCount > limits.m_MaxEntries)
             {
-                return MakeError(k_ReasonUnsupportedMode,
-                                 "SDK bundle exceeds maximum entry count (" + std::to_string(limits.m_MaxEntries) + ")");
+                return MakeError(k_ReasonUnsupportedMode, "SDK bundle exceeds maximum entry count (" +
+                                                              std::to_string(limits.m_MaxEntries) + ")");
             }
             const auto k_Norm = NormalizeArchiveEntryPath(line, limits.m_MaxPathDepth);
             if (!k_Norm)
@@ -628,7 +628,8 @@ auto ExtractArchiveToStaging(const Fs::path& archivePath, const Fs::path& extrac
                 const std::string k_Folded = FoldPathForWindowsCollision(*k_Norm);
                 if (!foldedPaths.insert(k_Folded).second)
                 {
-                    return MakeError(k_ReasonOutputConflict, "archive contains duplicate or case-colliding path: " + *k_Norm);
+                    return MakeError(k_ReasonOutputConflict,
+                                     "archive contains duplicate or case-colliding path: " + *k_Norm);
                 }
             }
         }
@@ -639,8 +640,8 @@ auto ExtractArchiveToStaging(const Fs::path& archivePath, const Fs::path& extrac
                                               false, k_ArchiveToolTimeoutMs);
     if (!k_VlistRes || k_VlistRes->m_ExitCode != 0)
     {
-        return MakeError(k_ReasonSdkChanged,
-                         "cannot inspect SDK bundle metadata: " + (k_VlistRes ? k_VlistRes->m_Err : k_VlistRes.error()));
+        return MakeError(k_ReasonSdkChanged, "cannot inspect SDK bundle metadata: " +
+                                                 (k_VlistRes ? k_VlistRes->m_Err : k_VlistRes.error()));
     }
     if (k_VlistRes->m_Truncated)
     {
@@ -671,8 +672,7 @@ auto ExtractArchiveToStaging(const Fs::path& archivePath, const Fs::path& extrac
                 }
                 if (memberSize > limits.m_MaxFileBytes)
                 {
-                    return MakeError(k_ReasonUnsupportedMode,
-                                     "archive entry exceeds max file size before extraction");
+                    return MakeError(k_ReasonUnsupportedMode, "archive entry exceeds max file size before extraction");
                 }
                 if (preflightTotalBytes > limits.m_MaxExpandedBytes ||
                     memberSize > limits.m_MaxExpandedBytes - preflightTotalBytes)
@@ -820,7 +820,8 @@ auto CopyDirectoryChecked(const Fs::path& srcRoot, const Fs::path& dstRoot, cons
             Fs::copy_file(k_SrcPath, k_DstPath, Fs::copy_options::overwrite_existing, ec);
             if (ec)
             {
-                return MakeError(k_ReasonOutputConflict, "cannot copy bundle file " + *k_ValidRel + ": " + ec.message());
+                return MakeError(k_ReasonOutputConflict,
+                                 "cannot copy bundle file " + *k_ValidRel + ": " + ec.message());
             }
         }
         else
@@ -1101,7 +1102,8 @@ auto ListLocalSdks(const Fs::path& agniHome, const Fs::path& bundledTargetsDir, 
                     item.m_ManifestId = std::move(manifestId);
                     item.m_Source = InstalledSdkSource::UserStore;
                     item.m_Active = k_Active.has_value() && k_Active->m_ContentId == k_GenName;
-                    item.m_Verified = validManifest && Fs::is_regular_file(genIt->path() / "files.json", innerEc) && !innerEc;
+                    item.m_Verified =
+                        validManifest && Fs::is_regular_file(genIt->path() / "files.json", innerEc) && !innerEc;
                     item.m_Path = genIt->path();
                     item.m_RuntimeAbi = std::move(runtimeAbi);
                     item.m_Triple = std::move(triple);
@@ -1211,7 +1213,8 @@ auto VerifyAndHashSdkTree(const Fs::path& sdkDir, std::string_view profile, std:
                          "supply a valid schema 1 target-sdk.json");
     }
 
-    const std::string k_InvRel = k_Manifest->m_InventoryPath.empty() ? std::string("files.json") : k_Manifest->m_InventoryPath;
+    const std::string k_InvRel =
+        k_Manifest->m_InventoryPath.empty() ? std::string("files.json") : k_Manifest->m_InventoryPath;
     const auto k_ValidInvRel = ValidateSdkRelativePath(k_InvRel);
     if (!k_ValidInvRel)
     {
@@ -1255,7 +1258,8 @@ auto VerifyAndHashSdkTree(const Fs::path& sdkDir, std::string_view profile, std:
     {
         if (entry.m_Kind != "file")
         {
-            return MakeError(k_ReasonSysrootIncomplete, "SDK inventory contains unsupported non-file entry: " + entry.m_Path);
+            return MakeError(k_ReasonSysrootIncomplete,
+                             "SDK inventory contains unsupported non-file entry: " + entry.m_Path);
         }
         const Fs::path k_File = k_RootCanon / Fs::path(entry.m_Path);
         if (!IsConfinedUnderRoot(k_RootCanon, k_File, false))
@@ -1363,9 +1367,8 @@ auto ImportOfflineSdkBundle(const Fs::path& agniHome, std::string_view profile, 
     }
     const auto k_Tick = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
     const auto k_Nonce = g_StagingNonce.fetch_add(1, std::memory_order_relaxed);
-    const Fs::path k_StageDir =
-        k_StageBase / ("import-" + std::to_string(CurrentPid()) + "-" + std::to_string(k_Tick) + "-" +
-                       std::to_string(k_Nonce));
+    const Fs::path k_StageDir = k_StageBase / ("import-" + std::to_string(CurrentPid()) + "-" + std::to_string(k_Tick) +
+                                               "-" + std::to_string(k_Nonce));
     Fs::create_directory(k_StageDir, ec);
     if (ec)
     {
@@ -1400,8 +1403,8 @@ auto ImportOfflineSdkBundle(const Fs::path& agniHome, std::string_view profile, 
     std::string manifestId;
     std::string runtimeAbi;
     std::string triple;
-    if (const auto k_Verified =
-            VerifyAndHashSdkTree(*k_PayloadRoot, profile, expectedRuntimeAbi, contentId, manifestId, runtimeAbi, triple);
+    if (const auto k_Verified = VerifyAndHashSdkTree(*k_PayloadRoot, profile, expectedRuntimeAbi, contentId, manifestId,
+                                                     runtimeAbi, triple);
         !k_Verified)
     {
         return std::unexpected(k_Verified.error());
@@ -1455,8 +1458,7 @@ auto ImportOfflineSdkBundle(const Fs::path& agniHome, std::string_view profile, 
         Fs::rename(*k_PayloadRoot, k_DestDir, ec);
         if (ec)
         {
-            return MakeError(k_ReasonOutputConflict,
-                             "atomic SDK publish rename failed: " + ec.message(),
+            return MakeError(k_ReasonOutputConflict, "atomic SDK publish rename failed: " + ec.message(),
                              "ensure staging and destination reside on the same filesystem");
         }
     }
@@ -1511,8 +1513,8 @@ auto ActivateTargetSdk(const Fs::path& agniHome, std::string_view profile, std::
     }
     if (!ValidateSdkContentId(contentId))
     {
-        return MakeError(k_ReasonSdkMissing, "invalid SDK content-id (expected 64 lowercase hex characters): " +
-                                                 std::string(contentId));
+        return MakeError(k_ReasonSdkMissing,
+                         "invalid SDK content-id (expected 64 lowercase hex characters): " + std::string(contentId));
     }
     auto lock = FileLock::TryAcquire(ProfileLockPath(agniHome, profile));
     if (!lock)
@@ -1524,15 +1526,16 @@ auto ActivateTargetSdk(const Fs::path& agniHome, std::string_view profile, std::
     std::string manifestId;
     std::string runtimeAbi;
     std::string triple;
-    if (const auto k_Verified = VerifyAndHashSdkTree(k_SdkDir, profile, {}, computedCid, manifestId, runtimeAbi, triple);
+    if (const auto k_Verified =
+            VerifyAndHashSdkTree(k_SdkDir, profile, {}, computedCid, manifestId, runtimeAbi, triple);
         !k_Verified)
     {
         return std::unexpected(k_Verified.error());
     }
     if (computedCid != contentId)
     {
-        return MakeError(k_ReasonSdkChanged,
-                         "SDK content-id mismatch: directory is " + std::string(contentId) + ", computed " + computedCid);
+        return MakeError(k_ReasonSdkChanged, "SDK content-id mismatch: directory is " + std::string(contentId) +
+                                                 ", computed " + computedCid);
     }
     ActiveSdkRef ref;
     ref.m_Profile = std::string(profile);
@@ -1738,14 +1741,14 @@ auto RemoveTargetSdk(const Fs::path& agniHome, const Fs::path& bundledTargetsDir
         }
         if (matched.empty())
         {
-            return MakeError(k_ReasonSdkMissing,
-                             "SDK '" + std::string(contentIdOrEmpty) + "' not found for profile '" +
-                                 std::string(profile) + "'");
+            return MakeError(k_ReasonSdkMissing, "SDK '" + std::string(contentIdOrEmpty) + "' not found for profile '" +
+                                                     std::string(profile) + "'");
         }
         if (matched.size() > 1)
         {
             return MakeError(k_ReasonOutputConflict,
-                             "ambiguous SDK identifier '" + std::string(contentIdOrEmpty) + "' matches multiple versions",
+                             "ambiguous SDK identifier '" + std::string(contentIdOrEmpty) +
+                                 "' matches multiple versions",
                              "pass the full 64-hex content-id with --id");
         }
     }

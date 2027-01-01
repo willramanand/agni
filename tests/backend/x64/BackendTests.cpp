@@ -45,8 +45,7 @@ void CheckEligibility()
     for (const auto& target : Agni::TargetDescriptions())
     {
         const std::string_view k_Name(target.m_Name);
-        const bool k_Supported =
-            k_Name == "windows-x64" || k_Name == "windows-x64-gnu" || k_Name == "linux-x64";
+        const bool k_Supported = k_Name == "windows-x64" || k_Name == "windows-x64-gnu" || k_Name == "linux-x64";
         Require(k_Eligible(target) == k_Supported, k_Name);
         if (!k_Supported)
         {

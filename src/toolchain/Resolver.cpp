@@ -262,8 +262,8 @@ auto LoadSdkFromDirectory(const std::filesystem::path& rawRoot, SdkOrigin origin
         parsedManifest->m_Id != inputs.m_ActivatedUserSdkId)
     {
         return MakeResolveError(ToolchainErrorReason::SdkMismatch,
-                                "activated user SDK id '" + parsedManifest->m_Id +
-                                    "' does not match expected '" + inputs.m_ActivatedUserSdkId + "'",
+                                "activated user SDK id '" + parsedManifest->m_Id + "' does not match expected '" +
+                                    inputs.m_ActivatedUserSdkId + "'",
                                 sourceLabel, "sdk", parsedManifest->m_Id);
     }
 
@@ -292,9 +292,9 @@ auto LoadSdkFromDirectory(const std::filesystem::path& rawRoot, SdkOrigin origin
         }
     }
 
-    const auto k_Valid = ValidateManifestForTarget(
-        *parsedManifest, target, requiredVariant, inputs.m_ExpectedRuntimeAbi,
-        parsedInventory ? &*parsedInventory : nullptr);
+    const auto k_Valid =
+        ValidateManifestForTarget(*parsedManifest, target, requiredVariant, inputs.m_ExpectedRuntimeAbi,
+                                  parsedInventory ? &*parsedInventory : nullptr);
     if (!k_Valid)
     {
         const auto k_Reason = (k_Valid.error().m_Reason == TargetErrorReason::SdkTargetMismatch)
@@ -500,9 +500,8 @@ auto DeriveToolRequirements(const ToolchainRequest& request, LinkFlavor linkFlav
         return req;
     }
 
-    const bool k_ForceFastOnly =
-        (request.m_Backend == "fast" && request.m_OptLevel == 0 && !request.m_Lto && !request.m_AddressSanitizer &&
-         !request.m_ThreadSanitizer && !request.m_Fuzzer);
+    const bool k_ForceFastOnly = (request.m_Backend == "fast" && request.m_OptLevel == 0 && !request.m_Lto &&
+                                  !request.m_AddressSanitizer && !request.m_ThreadSanitizer && !request.m_Fuzzer);
 
     if (k_Op == OperationKind::EmitObj)
     {
@@ -702,11 +701,11 @@ auto ComputeToolchainIdentity(const ResolvedHostToolchain& plan, const Toolchain
                          !plan.m_Tools.m_ResourceDir.empty());
     AppendTag(id.m_CHeaderKey, "resprov", ToolProvenanceName(plan.m_Tools.m_ResourceDirProvenance));
     AppendTag(id.m_CHeaderKey, "sdk_origin", SdkOriginName(plan.m_Sdk.m_Origin));
-    AppendStringOrAbsent(id.m_CHeaderKey, "sdk_root", Utf8PathToString(plan.m_Sdk.m_Root),
-                         !plan.m_Sdk.m_Root.empty());
+    AppendStringOrAbsent(id.m_CHeaderKey, "sdk_root", Utf8PathToString(plan.m_Sdk.m_Root), !plan.m_Sdk.m_Root.empty());
     AppendStringOrAbsent(id.m_CHeaderKey, "sdk_id", plan.m_Sdk.m_SdkId, !plan.m_Sdk.m_SdkId.empty());
     AppendStringOrAbsent(id.m_CHeaderKey, "sdk_sha", plan.m_Sdk.m_ManifestSha256, !plan.m_Sdk.m_ManifestSha256.empty());
-    AppendStringOrAbsent(id.m_CHeaderKey, "sdk_inv", plan.m_Sdk.m_InventorySha256, !plan.m_Sdk.m_InventorySha256.empty());
+    AppendStringOrAbsent(id.m_CHeaderKey, "sdk_inv", plan.m_Sdk.m_InventorySha256,
+                         !plan.m_Sdk.m_InventorySha256.empty());
     AppendU64Tag(id.m_CHeaderKey, "inc_count", plan.m_Sdk.m_IncludeRoots.size());
     for (const auto& k_Inc : plan.m_Sdk.m_IncludeRoots)
     {
@@ -723,8 +722,7 @@ auto ComputeToolchainIdentity(const ResolvedHostToolchain& plan, const Toolchain
     AppendTag(id.m_LinkKey, "rt_variant", RuntimeVariantName(plan.m_Required.m_RuntimeVariant));
     AppendStringOrAbsent(id.m_LinkKey, "rt_abi", plan.m_Sdk.m_RuntimeAbi, !plan.m_Sdk.m_RuntimeAbi.empty());
     AppendTag(id.m_LinkKey, "sdk_origin", SdkOriginName(plan.m_Sdk.m_Origin));
-    AppendStringOrAbsent(id.m_LinkKey, "sdk_root", Utf8PathToString(plan.m_Sdk.m_Root),
-                         !plan.m_Sdk.m_Root.empty());
+    AppendStringOrAbsent(id.m_LinkKey, "sdk_root", Utf8PathToString(plan.m_Sdk.m_Root), !plan.m_Sdk.m_Root.empty());
     AppendStringOrAbsent(id.m_LinkKey, "sdk_id", plan.m_Sdk.m_SdkId, !plan.m_Sdk.m_SdkId.empty());
     AppendStringOrAbsent(id.m_LinkKey, "sdk_sha", plan.m_Sdk.m_ManifestSha256, !plan.m_Sdk.m_ManifestSha256.empty());
     AppendStringOrAbsent(id.m_LinkKey, "sdk_inv", plan.m_Sdk.m_InventorySha256, !plan.m_Sdk.m_InventorySha256.empty());
@@ -760,8 +758,8 @@ auto ComputeToolchainIdentity(const ResolvedHostToolchain& plan, const Toolchain
     return id;
 }
 
-auto IsWorkerCompatible(const LibraryIdentity& activeLibIdentity,
-                        const ResolvedHostToolchain& requestedPlan) noexcept -> bool
+auto IsWorkerCompatible(const LibraryIdentity& activeLibIdentity, const ResolvedHostToolchain& requestedPlan) noexcept
+    -> bool
 {
     if (activeLibIdentity.Empty())
     {
@@ -815,15 +813,14 @@ auto ResolveToolchainPlan(const ToolchainRequest& request, const HostLayout& lay
     const TargetDescription* k_TargetDesc = LookupTargetProfile(targetProfile);
     if (!k_TargetDesc)
     {
-        return MakeResolveError(ToolchainErrorReason::TargetUnknown,
-                                "unknown target profile: '" + targetProfile + "'", plan.m_Trace.m_TargetSource,
-                                "target", targetProfile);
+        return MakeResolveError(ToolchainErrorReason::TargetUnknown, "unknown target profile: '" + targetProfile + "'",
+                                plan.m_Trace.m_TargetSource, "target", targetProfile);
     }
     plan.m_Target = *k_TargetDesc;
     plan.m_TargetProfile = std::move(targetProfile);
     plan.m_LinkFlavor = DeriveLinkFlavor(plan.m_Target);
-    plan.m_Trace.m_Steps.push_back("target=" + plan.m_TargetProfile + " flavor=" +
-                                   std::string(LinkFlavorName(plan.m_LinkFlavor)));
+    plan.m_Trace.m_Steps.push_back("target=" + plan.m_TargetProfile +
+                                   " flavor=" + std::string(LinkFlavorName(plan.m_LinkFlavor)));
 
     auto reqs = DeriveToolRequirements(request, plan.m_LinkFlavor);
     if (!reqs)

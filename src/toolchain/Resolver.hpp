@@ -229,8 +229,8 @@ auto ComputeToolchainIdentity(const ResolvedHostToolchain& plan, const Toolchain
 // Process-bound library identity compatibility check for daemon/worker reuse (§3.6).
 // Returns false if a mapped LLVM or libclang binary differs in path, provenance, size, or mtime.
 [[nodiscard]]
-auto IsWorkerCompatible(const LibraryIdentity& activeLibIdentity,
-                        const ResolvedHostToolchain& requestedPlan) noexcept -> bool;
+auto IsWorkerCompatible(const LibraryIdentity& activeLibIdentity, const ResolvedHostToolchain& requestedPlan) noexcept
+    -> bool;
 
 // Unified toolchain resolution entrypoint for direct CLI, project builds, daemon, LSP, and doctor.
 [[nodiscard]]

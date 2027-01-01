@@ -70,22 +70,22 @@ auto MakeValidTargetSdkJson(std::string_view profile, std::string_view triple, s
            "  \"profile\": \"" + std::string(profile) + "\",\n" + "  \"triple\": \"" + std::string(triple) + "\",\n" +
            "  \"abi\": \"" + std::string(abi) + "\",\n" + "  \"libc\": \"" + std::string(libc) + "\",\n" +
            "  \"cpu\": \"" + std::string(arch == "aarch64" ? "generic" : "x86-64") + "\",\n" +
-           "  \"sysroot\": \"sysroot\",\n" +
-           "  \"interpreter\": \"" + std::string(libc == "glibc" ? "/lib64/ld-linux-x86-64.so.2" : "") + "\",\n" +
+           "  \"sysroot\": \"sysroot\",\n" + "  \"interpreter\": \"" +
+           std::string(libc == "glibc" ? "/lib64/ld-linux-x86-64.so.2" : "") + "\",\n" +
            "  \"includeRoots\": [\"sysroot/include\"],\n" + "  \"libraryRoots\": [\"sysroot/lib\"],\n" +
            "  \"runtimeAbi\": 1,\n" + "  \"runtimeVariants\": {\n" +
            "    \"O0\": {\"path\": \"runtime/o0.o\", \"sha256\": \"" + k_FakeSha + "\", \"pic\": false},\n" +
            "    \"O2\": {\"path\": \"runtime/o2.o\", \"sha256\": \"" + k_FakeSha + "\", \"pic\": false},\n" +
            "    \"O0_TRACE\": {\"path\": \"runtime/o0-trace.o\", \"sha256\": \"" + k_FakeSha + "\", \"pic\": true}\n" +
            "  },\n" + "  \"builtins\": {\"path\": \"runtime/builtins.a\", \"sha256\": \"" + k_FakeSha +
-           "\", \"pic\": true},\n" + "  \"inventory\": \"files.json\",\n" +
-           "  \"inventorySha256\": \"" + std::string(invSha) + "\",\n" + "  \"sdkVersion\": \"1.0.0\"\n" + "}\n";
+           "\", \"pic\": true},\n" + "  \"inventory\": \"files.json\",\n" + "  \"inventorySha256\": \"" +
+           std::string(invSha) + "\",\n" + "  \"sdkVersion\": \"1.0.0\"\n" + "}\n";
 }
 
 auto MakeBundleFixture(const Fs::path& root, std::string_view profile = "linux-x64",
                        std::string_view triple = "x86_64-unknown-linux-gnu", std::string_view abi = "sysv",
-                       std::string_view libc = "glibc", std::string_view os = "linux",
-                       std::string_view arch = "x86_64", std::string_view llvmVer = "23.1.6") -> std::string
+                       std::string_view libc = "glibc", std::string_view os = "linux", std::string_view arch = "x86_64",
+                       std::string_view llvmVer = "23.1.6") -> std::string
 {
     const std::string k_ExecContent = "agni-bin";
     const std::string k_LlvmContent = "llvm-lib-v1";
@@ -142,19 +142,16 @@ auto MakeBundleFixture(const Fs::path& root, std::string_view profile = "linux-x
         std::string(arch) + "\"},\n" + "  \"mode\": \"bundled\",\n" + "  \"defaultProfile\": \"" +
         std::string(profile) + "\",\n" + "  \"llvm\": {\"version\": \"" + std::string(llvmVer) +
         "\", \"resourceDir\": \"lib/agni/llvm/lib/clang/23\"},\n" + "  \"tools\": {\n" +
-        "    \"llvm\": \"lib/agni/llvm/lib/libLLVM-23.so\",\n" +
-        "    \"clang\": \"lib/agni/llvm/bin/clang\",\n" +
-        "    \"lldElf\": \"lib/agni/llvm/bin/ld.lld\",\n" +
-        "    \"lldCoff\": \"lib/agni/llvm/bin/lld-link\",\n" +
-        "    \"lldMinGW\": \"lib/agni/llvm/bin/ld.lld-mingw\",\n" +
-        "    \"ar\": \"lib/agni/llvm/bin/llvm-ar\",\n" +
+        "    \"llvm\": \"lib/agni/llvm/lib/libLLVM-23.so\",\n" + "    \"clang\": \"lib/agni/llvm/bin/clang\",\n" +
+        "    \"lldElf\": \"lib/agni/llvm/bin/ld.lld\",\n" + "    \"lldCoff\": \"lib/agni/llvm/bin/lld-link\",\n" +
+        "    \"lldMinGW\": \"lib/agni/llvm/bin/ld.lld-mingw\",\n" + "    \"ar\": \"lib/agni/llvm/bin/llvm-ar\",\n" +
         "    \"libclang\": \"lib/agni/llvm/lib/libclang.so\"\n" + "  },\n" +
         "  \"inventory\": {\"path\": \"host-files.json\", \"sha256\": \"" + k_HostInvSha + "\"},\n" +
         "  \"sdkSchemas\": [1, 2],\n" + "  \"runtimeAbis\": [1],\n" +
-        "  \"features\": [\"native\", \"c-import\", \"c-source\"],\n" +
-        "  \"mandatoryFeatures\": [\"native\"],\n" + "  \"targets\": [\n" +
-        "    {\"profile\": \"" + std::string(profile) + "\", \"manifest\": \"share/agni/targets/" +
-        std::string(profile) + "/target-sdk.json\", \"sha256\": \"" + k_SdkManifestSha + "\"}\n" + "  ]\n" + "}\n";
+        "  \"features\": [\"native\", \"c-import\", \"c-source\"],\n" + "  \"mandatoryFeatures\": [\"native\"],\n" +
+        "  \"targets\": [\n" + "    {\"profile\": \"" + std::string(profile) +
+        "\", \"manifest\": \"share/agni/targets/" + std::string(profile) + "/target-sdk.json\", \"sha256\": \"" +
+        k_SdkManifestSha + "\"}\n" + "  ]\n" + "}\n";
     WriteFile(root / "toolchain.json", k_Manifest);
     return k_Manifest;
 }
@@ -221,22 +218,24 @@ void TestHostManifestValidation()
 
     // Reject unsorted / colliding inventory entries.
     const std::string k_Sha(64, 'b');
-    const std::string k_Unsorted =
-        "{\"schema\":1,\"files\":["
-        "{\"path\":\"b\",\"size\":1,\"sha256\":\"" +
-        k_Sha + "\",\"role\":\"r\",\"executable\":false,\"component\":\"c\"},"
-        "{\"path\":\"a\",\"size\":1,\"sha256\":\"" +
-        k_Sha + "\",\"role\":\"r\",\"executable\":false,\"component\":\"c\"}"
-        "]}";
+    const std::string k_Unsorted = "{\"schema\":1,\"files\":["
+                                   "{\"path\":\"b\",\"size\":1,\"sha256\":\"" +
+                                   k_Sha +
+                                   "\",\"role\":\"r\",\"executable\":false,\"component\":\"c\"},"
+                                   "{\"path\":\"a\",\"size\":1,\"sha256\":\"" +
+                                   k_Sha +
+                                   "\",\"role\":\"r\",\"executable\":false,\"component\":\"c\"}"
+                                   "]}";
     Check(!ParseHostInventory(k_Unsorted).has_value(), "unsorted inventory rejected");
 
-    const std::string k_CaseCol =
-        "{\"schema\":1,\"files\":["
-        "{\"path\":\"A/file\",\"size\":1,\"sha256\":\"" +
-        k_Sha + "\",\"role\":\"r\",\"executable\":false,\"component\":\"c\"},"
-        "{\"path\":\"a/file\",\"size\":1,\"sha256\":\"" +
-        k_Sha + "\",\"role\":\"r\",\"executable\":false,\"component\":\"c\"}"
-        "]}";
+    const std::string k_CaseCol = "{\"schema\":1,\"files\":["
+                                  "{\"path\":\"A/file\",\"size\":1,\"sha256\":\"" +
+                                  k_Sha +
+                                  "\",\"role\":\"r\",\"executable\":false,\"component\":\"c\"},"
+                                  "{\"path\":\"a/file\",\"size\":1,\"sha256\":\"" +
+                                  k_Sha +
+                                  "\",\"role\":\"r\",\"executable\":false,\"component\":\"c\"}"
+                                  "]}";
     Check(!ParseHostInventory(k_CaseCol).has_value(), "case-folding collision rejected");
 }
 
@@ -253,8 +252,8 @@ void TestP02_02_LazyCapabilities()
     }
 
     // Pure check/fmt/version require NO LLVM, NO linker, NO SDK scan.
-    for (const OperationKind k_Op : {OperationKind::Version, OperationKind::Help, OperationKind::Fmt,
-                                     OperationKind::New, OperationKind::Check})
+    for (const OperationKind k_Op :
+         {OperationKind::Version, OperationKind::Help, OperationKind::Fmt, OperationKind::New, OperationKind::Check})
     {
         ToolchainRequest req;
         req.m_Operation = k_Op;
@@ -281,8 +280,10 @@ void TestP02_02_LazyCapabilities()
     if (k_CPlan)
     {
         Check(k_CPlan->m_Required.m_NeedsLibclang && !k_CPlan->m_Tools.m_Libclang.Empty(), "libclang resolved");
-        Check(k_CPlan->m_Required.m_NeedsResourceDir && !k_CPlan->m_Tools.m_ResourceDir.empty(), "resourceDir resolved");
-        Check(k_CPlan->m_Required.m_NeedsTargetIncludes && k_CPlan->m_Trace.m_PerformedSdkScan, "SDK includes resolved");
+        Check(k_CPlan->m_Required.m_NeedsResourceDir && !k_CPlan->m_Tools.m_ResourceDir.empty(),
+              "resourceDir resolved");
+        Check(k_CPlan->m_Required.m_NeedsTargetIncludes && k_CPlan->m_Trace.m_PerformedSdkScan,
+              "SDK includes resolved");
         Check(!k_CPlan->m_Required.m_NeedsLinker, "C import check does not need linker");
     }
 
@@ -433,8 +434,7 @@ void TestP02_04_05_06_IdentityWorkerOverridesAndEnv()
     {
         Check(k_PlanA->m_Identity.m_CodegenKey == k_PlanRunner->m_Identity.m_CodegenKey,
               "runner change preserves codegen key");
-        Check(k_PlanA->m_Identity.m_LinkKey == k_PlanRunner->m_Identity.m_LinkKey,
-              "runner change preserves link key");
+        Check(k_PlanA->m_Identity.m_LinkKey == k_PlanRunner->m_Identity.m_LinkKey, "runner change preserves link key");
         Check(k_PlanA->m_Identity.m_RunnerKey != k_PlanRunner->m_Identity.m_RunnerKey,
               "runner change invalidates runner key");
     }
@@ -483,14 +483,14 @@ void TestP02_04_05_06_IdentityWorkerOverridesAndEnv()
     };
     const auto k_Filtered =
         BuildScopedSubprocessEnv(ambient, ToolchainMode::Bundled, {}, {tmp.m_Path / "lib" / "agni" / "llvm" / "bin"});
-    for (const char* k_Bad : {"LIB", "LIBPATH", "INCLUDE", "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH",
-                              "OBJC_INCLUDE_PATH", "LIBRARY_PATH", "LD_LIBRARY_PATH", "COMPILER_PATH",
-                              "GCC_EXEC_PREFIX", "LINK", "_LINK_", "PKG_CONFIG_PATH"})
+    for (const char* k_Bad :
+         {"LIB", "LIBPATH", "INCLUDE", "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH",
+          "LIBRARY_PATH", "LD_LIBRARY_PATH", "COMPILER_PATH", "GCC_EXEC_PREFIX", "LINK", "_LINK_", "PKG_CONFIG_PATH"})
     {
         Check(!k_Filtered.m_EffectiveEnv.contains(k_Bad), std::string("filtered var removed: ") + k_Bad);
     }
-    for (const char* k_Good : {"SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LANG",
-                               "LC_ALL", "TZ", "PATH"})
+    for (const char* k_Good :
+         {"SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LANG", "LC_ALL", "TZ", "PATH"})
     {
         Check(k_Filtered.m_EffectiveEnv.contains(k_Good), std::string("OS essential kept: ") + k_Good);
     }
@@ -538,8 +538,7 @@ void TestReviewRegressions()
         customLibclang.m_Path = Fs::canonical(k_CustomLibclang);
         customLibclang.m_Provenance = ToolProvenance::Custom;
         const auto k_Res = ResolveResourceDir(*k_Layout, {}, {}, customLibclang);
-        Check(k_Res.has_value() && k_Res->second == ToolProvenance::Custom &&
-                  k_Res->first.filename() == "23",
+        Check(k_Res.has_value() && k_Res->second == ToolProvenance::Custom && k_Res->first.filename() == "23",
               "ResolveResourceDir falls back to custom libclang and picks numeric max 23 > 9");
 
         // Activated user SDK id enforcement.
@@ -566,8 +565,8 @@ void TestReviewRegressions()
               "incompatible SDK schema against host manifest rejected");
 
         // DeriveLinkFlavor handles abi="gnu" + env="ucrt".
-        const Agni::TargetDescription k_WinUcrt{"windows-x64-gnu", "windows", "x86_64", "gnu",
-                                                "ucrt",            "x86_64-w64-windows-gnu", 64U, ""};
+        const Agni::TargetDescription k_WinUcrt{"windows-x64-gnu",        "windows", "x86_64", "gnu", "ucrt",
+                                                "x86_64-w64-windows-gnu", 64U,       ""};
         Check(DeriveLinkFlavor(k_WinUcrt) == LinkFlavor::CoffGnu,
               "DeriveLinkFlavor recognizes abi=gnu/env=ucrt as CoffGnu");
 

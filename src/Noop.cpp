@@ -693,7 +693,8 @@ auto MakeNoopToolchain(const Fs::path& compiler, std::string_view buildId) -> No
     AppendTaggedKeyField(environment, "toolchain_mode", k_Mode);
     if (k_Mode == "bundled")
     {
-        AppendTaggedKeyField(environment, "toolchain_manifest", NativeTools::Identity(NativeTools::BundledManifestPath()));
+        AppendTaggedKeyField(environment, "toolchain_manifest",
+                             NativeTools::Identity(NativeTools::BundledManifestPath()));
         AppendTaggedKeyField(environment, "toolchain_id", NativeTools::BundledToolchainId());
     }
     AppendTaggedKeyField(environment, "llvm_provider", k_LlvmOverride ? "custom" : k_Mode);

@@ -169,8 +169,7 @@ auto ProbeSystemTool(ToolRole role, const EnvMap& env) -> std::filesystem::path
     const auto k_ProgFiles = LookupEnv(&env, "ProgramFiles");
     if (k_ProgFiles && !k_ProgFiles->empty())
     {
-        const std::filesystem::path k_Candidate =
-            StringToUtf8Path(*k_ProgFiles) / "LLVM" / "bin" / k_WinName;
+        const std::filesystem::path k_Candidate = StringToUtf8Path(*k_ProgFiles) / "LLVM" / "bin" / k_WinName;
         if (const auto k_Canon = CanonicalizePreservingLeaf(k_Candidate))
         {
             return *k_Canon;
@@ -180,8 +179,8 @@ auto ProbeSystemTool(ToolRole role, const EnvMap& env) -> std::filesystem::path
     (void)k_WinName;
     (void)env;
     const bool k_IsLib = (role == ToolRole::Llvm || role == ToolRole::Libclang);
-    const std::filesystem::path k_Dir = k_IsLib ? std::filesystem::path("/usr/lib/llvm-23/lib")
-                                                : std::filesystem::path("/usr/lib/llvm-23/bin");
+    const std::filesystem::path k_Dir =
+        k_IsLib ? std::filesystem::path("/usr/lib/llvm-23/lib") : std::filesystem::path("/usr/lib/llvm-23/bin");
     if (const auto k_Canon = CanonicalizePreservingLeaf(k_Dir / k_PosixName))
     {
         return *k_Canon;
@@ -197,8 +196,8 @@ auto ProbeSystemTool(ToolRole role, const EnvMap& env) -> std::filesystem::path
     else
     {
         const char* const k_Major = (role == ToolRole::Libclang) ? "libclang-23.so" : "libLLVM-23.so";
-        for (const auto& k_SysDir : {k_Dir, std::filesystem::path("/usr/lib/x86_64-linux-gnu"),
-                                     std::filesystem::path("/usr/lib")})
+        for (const auto& k_SysDir :
+             {k_Dir, std::filesystem::path("/usr/lib/x86_64-linux-gnu"), std::filesystem::path("/usr/lib")})
         {
             if (const auto k_Canon = CanonicalizePreservingLeaf(k_SysDir / k_Major))
             {
@@ -548,8 +547,8 @@ auto ResolveExplicitOverride(ToolRole role, std::string_view envVar, std::string
     return tool;
 }
 
-auto ResolveHostTool(const HostLayout& layout, ToolRole role, const EnvMap& env,
-                     const std::filesystem::path& devPath) -> std::expected<ResolvedTool, ToolchainError>
+auto ResolveHostTool(const HostLayout& layout, ToolRole role, const EnvMap& env, const std::filesystem::path& devPath)
+    -> std::expected<ResolvedTool, ToolchainError>
 {
     const std::string_view k_EnvVar = ToolRoleEnvVar(role);
     const std::string_view k_RoleName = ToolRoleName(role);
@@ -611,8 +610,8 @@ auto ResolveHostTool(const HostLayout& layout, ToolRole role, const EnvMap& env,
         if (symEc || !IsPathInsideRoot(k_TargetCanon, layout.m_Root))
         {
             return MakeLayoutError(ToolchainErrorReason::PathInvalid,
-                                   "bundled tool for role '" + std::string(k_RoleName) +
-                                       "' escapes toolchain root: '" + Utf8PathToString(k_TargetCanon) + "'",
+                                   "bundled tool for role '" + std::string(k_RoleName) + "' escapes toolchain root: '" +
+                                       Utf8PathToString(k_TargetCanon) + "'",
                                    "toolchain.json", k_RoleName, k_Rel);
         }
         const auto k_Canon = CanonicalizePreservingLeaf(k_Candidate);
@@ -626,8 +625,8 @@ auto ResolveHostTool(const HostLayout& layout, ToolRole role, const EnvMap& env,
         if (!IsPathInsideRoot(*k_Canon, layout.m_Root))
         {
             return MakeLayoutError(ToolchainErrorReason::PathInvalid,
-                                   "bundled tool for role '" + std::string(k_RoleName) +
-                                       "' escapes toolchain root: '" + Utf8PathToString(*k_Canon) + "'",
+                                   "bundled tool for role '" + std::string(k_RoleName) + "' escapes toolchain root: '" +
+                                       Utf8PathToString(*k_Canon) + "'",
                                    "toolchain.json", k_RoleName, k_Rel);
         }
         ResolvedTool tool;
@@ -690,8 +689,8 @@ auto ResolveResourceDir(const HostLayout& layout, const ResolvedTool& clangTool,
     -> std::expected<std::pair<std::filesystem::path, ToolProvenance>, ToolchainError>
 {
     std::error_code ec;
-    const bool k_HasCustomOverride = (clangTool.m_Provenance == ToolProvenance::Custom) ||
-                                     (libclangTool.m_Provenance == ToolProvenance::Custom);
+    const bool k_HasCustomOverride =
+        (clangTool.m_Provenance == ToolProvenance::Custom) || (libclangTool.m_Provenance == ToolProvenance::Custom);
     if (layout.m_Mode == ToolchainMode::Bundled && !k_HasCustomOverride)
     {
         if (layout.m_DefaultResourceDir.empty() || !std::filesystem::is_directory(layout.m_DefaultResourceDir, ec) ||
@@ -724,8 +723,8 @@ auto ResolveResourceDir(const HostLayout& layout, const ResolvedTool& clangTool,
         }
     }
 
-    const auto k_ProbeNearTool = [](const ResolvedTool& tool)
-        -> std::optional<std::pair<std::filesystem::path, ToolProvenance>>
+    const auto k_ProbeNearTool =
+        [](const ResolvedTool& tool) -> std::optional<std::pair<std::filesystem::path, ToolProvenance>>
     {
         if (tool.Empty())
         {
@@ -753,8 +752,7 @@ auto ResolveResourceDir(const HostLayout& layout, const ResolvedTool& clangTool,
             }
             const std::string k_Name = Utf8PathToString(k_Entry.path().filename());
             uint64_t major = 0;
-            const auto [k_Ptr, k_ParseEc] =
-                std::from_chars(k_Name.data(), k_Name.data() + k_Name.size(), major);
+            const auto [k_Ptr, k_ParseEc] = std::from_chars(k_Name.data(), k_Name.data() + k_Name.size(), major);
             if (k_ParseEc != std::errc{} || k_Ptr != k_Name.data() + k_Name.size())
             {
                 continue;
