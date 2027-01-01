@@ -20,6 +20,7 @@ enum class CommandRoute
     Inspect,
     Audit,
     DebugProbe,
+    Doctor,
 };
 
 // Classify without opening files or validating options. argc includes argv[0].
