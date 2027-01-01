@@ -43,7 +43,13 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
     const bool k_EmitObjFast = fileRequest.m_EmitObj && filePlan.m_BackendKey == "fast" &&
                                !NativeTools::IsExplicitEnvSet("AGNI_LLVM_LIBRARY");
     m_LlvmMissing = !k_PureCheck && !k_EmitObjFast && m_Request.m_Toolchain.m_LlvmMissing;
-    m_LinkerMissing = !k_PureCheck && !fileRequest.m_EmitObj && m_Request.m_Toolchain.m_LinkerMissing;
+    const bool k_CrossStatic = fileRequest.m_LibraryKind == "static";
+    const bool k_CrossLinkerMissing =
+        filePlan.m_CrossTools.has_value()
+            ? (k_CrossStatic ? filePlan.m_CrossTools->m_Archiver.empty()
+                             : (filePlan.m_CrossTools->m_Clang.empty() || filePlan.m_CrossTools->m_Lld.empty()))
+            : m_Request.m_Toolchain.m_LinkerMissing;
+    m_LinkerMissing = !k_PureCheck && !fileRequest.m_EmitObj && k_CrossLinkerMissing;
     if (!k_PureCheck)
     {
         if (!ResolveLinkInputs(fileRequest, filePlan, source))
@@ -112,10 +118,6 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
         ResolveRuntimeVariantKey(filePlan.m_Option, fileRequest.m_TraceResources, filePlan.m_SanitizeKey);
     m_Request.m_SdkRoot =
         filePlan.m_VerifiedSdk ? filePlan.m_VerifiedSdk->m_Root.string() : fileRequest.m_TargetSdk;
-    if (filePlan.m_VerifiedSdk)
-    {
-        m_Request.m_SdkGeneration = filePlan.m_VerifiedSdk->m_ProvenanceStamp;
-    }
     m_Request.m_LinkFlags = fileRequest.m_LinkLibraries;
 }
 

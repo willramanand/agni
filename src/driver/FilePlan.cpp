@@ -189,8 +189,13 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
     }
     const bool k_CheckOrObj = (request.m_Command == "check" && !request.HasEmitKind("dylib")) || request.m_EmitObj;
     const auto k_Mode = NativeTools::ToolchainModeName();
-    const Fs::path k_BundledTargets = (k_Mode != "system") ? NativeTools::BundledTargetsRoot() : Fs::path{};
-    const auto k_SdkSel = Cli::ResolveSdkSelection(*m_Selected, request.m_TargetSdk, {}, k_BundledTargets);
+    // P02-02: pure check / --emit-obj never scans SDKs unless --target-sdk is explicitly supplied.
+    const bool k_ShouldSelectSdk = !k_CheckOrObj || !request.m_TargetSdk.empty();
+    const Fs::path k_BundledTargets =
+        (k_ShouldSelectSdk && k_Mode != "system") ? NativeTools::BundledTargetsRoot() : Fs::path{};
+    const auto k_SdkSel = k_ShouldSelectSdk
+                              ? Cli::ResolveSdkSelection(*m_Selected, request.m_TargetSdk, {}, k_BundledTargets)
+                              : Cli::SdkSelectionInfo{};
     const bool k_HasHostSdkSelection =
         !request.m_TargetSdk.empty() || (k_SdkSel.m_Source == Cli::SdkSource::UserStore) ||
         (k_SdkSel.m_Source == Cli::SdkSource::Conventional && k_Mode != "system");
@@ -261,9 +266,11 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
                 }
                 CrossLinkTools crossTools;
                 crossTools.m_Clang = NativeTools::Clang();
-                crossTools.m_Lld = NativeTools::GnuLinker();
+                crossTools.m_Lld = NativeTools::GnuLinker(k_Flavor == LinkFlavor::CoffGnu);
                 crossTools.m_Archiver = NativeTools::GnuArchiver();
-                if (crossTools.m_Clang.empty() || crossTools.m_Lld.empty() || crossTools.m_Archiver.empty())
+                // Strict provider isolation: never fall back to InspectTarget PATH probing in bundled/invalid modes.
+                if (k_Mode != "bundled" && k_Mode != "invalid" &&
+                    (crossTools.m_Clang.empty() || crossTools.m_Lld.empty() || crossTools.m_Archiver.empty()))
                 {
                     const bool k_ClangOverride = NativeTools::IsExplicitEnvSet("AGNI_CLANG");
                     const bool k_LldOverride = NativeTools::IsExplicitEnvSet("AGNI_LLD");

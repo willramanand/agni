@@ -666,7 +666,7 @@ inline auto BundledTool(std::string_view roleKey) -> Fs::path
     {
         if (k_Key == roleKey)
         {
-            return k_Path;
+            return Regular(k_Path, true);
         }
     }
     return {};
@@ -675,11 +675,12 @@ inline auto BundledTool(std::string_view roleKey) -> Fs::path
 inline auto BundledResourceDir() -> Fs::path
 {
     const auto k_State = Detail::LoadBundledState();
-    if (k_State.m_Mode != "bundled")
+    if (k_State.m_Mode != "bundled" || k_State.m_ResourceDir.empty())
     {
         return {};
     }
-    return k_State.m_ResourceDir;
+    std::error_code ec;
+    return (Fs::is_directory(k_State.m_ResourceDir, ec) && !ec) ? k_State.m_ResourceDir : Fs::path{};
 }
 
 inline auto SelectTool(const char* key, const char* configured, const char* windows, const char* linuxName,
@@ -703,7 +704,7 @@ inline auto SelectTool(const char* key, const char* configured, const char* wind
             {
                 if (k_Key == k_Role)
                 {
-                    return k_Path;
+                    return Regular(k_Path, true);
                 }
             }
         }
@@ -748,7 +749,7 @@ inline auto Linker() -> Fs::path
     return SelectTool("AGNI_LLD", AGNI_LINKER_PATH, "lld-link.exe", "ld.lld", "lldElf");
 #endif
 }
-inline auto GnuLinker() -> Fs::path
+inline auto GnuLinker(bool coffGnu = false) -> Fs::path
 {
     if (const auto k_Requested = TryEnvironmentValue("AGNI_LLD"); k_Requested && *k_Requested)
     {
@@ -761,11 +762,7 @@ inline auto GnuLinker() -> Fs::path
     }
     if (k_State.m_Mode == "bundled")
     {
-#ifdef _WIN32
-        return BundledTool("lldMinGW");
-#else
-        return BundledTool("lldElf");
-#endif
+        return BundledTool(coffGnu ? "lldMinGW" : "lldElf");
     }
     const char* const k_Name =
 #ifdef _WIN32
@@ -899,7 +896,7 @@ inline auto SelectSiblingTool(const char* envKey, const char* windows, const cha
             {
                 if (k_Key == k_Role)
                 {
-                    return k_Path;
+                    return Regular(k_Path, true);
                 }
             }
         }
@@ -1141,7 +1138,7 @@ inline auto ProfileRuntime() -> Fs::path
             }
         }
     }
-    if (IsBundledToolchain())
+    if (const auto k_Mode = ToolchainModeName(); k_Mode == "bundled" || k_Mode == "invalid")
     {
         return {};
     }

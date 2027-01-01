@@ -186,7 +186,7 @@ void NativeCommandPlan::AddSharedDependencies(const SharedDependencies& shared,
                 }
             }
         }
-        else
+        else if (!m_WindowsOs)
         {
             linkExtra.emplace_back("-rpath=$ORIGIN");
             if (m_IsReloadable)
