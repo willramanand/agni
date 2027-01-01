@@ -21,6 +21,7 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
+#include "NativeTools.hpp"
 #include "platform/Files.hpp"
 #include "source/SourceFile.hpp"
 #include "Target.hpp"
@@ -208,6 +209,16 @@ auto PrepareBuildOutput(FileSession& session, const FilePlan& filePlan, const Bu
     }
     if (buildIdentity.m_LinkerMissing && !fileRequest.m_EmitObj)
     {
+        if (NativeTools::IsExplicitEnvSet("AGNI_CLANG") && NativeTools::Clang().empty())
+        {
+            return k_Fail("E9000", "configured AGNI_CLANG override is invalid or missing; set AGNI_CLANG to an "
+                                   "absolute path to an existing clang executable");
+        }
+        if (NativeTools::IsExplicitEnvSet("AGNI_LLD") && NativeTools::Linker().empty())
+        {
+            return k_Fail("E9000", "configured AGNI_LLD override is invalid or missing; set AGNI_LLD to an "
+                                   "absolute path to an existing linker executable");
+        }
         return k_Fail("E9000", "configured linker is missing; reconfigure the compiler or set "
                                "AGNI_LLD and AGNI_CLANG to absolute paths");
     }
