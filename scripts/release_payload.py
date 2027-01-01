@@ -692,8 +692,11 @@ def portable_staged_files(
                 raise ValueError(f"SDK file size mismatch: {full_rel}")
             if _sha256_file(files[full_rel]) != fsha:
                 raise ValueError(f"SDK file sha256 mismatch: {full_rel}")
+        excluded_sdk = {inv_rel}
+        if manifest_rel not in declared_sdk:
+            excluded_sdk.add(manifest_rel)
         actual_sdk = {
-            n for n in files if n.startswith(expected_prefix) and n not in (manifest_rel, inv_rel)
+            n for n in files if n.startswith(expected_prefix) and n not in excluded_sdk
         }
         if actual_sdk != declared_sdk:
             extra = sorted(actual_sdk - declared_sdk)
