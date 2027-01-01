@@ -666,7 +666,12 @@ auto MakeNoopToolchain(const Fs::path& compiler, std::string_view buildId) -> No
     std::error_code unreadable;
     const auto k_LlvmSize = Fs::file_size(k_LlvmLibrary, unreadable);
     const auto k_LlvmTime = unreadable ? Fs::file_time_type{} : Fs::last_write_time(k_LlvmLibrary, unreadable);
-    result.m_LlvmMissing = static_cast<bool>(unreadable) || k_Missing == "llvm";
+    const auto k_LlvmOverride = TryEnvironmentValue("AGNI_LLVM_LIBRARY").value_or(std::nullopt);
+    const auto k_ClangOverride = TryEnvironmentValue("AGNI_CLANG").value_or(std::nullopt);
+    const auto k_LldOverride = TryEnvironmentValue("AGNI_LLD").value_or(std::nullopt);
+    const auto k_ArOverride = TryEnvironmentValue("AGNI_LLVM_AR").value_or(std::nullopt);
+    const auto k_Mode = NativeTools::ToolchainModeName();
+    result.m_LlvmMissing = k_LlvmLibrary.empty() || static_cast<bool>(unreadable) || k_Missing == "llvm";
     result.m_Llvm = std::string(AGNI_LLVM_VERSION) + "\n" + k_LlvmLibrary.string() + "\n" + std::to_string(k_LlvmSize) +
                     "\n" + std::to_string(k_LlvmTime.time_since_epoch().count());
     std::string environment;
@@ -685,11 +690,23 @@ auto MakeNoopToolchain(const Fs::path& compiler, std::string_view buildId) -> No
     const auto k_Linker = NativeTools::Linker();
     const auto k_Clang = NativeTools::Clang();
     const auto k_Archive = NativeTools::Archiver();
+    AppendTaggedKeyField(environment, "toolchain_mode", k_Mode);
+    if (k_Mode == "bundled")
+    {
+        AppendTaggedKeyField(environment, "toolchain_manifest", NativeTools::Identity(NativeTools::BundledManifestPath()));
+        AppendTaggedKeyField(environment, "toolchain_id", NativeTools::BundledToolchainId());
+    }
+    AppendTaggedKeyField(environment, "llvm_provider", k_LlvmOverride ? "custom" : k_Mode);
+    AppendTaggedKeyField(environment, "clang_provider", k_ClangOverride ? "custom" : k_Mode);
+    AppendTaggedKeyField(environment, "lld_provider", k_LldOverride ? "custom" : k_Mode);
+    AppendTaggedKeyField(environment, "ar_provider", k_ArOverride ? "custom" : k_Mode);
     AppendTaggedKeyField(environment, "clang", NativeTools::Identity(k_Clang));
     AppendTaggedKeyField(environment, "archive", NativeTools::Identity(k_Archive));
-    AppendTaggedKeyField(environment, "sdk", NativeTools::UseCapturedSdk() ? "captured" : "host");
+    AppendTaggedKeyField(environment, "sdk",
+                         k_Mode == "bundled" ? "bundled" : (NativeTools::UseCapturedSdk() ? "captured" : "host"));
 #ifdef _WIN32
-    if (!NativeTools::UseCapturedSdk() && TryEnvironmentValue("LIB").value_or(std::nullopt).value_or("").empty())
+    if (!NativeTools::UseCapturedSdk() && k_Mode != "bundled" &&
+        TryEnvironmentValue("LIB").value_or(std::nullopt).value_or("").empty())
     {
         for (const auto& path : NativeTools::InstalledWindowsSdk().m_Libraries)
         {
@@ -698,8 +715,17 @@ auto MakeNoopToolchain(const Fs::path& compiler, std::string_view buildId) -> No
     }
 #endif
     result.m_Environment = Fingerprint(environment);
+    const bool k_ClangOverrideInvalid = k_ClangOverride.has_value() && k_Clang.empty();
+    const bool k_LldOverrideInvalid = k_LldOverride.has_value() && k_Linker.empty();
+#ifdef _WIN32
+    // Pure Agni MSVC executables require lld-link, not unconditional clang.exe.
+    // Explicit invalid AGNI_CLANG / AGNI_LLD overrides must still fail with E9000.
     result.m_LinkerMissing =
-        k_Linker.empty() || k_Missing == "linker" || (!NativeTools::UseCapturedSdk() && k_Clang.empty());
+        k_Linker.empty() || k_Missing == "linker" || k_LldOverrideInvalid || k_ClangOverrideInvalid;
+#else
+    result.m_LinkerMissing = k_Linker.empty() || k_Missing == "linker" || k_LldOverrideInvalid ||
+                             k_ClangOverrideInvalid || (!NativeTools::UseCapturedSdk() && k_Clang.empty());
+#endif
     if (!result.m_LinkerMissing)
     {
         result.m_Linker = NativeTools::Identity(k_Linker);
@@ -923,6 +949,19 @@ auto ReadTargetSdkCacheStamp(const TargetDescription& target, std::string_view e
 {
     TargetSdkCacheStamp result;
     std::string sdkPath(explicitSdkPath);
+    if (sdkPath.empty() && NativeTools::ToolchainModeName() != "system")
+    {
+        const Fs::path k_BundledTargets = NativeTools::BundledTargetsRoot();
+        if (!k_BundledTargets.empty() && target.m_Name != nullptr)
+        {
+            const Fs::path k_Candidate = k_BundledTargets / target.m_Name;
+            std::error_code candEc;
+            if (Fs::is_regular_file(k_Candidate / "target-sdk.json", candEc) && !candEc)
+            {
+                sdkPath = k_Candidate.string();
+            }
+        }
+    }
     if (sdkPath.empty() && !NativeTargetAvailable(target))
     {
         if (const auto k_Env = TryEnvironmentValue("AGNI_TARGET_SDK").value_or(std::nullopt); k_Env && !k_Env->empty())

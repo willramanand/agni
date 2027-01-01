@@ -17,6 +17,7 @@
 #include "lowering/api/Options.hpp"
 #include "model/LanguageMode.hpp"
 #include "modules/SourcePlan.hpp"
+#include "NativeTools.hpp"
 #include "Noop.hpp"
 #include "platform/Files.hpp"
 #include "platform/InputLimits.hpp"
@@ -187,51 +188,57 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
         }
     }
     const bool k_CheckOrObj = (request.m_Command == "check" && !request.HasEmitKind("dylib")) || request.m_EmitObj;
+    const auto k_Mode = NativeTools::ToolchainModeName();
+    const Fs::path k_BundledTargets = (k_Mode != "system") ? NativeTools::BundledTargetsRoot() : Fs::path{};
+    const auto k_SdkSel = Cli::ResolveSdkSelection(*m_Selected, request.m_TargetSdk, {}, k_BundledTargets);
+    const bool k_HasHostSdkSelection =
+        !request.m_TargetSdk.empty() || (k_SdkSel.m_Source == Cli::SdkSource::UserStore) ||
+        (k_SdkSel.m_Source == Cli::SdkSource::Conventional && k_Mode != "system");
     const bool k_NeedsExternalSdk =
-        !request.m_TargetSdk.empty() || (!k_CheckOrObj && !NativeTargetAvailable(*m_Selected));
+        !request.m_TargetSdk.empty() ||
+        (!k_CheckOrObj && (!NativeTargetAvailable(*m_Selected) || k_HasHostSdkSelection));
     if (k_NeedsExternalSdk)
     {
-        const auto k_Doctor = Cli::InspectTarget(*m_Selected, request.m_TargetSdk, false, false);
-        const bool k_StaticLib = request.m_LibraryKind == "static";
-        const bool k_SharedLib = request.m_LibraryKind == "shared" || request.m_LibraryKind == "reloadable";
-        const std::string_view k_Op = k_StaticLib ? "link.static" : k_SharedLib ? "link.shared" : "link.executable";
-        const bool k_CapOk = k_CheckOrObj  ? (k_Doctor.m_Provider == Cli::TargetProvider::ExternalSdk)
-                             : k_StaticLib ? k_Doctor.m_Link.m_Static
-                             : k_SharedLib ? k_Doctor.m_Link.m_Shared
-                                           : k_Doctor.m_Link.m_Executable;
-        if (k_Doctor.m_Provider != Cli::TargetProvider::ExternalSdk || !k_CapOk)
+        if (k_SdkSel.m_Source == Cli::SdkSource::None || k_SdkSel.m_Path.empty())
         {
-            const std::string k_Reason = k_Doctor.FirstReason(k_Op);
-            const auto* detail = k_Doctor.PrimaryReasonFor(k_Op);
             return k_Fail("E0901", "target SDK for '" + request.m_Target + "' is invalid (reason: " +
-                                       (k_Reason.empty() ? std::string(Cli::k_ReasonSdkMissing) : k_Reason) + ")" +
-                                       (detail && !detail->m_Detail.empty() ? ": " + detail->m_Detail : ""));
+                                       std::string(Cli::k_ReasonSdkMissing) + ")");
         }
-        if (!k_CheckOrObj)
+        const std::optional<RuntimeVariantKind> k_RequiredVariant = [&]() -> std::optional<RuntimeVariantKind>
         {
-            if (Cli::IsHostTarget(*m_Selected) && !request.m_TargetSdk.empty())
+            if (k_CheckOrObj)
             {
-                return k_Fail("E0901", "explicit --target-sdk for host target '" + request.m_Target +
-                                           "' cannot fall back to host native (reason: " +
-                                           std::string(Cli::k_ReasonUnsupportedMode) + ")");
+                return std::nullopt;
             }
             const auto k_Variant = ResolveRuntimeVariant(request.m_OptLevel, request.m_TraceResources,
                                                          m_AddressSanitizer, m_ThreadSanitizer);
             if (!k_Variant)
             {
-                return k_Fail("E0901", k_Variant.error().m_Message +
-                                           " (reason: " + std::string(k_Variant.error().ReasonCode()) + ")");
+                RecordFailure(source, Diagnostic{"E0901",
+                                                 k_Variant.error().m_Message + " (reason: " +
+                                                     std::string(k_Variant.error().ReasonCode()) + ")",
+                                                 {0, 0},
+                                                 source.Locate({0, 0})});
+                return std::nullopt;
             }
-            auto verified = LoadAndVerifyTargetSdk(k_Doctor.m_Sdk.m_Path, *m_Selected, *k_Variant, "1", false);
-            if (!verified)
-            {
-                return k_Fail("E0901", verified.error().m_Message +
-                                           " (reason: " + std::string(verified.error().ReasonCode()) + ")");
-            }
+            return *k_Variant;
+        }();
+        if (!k_CheckOrObj && !k_RequiredVariant)
+        {
+            return false;
+        }
+        auto verified = LoadAndVerifyTargetSdk(k_SdkSel.m_Path, *m_Selected, k_RequiredVariant, "1", false);
+        if (!verified)
+        {
+            return k_Fail("E0901", verified.error().m_Message +
+                                       " (reason: " + std::string(verified.error().ReasonCode()) + ")");
+        }
+        if (!k_CheckOrObj)
+        {
             const std::filesystem::path k_Sysroot = verified->m_Manifest.m_Sysroot.empty()
                                                         ? std::filesystem::path()
                                                         : verified->m_Root / verified->m_Manifest.m_Sysroot;
-            if (request.m_Command == "run")
+            if (request.m_Command == "run" && (!CanRunOnHost(*m_Selected) || !request.m_Runner.empty()))
             {
                 const auto k_Exec = Cli::ResolveExecutionPlan(*m_Selected, request.m_Runner, k_Sysroot);
                 if (!k_Exec.Runnable())
@@ -240,33 +247,80 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
                                                "): " + k_Exec.m_Remedy);
                 }
             }
-            CrossLinkSdk crossSdk;
-            crossSdk.m_Sysroot = k_Sysroot;
-            crossSdk.m_DynamicInterpreter = verified->m_Manifest.m_Interpreter;
-            for (const auto& libRoot : verified->m_Manifest.m_LibraryRoots)
-            {
-                crossSdk.m_LibraryRoots.push_back(verified->m_Root / libRoot);
-            }
-            CrossLinkTools crossTools;
-            for (const auto& tool : k_Doctor.m_Tools)
-            {
-                if (tool.m_Name == "clang" && !tool.m_Path.empty())
-                {
-                    crossTools.m_Clang = tool.m_Path;
-                }
-                else if (tool.m_Name == "ld.lld" && !tool.m_Path.empty())
-                {
-                    crossTools.m_Lld = tool.m_Path;
-                }
-                else if (tool.m_Name == "llvm-ar" && !tool.m_Path.empty())
-                {
-                    crossTools.m_Archiver = tool.m_Path;
-                }
-            }
+            const LinkFlavor k_Flavor = TargetLinkFlavor(*m_Selected);
             m_HasExternalSdk = true;
             m_VerifiedSdk = std::move(*verified);
-            m_CrossSdk = std::move(crossSdk);
-            m_CrossTools = std::move(crossTools);
+            if (k_Flavor == LinkFlavor::ElfGnu || k_Flavor == LinkFlavor::CoffGnu)
+            {
+                CrossLinkSdk crossSdk;
+                crossSdk.m_Sysroot = k_Sysroot;
+                crossSdk.m_DynamicInterpreter = m_VerifiedSdk->m_Manifest.m_Interpreter;
+                for (const auto& libRoot : m_VerifiedSdk->m_Manifest.m_LibraryRoots)
+                {
+                    crossSdk.m_LibraryRoots.push_back(m_VerifiedSdk->m_Root / libRoot);
+                }
+                CrossLinkTools crossTools;
+                crossTools.m_Clang = NativeTools::Clang();
+                crossTools.m_Lld = NativeTools::GnuLinker();
+                crossTools.m_Archiver = NativeTools::GnuArchiver();
+                if (crossTools.m_Clang.empty() || crossTools.m_Lld.empty() || crossTools.m_Archiver.empty())
+                {
+                    const bool k_ClangOverride = NativeTools::IsExplicitEnvSet("AGNI_CLANG");
+                    const bool k_LldOverride = NativeTools::IsExplicitEnvSet("AGNI_LLD");
+                    const bool k_ArOverride = NativeTools::IsExplicitEnvSet("AGNI_LLVM_AR");
+                    if (!k_ClangOverride || !k_LldOverride || !k_ArOverride)
+                    {
+                        const auto k_Doctor = Cli::InspectTarget(*m_Selected, k_SdkSel.m_Path.string(), false, false);
+                        for (const auto& tool : k_Doctor.m_Tools)
+                        {
+                            if (tool.m_Name == "clang" && crossTools.m_Clang.empty() && !k_ClangOverride &&
+                                !tool.m_Path.empty())
+                            {
+                                crossTools.m_Clang = tool.m_Path;
+                            }
+                            else if (tool.m_Name == "ld.lld" && crossTools.m_Lld.empty() && !k_LldOverride &&
+                                     !tool.m_Path.empty())
+                            {
+                                crossTools.m_Lld = tool.m_Path;
+                            }
+                            else if (tool.m_Name == "llvm-ar" && crossTools.m_Archiver.empty() && !k_ArOverride &&
+                                     !tool.m_Path.empty())
+                            {
+                                crossTools.m_Archiver = tool.m_Path;
+                            }
+                        }
+                    }
+                }
+                const bool k_StaticLib = request.m_LibraryKind == "static";
+                if (k_StaticLib && crossTools.m_Archiver.empty())
+                {
+                    if (NativeTools::IsExplicitEnvSet("AGNI_LLVM_AR"))
+                    {
+                        return k_Fail("E9000", "configured AGNI_LLVM_AR override is invalid or missing for target '" +
+                                                   request.m_Target + "'");
+                    }
+                    return k_Fail("E0901", "missing archiver (llvm-ar) for target '" + request.m_Target +
+                                               "' (reason: " + std::string(Cli::k_ReasonToolMissing) + ")");
+                }
+                if (!k_StaticLib && (crossTools.m_Clang.empty() || crossTools.m_Lld.empty()))
+                {
+                    if (crossTools.m_Clang.empty() && NativeTools::IsExplicitEnvSet("AGNI_CLANG"))
+                    {
+                        return k_Fail("E9000", "configured AGNI_CLANG override is invalid or missing for target '" +
+                                                   request.m_Target + "'");
+                    }
+                    if (crossTools.m_Lld.empty() && NativeTools::IsExplicitEnvSet("AGNI_LLD"))
+                    {
+                        return k_Fail("E9000", "configured AGNI_LLD override is invalid or missing for target '" +
+                                                   request.m_Target + "'");
+                    }
+                    const std::string k_MissingName = crossTools.m_Clang.empty() ? "clang" : "ld.lld";
+                    return k_Fail("E0901", "missing " + k_MissingName + " for target '" + request.m_Target +
+                                               "' (reason: " + std::string(Cli::k_ReasonToolMissing) + ")");
+                }
+                m_CrossSdk = std::move(crossSdk);
+                m_CrossTools = std::move(crossTools);
+            }
         }
     }
     if (request.m_Command == "run" && !request.m_Runner.empty() && !m_HasExternalSdk)

@@ -14,6 +14,7 @@
 #include "driver/IdentityRecord.hpp"
 #include "link/LinkOptions.hpp"
 #include "model/LanguageMode.hpp"
+#include "NativeTools.hpp"
 #include "Noop.hpp"
 #include "platform/Environment.hpp"
 #include "source/SourceFile.hpp"
@@ -38,9 +39,12 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
         return;
     }
     m_Request.m_Toolchain = MakeNoopToolchain(*k_Exe, m_CompilerIdentity);
-    m_LlvmMissing = fileRequest.m_Command != "check" && m_Request.m_Toolchain.m_LlvmMissing;
-    m_LinkerMissing = fileRequest.m_Command != "check" && m_Request.m_Toolchain.m_LinkerMissing;
-    if (fileRequest.m_Command != "check")
+    const bool k_PureCheck = fileRequest.m_Command == "check" && !fileRequest.HasEmitKind("dylib");
+    const bool k_EmitObjFast = fileRequest.m_EmitObj && filePlan.m_BackendKey == "fast" &&
+                               !NativeTools::IsExplicitEnvSet("AGNI_LLVM_LIBRARY");
+    m_LlvmMissing = !k_PureCheck && !k_EmitObjFast && m_Request.m_Toolchain.m_LlvmMissing;
+    m_LinkerMissing = !k_PureCheck && !fileRequest.m_EmitObj && m_Request.m_Toolchain.m_LinkerMissing;
+    if (!k_PureCheck)
     {
         if (!ResolveLinkInputs(fileRequest, filePlan, source))
         {
@@ -100,10 +104,18 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
     m_Request.m_RelocationModel = "pic";
     m_Request.m_CodeModel = "default";
     m_Request.m_Pic = true;
-    m_Request.m_RuntimeAbi = "1";
+    m_Request.m_RuntimeAbi =
+        filePlan.m_VerifiedSdk && !filePlan.m_VerifiedSdk->m_Manifest.m_RuntimeAbi.empty()
+            ? filePlan.m_VerifiedSdk->m_Manifest.m_RuntimeAbi
+            : std::string("1");
     m_Request.m_RuntimeVariant =
         ResolveRuntimeVariantKey(filePlan.m_Option, fileRequest.m_TraceResources, filePlan.m_SanitizeKey);
-    m_Request.m_SdkRoot = fileRequest.m_TargetSdk;
+    m_Request.m_SdkRoot =
+        filePlan.m_VerifiedSdk ? filePlan.m_VerifiedSdk->m_Root.string() : fileRequest.m_TargetSdk;
+    if (filePlan.m_VerifiedSdk)
+    {
+        m_Request.m_SdkGeneration = filePlan.m_VerifiedSdk->m_ProvenanceStamp;
+    }
     m_Request.m_LinkFlags = fileRequest.m_LinkLibraries;
 }
 
@@ -124,6 +136,12 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     {
         m_Request.m_Toolchain.m_Llvm += "\npgo=" + filePlan.m_PgoKey;
     }
+    const auto k_Mode = NativeTools::ToolchainModeName();
+    const bool k_LlvmCustom = NativeTools::IsExplicitEnvSet("AGNI_LLVM_LIBRARY");
+    const bool k_ClangCustom = NativeTools::IsExplicitEnvSet("AGNI_CLANG");
+    const bool k_LldCustom = NativeTools::IsExplicitEnvSet("AGNI_LLD");
+    m_Request.m_Toolchain.m_Llvm += "\ntoolchain_mode=" + std::string(k_Mode) +
+                                    "\nllvm_provider=" + (k_LlvmCustom ? std::string("custom") : std::string(k_Mode));
     // D41: the code generator's identity keys every CGU object; the link-side
     // toolchain below (environment, linker, runtime, SDK, link flags) keys only
     // the executable record so linker-only changes never invalidate pure Agni CGUs.
@@ -132,6 +150,10 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     AppendTaggedKeyField(toolchain, "llvm", m_LlvmIdentity);
     AppendTaggedKeyField(toolchain, "compiler", m_CompilerIdentity);
     AppendTaggedKeyField(toolchain, "environment", m_Request.m_Toolchain.m_Environment);
+    AppendTaggedKeyField(toolchain, "toolchain_mode", k_Mode);
+    AppendTaggedKeyField(toolchain, "llvm_provider", k_LlvmCustom ? "custom" : k_Mode);
+    AppendTaggedKeyField(toolchain, "clang_provider", k_ClangCustom ? "custom" : k_Mode);
+    AppendTaggedKeyField(toolchain, "lld_provider", k_LldCustom ? "custom" : k_Mode);
     if (!m_LinkerMissing)
     {
         AppendTaggedKeyField(toolchain, "linker", m_Request.m_Toolchain.m_Linker);
@@ -144,8 +166,12 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
         filePlan.m_VerifiedSdk ? filePlan.m_VerifiedSdk->m_Root.string() : fileRequest.m_TargetSdk;
     const TargetSdkCacheStamp k_SdkStamp =
         filePlan.m_Selected ? ReadTargetSdkCacheStamp(*filePlan.m_Selected, k_SdkPath, nullptr) : TargetSdkCacheStamp{};
+    const std::string k_SdkGeneration =
+        filePlan.m_VerifiedSdk ? filePlan.m_VerifiedSdk->m_ProvenanceStamp : k_SdkStamp.m_Generation;
     const std::string k_RuntimeAbi =
-        k_SdkStamp.m_Available && !k_SdkStamp.m_RuntimeAbi.empty() ? k_SdkStamp.m_RuntimeAbi : std::string("1");
+        filePlan.m_VerifiedSdk && !filePlan.m_VerifiedSdk->m_Manifest.m_RuntimeAbi.empty()
+            ? filePlan.m_VerifiedSdk->m_Manifest.m_RuntimeAbi
+            : (k_SdkStamp.m_Available && !k_SdkStamp.m_RuntimeAbi.empty() ? k_SdkStamp.m_RuntimeAbi : std::string("1"));
     std::string runtimeContext = "agni-runtime-9\n";
     AppendTaggedKeyField(runtimeContext, "runtime_abi", k_RuntimeAbi);
     AppendTaggedKeyField(runtimeContext, "runtime_variant", k_RuntimeVariant);
@@ -159,14 +185,22 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
                                               ? std::string_view(filePlan.m_Selected->m_LlvmDatalayout)
                                               : std::string_view{};
     // agni-link-8: canonical length-delimited tagged link identity.
-    // Includes triple, data layout, effective CPU & feature closure, backend, reloc,
-    // code model, PIC, runtime ABI/variant/bytes, SDK generation & used-file stamp,
+    // Includes triple, data layout, ABI/environment, effective CPU & feature closure, backend, reloc,
+    // code model, PIC, toolchain mode/provider, runtime ABI/variant/bytes, SDK generation & used-file stamp,
     // ordered link flags/archives, and excludes runner & runner environment strictly.
     m_LinkIdentity = "agni-link-8\n";
     AppendTaggedKeyField(m_LinkIdentity, "identity_version", BuildIdentityRecordTag());
     AppendTaggedKeyField(m_LinkIdentity, "toolchain", toolchain);
     AppendTaggedKeyField(m_LinkIdentity, "triple",
                          filePlan.m_Triple ? std::string_view(filePlan.m_Triple) : std::string_view{});
+    AppendTaggedKeyField(m_LinkIdentity, "target_abi",
+                         (filePlan.m_Selected && filePlan.m_Selected->m_Abi)
+                             ? std::string_view(filePlan.m_Selected->m_Abi)
+                             : std::string_view{});
+    AppendTaggedKeyField(m_LinkIdentity, "target_env",
+                         (filePlan.m_Selected && filePlan.m_Selected->m_Environment)
+                             ? std::string_view(filePlan.m_Selected->m_Environment)
+                             : std::string_view{});
     AppendTaggedKeyField(m_LinkIdentity, "data_layout", k_DataLayout);
     AppendTaggedKeyField(m_LinkIdentity, "cpu_effective", k_EffectiveCpu);
     AppendTaggedKeyField(m_LinkIdentity, "features_effective", k_EffectiveFeatures);
@@ -178,10 +212,11 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     AppendTaggedKeyField(m_LinkIdentity, "reloc", "pic");
     AppendTaggedKeyField(m_LinkIdentity, "code_model", "default");
     AppendTaggedKeyField(m_LinkIdentity, "pic", "1");
-    if (!k_SdkStamp.m_SdkRoot.empty() || !k_SdkStamp.m_Generation.empty())
+    if (!k_SdkStamp.m_SdkRoot.empty() || !k_SdkGeneration.empty())
     {
-        AppendTaggedKeyField(m_LinkIdentity, "sdk_root", k_SdkStamp.m_SdkRoot);
-        AppendTaggedKeyField(m_LinkIdentity, "sdk_generation", k_SdkStamp.m_Generation);
+        AppendTaggedKeyField(m_LinkIdentity, "sdk_root",
+                             !k_SdkPath.empty() ? std::string_view(k_SdkPath) : std::string_view(k_SdkStamp.m_SdkRoot));
+        AppendTaggedKeyField(m_LinkIdentity, "sdk_generation", k_SdkGeneration);
         AppendTaggedKeyField(m_LinkIdentity, "sdk_used_stamp", k_SdkStamp.m_UsedFilesStamp);
     }
     if (const auto k_StdBundle = TryEnvironmentValue("AGNI_INTERNAL_STD_BUNDLE");
