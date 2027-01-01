@@ -663,7 +663,7 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactiveSpans)
                         return;
                     }
                 }
-                const size_t k_Sn = m_R.Count(k_MaxVecItems, 2);
+                const size_t k_Sn = m_R.Count(k_MaxVecItems, 3);
                 if (m_R.m_Failed)
                 {
                     return;
@@ -679,6 +679,20 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactiveSpans)
                         return;
                     }
                     iface.m_EffectiveSlots[j].m_RequirementIndex = static_cast<size_t>(k_ReqIdx);
+                    const size_t k_SAn = m_R.Count(k_MaxVecItems, 3);
+                    if (m_R.m_Failed)
+                    {
+                        return;
+                    }
+                    iface.m_EffectiveSlots[j].m_Args.resize(k_SAn);
+                    for (size_t k = 0; k < k_SAn; ++k)
+                    {
+                        ReadType(iface.m_EffectiveSlots[j].m_Args[k], false);
+                    }
+                    if (m_R.m_Failed)
+                    {
+                        return;
+                    }
                     if (m_Fixups)
                     {
                         m_Fixups->m_IfaceSlotFixups.push_back({i, j, std::move(slotIface)});

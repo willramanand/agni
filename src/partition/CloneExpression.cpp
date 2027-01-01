@@ -27,6 +27,7 @@
 #include "model/TypeName.hpp"
 #include "model/Unit.hpp"
 #include "model/WideConstant.hpp"
+#include "partition/ConstStructFold.hpp"
 #include "partition/Instantiator.hpp"
 #include "partition/Partition.hpp"
 #include "sema/AssociatedTypes.hpp"
@@ -309,25 +310,10 @@ auto Instantiator::Clone(const Expr& e) -> E
         if (const auto k_Found = m_ConstStructBindings.find(k_BoundSym); k_Found != m_ConstStructBindings.end())
         {
             const Expr* init = k_Found->second;
-            std::optional<size_t> idx;
-            if (!e.m_FieldIndices.empty() && e.m_FieldIndices[0] < init->m_Args.size())
+            if (const auto k_Idx = FindInitFieldArg(*init, e);
+                k_Idx && init->m_Args[*k_Idx] && IsPureConstantExpr(*init->m_Args[*k_Idx]))
             {
-                idx = e.m_FieldIndices[0];
-            }
-            else
-            {
-                for (size_t i = 0; i < init->m_FieldNames.size() && i < init->m_Args.size(); ++i)
-                {
-                    if (init->m_FieldNames[i] == e.m_Text)
-                    {
-                        idx = i;
-                        break;
-                    }
-                }
-            }
-            if (idx)
-            {
-                return CloneConstantExpr(*init->m_Args[*idx], e.m_Span);
+                return CloneConstantExpr(*init->m_Args[*k_Idx], e.m_Span);
             }
         }
     }
@@ -355,7 +341,7 @@ auto Instantiator::Clone(const Expr& e) -> E
     auto c = CloneNode(e);
     for (size_t i = 0; i < e.m_Args.size(); ++i)
     {
-        if (i == 0 && (e.m_Kind == Expr::Kind::Borrow ||
+        if (i == 0 && (e.m_Kind == Expr::Kind::Borrow || e.m_Kind == Expr::Kind::RawAddress ||
                        (k_KeepPlace && (e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Index))))
         {
             m_PreservePlace = true;

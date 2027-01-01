@@ -162,7 +162,9 @@ void Unite(std::vector<MovedField>& a, const std::vector<MovedField>& b)
         else
         {
             out.push_back(a[i]);
-            out.back().m_Certain = a[i++].m_Certain && b[j++].m_Certain;
+            out.back().m_Certain = a[i].m_Certain && b[j].m_Certain;
+            ++i;
+            ++j;
         }
     }
     a = std::move(out);

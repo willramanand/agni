@@ -186,6 +186,88 @@ void TestRequirementParts()
     bindings.m_Types.at("Item") = Type{"bool"};
     Require(!matcher.Matches(requirement, method, bindings), "stale projection reused across matches");
 }
+
+void TestGenericRequirementAndTuples()
+{
+    // CR-161: interface parameter inside named generic type Box<T>.
+    auto boxed = Testing::CheckModule(R"(
+struct Box<V> { v: V; }
+interface Wrap<T> { fn put(b: Box<T>); }
+struct S {}
+fn putOk(self: &S, b: Box<u32>) {}
+fn putBad(self: &S, b: Box<i64>) {}
+)");
+    auto& bUnit = *boxed.m_Units.front();
+    const auto& wrapIface = bUnit.m_Module.m_Interfaces.front();
+    const auto& wrapReq = wrapIface.m_Requirements.front();
+    const auto& sTarget = boxed.m_Structures->at("test.S")->m_Type;
+    RequirementMatcher bMatcher(boxed);
+    for (const auto& p : wrapReq.m_Parameters)
+    {
+        bMatcher.Resolve(bUnit, wrapIface, p.m_Type, p.m_Span);
+    }
+    bMatcher.Resolve(bUnit, wrapIface, wrapReq.m_Result, wrapReq.m_Span);
+    const RequirementBindings k_WrapBindings{&bUnit, &sTarget, {}, &wrapIface, {{"T", Type{"u32"}}}};
+    Require(bMatcher.Matches(wrapReq, bUnit.m_Module.m_Functions[0], k_WrapBindings),
+            "interface parameter inside Box<T> did not match concrete argument");
+    Require(!bMatcher.Matches(wrapReq, bUnit.m_Module.m_Functions[1], k_WrapBindings),
+            "interface parameter inside Box<T> accepted wrong concrete argument");
+
+    // CR-163 & CR-164: inherited associated type bare vs inside generic return, and tuple with Self.Output.
+    auto inherited = Testing::CheckModule(R"(
+struct Poll<V> { v: V; }
+interface Base { type Output; }
+interface Sub: Base {
+    fn bare(): Self::Output;
+    fn wrapped(): Poll<Self::Output>;
+    fn paired(): Poll<(Self::Output, u32)>;
+}
+struct Impl {}
+fn bareOk(self: &Impl): i32 { return 0; }
+fn bareBad(self: &Impl): bool { return false; }
+fn wrappedOk(self: &Impl): Poll<i32> { return Poll<i32> { v: 0 }; }
+fn wrappedBad(self: &Impl): Poll<bool> { return Poll<bool> { v: false }; }
+fn pairedOk(self: &Impl): Poll<(i32, u32)> { return Poll<(i32, u32)> { v: (0, 1) }; }
+fn pairedBad(self: &Impl): Poll<(bool, u32)> { return Poll<(bool, u32)> { v: (false, 1) }; }
+)");
+    auto& iUnit = *inherited.m_Units.front();
+    const auto& baseIface = iUnit.m_Module.m_Interfaces[0];
+    const auto& subIface = iUnit.m_Module.m_Interfaces[1];
+    const auto& implTarget = inherited.m_Structures->at("test.Impl")->m_Type;
+    inherited.m_AssociatedTypes[{&baseIface, "test.Impl"}]["Output"] = Type{"i32"};
+    RequirementMatcher iMatcher(inherited);
+    for (const auto& req : subIface.m_Requirements)
+    {
+        for (const auto& p : req.m_Parameters)
+        {
+            iMatcher.Resolve(iUnit, subIface, p.m_Type, p.m_Span);
+        }
+        iMatcher.Resolve(iUnit, subIface, req.m_Result, req.m_Span);
+    }
+    const RequirementBindings k_SubBindings{&iUnit, &implTarget, {}, &subIface, {}};
+    Require(iMatcher.Matches(subIface.m_Requirements[0], iUnit.m_Module.m_Functions[0], k_SubBindings) &&
+                !iMatcher.Matches(subIface.m_Requirements[0], iUnit.m_Module.m_Functions[1], k_SubBindings),
+            "bare inherited associated type mismatch");
+    Require(iMatcher.Matches(subIface.m_Requirements[1], iUnit.m_Module.m_Functions[2], k_SubBindings) &&
+                !iMatcher.Matches(subIface.m_Requirements[1], iUnit.m_Module.m_Functions[3], k_SubBindings),
+            "inherited associated type inside Poll<Self.Output> failed");
+    Require(iMatcher.Matches(subIface.m_Requirements[2], iUnit.m_Module.m_Functions[4], k_SubBindings) &&
+                !iMatcher.Matches(subIface.m_Requirements[2], iUnit.m_Module.m_Functions[5], k_SubBindings),
+            "tuple containing Self.Output inside Poll<(Self.Output, u32)> failed");
+}
+
+void TestDependentInterfaceDefaultRejected()
+{
+    // U-017 / U-019 negative control: dependent interface defaults (I<A, B = A>) are rejected
+    // at conformance resolution with E0102 because InterfaceResolution.cpp only special-cases Self.
+    auto program = Testing::CheckModule(R"(
+interface Dep<A, B = A> {}
+struct S: Dep<u32> {}
+)",
+                                        true);
+    const auto& diags = program.m_Units.front()->m_Source->m_Diagnostics;
+    Require(!diags.empty() && diags.front().m_Code == "E0100", "dependent interface default did not fail with E0100");
+}
 } // namespace
 } // namespace Agni
 auto main() -> int
@@ -195,5 +277,7 @@ auto main() -> int
     Agni::TestSafetyCutoff();
     Agni::TestSafetyRegistration();
     Agni::TestRequirementParts();
+    Agni::TestGenericRequirementAndTuples();
+    Agni::TestDependentInterfaceDefaultRejected();
     return 0;
 }

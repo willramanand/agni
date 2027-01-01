@@ -10561,6 +10561,241 @@ fn main(): i32 {
     return [("RuntimeTests", L1011RuntimeTests)]
 
 
+def _section_w2a_l3_async_fixes() -> list[tuple[str, type[unittest.TestCase]]]:
+    """Wave 2A Lane L3 regression tests: CR-005, CR-006, CR-007, CR-008, U-001."""
+
+    import os
+    from pathlib import Path
+    import subprocess
+    import tempfile
+    import unittest
+
+    COMPILER = get_compiler()
+
+    PRELUDE = """module main;
+import std::ops::Index;
+import std::ops::IndexMut;
+import std::task;
+import std::task::Cx;
+import std::task::Operation;
+import std::task::Poll;
+import std::task::Waker;
+
+struct YieldOnce: Operation {
+    step: u32;
+    out: i32;
+}
+type YieldOnce::Output = i32;
+
+mut fn YieldOnce.poll(cx: &mut Cx): Poll<i32> {
+    self.step += 1;
+    if (self.step == 1) {
+        cx.waker().wake();
+        return Poll<i32>::pending;
+    }
+    return Poll<i32>::ready { value: self.out };
+}
+"""
+
+    class W2AL3AsyncFixTests(unittest.TestCase):
+        def setUp(self):
+            work = tempfile.TemporaryDirectory(prefix="w2a_l3-")
+            self.addCleanup(work.cleanup)
+            self.root = Path(work.name)
+            self.env = dict(
+                os.environ,
+                AGNI_DAEMON="off",
+                AGNI_STD_CACHE=str(self.root / "std-cache"),
+                AGNI_INTERNAL_SINK_CHECK="",
+                AGNI_INTERNAL_BORROW_SMALL="",
+            )
+            self.env.pop("AGNI_DAEMON", None)
+
+        def invoke(self, *args):
+            return subprocess.run(
+                [str(COMPILER), *args],
+                cwd=self.root,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+
+        def build_and_run(self, name, source, expected_exit=0):
+            src = self.root / f"{name}.agni"
+            exe = self.root / (f"{name}.exe" if os.name == "nt" else name)
+            src.write_text(source, encoding="utf-8")
+            res = self.invoke("build", str(src), "-o", str(exe), "--cache-root", str(self.root / f"cache-{name}"))
+            self.assertEqual(res.returncode, 0, (res.stdout, res.stderr))
+            run = subprocess.run([str(exe)], cwd=self.root, capture_output=True, text=True, timeout=30)
+            self.assertEqual(run.returncode, expected_exit, (run.stdout, run.stderr))
+            return run
+
+        def check_reject(self, name, source, expected_codes, expected_substrings=()):
+            src = self.root / f"{name}.agni"
+            src.write_text(source, encoding="utf-8")
+            res = self.invoke("check", str(src), "--cache-root", str(self.root / f"cache-{name}"))
+            self.assertNotEqual(res.returncode, 0, (res.stdout, res.stderr))
+            combined = (res.stdout or "") + "\n" + (res.stderr or "")
+            self.assertTrue(
+                any(code in combined for code in expected_codes),
+                f"expected one of {expected_codes} in output:\n{combined}",
+            )
+            for sub in expected_substrings:
+                self.assertIn(sub, combined, f"expected substring {sub!r} in output:\n{combined}")
+
+        def test_cr005_match_scrutinee_awaiting_if(self):
+            # CR-005: An awaiting `if` inside a `match` scrutinee must snapshot earlier
+            # mutable operands in source order before the arms run.
+            src = PRELUDE + """
+async fn compute(cond: bool): i32 {
+    var x: i32 = 10;
+    let res = x + match (if (cond) { x = 99; await YieldOnce { step: 0, out: 32 } } else { 5 }) {
+        32 => 100,
+        _ => 5,
+    };
+    return res;
+}
+fn main(): i32 {
+    let a = task::block_on(compute(true));
+    let b = task::block_on(compute(false));
+    if (a != 110 || b != 15) { return 1; }
+    return 0;
+}
+"""
+            self.build_and_run("cr005_match_scrutinee", src, expected_exit=0)
+
+        def test_cr006_discard_guarded_await_drops_before_next_await(self):
+            # CR-006: Discarding a `@task::not_across_await` guarded await result drops it
+            # exactly once before the next suspension point (including when cancelled there).
+            src = PRELUDE + """
+@task::not_across_await
+struct Guard {
+    drops: i32*;
+}
+drop fn Guard(self: &mut Guard) {
+    unsafe {
+        *self.drops += 1;
+    }
+}
+struct YieldGuard: Operation {
+    step: u32;
+    drops: i32*;
+}
+type YieldGuard::Output = Guard;
+mut fn YieldGuard.poll(cx: &mut Cx): Poll<Guard> {
+    self.step += 1;
+    if (self.step == 1) {
+        cx.waker().wake();
+        return Poll<Guard>::pending;
+    }
+    return Poll<Guard>::ready { value: Guard { drops: self.drops } };
+}
+async fn run_seq(drops: i32*): i32 {
+    discard await YieldGuard { step: 0, drops: drops };
+    let v = await YieldOnce { step: 0, out: 7 };
+    var seen: i32 = 0;
+    unsafe { seen = *drops; }
+    if (seen != 1) { return -1; }
+    return v;
+}
+fn main(): i32 {
+    var d1: i32 = 0;
+    let out = task::block_on(run_seq(&raw mut d1));
+    if (out != 7 || d1 != 1) { return 1; }
+    var d2: i32 = 0;
+    let w = Waker::noop();
+    var cx = Cx::from_waker(&w);
+    {
+        var fut = run_seq(&raw mut d2);
+        discard fut.poll(&mut cx); // pending at YieldGuard
+        discard fut.poll(&mut cx); // ready YieldGuard (dropped once), pending at YieldOnce
+    }
+    if (d2 != 1) { return 2; }
+    return 0;
+}
+"""
+            self.build_and_run("cr006_discard_guard", src, expected_exit=0)
+
+        def test_cr007_defer_move_guard_across_await_rejected(self):
+            # CR-007: Registering `defer { consume(g); }` must NOT erase `g` from guard tracking.
+            src = PRELUDE + """
+@task::not_across_await
+struct Guard {
+    id: i32;
+}
+fn consume(g: Guard) {
+    discard g.id;
+}
+async fn bad(): i32 {
+    var g = Guard { id: 1 };
+    defer { consume(move g); }
+    return await YieldOnce { step: 0, out: 2 };
+}
+fn main() {}
+"""
+            self.check_reject("cr007_defer_move_guard", src, ["E0923"])
+
+        def test_cr008_recursive_async_via_tuple_and_enum_rejected(self):
+            # CR-008: Recursive `async fn` through tuple and enum payloads must be rejected.
+            src_tuple = PRELUDE + """
+async fn rec_tuple(n: i32): i32 {
+    if (n == 0) { return 0; }
+    let pair = (n, rec_tuple(n - 1));
+    let v = await YieldOnce { step: 0, out: 1 };
+    discard move pair;
+    return v;
+}
+fn main() {}
+"""
+            self.check_reject("cr008_tuple", src_tuple, ["E0901"], ("recursive",))
+            src_enum = PRELUDE + """
+enum Holder<T> {
+    Wrap { inner: T },
+}
+async fn rec_enum(n: i32): i32 {
+    if (n == 0) { return 0; }
+    let h = Holder::Wrap { inner: rec_enum(n - 1) };
+    let v = await YieldOnce { step: 0, out: 1 };
+    discard move h;
+    return v;
+}
+fn main() {}
+"""
+            self.check_reject("cr008_enum", src_enum, ["E0901"], ("recursive",))
+
+        def test_u001_operands_first_await_receiver_after_call_rejected(self):
+            # U-001: `arr[await idx()][side_effect()].touch()` sets `m_OperandsFirst = true` on `index_mut`,
+            # so `side_effect()` runs before `&mut arr[await idx()]` and must be refused instead of reordered.
+            src = PRELUDE + """
+struct Slot {
+    v: i32;
+}
+mut fn Slot.touch() {
+    self.v += 1;
+}
+struct Map: Index, IndexMut {
+    items: Slot[2];
+}
+type Map::Output = Slot;
+fn Map.index(i: usize): &Slot from self { return &self.items[i]; }
+mut fn Map.index_mut(i: usize): &mut Slot from self { return &mut self.items[i]; }
+fn side_effect(): usize { return 1; }
+async fn bad(): i32 {
+    var arr: Map[2] = [
+        Map { items: [Slot { v: 1 }, Slot { v: 2 }] },
+        Map { items: [Slot { v: 3 }, Slot { v: 4 }] },
+    ];
+    arr[(await YieldOnce { step: 0, out: 0 }) as usize][side_effect()].touch();
+    return arr[0].items[1].v;
+}
+fn main() {}
+"""
+            self.check_reject("u001_operands_first", src, ["E0901"], ("after a call",))
+
+    return [("W2AL3AsyncFixTests", W2AL3AsyncFixTests)]
+
+
 for _factory in (
     _section_block_on,
     _section_task_cx,
@@ -10577,6 +10812,7 @@ for _factory in (
     _section_async_parser,
     _section_async_ergonomics,
     _section_async_runtime,
+    _section_w2a_l3_async_fixes,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

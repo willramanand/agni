@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "diagnostics/Recovery.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"
 #include "model/Function.hpp"
@@ -65,6 +66,20 @@ auto NamesForeignStructure(const Program& program, const Unit& unit, const std::
 {
     return NamesForeignType(program, unit, written, structure.m_Name, structure.m_ModuleName);
 }
+auto ResolveCheckedTargetType(Program& program, Unit& unit, const Type& written, Span writtenSpan)
+    -> std::expected<Type, SemaBailKind>
+{
+    auto resolved = ResolveType(program, unit, written, writtenSpan);
+    if (HasThreadBail())
+    {
+        return std::unexpected(CurrentThreadBail());
+    }
+    if (resolved.m_Name.Empty() && !resolved.m_Element && !resolved.m_Params)
+    {
+        return std::unexpected(SemaBailKind::Poisoned);
+    }
+    return resolved;
+}
 } // namespace
 // c5 slice 4 (D479): `impl I for Holder` on a local generic struct / enum
 // targets the template; its params are implicit (as for `fn Holder.m`, D476),
@@ -80,7 +95,7 @@ auto ResolveConformanceTargetNonThrowing(Program& program, Unit& unit, const Typ
                                         : std::pair<Structure*, Enumeration*>{};
     if (!structure && !enumeration)
     {
-        return ResolveType(program, unit, written, writtenSpan);
+        return ResolveCheckedTargetType(program, unit, written, writtenSpan);
     }
     if (owner != &unit.m_Module)
     {
@@ -105,7 +120,7 @@ auto ResolveConformanceTargetNonThrowing(Program& program, Unit& unit, const Typ
     }
     shape.m_Args = std::move(args);
     const TypeParameters k_Scope(program, generics);
-    return ResolveType(program, unit, shape, writtenSpan);
+    return ResolveCheckedTargetType(program, unit, shape, writtenSpan);
 }
 auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const StatementRecord& impl)
     -> std::expected<Type, SemaBailKind>
@@ -220,7 +235,7 @@ auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const State
             }
             shape.m_Args = std::move(args);
             const TypeParameters k_Scope(program, generics);
-            return ResolveType(program, unit, shape, impl.m_TargetSpan);
+            return ResolveCheckedTargetType(program, unit, shape, impl.m_TargetSpan);
         }
     }
     return ResolveConformanceTargetNonThrowing(program, unit, impl.m_Target, impl.m_TargetSpan);

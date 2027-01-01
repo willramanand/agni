@@ -46,74 +46,81 @@ auto RecheckDisabled() -> bool
 
 namespace
 {
-auto MaxSymbolInStmt(const Stmt& s) -> int;
-auto MaxSymbolInExpr(const Expr& e) -> int
+template <bool CountVisits>
+auto MaxSymbolInStmtImpl(const Stmt& s, size_t* visits) -> int;
+
+template <bool CountVisits>
+auto MaxSymbolInExprImpl(const Expr& e, size_t* visits) -> int
 {
+    if constexpr (CountVisits)
+    {
+        ++*visits;
+    }
     int m = e.m_Kind == Expr::Kind::Variant ? -1 : e.m_Symbol;
     for (const auto& a : e.m_Args)
     {
         if (a)
         {
-            m = std::max(m, MaxSymbolInExpr(*a));
+            m = std::max(m, MaxSymbolInExprImpl<CountVisits>(*a, visits));
         }
     }
     if (e.m_UpdateBase)
     {
-        m = std::max(m, MaxSymbolInExpr(*e.m_UpdateBase));
+        m = std::max(m, MaxSymbolInExprImpl<CountVisits>(*e.m_UpdateBase, visits));
     }
     for (const auto& arm : e.m_Arms)
     {
+        if (!arm)
+        {
+            continue;
+        }
         for (const int k_Sym : arm->m_Symbols)
         {
             m = std::max(m, k_Sym);
         }
         if (arm->m_Guard)
         {
-            m = std::max(m, MaxSymbolInExpr(*arm->m_Guard));
+            m = std::max(m, MaxSymbolInExprImpl<CountVisits>(*arm->m_Guard, visits));
         }
         if (arm->m_Expr)
         {
-            m = std::max(m, MaxSymbolInExpr(*arm->m_Expr));
+            m = std::max(m, MaxSymbolInExprImpl<CountVisits>(*arm->m_Expr, visits));
         }
         if (arm->m_Body)
         {
-            m = std::max(m, MaxSymbolInStmt(*arm->m_Body));
+            m = std::max(m, MaxSymbolInStmtImpl<CountVisits>(*arm->m_Body, visits));
         }
     }
     return m;
 }
-auto MaxSymbolInStmt(const Stmt& s) -> int
+
+template <bool CountVisits>
+auto MaxSymbolInStmtImpl(const Stmt& s, size_t* visits) -> int
 {
+    if constexpr (CountVisits)
+    {
+        ++*visits;
+    }
     int m = s.m_Symbol;
     for (const E* e : {&s.m_Expr, &s.m_Condition, &s.m_Place})
     {
         if (*e)
         {
-            m = std::max(m, MaxSymbolInExpr(**e));
+            m = std::max(m, MaxSymbolInExprImpl<CountVisits>(**e, visits));
         }
     }
     for (const auto& child : s.m_Statements)
     {
         if (child)
         {
-            m = std::max(m, MaxSymbolInStmt(*child));
+            m = std::max(m, MaxSymbolInStmtImpl<CountVisits>(*child, visits));
         }
     }
     for (const S* child : {&s.m_Body, &s.m_Otherwise, &s.m_Init, &s.m_Increment})
     {
         if (*child)
         {
-            m = std::max(m, MaxSymbolInStmt(**child));
-        }
-    }
-    if (s.m_Expr)
-    {
-        for (const auto& arm : s.m_Expr->m_Arms)
-        {
-            if (arm->m_Body)
-            {
-                m = std::max(m, MaxSymbolInStmt(*arm->m_Body));
-            }
+            m = std::max(m, MaxSymbolInStmtImpl<CountVisits>(**child, visits));
         }
     }
     return m;
@@ -128,7 +135,21 @@ auto MaxSymbolInFn(const Function& fn) -> int
     }
     if (fn.m_Body)
     {
-        m = std::max(m, MaxSymbolInStmt(*fn.m_Body));
+        m = std::max(m, MaxSymbolInStmtImpl<false>(*fn.m_Body, nullptr));
+    }
+    return m;
+}
+auto MaxSymbolInFnWithVisits(const Function& fn, size_t& visits) -> int
+{
+    visits = 0;
+    int m = -1;
+    for (const auto& p : fn.m_Parameters)
+    {
+        m = std::max(m, p.m_Symbol);
+    }
+    if (fn.m_Body)
+    {
+        m = std::max(m, MaxSymbolInStmtImpl<true>(*fn.m_Body, &visits));
     }
     return m;
 }

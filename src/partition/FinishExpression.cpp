@@ -154,7 +154,23 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
     c->m_Literal = e.m_Literal;
     c->m_TreeDepth = e.m_TreeDepth;
     c->m_ModuleSegments = e.m_ModuleSegments;
-    c->m_TypeArgs = e.m_TypeArgs;
+    if (e.m_TypeArgs)
+    {
+        if (e.m_LinkName.StartsWith("agni_bound$"))
+        {
+            auto subArgs = std::make_shared<TypeArguments>();
+            subArgs->reserve(e.m_TypeArgs->size());
+            for (const auto& arg : *e.m_TypeArgs)
+            {
+                subArgs->push_back(TypeArgument{Substitute(arg.m_Type), arg.m_Value, arg.m_Span, arg.m_Resolved});
+            }
+            c->m_TypeArgs = std::move(subArgs);
+        }
+        else
+        {
+            c->m_TypeArgs = e.m_TypeArgs;
+        }
+    }
     c->m_OwnerTypeArgs = e.m_OwnerTypeArgs;
     c->m_TypeArgsOnType = e.m_TypeArgsOnType;
     c->m_TypeLevelPath = e.m_TypeLevelPath;
@@ -371,6 +387,8 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
         probe.m_Text = e.m_Text.substr(e.m_Text.rfind('.') + 1);
         probe.m_BoundInterface = e.m_BoundInterface;
         probe.m_BoundArguments = c->m_BoundArguments;
+        probe.m_TypeArgs = c->m_TypeArgs;
+        probe.m_TypeArgsOnType = c->m_TypeArgsOnType;
         if (const auto k_Call = TemplateMethod(probe, c->m_CastType))
         {
             c->m_LinkName = InstanceLinkName(k_Call->m_Generic->m_LinkName, k_Call->m_Args);

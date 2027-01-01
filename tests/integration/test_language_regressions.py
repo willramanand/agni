@@ -15684,6 +15684,212 @@ fn main() {}
     return [("KilnBatch7LoanDropTests", KilnBatch7LoanDropTests)]
 
 
+def _section_const_eval_s3_regressions() -> list[tuple[str, type[unittest.TestCase]]]:
+    """Regression tests for Wave 2A Lane L4 Packet S3 (CR-043..CR-050)."""
+
+    import json
+    import os
+    from pathlib import Path
+    import subprocess
+    import tempfile
+    import unittest
+
+    COMPILER = get_compiler()
+    EXE = ".exe" if os.name == "nt" else ""
+
+    class ConstEvalS3RegressionTests(unittest.TestCase):
+        def setUp(self) -> None:
+            work = tempfile.TemporaryDirectory(prefix="const-eval-s3-")
+            self.addCleanup(work.cleanup)
+            self.root = Path(work.name)
+            self.env = dict(
+                os.environ,
+                AGNI_DAEMON="off",
+                AGNI_STD_CACHE=str(self.root / "std-cache"),
+                AGNI_COLOR="never",
+            )
+
+        def _write(self, name: str, code: str) -> Path:
+            path = self.root / name
+            path.write_text(code, encoding="utf-8")
+            return path
+
+        def _run(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [str(COMPILER), *args],
+                cwd=self.root,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+            )
+
+        def _check_json(self, src: Path) -> tuple[int, str]:
+            res = self._run(["check", str(src), "--format", "json"])
+            if res.stdout.strip().startswith("{"):
+                data = json.loads(res.stdout)
+                return res.returncode, json.dumps(data)
+            return res.returncode, res.stdout + res.stderr
+
+        def _build_and_run(self, name: str, code: str) -> None:
+            src = self._write(f"{name}.agni", code)
+            out = self.root / f"{name}{EXE}"
+            build = self._run(["build", str(src), "-o", str(out)])
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            run = subprocess.run([str(out)], cwd=self.root, capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+        def test_cr045_const_eval_int_to_f32_matches_runtime_bits(self) -> None:
+            self._build_and_run(
+                "cr045_f32_bits",
+                """\
+module main;
+import std::math;
+
+const fn to_f32_u64(x: u64): f32 { return x as f32; }
+const fn to_f32_i64(x: i64): f32 { return x as f32; }
+
+const PROBE_U64: u64 = 0x8000_0080_0000_0001; // 2^63 + 2^39 + 1
+const TIE_EVEN_U64: u64 = 0x8000_0080_0000_0000; // 2^63 + 2^39
+const TIE_ODD_U64: u64 = 0x8000_0180_0000_0000; // 2^63 + 2^40 + 2^39
+const C_PROBE: f32 = to_f32_u64(PROBE_U64);
+const C_TIE_EVEN: f32 = to_f32_u64(TIE_EVEN_U64);
+const C_TIE_ODD: f32 = to_f32_u64(TIE_ODD_U64);
+const C_U64_MAX: f32 = to_f32_u64(18446744073709551615);
+const C_I64_MAX: f32 = to_f32_i64(9223372036854775807);
+const C_I64_MIN: f32 = to_f32_i64(-9223372036854775808);
+
+fn main() {
+    let r_probe = to_f32_u64(PROBE_U64);
+    assert(C_PROBE.to_bits() == 0x5F00_0001, "const probe must not double-round");
+    assert(C_PROBE.to_bits() == r_probe.to_bits(), "const and runtime probe must match");
+    assert(C_TIE_EVEN.to_bits() == 0x5F00_0000, "tie even down");
+    assert(C_TIE_ODD.to_bits() == 0x5F00_0002, "tie odd up");
+    assert(C_U64_MAX.to_bits() == 0x5F80_0000, "u64 max");
+    assert(C_I64_MAX.to_bits() == 0x5F00_0000, "i64 max");
+    assert(C_I64_MIN.to_bits() == 0xDF00_0000, "i64 min");
+}
+""",
+            )
+
+        def test_cr049_enum_from_raw_and_distinct_repr_reject_non_const_operand(self) -> None:
+            bad_enum = self._write(
+                "cr049_bad_enum.agni",
+                """\
+module main;
+
+enum Tag: u8 { A = 1, B = 2 }
+fn runtime_tag(): u8 { return 1; }
+const fn bad(): Tag? { return Tag::from_raw(runtime_tag()); }
+fn main() {}
+""",
+            )
+            rc, out = self._check_json(bad_enum)
+            self.assertNotEqual(rc, 0)
+            self.assertIn("E0901", out)
+
+            ok_enum = self._write(
+                "cr049_ok_enum.agni",
+                """\
+module main;
+
+enum Tag: u8 { A = 1, B = 2 }
+distinct Id: u8;
+const fn good(): Tag? { return Tag::from_raw(1); }
+const fn good_raw(): u8 { return Tag::A.raw(); }
+const fn good_repr(): u8 { return Id::from_repr(7).repr(); }
+const C: bool = good() != null;
+const R: u8 = good_raw();
+const D: u8 = good_repr();
+fn main() { assert(C && R == 1 && D == 7); }
+""",
+            )
+            rc_ok, out_ok = self._check_json(ok_enum)
+            self.assertEqual(rc_ok, 0, out_ok)
+
+            bad_raw = self._write(
+                "cr049_bad_raw.agni",
+                """\
+module main;
+
+enum Tag: u8 { A = 1, B = 2 }
+fn runtime_enum(): Tag { return Tag::A; }
+const fn bad(): u8 { return runtime_enum().raw(); }
+fn main() {}
+""",
+            )
+            rc_raw, out_raw = self._check_json(bad_raw)
+            self.assertNotEqual(rc_raw, 0)
+            self.assertIn("E0901", out_raw)
+
+            bad_repr = self._write(
+                "cr049_bad_repr.agni",
+                """\
+module main;
+
+distinct Id: u8;
+fn runtime_id(): Id { return Id::from_repr(1); }
+const fn bad(): u8 { return runtime_id().repr(); }
+fn main() {}
+""",
+            )
+            rc_r, out_r = self._check_json(bad_repr)
+            self.assertNotEqual(rc_r, 0)
+            self.assertIn("E0901", out_r)
+
+        def test_cr047_generic_const_fn_array_repeat_lengths(self) -> None:
+            self._build_and_run(
+                "cr047_repeat",
+                """\
+module main;
+
+const fn zeros<const N: usize>(): u8[N] { return [0; N]; }
+
+const Z0: u8[0] = zeros<0>();
+const Z1: u8[1] = zeros<1>();
+const Z4: u8[4] = zeros<4>();
+
+fn main() {
+    assert(Z0.len() == 0);
+    assert(Z1.len() == 1 && Z1[0] == 0);
+    assert(Z4.len() == 4 && Z4[0] == 0 && Z4[3] == 0);
+}
+""",
+            )
+
+        def test_cr048_field_loop_does_not_override_generic_const_fn_type_arg(self) -> None:
+            self._build_and_run(
+                "cr048_shadow",
+                """\
+module main;
+import std::meta;
+import std::memory;
+
+struct Small { a: u8; }
+
+const fn width_of<T>(): usize { return memory::size_of<T>(); }
+
+const fn check_shadow(): usize {
+    var acc: usize = 0;
+    const for <T: Copy>(_f in meta::fields<Small>()) {
+        acc = acc + width_of<u64>() * 10 + memory::size_of<T>();
+    }
+    return acc;
+}
+
+const W: usize = check_shadow();
+
+fn main() {
+    assert(W == 81);
+}
+""",
+            )
+
+    return [("ConstEvalS3RegressionTests", ConstEvalS3RegressionTests)]
+
+
 for _factory in (
     _section_doc_regressions,
     _section_syntax_and_types_a,
@@ -15712,6 +15918,7 @@ for _factory in (
     _section_call_resolution_regressions,
     _section_iflet_regressions,
     _section_loan_drop_regressions,
+    _section_const_eval_s3_regressions,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

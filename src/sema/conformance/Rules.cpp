@@ -124,8 +124,13 @@ auto RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>&
     for (size_t i = 0; i < statementGenerics.size(); ++i)
     {
         auto& p = statementGenerics[i];
+        const GenericParam* declared =
+            declaredGenerics && i < declaredGenerics->size() ? &(*declaredGenerics)[i] : nullptr;
+        const bool k_AddedOwned = p.m_OwnedBound && !(declared && declared->m_OwnedBound);
+        const bool k_AddedNoDrop = p.m_NoDropBound && !(declared && declared->m_NoDropBound);
         if (p.m_CopyBound || p.m_PlainBound || p.m_ShareBound || p.m_TransferBound || p.m_ReloadSafeBound ||
-            p.m_RecordBound || p.m_EnumBound || p.m_FnSignature || (p.m_LinearBound && !p.m_Linear))
+            p.m_RecordBound || p.m_EnumBound || k_AddedNoDrop || k_AddedOwned || p.m_FnSignature ||
+            (p.m_LinearBound && !p.m_Linear))
         {
             return FailNonThrowing(*unit.m_Source, "E0901",
                                    "a conditional conformance bound is an interface; marker and "
@@ -182,10 +187,16 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
         // (register_conditions).
         size_t added = 0;
         bool covered = true;
+        const auto k_IsNonConditionBound = [](const std::string& b) -> bool
+        {
+            return b == "Copy" || b == "Linear" || b == "Plain" || b == "Share" || b == "Transfer" ||
+                   b == "ReloadSafe" || b == "Record" || b == "Enum" || b == "NoDrop" || b == "Owned" ||
+                   b == "meta.Record" || b == "meta.Enum" || b == "std.meta.Record" || b == "std.meta.Enum" ||
+                   b == "Fn" || b == "FnMut" || b == "FnOnce";
+        };
         for (const auto& b : f.m_OwnerBounds[i].m_Bounds)
         {
-            if (b == "Copy" || b == "Linear" || b == "Plain" || b == "Share" || b == "Transfer" || b == "Fn" ||
-                b == "FnMut" || b == "FnOnce")
+            if (k_IsNonConditionBound(b))
             {
                 covered = false;
             }
@@ -196,7 +207,11 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
         }
         const auto& param = f.m_Generics[i];
         const auto k_Count = param.m_Interfaces.size();
-        added = std::min(k_Count, added);
+        if (added > k_Count)
+        {
+            covered = false;
+            added = k_Count;
+        }
         // Order supplies only the default Eq. Match the arguments of every member
         // requirement against those of the same resolved interface in the head.
         for (size_t j = k_Count - added; covered && j < k_Count; ++j)

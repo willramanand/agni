@@ -28,6 +28,16 @@ void AppendLenPrefixed(std::string& out, std::string_view text)
     out.append(text);
 }
 
+auto AppendListSize(std::string& out, size_t count) -> bool
+{
+    if (count > k_SummaryEffectArgLimit)
+    {
+        return false;
+    }
+    AppendLenPrefixed(out, std::to_string(count));
+    return true;
+}
+
 auto EncodeSummaryTypeInto(const Program& program, const Type& type, std::string& out, size_t depth) -> bool
 {
     if (depth > k_SummaryEffectDepthLimit)
@@ -41,7 +51,10 @@ auto EncodeSummaryTypeInto(const Program& program, const Type& type, std::string
         if (type.IsTupleType())
         {
             out.push_back('T');
-            AppendLenPrefixed(out, std::to_string(type.m_Params->size()));
+            if (!AppendListSize(out, type.m_Params->size()))
+            {
+                return false;
+            }
             for (const auto& elem : *type.m_Params)
             {
                 if (!EncodeSummaryTypeInto(program, elem, out, depth + 1))
@@ -64,7 +77,10 @@ auto EncodeSummaryTypeInto(const Program& program, const Type& type, std::string
             {
                 out.append("GS");
                 AppendLenPrefixed(out, k_S->second->m_InstanceOf->m_Type.m_Name.Str());
-                AppendLenPrefixed(out, std::to_string(k_S->second->m_InstanceArgs.size()));
+                if (!AppendListSize(out, k_S->second->m_InstanceArgs.size()))
+                {
+                    return false;
+                }
                 for (const auto& arg : k_S->second->m_InstanceArgs)
                 {
                     if (!EncodeSummaryTypeInto(program, arg, out, depth + 1))
@@ -82,7 +98,10 @@ auto EncodeSummaryTypeInto(const Program& program, const Type& type, std::string
             {
                 out.append("GE");
                 AppendLenPrefixed(out, k_E->second->m_InstanceOf->m_Type.m_Name.Str());
-                AppendLenPrefixed(out, std::to_string(k_E->second->m_InstanceArgs.size()));
+                if (!AppendListSize(out, k_E->second->m_InstanceArgs.size()))
+                {
+                    return false;
+                }
                 for (const auto& arg : k_E->second->m_InstanceArgs)
                 {
                     if (!EncodeSummaryTypeInto(program, arg, out, depth + 1))
@@ -103,7 +122,10 @@ auto EncodeSummaryTypeInto(const Program& program, const Type& type, std::string
             return false;
         }
         out.push_back('u');
-        AppendLenPrefixed(out, std::to_string(type.m_Params->size()));
+        if (!AppendListSize(out, type.m_Params->size()))
+        {
+            return false;
+        }
         for (const auto& elem : *type.m_Params)
         {
             if (!EncodeSummaryTypeInto(program, elem, out, depth + 1))
@@ -148,7 +170,10 @@ auto EncodeSummaryTypeInto(const Program& program, const Type& type, std::string
         out.push_back(type.CFnPointer() ? '1' : '0');
         out.push_back(type.CVariadic() ? '1' : '0');
         AppendLenPrefixed(out, Agni::AbiName(type.FnAbi()));
-        AppendLenPrefixed(out, std::to_string(type.m_Params->size()));
+        if (!AppendListSize(out, type.m_Params->size()))
+        {
+            return false;
+        }
         for (const auto& p : *type.m_Params)
         {
             if (!EncodeSummaryTypeInto(program, p, out, depth + 1))
@@ -169,8 +194,12 @@ auto EncodeSummaryTypeInto(const Program& program, const Type& type, std::string
                 return false;
             }
             out.push_back('f');
+            out.push_back(type.FnInterfaceTransfer() ? '1' : '0');
             AppendLenPrefixed(out, k_Full.substr(0, k_Paren));
-            AppendLenPrefixed(out, std::to_string(type.m_Params->size()));
+            if (!AppendListSize(out, type.m_Params->size()))
+            {
+                return false;
+            }
             for (const auto& p : *type.m_Params)
             {
                 if (!EncodeSummaryTypeInto(program, p, out, depth + 1))

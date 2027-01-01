@@ -97,6 +97,7 @@ void LlvmSink::EntryPoint(const Lowering::Callee& main, const Lowering::Attribut
                                           k_ReturnsStatus ? LocalName("%status")
                                           : k_Integer     ? LocalName("%result")
                                                           : "");
+    AddSignatureAttributes(nullptr, status, main);
     if (k_Integer && !k_ReturnsStatus)
     {
         // SO.2 (D-B4): any integer status, converted to the C `int` exit code.

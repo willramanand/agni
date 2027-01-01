@@ -3763,12 +3763,444 @@ fn main(): i32 {
     return [("M4S16DiagTestFixtures", M4S16DiagTestFixtures)]
 
 
+def _section_runtime_remediation() -> list[tuple[str, type[unittest.TestCase]]]:
+    """Wave 2A L1 tests: runtime/panic.c, runtime/crash.c, runtime/args.c regressions."""
+
+    import re
+    import shutil
+    import subprocess
+    import tempfile
+    import unittest
+
+    COMPILER = get_compiler()
+
+    CRASH_DUMP_SOURCE = r"""module main;
+
+import std::crash;
+import std::env;
+import std::string::String;
+import std::string::StringView;
+
+fn env_str(name: StringView): String {
+    match env::var_str(name) {
+        ok(v) => {
+            if let s = move v {
+                return s;
+            }
+            return String::from("");
+        },
+        err(_) => {
+            return String::from("");
+        },
+    }
+}
+
+fn main(): i32 {
+    let dir = env_str("AGNI_CRASH_TEST_DIR");
+    let bad = env_str("AGNI_CRASH_BAD_DIR");
+    if (dir.len() == 0 || bad.len() == 0) {
+        return 1;
+    }
+    match std::crash::dump_now(&bad, .mini, 1) {
+        ok() => { return 2; },
+        err(_) => {},
+    }
+    match std::crash::dump_now(&dir, .mini, 1) {
+        ok() => {},
+        err(_) => { return 3; },
+    }
+    match std::crash::dump_now(&dir, .mini, 1) {
+        ok() => {},
+        err(_) => { return 4; },
+    }
+    return 0;
+}
+"""
+
+    CONCURRENT_TRACE_SOURCE = r"""module main;
+
+import std::memory::core::AllocError;
+import std::thread;
+
+struct Boxed {
+    value: i64;
+}
+
+fn try_alloc_once(v: i64): i64 fails AllocError {
+    let p = try new Boxed { value: v };
+    return ok(p.value);
+}
+
+fn main(): i32 {
+    let h1 = std::thread::spawn_void(fn [](): void {
+        for (i in 0..25) {
+            let p = new Boxed { value: i as i64 };
+            discard try_alloc_once(p.value);
+        }
+    });
+    let h2 = std::thread::spawn_void(fn [](): void {
+        for (i in 0..25) {
+            let p = new Boxed { value: i as i64 };
+            discard try_alloc_once(p.value);
+        }
+    });
+    let h3 = std::thread::spawn_void(fn [](): void {
+        for (i in 0..25) {
+            let p = new Boxed { value: i as i64 };
+            discard try_alloc_once(p.value);
+        }
+    });
+    let h4 = std::thread::spawn_void(fn [](): void {
+        for (i in 0..25) {
+            let p = new Boxed { value: i as i64 };
+            discard try_alloc_once(p.value);
+        }
+    });
+    (move h1).join();
+    (move h2).join();
+    (move h3).join();
+    (move h4).join();
+    return 0;
+}
+"""
+
+    CHILD_REDIRECT_SOURCE = r"""module main;
+
+import std::collection::array_list::ArrayList;
+import std::env;
+import std::io::Read;
+import std::process::Command;
+import std::string::String;
+import std::string::StringView;
+
+fn env_str(name: StringView): String {
+    match env::var_str(name) {
+        ok(v) => {
+            if let s = move v {
+                return s;
+            }
+            return String::from("");
+        },
+        err(_) => {
+            return String::from("");
+        },
+    }
+}
+
+fn contains_bytes(haystack: Slice<u8>, needle: Slice<u8>): bool {
+    if (needle.len() == 0) {
+        return true;
+    }
+    if (haystack.len() < needle.len()) {
+        return false;
+    }
+    for (i in 0..(haystack.len() - needle.len() + 1)) {
+        var ok_match = true;
+        for (j in 0..needle.len()) {
+            if (haystack[i + j] != needle[j]) {
+                ok_match = false;
+                break;
+            }
+        }
+        if (ok_match) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn main(): i32 {
+    let py = env_str("AGNI_REDIR_PY");
+    if (py.len() == 0) {
+        return 1;
+    }
+    var cmd = Command::new(&py)
+        .arg("-c")
+        .arg("import sys; sys.stdout.write('DROP_OUT\\n'); sys.stderr.write('KEEP_ERR\\n'); sys.stdout.flush(); sys.stderr.flush()")
+        .stdout(.null_io)
+        .stderr(.piped);
+    var child = match cmd.start() {
+        ok(c) => move c,
+        err(_) => { return 2; },
+    };
+    var err_buf = ArrayList<u8>::new();
+    var read_ok = false;
+    var read_err = false;
+    if let err_pipe = child.take_stderr() {
+        var pipe = move err_pipe;
+        var chunk: u8[64] = [0; 64];
+        while (true) {
+            var got: usize = 0;
+            match pipe.read(&mut chunk[0..64]) {
+                ok(n) => {
+                    got = n;
+                },
+                err(_) => {
+                    read_err = true;
+                    break;
+                },
+            }
+            if (got == 0) {
+                read_ok = true;
+                break;
+            }
+            for (i in 0..got) {
+                err_buf.push(chunk[i]);
+            }
+        }
+    }
+    if (read_err) {
+        return 4;
+    }
+    if (!read_ok) {
+        return 3;
+    }
+    let st = match child.wait() {
+        ok(s) => s,
+        err(_) => { return 5; },
+    };
+    if (!st.success()) {
+        return 6;
+    }
+    if (!contains_bytes(err_buf.as_slice(), "KEEP_ERR".bytes())) {
+        return 7;
+    }
+    return 0;
+}
+"""
+
+    class RuntimeRemediationTests(unittest.TestCase):
+        @classmethod
+        def setUpClass(cls):
+            cls._tmp = tempfile.TemporaryDirectory(prefix="agni-w2a-l1-")
+            cls.root = Path(cls._tmp.name)
+
+        @classmethod
+        def tearDownClass(cls):
+            cls._tmp.cleanup()
+
+        def _build(self, name: str, source: str, extra_args: tuple[str, ...] = ()) -> Path:
+            src = self.root / f"{name}.agni"
+            exe = self.root / (f"{name}.exe" if os.name == "nt" else name)
+            src.write_text(source, encoding="utf-8")
+            cmd = [str(COMPILER), "build", str(src), *extra_args, "-o", str(exe)]
+            res = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=180)
+            self.assertEqual(res.returncode, 0, (name, res.stdout, res.stderr))
+            return exe
+
+        def test_manual_crash_dump_failure_and_pruning(self):
+            exe = self._build("crash_dump_prune", CRASH_DUMP_SOURCE)
+            dump_dir = self.root / "crash_dir"
+            dump_dir.mkdir(exist_ok=True)
+            bad_dir = self.root / "missing_crash_dir"
+            controls = [
+                "keep-user.dmp",
+                "keep-user.txt",
+                "0000000000000000-100-000001.DMP",
+                "ABCDEF0123456789-100-000001.dmp",
+                "short-100-000001.dmp",
+            ]
+            for cname in controls:
+                (dump_dir / cname).write_bytes(b"control")
+            env = dict(os.environ)
+            env["AGNI_CRASH_TEST_DIR"] = str(dump_dir)
+            env["AGNI_CRASH_BAD_DIR"] = str(bad_dir)
+            run = subprocess.run([str(exe)], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
+            for cname in controls:
+                self.assertTrue((dump_dir / cname).is_file(), f"control removed: {cname}")
+            suffix = ".dmp" if os.name == "nt" else ".txt"
+            pat = re.compile(rf"^[0-9a-f]{{16}}-[0-9]+-[0-9]{{6,}}{re.escape(suffix)}$")
+            owned = [p.name for p in dump_dir.iterdir() if pat.match(p.name)]
+            self.assertEqual(len(owned), 1, owned)
+
+        def test_concurrent_traced_allocations(self):
+            exe = self._build("concurrent_trace", CONCURRENT_TRACE_SOURCE, ("--trace-resources",))
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
+            alloc_ids: list[int] = []
+            free_ids: list[int] = []
+            for line in run.stderr.splitlines():
+                m_alloc = re.match(r"^agni\.alloc (\d+) ", line)
+                if m_alloc:
+                    alloc_ids.append(int(m_alloc.group(1)))
+                    continue
+                m_free = re.match(r"^agni\.free (\d+) ", line)
+                if m_free:
+                    free_ids.append(int(m_free.group(1)))
+            self.assertGreaterEqual(len(alloc_ids), 200)
+            self.assertEqual(len(alloc_ids), len(set(alloc_ids)), "duplicate trace allocation IDs")
+            self.assertEqual(len(free_ids), len(set(free_ids)), "duplicate trace free IDs")
+            self.assertEqual(set(alloc_ids), set(free_ids), "unmatched trace alloc/free IDs")
+
+        def test_child_stream_redirection_null_stdout_piped_stderr(self):
+            exe = self._build("child_redir", CHILD_REDIRECT_SOURCE)
+            env = dict(os.environ)
+            env["AGNI_REDIR_PY"] = sys.executable
+            run = subprocess.run([str(exe)], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
+
+        @unittest.skipIf(os.name == "nt", "POSIX-only runtime/args.c and runtime/crash.c probe")
+        def test_posix_spawn_and_crash_edge_cases(self):
+            cc = shutil.which("clang") or shutil.which("gcc")
+            self.assertIsNotNone(cc)
+            probe_src = self.root / "posix_probe.c"
+            probe_bin = self.root / "posix_probe"
+            probe_src.write_text(
+                r"""#define _GNU_SOURCE
+#include <assert.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static int g_write_mode = 0, g_write_calls = 0;
+static ssize_t mock_write(int fd, const void* buf, size_t n) {
+    if (g_write_mode == 1) {
+        g_write_calls++;
+        if (g_write_calls == 1 && n > 4) return write(fd, buf, 4);
+        errno = ENOSPC;
+        return -1;
+    }
+    return write(fd, buf, n);
+}
+static int g_fail_fa = 0, g_fail_attr = 0;
+static int mock_fa_init(posix_spawn_file_actions_t* fa) {
+    if (g_fail_fa) { errno = EACCES; return ENOMEM; }
+    return posix_spawn_file_actions_init(fa);
+}
+static int mock_attr_init(posix_spawnattr_t* a) {
+    if (g_fail_attr) { errno = EACCES; return EINVAL; }
+    return posix_spawnattr_init(a);
+}
+#define write mock_write
+#define posix_spawn_file_actions_init mock_fa_init
+#define posix_spawnattr_init mock_attr_init
+#include "runtime/panic.c"
+#undef write
+#undef posix_spawn_file_actions_init
+#undef posix_spawnattr_init
+
+static int count_owned(const char* dir) {
+    DIR* d = opendir(dir);
+    assert(d);
+    int n = 0;
+    struct dirent* e;
+    while ((e = readdir(d))) if (agni_crash_is_report_name(e->d_name)) n++;
+    closedir(d);
+    return n;
+}
+static void touch(const char* dir, const char* name) {
+    char p[512]; snprintf(p, sizeof(p), "%s/%s", dir, name);
+    int fd = open(p, O_CREAT | O_TRUNC | O_WRONLY, 0600);
+    assert(fd >= 0); close(fd);
+}
+static void* other_uninstall(void* arg) {
+    (void)arg;
+    stack_t b, a;
+    assert(sigaltstack(NULL, &b) == 0);
+    agni_rt_crash_uninstall();
+    assert(sigaltstack(NULL, &a) == 0);
+    assert(b.ss_sp == a.ss_sp && b.ss_flags == a.ss_flags);
+    return NULL;
+}
+#if defined(__APPLE__)
+#define AGNI_TEST_FD_DIR "/dev/fd"
+#else
+#define AGNI_TEST_FD_DIR "/proc/self/fd"
+#endif
+
+int main(int argc, char** argv) {
+    assert(argc == 2);
+    char d1[1024], d2[1024];
+    assert(snprintf(d1, sizeof(d1), "%s/cr357", argv[1]) < (int)sizeof(d1));
+    assert(snprintf(d2, sizeof(d2), "%s/cr363", argv[1]) < (int)sizeof(d2));
+    assert(mkdir(d1, 0700) == 0);
+    assert(mkdir(d2, 0700) == 0);
+    g_write_mode = 1;
+    assert(agni_rt_crash_dump_now(d1, strlen(d1), 0, 0) == ENOSPC);
+    assert(count_owned(d1) == 0);
+    g_write_mode = 0;
+    assert(agni_rt_crash_dump_now(d1, strlen(d1), 0, 0) == 0);
+    assert(count_owned(d1) == 1);
+
+    agni_executable = 1;
+    touch(d2, "0000000000000001-1-000001.txt");
+    touch(d2, "0000000000000002-1-000002.txt");
+    assert(agni_rt_crash_install(d2, strlen(d2), 0, 1) == 0);
+    assert(count_owned(d2) == 0);
+    assert(agni_rt_crash_dump_now(d2, strlen(d2), 0, 1) == 0);
+    assert(count_owned(d2) == 0);
+    pthread_t th;
+    stack_t owner, owner2;
+    assert(sigaltstack(NULL, &owner) == 0 && owner.ss_sp != NULL);
+    assert(pthread_create(&th, NULL, other_uninstall, NULL) == 0);
+    assert(pthread_join(th, NULL) == 0);
+    assert(((AgniAltstackHeader*)owner.ss_sp)->magic == AGNI_ALTSTACK_MAGIC);
+    assert(agni_rt_crash_install(d2, strlen(d2), 0, 1) == 0);
+    assert(sigaltstack(NULL, &owner2) == 0 && owner2.ss_sp == owner.ss_sp);
+    agni_rt_crash_uninstall();
+
+    char* const argv_t[] = {(char*)"/bin/true", NULL};
+    g_fail_fa = 1; errno = EACCES;
+    assert(agni_rt_posix_spawn("/bin/true", argv_t, NULL, NULL, -1, -1, -1, NULL, 0) == -ENOMEM);
+    g_fail_fa = 0; g_fail_attr = 1; errno = EACCES;
+    assert(agni_rt_posix_spawn("/bin/true", argv_t, NULL, NULL, -1, -1, -1, NULL, 0) == -EINVAL);
+    g_fail_attr = 0;
+
+    int saved = dup(1); assert(saved >= 0); close(1);
+    int ep[2]; assert(agni_rt_pipe2(ep) == 0);
+    char* const argv_e[] = {(char*)"/bin/sh", (char*)"-c", (char*)"echo EOK >&2", NULL};
+    int pid = agni_rt_posix_spawn("/bin/sh", argv_e, NULL, NULL, -1, -2, ep[1], NULL, 0);
+    assert(pid > 0); close(ep[1]);
+    int st = 0; assert(agni_rt_waitpid(pid, 0, &st) == 1 && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    char buf[64] = {0}; ssize_t r = read(ep[0], buf, sizeof(buf) - 1);
+    close(ep[0]); dup2(saved, 1); close(saved);
+    assert(r > 0 && strstr(buf, "EOK") != NULL);
+
+    int pin[2], pout[2]; assert(pipe(pin) == 0 && pipe(pout) == 0); close(pin[1]);
+    char cmd[256];
+    snprintf(cmd, sizeof(cmd), "if [ -e %s/%d ]; then echo LEAK; else echo OK; fi", AGNI_TEST_FD_DIR, pin[0]);
+    char* const argv_c[] = {(char*)"/bin/sh", (char*)"-c", cmd, NULL};
+    pid = agni_rt_posix_spawn("/bin/sh", argv_c, NULL, NULL, pin[0], pout[1], pout[1], NULL, 0);
+    assert(pid > 0); close(pin[0]); close(pout[1]);
+    assert(agni_rt_waitpid(pid, 0, &st) == 1 && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    memset(buf, 0, sizeof(buf)); r = read(pout[0], buf, sizeof(buf) - 1); close(pout[0]);
+    assert(r > 0 && strstr(buf, "OK") != NULL && strstr(buf, "LEAK") == NULL);
+    return 0;
+}
+""",
+                encoding="utf-8",
+            )
+            probe_work = self.root / "posix_probe_work"
+            probe_work.mkdir(exist_ok=True)
+            c = subprocess.run(
+                [cc, "-std=c11", "-O1", f"-I{REPO_ROOT}", "-pthread", str(probe_src), "-o", str(probe_bin)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(c.returncode, 0, (c.stdout, c.stderr))
+            r = subprocess.run([str(probe_bin), str(probe_work)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, (r.returncode, r.stdout, r.stderr))
+
+    return [("RuntimeRemediationTests", RuntimeRemediationTests)]
+
+
 for _factory in (
     _section_bounded_io,
     _section_root_temp_fs,
     _section_process_async_file,
     _section_text_time_path,
     _section_diag_and_redaction,
+    _section_runtime_remediation,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

@@ -330,6 +330,24 @@ void BorrowChecker::StoreIntoLocal(const Path& path, const LoanSet& stored, Stat
         reference.m_At.insert(reference.m_At.begin(), path.m_Fields.begin(), path.m_Fields.end());
         local->m_Value.m_References.Add(reference);
     }
+    for (auto& entry : m_BorrowedCarried)
+    {
+        const auto& loan = m_Loans.at(static_cast<size_t>(entry.first));
+        if (loan.m_Path.m_Root != path.m_Root || !Within(path.m_Fields, loan.m_Path.m_Fields))
+        {
+            continue;
+        }
+        const size_t k_Prefix = loan.m_Path.m_Fields.size();
+        for (auto reference : stored)
+        {
+            reference.m_At.insert(reference.m_At.begin(), path.m_Fields.begin() + static_cast<std::ptrdiff_t>(k_Prefix),
+                                  path.m_Fields.end());
+            if (std::find(entry.second.begin(), entry.second.end(), reference) == entry.second.end())
+            {
+                entry.second.push_back(std::move(reference));
+            }
+        }
+    }
     std::erase_if(local->m_Value.m_Tags,
                   [&](const auto& fact)
                   {
@@ -488,8 +506,9 @@ void BorrowChecker::WholeStoreCall(const Expr& e, const StoreInto& entry, const 
             continue;
         }
         const auto k_Parameter = DirectParameter(loan.m_Path);
+        const LoanSet& candidates = entry.m_Opaque ? loansIn : placed;
         LoanSet rest;
-        for (const auto& reference : loansIn)
+        for (const auto& reference : candidates)
         {
             if (!k_Parameter || !RelaxedStore(*k_Parameter, reference.m_Loan))
             {

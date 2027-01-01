@@ -91,12 +91,16 @@ auto Transform::HoldsAwaitingIf(const Expr& e) -> bool
     {
         return true;
     }
-    return e.m_Kind != Expr::Kind::Match && (std::any_of(e.m_Args.begin(), e.m_Args.end(),
-                                                         [](const auto& a)
-                                                         {
-                                                             return a && HoldsAwaitingIf(*a);
-                                                         }) ||
-                                             (e.m_UpdateBase && HoldsAwaitingIf(*e.m_UpdateBase)));
+    if (e.m_Kind == Expr::Kind::Match)
+    {
+        return !e.m_Args.empty() && e.m_Args[0] && HoldsAwaitingIf(*e.m_Args[0]);
+    }
+    return std::any_of(e.m_Args.begin(), e.m_Args.end(),
+                       [](const auto& a)
+                       {
+                           return a && HoldsAwaitingIf(*a);
+                       }) ||
+           (e.m_UpdateBase && HoldsAwaitingIf(*e.m_UpdateBase));
 }
 // Review 1 (D1118 / D1124): an operand evaluated before a lifted awaiting `if` / `match`
 // stays in place, so it runs after the arms; it is unaffected when no arm can change it:
@@ -288,10 +292,12 @@ void Transform::Lift(E& e, std::vector<S>& before, bool conditional)
     }
     const bool k_ShortCircuit =
         e->m_Kind == Expr::Kind::Binary && (e->m_Text == "&&" || e->m_Text == "||" || e->m_Text == "??");
+    const bool k_First = e->m_OperandsFirst && e->m_Args.size() > 1;
     bool effects = false;
-    for (size_t i = 0; i < e->m_Args.size(); ++i)
+    for (size_t step = 0; step < e->m_Args.size(); ++step)
     {
-        auto& a = e->m_Args[i];
+        const size_t k_Idx = k_First ? (step + 1) % e->m_Args.size() : step;
+        auto& a = e->m_Args[k_Idx];
         if (!a)
         {
             continue;
@@ -304,10 +310,9 @@ void Transform::Lift(E& e, std::vector<S>& before, bool conditional)
         if (HoldsAwaitingIf(*a))
         {
             // operands_first (`a.f(b)` taking b first): args[1..] run before args[0].
-            const bool k_First = e->m_OperandsFirst && e->m_Args.size() > 1;
             for (size_t j = 0; j < e->m_Args.size(); ++j)
             {
-                const bool k_BeforeA = k_First ? (i == 0 ? j > 0 : j > 0 && j < i) : j < i;
+                const bool k_BeforeA = k_First ? (k_Idx == 0 ? j > 0 : j > 0 && j < k_Idx) : j < k_Idx;
                 auto& earlier = e->m_Args[j];
                 if (!k_BeforeA || !earlier || Inert(*earlier))
                 {
@@ -325,7 +330,7 @@ void Transform::Lift(E& e, std::vector<S>& before, bool conditional)
                 before.push_back(std::move(copy));
             }
         }
-        Lift(a, before, conditional || (k_ShortCircuit && i > 0));
+        Lift(a, before, conditional || (k_ShortCircuit && k_Idx > 0));
         if (Aborted())
         {
             return;
@@ -408,7 +413,17 @@ void Transform::Statement(S& st, std::vector<S>& before)
         }
         else if (st->m_Expr && st->m_Expr->m_Kind == Expr::Kind::Await && !st->m_DestructureEnd)
         {
+            const bool k_Discarded = st->m_Kind != Stmt::Kind::Binding;
             Suspension(*st, before);
+            if (!Aborted() && k_Discarded)
+            {
+                // Preserve discarded await result lifetime: end its scope immediately after resumption.
+                auto wrapped = MakeStmt();
+                wrapped->m_Kind = Stmt::Kind::Block;
+                wrapped->m_Span = st->m_Span;
+                wrapped->m_Statements.push_back(std::move(st));
+                st = std::move(wrapped);
+            }
         }
         else if (st->m_Expr && IfAwaits(*st->m_Expr))
         {

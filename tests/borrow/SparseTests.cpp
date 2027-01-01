@@ -85,11 +85,18 @@ static void Run()
     const auto k_B = table.Base({3});
     Check(k_A && k_A == table.Base({2, 1}), "equal sets share one base");
     Check(k_A != k_B && table.Size() == 2, "distinct sets, two regions");
+    const auto& basesBefore = table.MadeBases();
+    const auto& basesAgain = table.MadeBases();
+    Check(&basesBefore == &basesAgain && basesBefore.size() == 2 && basesBefore[0] == k_A && basesBefore[1] == k_B,
+          "MadeBases returns const ref without copying");
     // Unions: identities, one region per unordered pair.
     Check(table.Unite(nullptr, k_A) == k_A && table.Unite(k_A, nullptr) == k_A, "null is the identity");
     Check(table.Unite(k_A, k_A) == k_A, "a + a == a");
     const auto k_Ab = table.Unite(k_A, k_B);
     Check(k_Ab == table.Unite(k_B, k_A) && table.Size() == 3, "pair union memoized, unordered");
+    const auto k_Extra = table.Base({5});
+    Check(&table.MadeBases() == &basesBefore && basesBefore.size() == 3 && basesBefore[2] == k_Extra,
+          "MadeBases reflects appended base in place");
     Check(table.Materialize(k_Ab) == Refs({1, 2, 3}), "union materializes both");
     Check(table.Unite(k_Ab, k_A) == k_Ab, "phi-free superset absorbs its subset (D407)");
     const auto k_C4 = table.Base({4});

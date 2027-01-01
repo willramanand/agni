@@ -134,10 +134,10 @@ auto RoundFloating(double value, const Type& type) -> double
 }
 auto IntegerToFloating(Wide value, const Type& type) -> double
 {
-    if (LookupHalfFormat(type))
+    if (LookupHalfFormat(type) || type.m_Name == "f32")
     {
-        // D900: round to odd at 53 bits (sticky bit), exact as a double, then one
-        // RNE rounding: 53 >= 8 + 2, so no double rounding even for 128-bit values.
+        // D900 / CR-045: round to odd at 53 bits (sticky bit), exact as a double, then one
+        // RNE rounding: 53 >= 24 + 2 (f32) and 53 >= 11 + 2 (f16/bf16), so zero double rounding.
         UnsignedWide magnitude =
             value < 0 ? (UnsignedWide{0} - static_cast<UnsignedWide>(value)) : static_cast<UnsignedWide>(value);
         int shift = 0;
@@ -151,7 +151,7 @@ auto IntegerToFloating(Wide value, const Type& type) -> double
         const double k_Exact = std::ldexp(static_cast<double>(magnitude), shift);
         return RoundFloating(value < 0 ? -k_Exact : k_Exact, type);
     }
-    return type.m_Name == "f32" ? static_cast<double>(static_cast<float>(value)) : static_cast<double>(value);
+    return static_cast<double>(value);
 }
 // Casts truncate toward zero, then check: valid iff trunc(value) lies in [min,
 // max]. min is 0 or -2^k and the bound past max is 2^value_bits, all exact

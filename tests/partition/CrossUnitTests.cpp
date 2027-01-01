@@ -101,11 +101,40 @@ auto CheckLoopCalls() -> bool
     }
     return true;
 }
+auto CheckExplicitInlineOnly() -> bool
+{
+    Agni::Function f{};
+    f.m_Body = Agni::MakeStmt();
+    f.m_PublicSymbol = true;
+    f.m_Span = {0, 32};
+    Agni::Partition units;
+    units.m_CrossUnitInline = true;
+    units.m_CrossUnitBudget.m_ExplicitInlineOnly = true;
+    units.m_FunctionUnits.emplace(&f, 1);
+    units.m_UnitBuckets = {1, 1};
+    units.m_UnitOrigins = {Agni::CopyOrigin::Root, Agni::CopyOrigin::Standard};
+    if (Agni::CopiedFrom(units, f))
+    {
+        return Fail("explicit-only must reject unhinted non-instance even in Standard origin");
+    }
+    f.m_Instance = true;
+    if (Agni::CopiedFrom(units, f) != 1)
+    {
+        return Fail("explicit-only accepts small generic instance");
+    }
+    f.m_Instance = false;
+    f.m_InlineHint = "inline";
+    if (Agni::CopiedFrom(units, f) != 1)
+    {
+        return Fail("explicit-only accepts explicit inline hint");
+    }
+    return true;
+}
 } // namespace
 
 auto main() -> int
 {
-    if (!CheckCopies() || !CheckLoopCalls())
+    if (!CheckCopies() || !CheckLoopCalls() || !CheckExplicitInlineOnly())
     {
         return 1;
     }

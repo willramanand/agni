@@ -28,14 +28,57 @@
 namespace Agni::BorrowInternal
 {
 
+auto OptionalMatchArmPossible(const Expr& e, const MatchArm& arm, const Value& value) -> bool
+{
+    if (e.m_Args[0]->m_Type.Reference())
+    {
+        return true;
+    }
+    if (!arm.m_Wildcard)
+    {
+        return value.Present() && !(arm.m_Guard && arm.m_Guard->m_Constant && !*arm.m_Guard->m_Constant);
+    }
+    if (value.m_Absences.Contains(0))
+    {
+        return true;
+    }
+    if (!value.Present())
+    {
+        return false;
+    }
+    // A guarded or field-tested present arm does not exhaust present values,
+    // so a later wildcard arm remains reachable.
+    bool hasGuardedPresent = false;
+    for (const auto& candidate : e.m_Arms)
+    {
+        if (candidate.Get() == &arm)
+        {
+            break;
+        }
+        if (candidate->m_Wildcard)
+        {
+            continue;
+        }
+        if (candidate->m_FieldTests.empty() &&
+            (!candidate->m_Guard || (candidate->m_Guard->m_Constant && *candidate->m_Guard->m_Constant)))
+        {
+            return false;
+        }
+        if (candidate->m_Guard || !candidate->m_FieldTests.empty())
+        {
+            hasGuardedPresent = true;
+        }
+    }
+    return hasGuardedPresent;
+}
+
 auto BorrowChecker::MatchArmPossible(const Expr& e, const MatchArm& arm, const Value& value,
                                      bool hasStructPattern) const -> bool
 {
     const Type& scrutType = e.m_Args[0]->m_Type.Reference() ? *e.m_Args[0]->m_Type.m_Element : e.m_Args[0]->m_Type;
     if (scrutType.m_Form == Type::Form::Optional)
     {
-        return e.m_Args[0]->m_Type.Reference() ? true
-                                               : (arm.m_Wildcard ? value.m_Absences.Contains(0) : value.Present());
+        return OptionalMatchArmPossible(e, arm, value);
     }
     if (arm.m_IsStructPattern || hasStructPattern)
     {

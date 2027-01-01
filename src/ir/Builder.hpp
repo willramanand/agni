@@ -171,6 +171,9 @@ struct IrTypeNode
     // `v + 1` projects to field 1 reinterpreted as `m_VariantPayloads[v]`.
     std::vector<IrType> m_VariantPayloads = {};
     bool m_HasTaggedChild = false;
+    // Explicit marker bit for private alignment padding `[0 x <N x i8>]`
+    // created by IrTypes::AlignMarker (never set on user zero-length SIMD fields).
+    bool m_IsAlignMarker = false;
     // Named struct of a `@layout::packed[(N)]` record (H3.2a): source field i has
     // shape packed_members[i].shape (its body member may be a `[S x i8]`
     // stand-in) and the place alignment packed_members[i].align (< its natural
@@ -264,6 +267,10 @@ public:
     auto Integer(unsigned bits) -> IrType;
     // `{ a, b }` when spaced, else `{a, b}` (`{}` when empty).
     auto Literal(const std::vector<IrType>& fields, bool spaced) -> IrType;
+    // Literal struct body carrying per-member semantic shapes for packed
+    // structs whose physical members include `[S x i8]` stand-ins.
+    auto PackedLiteral(const std::vector<IrType>& fields, std::vector<IrTypeNode::PackedMember> packedMembers)
+        -> IrType;
     auto Array(uint64_t length, IrType element) -> IrType;
     // H3.1b (history.md#layout-control "One layout engine"): `[0 x <N x i8>]`,
     // zero bytes, alignment N (a power of two <= 2^32) under every datalayout of
@@ -320,6 +327,9 @@ public:
     auto TaggedEnum(IrType payloadUnion, std::vector<IrType> variantPayloads) -> IrType;
     void SetPacked(IrType namedType, std::vector<IrTypeNode::PackedMember> members);
     void SetBits(IrType namedType, std::vector<IrTypeNode::BitMember> members);
+    // CheckedIrShape memoization keyed by target context + declaration + name.
+    auto FindCheckedShape(const std::string& key) const -> std::optional<IrType>;
+    void CacheCheckedShape(const std::string& key, IrType shape);
     // The member shapes of a `c union` named struct; nullptr for every other
     // type.
     static auto UnionMembers(IrType type) -> const std::vector<IrType>*;
@@ -341,6 +351,7 @@ private:
     auto Intern(IrTypeNode node) -> IrType;
     std::unordered_map<std::string, std::unique_ptr<IrTypeNode>, StringHash, std::equal_to<>> m_Nodes;
     std::unordered_map<std::string, IrType, StringHash, std::equal_to<>> m_NamedCache;
+    std::unordered_map<std::string, IrType, StringHash, std::equal_to<>> m_CheckedShapeCache;
     std::map<std::pair<IrType, IrType>, IrType> m_ResultCache;
     std::vector<std::unique_ptr<IrTypeNode>> m_ResultNodes;
     IrType m_Void, m_I1, m_I8, m_I32, m_I64, m_Ptr, m_Float, m_Double, m_Half, m_Bfloat;

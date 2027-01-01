@@ -282,6 +282,11 @@ void AstWriter::WriteUnitBlob(const Unit& u, bool allowBypassedHops)
             {
                 WriteIfaceRef(slot.m_Interface);
                 m_W.WriteVarUint(slot.m_RequirementIndex);
+                m_W.WriteVarUint(slot.m_Args.size());
+                for (const auto& arg : slot.m_Args)
+                {
+                    WriteType(arg);
+                }
             }
         }
     }

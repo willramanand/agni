@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 #include "CheckedModule.hpp"
 #include "model/Declarations.hpp"
@@ -13,6 +14,7 @@
 #include "sema/generics/Parameters.hpp"
 #include "sema/InstanceTypes.hpp"
 #include "sema/passes/CapabilityPromises.hpp"
+#include "sema/Substitution.hpp"
 #include "sema/types/PromisePadding.hpp"
 #include "source/SourceFile.hpp"
 
@@ -112,6 +114,38 @@ void TestPromises()
                 !GenericPlainPaddingReason(generic, records.at(1)).empty(),
             "parameter layout probes missed conditional padding");
 }
+void TestSubstituteTupleTypes()
+{
+    // CR-159: SubstituteTypeParams rebuilds flat and nested tuples without dereferencing null m_Element.
+    auto program = Testing::CheckModule("");
+    const auto& unit = *program.m_Units.front();
+    GenericParam gpT;
+    gpT.m_Name = "T";
+    gpT.m_Type = ScopedParameter(unit, {0, 1}, "T");
+    GenericParam gpU;
+    gpU.m_Name = "U";
+    gpU.m_Type = ScopedParameter(unit, {2, 3}, "U");
+    const std::vector<GenericParam> k_Generics{gpT, gpU};
+    const std::vector<Type> k_Args{Type{"i32"}, Type{"bool"}};
+
+    const Type k_Pair = Type::Tuple({gpT.m_Type, gpU.m_Type});
+    const Type k_SubPair = SubstituteTypeParams(program, k_Generics, k_Args, k_Pair);
+    Require(k_SubPair.IsTupleType() && k_SubPair.m_Params->size() == 2 && (*k_SubPair.m_Params)[0] == Type{"i32"} &&
+                (*k_SubPair.m_Params)[1] == Type{"bool"},
+            "flat tuple substitution failed");
+
+    const Type k_Nested = Type::Tuple({Type::Tuple({gpT.m_Type, Type{"u8"}}), gpU.m_Type});
+    const Type k_SubNested = SubstituteTypeParams(program, k_Generics, k_Args, k_Nested);
+    Require(k_SubNested.IsTupleType() && k_SubNested.m_Params->size() == 2 &&
+                (*k_SubNested.m_Params)[0].IsTupleType() && (*(*k_SubNested.m_Params)[0].m_Params)[0] == Type{"i32"} &&
+                (*(*k_SubNested.m_Params)[0].m_Params)[1] == Type{"u8"} && (*k_SubNested.m_Params)[1] == Type{"bool"},
+            "nested tuple substitution failed");
+
+    const Type k_Concrete = Type::Tuple({Type{"u32"}, Type{"f64"}});
+    const Type k_Unchanged = SubstituteTypeParams(program, k_Generics, k_Args, k_Concrete);
+    Require(k_Unchanged == k_Concrete && k_Unchanged.m_Params == k_Concrete.m_Params,
+            "no-substitution tuple control rebuilt unexpectedly");
+}
 } // namespace
 } // namespace Agni
 auto main() -> int
@@ -119,5 +153,6 @@ auto main() -> int
     Agni::TestProjection();
     Agni::TestEarlyInstance();
     Agni::TestPromises();
+    Agni::TestSubstituteTupleTypes();
     return 0;
 }

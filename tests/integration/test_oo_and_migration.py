@@ -1469,6 +1469,52 @@ fn main(): i32 {
             )
             self.build_and_run(src, expected_rc=0)
 
+        def test_cr160_effective_slot_preserves_parent_args(self):
+            ambig = self.write_file(
+                "cr160_effective_slot_ambig.agni",
+                """module cr160_effective_slot_ambig;
+interface Reader<T> {
+    fn read_val(): T;
+}
+interface Sub: Reader<i32>, Reader<u64> {}
+fn call_sub(s: &Sub): u64 => s.read_val();
+fn main(): i32 { return 0; }
+""",
+            )
+            self.check_fail(
+                ambig,
+                code="E0416",
+                contains_all=("is ambiguous between parent interfaces", "Reader<i32>", "Reader<u64>"),
+            )
+
+            distinct_dyn = self.write_file(
+                "cr160_effective_slot_distinct_dyn.agni",
+                """module cr160_effective_slot_distinct_dyn;
+interface Reader<T> {
+    fn read_val(): T;
+}
+interface SubI32: Reader<i32> {}
+interface SubU64: Reader<u64> {}
+struct Dual: SubI32, SubU64 {
+    a: i32;
+    b: u64;
+}
+fn Dual::Reader<i32>.read_val(): i32 => self.a;
+fn Dual::Reader<u64>.read_val(): u64 => self.b;
+
+fn via_i32(s: &SubI32): i32 => s.read_val();
+fn via_u64(s: &SubU64): u64 => s.read_val();
+
+fn main(): i32 {
+    let d = Dual { a: 13, b: 99 };
+    if (via_i32(&d) != 13) { return 1; }
+    if (via_u64(&d) != 99) { return 2; }
+    return 0;
+}
+""",
+            )
+            self.build_and_run(distinct_dyn, expected_rc=0)
+
         def test_c05_cycles_rejected_with_paths(self):
             direct = self.write_file(
                 "c05_cycle_direct.agni",
@@ -1500,7 +1546,7 @@ fn main(): i32 { return 0; }
             self.check_fail(
                 expanding,
                 code="E0102",
-                contains_all=("expanding generic interface inheritance cycle", "A<", "Wrap<", " -> "),
+                contains_all=("exceeds expansion limit", "A<", "Wrap<", " -> "),
             )
 
         # C06: competing independent defaults from two parents diagnosed naming both origins;
@@ -2596,6 +2642,52 @@ fn main(): i32 { return 0; }
                 code="E0413",
                 contains_all=("field 'inner' of type 'T'", "does not implement Damageable"),
             )
+
+        def test_cr167_generic_field_delegated_generic_method(self):
+            # Declare.cpp refuses generic interface requirements (E0901); verify both that gate
+            # and generic-field delegation across a generic interface with generic owners.
+            refused = self.write_file(
+                "cr167_generic_req_refused.agni",
+                """module cr167_generic_req_refused;
+interface Picker {
+    fn tag<M>(): usize;
+}
+fn main(): i32 { return 0; }
+""",
+            )
+            self.check_fail(refused, code="E0901", contains="generic interface requirements are not supported")
+
+            src = self.write_file(
+                "cr167_delegated_generic_interface.agni",
+                """module cr167_delegated_generic_interface;
+import std::memory;
+
+interface Picker<M> {
+    fn tag(): usize;
+    fn wrap_none(): M?;
+}
+
+struct GenBase<A>: Picker<A> {
+    extra: A;
+    bias: usize;
+}
+fn GenBase.tag(): usize => self.bias + memory::size_of<A>();
+fn GenBase.wrap_none(): A? => null;
+
+struct Wrap<A, T: Picker<A>>: Picker<A>(inner) {
+    inner: T;
+}
+
+fn main(): i32 {
+    let w2 = Wrap<u16, GenBase<u16>> { inner: GenBase<u16> { extra: 7, bias: 200 } };
+    if (w2.tag() != 202) { return 5; }
+    let o3: u16? = w2.wrap_none();
+    if ((o3 ?? 33) != 33) { return 7; }
+    return 0;
+}
+""",
+            )
+            self.build_and_run(src, expected_rc=0)
 
         # D06: competing fields rejected unless resolved, delegation cycle rejected, transitive delegation works.
         def test_d06_competing_fields_cycle_and_transitive(self):

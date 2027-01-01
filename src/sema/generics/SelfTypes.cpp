@@ -15,6 +15,7 @@
 #include "model/Unit.hpp"
 #include "sema/AssociatedTypes.hpp"
 #include "sema/body/WorkerContext.hpp"
+#include "sema/conformance/InterfaceGraph.hpp"
 #include "sema/generics/Parameters.hpp"
 #include "sema/generics/TypeParameters.hpp"
 #include "sema/types/Resolve.hpp"
@@ -58,6 +59,16 @@ auto ResolveSelfArgs(Program& program, Unit& unit, const Interface* interface, c
     if (interface)
     {
         standIn.m_Interfaces.emplace_back(&unit, interface);
+        for (const auto& ancestor : CollectTransitiveParents(*interface, {}, program))
+        {
+            if (ancestor.m_Interface)
+            {
+                if (Unit* owner = FindInterfaceUnit(program, *ancestor.m_Interface))
+                {
+                    standIn.m_Interfaces.emplace_back(owner, ancestor.m_Interface);
+                }
+            }
+        }
     }
     scope.push_back(std::move(standIn));
     const TypeParameters k_Guard(program, scope);

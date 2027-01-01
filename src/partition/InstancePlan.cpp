@@ -29,6 +29,7 @@
 #include "model/StatementQueries.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
+#include "partition/ExpandedAsync.hpp"
 #include "partition/InstanceCounters.hpp"
 #include "partition/InstanceQueries.hpp"
 #include "partition/InstanceRecheck.hpp"
@@ -271,12 +272,13 @@ void PlaceInstancesIn(Program& program, Partition& result, InstanceCounters coun
     // UA.2: expand any non-generic functions holding `const for` before rooting
     // instances.
     std::unordered_map<const Function*, const Function*> expandedNonGeneric;
+    std::unordered_map<const Function*, const Function*> expandedAsyncPolls;
     for (auto& cgu : result.m_Cgus)
     {
         for (auto& entry : cgu.m_Fns)
         {
             const Function* orig = entry.m_Function;
-            if (!orig->m_Generics.empty() || !orig->m_Body || !ContainsConstFor(*orig->m_Body))
+            if (!orig->m_Generics.empty() || !orig->m_Body || orig->m_AsyncBody || !ContainsConstFor(*orig->m_Body))
             {
                 continue;
             }
@@ -288,15 +290,29 @@ void PlaceInstancesIn(Program& program, Partition& result, InstanceCounters coun
                 {
                     return;
                 }
+                if (Function* mutExp = FindMutableExpanded(result, *orig, exp);
+                    mutExp && (orig->m_AsyncFunction || orig->m_AsyncOp || orig->m_AsyncPoll))
+                {
+                    if (const Function* expPoll = RebindExpandedAsyncPoll(result, *orig, *mutExp, entry.m_Unit);
+                        expPoll && orig->m_AsyncPoll && expPoll != orig->m_AsyncPoll)
+                    {
+                        expandedAsyncPolls.emplace(orig->m_AsyncPoll, expPoll);
+                    }
+                }
                 if (result.m_Exported.contains(orig))
                 {
                     result.m_Exported.insert(exp);
                 }
                 result.m_Functions[exp->m_LinkName] = exp;
+                if (result.m_CrossUnitInline)
+                {
+                    result.m_FunctionUnits.emplace(exp, entry.m_Unit);
+                }
             }
             entry.m_Function = exp;
         }
     }
+    ReplacePollInCgus(result, expandedAsyncPolls);
     // c5 slice 5: drop glue of a concrete instance of a generic struct with a
     // destructor calls that destructor's instance; every CGU gets it
     // (program.structures is name-ordered, so the order is deterministic;
@@ -647,6 +663,52 @@ void FinalizeReachableInstances(Program& program, Partition& result, ReachablePl
     const auto k_Finalize = [&]
     {
         auto& instantiator = *plan.m_Instantiator;
+        if (!plan.m_Reach.m_ExpandedNonGeneric.empty())
+        {
+            std::unordered_map<const Function*, const Function*> expandedAsyncPolls;
+            std::unordered_map<const Function*, size_t> fnUnits;
+            for (const auto& cgu : result.m_Cgus)
+            {
+                for (const auto& entry : cgu.m_Fns)
+                {
+                    fnUnits.emplace(entry.m_Function, entry.m_Unit);
+                }
+            }
+            std::vector<std::pair<const Function*, const Function*>> pendingPolls;
+            for (const auto& [k_Orig, k_Exp] : plan.m_Reach.m_ExpandedNonGeneric)
+            {
+                if (!k_Orig || !k_Exp || k_Orig == k_Exp ||
+                    (!k_Orig->m_AsyncFunction && !k_Orig->m_AsyncOp && !k_Orig->m_AsyncPoll))
+                {
+                    continue;
+                }
+                Function* mutExp = FindMutableExpanded(result, *k_Orig, k_Exp);
+                if (!mutExp)
+                {
+                    continue;
+                }
+                size_t unitIdx = 0;
+                if (const auto k_Uit = fnUnits.find(k_Exp); k_Uit != fnUnits.end())
+                {
+                    unitIdx = k_Uit->second;
+                }
+                else if (const auto k_OrigUit = fnUnits.find(k_Orig); k_OrigUit != fnUnits.end())
+                {
+                    unitIdx = k_OrigUit->second;
+                }
+                if (const Function* expPoll = RebindExpandedAsyncPoll(result, *k_Orig, *mutExp, unitIdx);
+                    expPoll && k_Orig->m_AsyncPoll && expPoll != k_Orig->m_AsyncPoll)
+                {
+                    expandedAsyncPolls.emplace(k_Orig->m_AsyncPoll, expPoll);
+                    pendingPolls.emplace_back(k_Orig->m_AsyncPoll, expPoll);
+                }
+            }
+            ReplacePollInCgus(result, expandedAsyncPolls);
+            for (const auto& [k_OrigPoll, k_ExpPoll] : pendingPolls)
+            {
+                plan.m_Reach.m_ExpandedNonGeneric.emplace(k_OrigPoll, k_ExpPoll);
+            }
+        }
         const size_t k_NInst = result.m_Instances.size();
         if (k_NInst == 0)
         {

@@ -224,19 +224,22 @@ auto ModuleBuilder::StaticStorage(const std::string& name, IrType value, uint64_
     // The image byte by byte (Init::bytes would append a NUL); an empty image is
     // all zero.
     Init init = Init::Zero();
-    if (image && !image->empty())
+    if (define)
     {
-        std::vector<Init> bytes;
-        bytes.reserve(image->size());
-        for (const char k_Byte : *image)
+        if (image && !image->empty())
         {
-            bytes.push_back(Init::Integer(std::to_string(static_cast<unsigned char>(k_Byte))));
+            std::vector<Init> bytes;
+            bytes.reserve(image->size());
+            for (const char k_Byte : *image)
+            {
+                bytes.push_back(Init::Integer(std::to_string(static_cast<unsigned char>(k_Byte))));
+            }
+            init = Init::Array(m_Types.I8(), std::move(bytes));
         }
-        init = Init::Array(m_Types.I8(), std::move(bytes));
-    }
-    if (define && !CheckInit(m_Types, k_Storage, init))
-    {
-        return {};
+        if (!CheckInit(m_Types, k_Storage, init))
+        {
+            return {};
+        }
     }
     const auto k_Ref = m_Sink.StaticStorage(name, k_Storage, define ? &init : nullptr, writable, align, tls);
     return {k_Ref, value, k_Ref};

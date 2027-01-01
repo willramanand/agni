@@ -124,13 +124,21 @@ void ImplyOrderEquality(const Program& program, Source& source, GenericParam& p)
     {
         if (p.m_Interfaces[i].second == eq)
         {
-            if (!p.m_InterfaceArgs[i].empty())
+            const auto& eqArgs = p.m_InterfaceArgs[i];
+            if (!eqArgs.empty())
             {
-                RecordThreadStop(source, "E0101",
-                                 "Order requires Eq with Self; a bound cannot also name Eq with "
-                                 "another argument",
-                                 p.m_Span);
-                return;
+                const Type& arg = eqArgs.front();
+                const bool k_IsSelf = eqArgs.size() == 1 && arg == p.m_Type &&
+                                      (p.m_Type.m_ParameterScope.Empty() || arg.m_ParameterScope.Empty() ||
+                                       arg.m_ParameterScope == p.m_Type.m_ParameterScope);
+                if (!k_IsSelf)
+                {
+                    RecordThreadStop(source, "E0101",
+                                     "Order requires Eq with Self; a bound cannot also name Eq with "
+                                     "another argument",
+                                     p.m_Span);
+                    return;
+                }
             }
             return;
         }
@@ -313,6 +321,8 @@ void ExpandParentInterfaces(Program& program, GenericParam& p)
         std::vector<Type> m_Args;
         std::string m_Key;
         size_t m_Depth = 0;
+        size_t m_Prev = 0;
+        bool m_HasPrev = false;
     };
     std::vector<Entry> expanded;
     std::vector<Entry> worklist;
@@ -324,16 +334,44 @@ void ExpandParentInterfaces(Program& program, GenericParam& p)
         {
             continue;
         }
-        Entry e{p.m_Interfaces[i].first, iface, p.m_InterfaceArgs[i],
-                BoundArgumentsText(*iface, p.m_InterfaceArgs[i], p.m_Type), 0};
+        Entry e{p.m_Interfaces[i].first,
+                iface,
+                p.m_InterfaceArgs[i],
+                BoundArgumentsText(*iface, p.m_InterfaceArgs[i], p.m_Type),
+                0,
+                0,
+                false};
         expanded.push_back(e);
         worklist.push_back(std::move(e));
     }
+    const auto k_ExceedsSameInterfaceLimit = [&](size_t startIdx, const Interface* next) -> bool
+    {
+        size_t repeats = 0;
+        size_t idx = startIdx;
+        while (true)
+        {
+            const Entry& cur = worklist[idx];
+            if (cur.m_Interface == next)
+            {
+                ++repeats;
+                if (repeats >= k_MaxParentExpansionDepth)
+                {
+                    return true;
+                }
+            }
+            if (!cur.m_HasPrev)
+            {
+                break;
+            }
+            idx = cur.m_Prev;
+        }
+        return false;
+    };
     for (size_t cursor = 0; cursor < worklist.size(); ++cursor)
     {
         const Interface* current = worklist[cursor].m_Interface;
         const size_t k_Depth = worklist[cursor].m_Depth;
-        if (!current || current->m_Poisoned || k_Depth >= k_MaxParentExpansionDepth)
+        if (!current || current->m_Poisoned)
         {
             continue;
         }
@@ -341,6 +379,10 @@ void ExpandParentInterfaces(Program& program, GenericParam& p)
         for (const auto& parent : current->m_Parents)
         {
             if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
+            {
+                continue;
+            }
+            if (k_Depth >= k_MaxParentExpansionDepth && k_ExceedsSameInterfaceLimit(cursor, parent.m_Resolved))
             {
                 continue;
             }
@@ -361,8 +403,13 @@ void ExpandParentInterfaces(Program& program, GenericParam& p)
             {
                 continue;
             }
-            Entry next{FindInterfaceUnit(program, parent.m_Resolved), parent.m_Resolved, std::move(parentArgs),
-                       k_ParentKey, k_Depth + 1};
+            Entry next{FindInterfaceUnit(program, parent.m_Resolved),
+                       parent.m_Resolved,
+                       std::move(parentArgs),
+                       k_ParentKey,
+                       k_Depth + 1,
+                       cursor,
+                       true};
             p.m_Interfaces.emplace_back(next.m_Owner, next.m_Interface);
             p.m_InterfaceArgs.push_back(next.m_Args);
             expanded.push_back(next);

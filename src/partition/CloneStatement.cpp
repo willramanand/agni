@@ -20,6 +20,7 @@
 #include "model/TypeName.hpp"
 #include "model/Unit.hpp"
 #include "model/WideConstant.hpp"
+#include "partition/ConstStructFold.hpp"
 #include "partition/Instantiator.hpp"
 #include "partition/Partition.hpp"
 #include "sema/AssociatedTypes.hpp"
@@ -113,6 +114,24 @@ static auto EvalMetaConstBool(const Expr& e) -> std::optional<bool>
         }
     }
     return std::nullopt;
+}
+auto ExtractDiscardedMetaObject(Expr& cond) -> E
+{
+    if (cond.m_Kind != Expr::Kind::Match || cond.m_Args.size() != 1 || !cond.m_Args[0] ||
+        cond.m_Args[0]->m_Kind != Expr::Kind::Present || cond.m_Args[0]->m_Args.size() != 1 ||
+        !cond.m_Args[0]->m_Args[0] || cond.m_Arms.size() != 2)
+    {
+        return {};
+    }
+    for (const auto& arm : cond.m_Arms)
+    {
+        if (!arm || arm->m_Guard || arm->m_Body || !arm->m_Expr || arm->m_Expr->m_Kind != Expr::Kind::Null ||
+            (!arm->m_Symbols.empty() && arm->m_Symbols[0] >= 0))
+        {
+            return {};
+        }
+    }
+    return std::move(cond.m_Args[0]->m_Args[0]);
 }
 } // namespace
 auto Instantiator::Clone(const Stmt& s) -> S
@@ -484,17 +503,38 @@ auto Instantiator::Clone(const Stmt& s) -> S
                 return empty;
             }
         }
-        if (s.m_Kind == Stmt::Kind::IfLet && preclonedCond && preclonedCond->m_Kind == Expr::Kind::Null)
+        if (s.m_Kind == Stmt::Kind::IfLet && preclonedCond)
         {
-            if (s.m_Otherwise)
+            if (preclonedCond->m_Kind == Expr::Kind::Null)
             {
-                return Clone(*s.m_Otherwise);
+                if (s.m_Otherwise)
+                {
+                    return Clone(*s.m_Otherwise);
+                }
+                auto empty = MakeStmt();
+                empty->m_Kind = Stmt::Kind::Block;
+                empty->m_Span = s.m_Span;
+                empty->m_Type = Type{"void"};
+                return empty;
             }
-            auto empty = MakeStmt();
-            empty->m_Kind = Stmt::Kind::Block;
-            empty->m_Span = s.m_Span;
-            empty->m_Type = Type{"void"};
-            return empty;
+            if (auto discarded = ExtractDiscardedMetaObject(*preclonedCond))
+            {
+                auto block = MakeStmt();
+                block->m_Kind = Stmt::Kind::Block;
+                block->m_Span = s.m_Span;
+                block->m_Type = Type{"void"};
+                auto eval = MakeStmt();
+                eval->m_Kind = Stmt::Kind::Expression;
+                eval->m_Span = discarded->m_Span;
+                eval->m_Type = discarded->m_Type;
+                eval->m_Expr = std::move(discarded);
+                block->m_Statements.push_back(std::move(eval));
+                if (s.m_Otherwise)
+                {
+                    block->m_Statements.push_back(Clone(*s.m_Otherwise));
+                }
+                return block;
+            }
         }
     }
     auto c = MakeStmt();
@@ -530,13 +570,46 @@ auto Instantiator::Clone(const Stmt& s) -> S
     c->m_Symbol = (s.m_Kind == Stmt::Kind::Binding || s.m_Kind == Stmt::Kind::IfLet) ? DeclareRemappedSymbol(s.m_Symbol)
                                                                                      : s.m_Symbol;
     c->m_Expr = s.m_Expr ? Clone(*s.m_Expr) : nullptr;
-    c->m_Condition = preclonedCond ? std::move(preclonedCond) : (s.m_Condition ? Clone(*s.m_Condition) : nullptr);
     if (s.m_Place)
     {
         m_PreservePlace = (s.m_Kind == Stmt::Kind::Assign);
         c->m_Place = Clone(*s.m_Place);
         m_PreservePlace = false;
     }
+    const bool k_ScopeLoopInit = s.m_Init != nullptr && !m_SymbolRemaps.empty();
+    struct LoopRemapGuard
+    {
+        std::vector<std::unordered_map<int, int>>& m_Stack;
+        bool m_Active = false;
+        explicit LoopRemapGuard(std::vector<std::unordered_map<int, int>>& stack, bool active) : m_Stack(stack)
+        {
+            if (active)
+            {
+                m_Stack.emplace_back();
+                m_Active = true;
+            }
+        }
+        ~LoopRemapGuard()
+        {
+            if (m_Active)
+            {
+                m_Stack.pop_back();
+            }
+        }
+        void Pop()
+        {
+            if (m_Active)
+            {
+                m_Stack.pop_back();
+                m_Active = false;
+            }
+        }
+    } loopRemapGuard{m_SymbolRemaps, k_ScopeLoopInit};
+    if (s.m_Init)
+    {
+        c->m_Init = Clone(*s.m_Init);
+    }
+    c->m_Condition = preclonedCond ? std::move(preclonedCond) : (s.m_Condition ? Clone(*s.m_Condition) : nullptr);
     const bool k_SurroundingUnsafe = m_InUnsafeBlock;
     m_InUnsafeBlock = m_InUnsafeBlock || s.m_UnsafeBlock;
     for (const auto& child : s.m_Statements)
@@ -550,7 +623,9 @@ auto Instantiator::Clone(const Stmt& s) -> S
         std::optional<const Expr*> prevBinding;
         if (s.m_Kind == Stmt::Kind::IfLet && !s.m_MutableBinding && c->m_Condition &&
             c->m_Condition->m_Kind == Expr::Kind::Present && !c->m_Condition->m_Type.Reference() &&
-            c->m_Condition->m_Args.size() == 1 && c->m_Condition->m_Args[0]->m_Kind == Expr::Kind::Initializer)
+            c->m_Condition->m_Args.size() == 1 && c->m_Condition->m_Args[0] &&
+            c->m_Condition->m_Args[0]->m_Kind == Expr::Kind::Initializer && !c->m_Condition->m_Args[0]->m_UpdateBase &&
+            IsPureConstantExpr(*c->m_Condition->m_Args[0]))
         {
             if (const auto k_Prev = m_ConstStructBindings.find(c->m_Symbol); k_Prev != m_ConstStructBindings.end())
             {
@@ -572,10 +647,9 @@ auto Instantiator::Clone(const Stmt& s) -> S
             }
         }
     }
-    c->m_Otherwise = s.m_Otherwise ? Clone(*s.m_Otherwise) : nullptr;
-    c->m_Init = s.m_Init ? Clone(*s.m_Init) : nullptr;
     c->m_Increment = s.m_Increment ? Clone(*s.m_Increment) : nullptr;
+    loopRemapGuard.Pop();
+    c->m_Otherwise = s.m_Otherwise ? Clone(*s.m_Otherwise) : nullptr;
     return c;
 }
-
 } // namespace Agni

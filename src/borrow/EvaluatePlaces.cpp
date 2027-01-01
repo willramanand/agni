@@ -237,15 +237,20 @@ auto BorrowChecker::EvaluateBorrow(const Expr& e, State& state) -> Value
         {
             return value;
         }
+        std::vector<const Expr*> indices;
         for (const Expr* at = e.m_Args[0].Get(); at->m_Kind != Expr::Kind::Dereference; at = at->m_Args[0].Get())
         {
             if (at->m_Kind == Expr::Kind::Index)
             {
-                Expression(*at->m_Args[1], state);
-                if (BorrowAborted())
-                {
-                    return value;
-                }
+                indices.push_back(at->m_Args[1].Get());
+            }
+        }
+        for (auto it = indices.rbegin(); it != indices.rend(); ++it)
+        {
+            Expression(**it, state);
+            if (BorrowAborted())
+            {
+                return value;
             }
         }
         if (state.Reachable())
@@ -437,7 +442,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
         {
             return Unknown(e.m_Type);
         }
-        if (k_Take && e.m_Type.ContainsObligation() && k_Accessed.size() > 1)
+        if (k_Take && m_GenericResults.Tracks(e.m_Type) && k_Accessed.size() > 1)
         {
             // Which referent the copy came from is unknown, so no obligation can
             // be cleared: the same rule as `discharge` (D148).

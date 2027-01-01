@@ -6,6 +6,7 @@
 
 #include "CheckedModule.hpp"
 #include "diagnostics/Recovery.hpp"
+#include "language/LangItems.hpp"
 #include "model/Annotation.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
@@ -153,6 +154,82 @@ void TestAsyncProjections()
     iface.m_Poisoned = true;
     Require(!AsyncRequirementBorrows(program, &unit, iface, method), "poisoned async requirement reported borrows");
 }
+void TestOrderExplicitSelfEq()
+{
+    // CR-158: compare Eq argument with current parameter instead of checking presence.
+    auto program = Testing::CheckModule("interface Eq<Rhs = Self> {} interface Order {}");
+    auto& unit = *program.m_Units.front();
+    const auto& eq = unit.m_Module.m_Interfaces.at(0);
+    const auto& order = unit.m_Module.m_Interfaces.at(1);
+    program.m_LangInterfaces[static_cast<size_t>(LangItem::Eq)] = &eq;
+    program.m_LangInterfaces[static_cast<size_t>(LangItem::Order)] = &order;
+
+    const auto k_MakeTwoParams = [&](const std::optional<Type>& eqArg) -> std::vector<GenericParam>
+    {
+        std::vector<GenericParam> params(2);
+        params[0].m_Name = "T";
+        params[0].m_Span = {0, 1};
+        params[0].m_Type = ScopedParameter(unit, params[0].m_Span, "T");
+        params[0].m_Bounds = {"Order", "Eq"};
+        params[0].m_BoundArgs.push_back(nullptr);
+        if (eqArg.has_value())
+        {
+            auto args = std::make_shared<TypeArguments>();
+            args->push_back(TypeArgument{*eqArg, nullptr, {2, 3}});
+            params[0].m_BoundArgs.push_back(std::move(args));
+        }
+        else
+        {
+            params[0].m_BoundArgs.push_back(nullptr);
+        }
+        params[1].m_Name = "U";
+        params[1].m_Span = {4, 5};
+        params[1].m_Type = ScopedParameter(unit, params[1].m_Span, "U");
+        return params;
+    };
+
+    // Implicit Eq<Self>.
+    auto implicitParams = k_MakeTwoParams(std::nullopt);
+    {
+        const TypeParameters k_Scope(program, implicitParams);
+        Require(!Rejects(program, unit, implicitParams, BoundSite::Function), "implicit Eq with Order rejected");
+    }
+    // Explicit Eq<T> (self parameter).
+    auto selfParams = k_MakeTwoParams(Type{"T"});
+    {
+        const TypeParameters k_Scope(program, selfParams);
+        Require(!Rejects(program, unit, selfParams, BoundSite::Function), "explicit Eq<T> with Order rejected");
+    }
+    // Distinct type parameter Eq<U>.
+    auto otherParam = k_MakeTwoParams(Type{"U"});
+    {
+        const TypeParameters k_Scope(program, otherParam);
+        Require(Rejects(program, unit, otherParam, BoundSite::Function) &&
+                    unit.m_Source->m_Diagnostics.back().m_Code == "E0101",
+                "distinct Eq<U> with Order accepted");
+    }
+    // Distinct concrete type Eq<u32>.
+    auto concreteParam = k_MakeTwoParams(Type{"u32"});
+    {
+        const TypeParameters k_Scope(program, concreteParam);
+        Require(Rejects(program, unit, concreteParam, BoundSite::Function) &&
+                    unit.m_Source->m_Diagnostics.back().m_Code == "E0101",
+                "distinct Eq<u32> with Order accepted");
+    }
+}
+void TestDeepAcyclicBoundExpansion()
+{
+    std::string src = "interface I0 {}\n";
+    for (size_t i = 1; i <= 33; ++i)
+    {
+        src += "interface I" + std::to_string(i) + ": I" + std::to_string(i - 1) + " {}\n";
+    }
+    auto program = Testing::CheckModule(src);
+    auto& unit = *program.m_Units.front();
+    auto params = Parameters(unit, {"I33"});
+    ResolveBounds(program, unit, params, BoundSite::Function);
+    Require(params[0].m_Interfaces.size() == 34, "ResolveBounds truncated 33-level acyclic chain");
+}
 } // namespace
 } // namespace Agni
 auto main() -> int
@@ -161,5 +238,7 @@ auto main() -> int
     Agni::TestDeclaredBounds();
     Agni::TestClosureBounds();
     Agni::TestAsyncProjections();
+    Agni::TestOrderExplicitSelfEq();
+    Agni::TestDeepAcyclicBoundExpansion();
     return 0;
 }

@@ -415,6 +415,7 @@ struct Interface
     {
         const Interface* m_Interface = nullptr;
         size_t m_RequirementIndex = 0;
+        std::vector<Type> m_Args = {};
     };
     std::vector<ParentInterface> m_Parents = {};
     // Deterministic flattened vtable slot order (own + transitive deduplicated parents).

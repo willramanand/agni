@@ -6,13 +6,21 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "borrow/Check.hpp"
+#include "borrow/Engine.hpp"
 #include "borrow/Facts.hpp"
+#include "borrow/FlowState.hpp"
+#include "borrow/Places.hpp"
 #include "diagnostics/Diagnostic.hpp"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "sema/CheckProgram.hpp"
 #include "source/SourceFile.hpp"
@@ -98,12 +106,108 @@ void Run(const Case& test, bool dense)
         Require(facts.m_Loans.front().m_Source == &source && !facts.m_Loans.front().m_Live.empty(), "loan use missing");
     }
 }
+void CheckUniteMovedFields()
+{
+    using BorrowInternal::MovedField;
+    using BorrowInternal::Projection;
+    using BorrowInternal::Unite;
+    const auto k_Run = [](bool leftCertain, bool rightCertain, bool swap)
+    {
+        std::vector<MovedField> a{{{1}, leftCertain, {}}};
+        std::vector<MovedField> b{{{1}, rightCertain, {}}, {{2}, true, {}}};
+        if (swap)
+        {
+            std::swap(a, b);
+        }
+        Unite(a, b);
+        Require(a.size() == 2 && a[0].m_Path == Projection{1} && a[1].m_Path == Projection{2},
+                "moved field merge unique sorted");
+        Require(a[0].m_Certain == (leftCertain && rightCertain) && !a[1].m_Certain, "moved field merge certainty");
+    };
+    for (const bool k_Left : {false, true})
+    {
+        for (const bool k_Right : {false, true})
+        {
+            for (const bool k_Swap : {false, true})
+            {
+                k_Run(k_Left, k_Right, k_Swap);
+            }
+        }
+    }
+}
+
+void CheckEveryResultDisjoint()
+{
+    using BorrowInternal::k_EveryResult;
+    using BorrowInternal::k_ReturnedProjection;
+    using BorrowInternal::ReturnedOrigin;
+    const size_t k_SecondOrigin = k_ReturnedProjection - 1U;
+    Require(ReturnedOrigin(k_SecondOrigin) && k_SecondOrigin != k_EveryResult && !ReturnedOrigin(k_EveryResult),
+            "summary marker disjoint from returned origins");
+}
+
+void CheckOptionalMatchArmPossible()
+{
+    using BorrowInternal::OptionalMatchArmPossible;
+    using BorrowInternal::Value;
+    const auto k_MakeMatch = [](AstPtr<Expr> guard)
+    {
+        auto match = MakeExpr();
+        match->m_Kind = Expr::Kind::Match;
+        auto scrut = MakeExpr();
+        scrut->m_Type = Type::Compose(Type::Form::Optional, Type{"i32"});
+        match->m_Args.push_back(std::move(scrut));
+        auto presentArm = MakeMatchArm();
+        presentArm->m_Wildcard = false;
+        presentArm->m_Guard = std::move(guard);
+        auto wildcardArm = MakeMatchArm();
+        wildcardArm->m_Wildcard = true;
+        match->m_Arms.push_back(std::move(presentArm));
+        match->m_Arms.push_back(std::move(wildcardArm));
+        return match;
+    };
+    Value present;
+    present.m_Terminal = true; // Present() == true, m_Absences empty (absent 0 == false)
+    // Nonconstant guard: both arms reachable.
+    {
+        auto guard = MakeExpr();
+        auto match = k_MakeMatch(std::move(guard));
+        Require(OptionalMatchArmPossible(*match, *match->m_Arms[0], present), "optional nonconst guard present");
+        Require(OptionalMatchArmPossible(*match, *match->m_Arms[1], present), "optional nonconst guard wildcard");
+    }
+    // Constant-false guard: guarded arm pruned, wildcard reachable.
+    {
+        auto guard = MakeExpr();
+        guard->m_Constant = Wide{0};
+        auto match = k_MakeMatch(std::move(guard));
+        Require(!OptionalMatchArmPossible(*match, *match->m_Arms[0], present), "optional false guard present pruned");
+        Require(OptionalMatchArmPossible(*match, *match->m_Arms[1], present), "optional false guard wildcard");
+    }
+    // Constant-true guard: guarded arm reachable, wildcard pruned.
+    {
+        auto guard = MakeExpr();
+        guard->m_Constant = Wide{1};
+        auto match = k_MakeMatch(std::move(guard));
+        Require(OptionalMatchArmPossible(*match, *match->m_Arms[0], present), "optional true guard present");
+        Require(!OptionalMatchArmPossible(*match, *match->m_Arms[1], present), "optional true guard wildcard pruned");
+    }
+    // Unguarded arm: wildcard pruned for definitely-present optional.
+    {
+        auto match = k_MakeMatch({});
+        Require(OptionalMatchArmPossible(*match, *match->m_Arms[0], present), "optional unguarded present");
+        Require(!OptionalMatchArmPossible(*match, *match->m_Arms[1], present), "optional unguarded wildcard pruned");
+    }
+}
+
 } // namespace
 } // namespace Agni
 
 auto main() -> int
 {
     using Agni::Case;
+    Agni::CheckUniteMovedFields();
+    Agni::CheckEveryResultDisjoint();
+    Agni::CheckOptionalMatchArmPossible();
     // Work units and diagnostic spans recorded before the borrow split. The
     // engine override bypasses the small-body shortcut for both runs.
     constexpr Case k_Cases[] = {
