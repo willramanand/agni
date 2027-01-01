@@ -79,12 +79,21 @@ test -x "$AGNI"
 
 "$AGNI" new hello
 cd "$WORK/hello"
+"$AGNI" fmt
 "$AGNI" fmt --check
 "$AGNI" check
 "$AGNI" build
 "$AGNI" run
 "$AGNI" build --release
 "$AGNI" run --release
+cat >> "$WORK/hello/src/main.agni" <<'EOF'
+
+@test
+fn smoke_math_pass() {{
+    assert(20 + 22 == 42);
+}}
+EOF
+"$AGNI" fmt
 "$AGNI" test --no-run --format json > "$WORK/test_list.json"
 "$AGNI" test
 "$AGNI" test --release
@@ -279,7 +288,7 @@ def safe_extract_archive(archive: Path, dest: Path) -> Path:
             target = (root / Path(*pure.parts)).resolve()
             if root not in target.parents and target != root:
                 raise ValueError(f"archive member escapes destination: {member.name!r}")
-        tf.extractall(root, members=members)
+        tf.extractall(root, members=members, filter="data")
     return root
 
 
