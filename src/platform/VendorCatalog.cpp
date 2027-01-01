@@ -204,25 +204,36 @@ auto HasNonEmptyNotice(const Fs::path& noticePath) -> bool
     return false;
 }
 
-// Scans a COFF object payload's `.drectve` section(s) for MSVC `/DEFAULTLIB:` / `-DEFAULTLIB:`
-// directives (which betray an MSVC-compiled archive copied into a GNU/UCRT directory).
+// Scans a COFF object (regular or BigObj) payload's `.drectve` section(s) for MSVC
+// `/DEFAULTLIB:` / `-DEFAULTLIB:` directives (which betray an MSVC-compiled archive
+// copied into a GNU/UCRT directory).
 auto FindMsvcDefaultLibDirective(std::string_view payload) -> std::string
 {
     if (payload.size() < 20U)
     {
         return {};
     }
-    const std::uint16_t k_NumSec = ReadLe16At(payload, 2);
-    const std::uint16_t k_OptHdr = ReadLe16At(payload, 16);
-    const std::size_t k_SecTable = 20U + static_cast<std::size_t>(k_OptHdr);
-    const std::size_t k_SecBytes = static_cast<std::size_t>(k_NumSec) * 40U;
-    if (k_SecTable > payload.size() || k_SecBytes > payload.size() - k_SecTable)
+    const std::uint16_t k_Machine = ReadLe16At(payload, 0);
+    std::uint32_t numSec = ReadLe16At(payload, 2);
+    std::size_t secTable = 20U + static_cast<std::size_t>(ReadLe16At(payload, 16));
+    if (k_Machine == 0U && numSec == 0xFFFFU)
+    {
+        const std::uint16_t k_Version = ReadLe16At(payload, 4);
+        if (k_Version != 2U || payload.size() < 56U)
+        {
+            return {};
+        }
+        numSec = ReadLe32At(payload, 44U);
+        secTable = 56U;
+    }
+    const std::uint64_t k_SecBytes = static_cast<std::uint64_t>(numSec) * 40U;
+    if (secTable > payload.size() || k_SecBytes > payload.size() - secTable)
     {
         return {};
     }
-    for (std::uint16_t s = 0; s < k_NumSec; ++s)
+    for (std::uint32_t s = 0; s < numSec; ++s)
     {
-        const std::size_t k_Sh = k_SecTable + static_cast<std::size_t>(s) * 40U;
+        const std::size_t k_Sh = secTable + static_cast<std::size_t>(s) * 40U;
         const std::string_view k_Name(payload.data() + k_Sh, 8);
         if (!k_Name.starts_with(".drectve"))
         {
@@ -240,7 +251,7 @@ auto FindMsvcDefaultLibDirective(std::string_view payload) -> std::string
             const std::size_t k_Pos = k_Lower.find(k_Needle);
             if (k_Pos != std::string::npos)
             {
-                const std::size_t k_End = k_Lower.find_first_of(" \t\r\n\0", k_Pos);
+                const std::size_t k_End = k_Lower.find_first_of(std::string_view(" \t\r\n\0", 5), k_Pos);
                 const std::size_t k_Len =
                     k_End == std::string::npos ? (k_Lower.size() - k_Pos) : (k_End - k_Pos);
                 return std::string(payload.substr(k_RawPtr + k_Pos, k_Len));
@@ -315,6 +326,7 @@ auto ValidateVendorArchiveAbi(const Fs::path& archivePath, std::string_view libN
                    : std::uint16_t{0});
 
     std::size_t cursor = 8;
+    std::size_t memberCount = 0;
     while (cursor < bytes.size())
     {
         if (bytes.size() - cursor < 60U)
@@ -396,43 +408,57 @@ auto ValidateVendorArchiveAbi(const Fs::path& archivePath, std::string_view libN
                 {
                     const std::uint16_t k_Machine = ReadLe16At(k_Payload, 0);
                     const std::uint16_t k_NumSec = ReadLe16At(k_Payload, 2);
-                    const bool k_ShortImport = (k_Machine == 0U && k_NumSec == 0xFFFFU);
-                    const bool k_KnownCoff =
-                        k_Machine == 0x8664U || k_Machine == 0xAA64U || k_Machine == 0x014CU || k_ShortImport;
-                    if (k_KnownCoff)
+                    const std::uint16_t k_ExtVer =
+                        (k_Machine == 0U && k_NumSec == 0xFFFFU) ? ReadLe16At(k_Payload, 4) : std::uint16_t{0};
+                    const bool k_ShortImport = (k_Machine == 0U && k_NumSec == 0xFFFFU && k_ExtVer == 0U);
+                    const bool k_BigObj =
+                        (k_Machine == 0U && k_NumSec == 0xFFFFU && k_ExtVer == 2U && k_Payload.size() >= 56U);
+                    const bool k_RegularCoff = k_Machine == 0x8664U || k_Machine == 0xAA64U || k_Machine == 0x014CU;
+                    if (!k_RegularCoff && !k_ShortImport && !k_BigObj)
                     {
-                        if (k_IsLinux)
+                        return std::string(providerPrefix) + "vendored archive '" + archivePath.filename().string() +
+                               "' of '" + std::string(libName) + "' contains unrecognized/corrupt member '" +
+                               std::string(memberName) + "'";
+                    }
+                    if (k_IsLinux)
+                    {
+                        return std::string(providerPrefix) + "vendored archive '" + archivePath.filename().string() +
+                               "' of '" + std::string(libName) + "' contains COFF object for Linux target '" +
+                               std::string(targetProfile) + "'";
+                    }
+                    if (k_IsWindows && k_ExpectedCoffMachine != 0U)
+                    {
+                        const std::uint16_t k_ObjMachine =
+                            (k_ShortImport || k_BigObj) ? ReadLe16At(k_Payload, 6) : k_Machine;
+                        if (k_ObjMachine != k_ExpectedCoffMachine)
                         {
-                            return std::string(providerPrefix) + "vendored archive '" + archivePath.filename().string() +
-                                   "' of '" + std::string(libName) + "' contains COFF object for Linux target '" +
+                            return std::string(providerPrefix) + "vendored archive '" +
+                                   archivePath.filename().string() + "' of '" + std::string(libName) +
+                                   "' has COFF machine " + std::to_string(k_ObjMachine) + ", expected " +
+                                   std::to_string(k_ExpectedCoffMachine) + " for target '" +
                                    std::string(targetProfile) + "'";
                         }
-                        if (k_IsWindows && k_ExpectedCoffMachine != 0U)
+                    }
+                    if (k_IsWindowsGnu && !k_ShortImport)
+                    {
+                        const std::string k_Drectve = FindMsvcDefaultLibDirective(k_Payload);
+                        if (!k_Drectve.empty())
                         {
-                            const std::uint16_t k_ObjMachine = k_ShortImport ? ReadLe16At(k_Payload, 6) : k_Machine;
-                            if (k_ObjMachine != k_ExpectedCoffMachine)
-                            {
-                                return std::string(providerPrefix) + "vendored archive '" +
-                                       archivePath.filename().string() + "' of '" + std::string(libName) +
-                                       "' has COFF machine " + std::to_string(k_ObjMachine) + ", expected " +
-                                       std::to_string(k_ExpectedCoffMachine) + " for target '" +
-                                       std::string(targetProfile) + "'";
-                            }
-                        }
-                        if (k_IsWindowsGnu && !k_ShortImport)
-                        {
-                            const std::string k_Drectve = FindMsvcDefaultLibDirective(k_Payload);
-                            if (!k_Drectve.empty())
-                            {
-                                return std::string(providerPrefix) + "vendored archive '" +
-                                       archivePath.filename().string() + "' of '" + std::string(libName) +
-                                       "' contains MSVC directive '" + k_Drectve +
-                                       "' and cannot be used for GNU/UCRT target '" + std::string(targetProfile) + "'";
-                            }
+                            return std::string(providerPrefix) + "vendored archive '" +
+                                   archivePath.filename().string() + "' of '" + std::string(libName) +
+                                   "' contains MSVC directive '" + k_Drectve +
+                                   "' and cannot be used for GNU/UCRT target '" + std::string(targetProfile) + "'";
                         }
                     }
                 }
+                else
+                {
+                    return std::string(providerPrefix) + "vendored archive '" + archivePath.filename().string() +
+                           "' of '" + std::string(libName) + "' contains unrecognized/truncated member '" +
+                           std::string(memberName) + "'";
+                }
             }
+            ++memberCount;
         }
         const std::size_t k_Padded =
             static_cast<std::size_t>(memberSize) + (static_cast<std::size_t>(memberSize) & 1U);
@@ -442,6 +468,11 @@ auto ValidateVendorArchiveAbi(const Fs::path& archivePath, std::string_view libN
                    "' of '" + std::string(libName) + "'";
         }
         cursor = k_DataStart + k_Padded;
+    }
+    if (memberCount == 0U)
+    {
+        return std::string(providerPrefix) + "vendored archive '" + archivePath.filename().string() + "' of '" +
+               std::string(libName) + "' contains no object members";
     }
     return {};
 }

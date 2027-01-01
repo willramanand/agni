@@ -284,9 +284,9 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         dllExtra.push_back("-soname=" + k_DllName);
         dllExtra.emplace_back("--no-undefined");
     }
-    const auto k_Tuned = ReleaseLinkArguments(0);
+    const auto k_Tuned = k_GnuWindows ? ReleaseLinkArguments("linux", 0) : ReleaseLinkArguments(0);
     dllExtra.insert(dllExtra.end(), k_Tuned.begin(), k_Tuned.end());
-    const auto k_ThreadArgs = LinkerThreadArguments(windowsOs ? "windows" : "linux", linkThreads);
+    const auto k_ThreadArgs = LinkerThreadArguments((!windowsOs || k_GnuWindows) ? "linux" : "windows", linkThreads);
     dllExtra.insert(dllExtra.end(), k_ThreadArgs.begin(), k_ThreadArgs.end());
     if (windowsOs && !k_GnuWindows)
     {
@@ -320,8 +320,8 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         }
     }
 
-    const auto k_Cmd =
-        SharedLinkCommand(dllInputs, k_StagedDll, stagingDir / ("dev-deps-" + k_Suffix + ".rsp"), dllExtra);
+    const auto k_Cmd = SharedLinkCommand(dllInputs, k_StagedDll, stagingDir / ("dev-deps-" + k_Suffix + ".rsp"),
+                                         dllExtra, k_GnuWindows ? std::string_view(input.m_Triple) : std::string_view{});
     if (!k_Cmd)
     {
         return std::nullopt;
@@ -444,6 +444,12 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
     }
 
     const bool k_GnuWindows = IsWindowsGnuTriple(combinedInput.m_Triple);
+    if (k_GnuWindows)
+    {
+        // Pass 1 uses MSVC `ImportLibFromDefCommand` (`lld-link /LIB /DEF:`), which cannot
+        // run against a GNU/UCRT target; fall back cleanly to non-sharded / static linking.
+        return std::nullopt;
+    }
     const std::string k_LibExt = k_GnuWindows ? ".dll.a" : ".lib";
     const std::string k_Key32 = ToHex(DevDepsKey(secret, combinedInput)).substr(0, 32);
     const std::size_t k_Count = shards.size();
@@ -668,9 +674,9 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
                 dllExtra.emplace_back("/INCLUDE:agni_dev_deps_mark_exe_ctor");
             }
         }
-        const auto k_Tuned = ReleaseLinkArguments(0);
+        const auto k_Tuned = k_GnuWindows ? ReleaseLinkArguments("linux", 0) : ReleaseLinkArguments(0);
         dllExtra.insert(dllExtra.end(), k_Tuned.begin(), k_Tuned.end());
-        const auto k_ThreadArgs = LinkerThreadArguments("windows", linkThreads);
+        const auto k_ThreadArgs = LinkerThreadArguments(k_GnuWindows ? "linux" : "windows", linkThreads);
         dllExtra.insert(dllExtra.end(), k_ThreadArgs.begin(), k_ThreadArgs.end());
         if (!k_GnuWindows)
         {
@@ -700,9 +706,9 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
             }
         }
 
-        const auto k_Cmd =
-            SharedLinkCommand(dllInputs, stagedDlls[s],
-                              stagingDir / ("dev-deps-s" + std::to_string(s) + "-" + k_Suffix + ".rsp"), dllExtra);
+        const auto k_Cmd = SharedLinkCommand(
+            dllInputs, stagedDlls[s], stagingDir / ("dev-deps-s" + std::to_string(s) + "-" + k_Suffix + ".rsp"),
+            dllExtra, k_GnuWindows ? std::string_view(combinedInput.m_Triple) : std::string_view{});
         if (!k_Cmd)
         {
             k_CleanupAll();

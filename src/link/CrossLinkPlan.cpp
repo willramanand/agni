@@ -225,7 +225,7 @@ auto ValidateNoForbiddenRpaths(const std::vector<std::string>& extraArgs, const 
             {
                 const std::size_t k_Comma = rem.find(',');
                 const std::string_view k_Tok = k_Comma == std::string_view::npos ? rem : rem.substr(0, k_Comma);
-                if (k_Tok == "-rpath" || k_Tok == "--rpath")
+                if (k_Tok == "-rpath" || k_Tok == "--rpath" || k_Tok == "-R")
                 {
                     if (k_Comma == std::string_view::npos)
                     {
@@ -247,10 +247,44 @@ auto ValidateNoForbiddenRpaths(const std::vector<std::string>& extraArgs, const 
                     rem = k_Rest.substr(k_NextComma + 1);
                     continue;
                 }
+                if (k_Tok == "-rpath-link" || k_Tok == "--rpath-link")
+                {
+                    if (k_Comma == std::string_view::npos)
+                    {
+                        return std::unexpected("forbidden rpath-link flag with missing value: '" + std::string(k_Arg) +
+                                               "'");
+                    }
+                    const std::string_view k_Rest = rem.substr(k_Comma + 1);
+                    const std::size_t k_NextComma = k_Rest.find(',');
+                    const std::string_view k_Val =
+                        k_NextComma == std::string_view::npos ? k_Rest : k_Rest.substr(0, k_NextComma);
+                    if (auto ok = ValidateRpathValue(k_Val, true, sdk); !ok)
+                    {
+                        return std::unexpected(ok.error());
+                    }
+                    if (k_NextComma == std::string_view::npos)
+                    {
+                        break;
+                    }
+                    rem = k_Rest.substr(k_NextComma + 1);
+                    continue;
+                }
                 if (k_Tok.starts_with("-rpath=") || k_Tok.starts_with("--rpath="))
                 {
                     const std::string_view k_Val = k_Tok.substr(k_Tok.find('=') + 1);
                     if (auto ok = ValidateRpathValue(k_Val, false, sdk); !ok)
+                    {
+                        return std::unexpected(ok.error());
+                    }
+                }
+                else if (k_Tok.starts_with("-R") && k_Tok.size() > 2)
+                {
+                    std::string_view val = k_Tok.substr(2);
+                    if (val.starts_with('='))
+                    {
+                        val.remove_prefix(1);
+                    }
+                    if (auto ok = ValidateRpathValue(val, false, sdk); !ok)
                     {
                         return std::unexpected(ok.error());
                     }
@@ -271,13 +305,25 @@ auto ValidateNoForbiddenRpaths(const std::vector<std::string>& extraArgs, const 
             }
             continue;
         }
-        if (k_Arg == "-rpath" || k_Arg == "--rpath")
+        if (k_Arg == "-rpath" || k_Arg == "--rpath" || k_Arg == "-R")
         {
             if (i + 1 >= extraArgs.size())
             {
                 return std::unexpected("forbidden RPATH flag with missing value: '" + std::string(k_Arg) + "'");
             }
             if (auto ok = ValidateRpathValue(extraArgs[++i], false, sdk); !ok)
+            {
+                return std::unexpected(ok.error());
+            }
+        }
+        else if (k_Arg.starts_with("-R") && k_Arg.size() > 2)
+        {
+            std::string_view val = k_Arg.substr(2);
+            if (val.starts_with('='))
+            {
+                val.remove_prefix(1);
+            }
+            if (auto ok = ValidateRpathValue(val, false, sdk); !ok)
             {
                 return std::unexpected(ok.error());
             }
@@ -478,15 +524,25 @@ auto ValidateCoffArchiveMachine(std::string_view bytes, std::uint16_t expectedMa
                 const std::uint16_t k_NumSec = LinkInternal::ReadLe16(k_Payload.data() + 2);
                 if (k_Machine == 0 && k_NumSec == 0xFFFFU)
                 {
-                    // Short import library header: allow inside CoffGnu import archives (.dll.a).
-                    // Validate machine field at offset 6 when present.
-                    const std::uint16_t k_ImpMachine = LinkInternal::ReadLe16(k_Payload.data() + 6);
-                    if (k_ImpMachine != expectedMachine)
+                    const std::uint16_t k_Version = LinkInternal::ReadLe16(k_Payload.data() + 4);
+                    if (k_Version == 0U || (k_Version == 2U && k_Payload.size() >= 56U))
                     {
-                        return std::unexpected("archive '" + std::string(archiveLabel) + "' import member '" +
-                                               memberName + "' has machine " +
-                                               std::string(CoffArchMachineName(k_ImpMachine)) + ", expected " +
-                                               std::string(CoffArchMachineName(expectedMachine)));
+                        // Version 0 = short import library header; Version 2 = COFF BigObj.
+                        // Both store the COFF machine field at offset 6.
+                        const std::uint16_t k_ObjMachine = LinkInternal::ReadLe16(k_Payload.data() + 6);
+                        if (k_ObjMachine != expectedMachine)
+                        {
+                            return std::unexpected("archive '" + std::string(archiveLabel) + "' member '" +
+                                                   memberName + "' has machine " +
+                                                   std::string(CoffArchMachineName(k_ObjMachine)) + ", expected " +
+                                                   std::string(CoffArchMachineName(expectedMachine)));
+                        }
+                    }
+                    else
+                    {
+                        return std::unexpected("archive '" + std::string(archiveLabel) + "' member '" + memberName +
+                                               "' has unrecognized COFF extended header version " +
+                                               std::to_string(k_Version));
                     }
                 }
                 else if (k_Machine != expectedMachine)
@@ -556,7 +612,26 @@ auto ValidateInputCoffObjectsMachine(const std::vector<std::string>& inputs, std
         {
             return std::unexpected("input '" + input + "' is not a recognized COFF object or archive");
         }
-        const std::uint16_t k_Machine = LinkInternal::ReadLe16(k_Hdr.data());
+        std::uint16_t k_Machine = LinkInternal::ReadLe16(k_Hdr.data());
+        const std::uint16_t k_NumSec = LinkInternal::ReadLe16(k_Hdr.data() + 2);
+        if (k_Machine == 0 && k_NumSec == 0xFFFFU)
+        {
+            const std::uint16_t k_Version = LinkInternal::ReadLe16(k_Hdr.data() + 4);
+            if (k_Version == 2U && k_Hdr.size() >= 56U)
+            {
+                // Standalone COFF BigObj: machine field is at offset 6.
+                k_Machine = LinkInternal::ReadLe16(k_Hdr.data() + 6);
+            }
+            else if (k_Version == 0U)
+            {
+                return std::unexpected("input '" + input + "' is a standalone short import header, not a COFF object");
+            }
+            else
+            {
+                return std::unexpected("input '" + input + "' has unrecognized COFF extended header version " +
+                                       std::to_string(k_Version));
+            }
+        }
         if (k_Machine != expectedMachine)
         {
             return std::unexpected("object '" + input + "' has COFF machine " +
@@ -1031,6 +1106,7 @@ auto PlanCoffGnuCrossLink(const CrossLinkOptions& options) -> std::expected<Cros
 
     driver.emplace_back("-o");
     driver.push_back(FormatPathForGnuDriver(options.m_Output));
+    driver.emplace_back("-nodefaultlibs");
 
     if (options.m_GcSections && !HasLinkerFlagPrefix(options.m_ExtraLinkerArgs, "--gc-sections"))
     {
@@ -1067,7 +1143,7 @@ auto PlanCoffGnuCrossLink(const CrossLinkOptions& options) -> std::expected<Cros
     }
 
     static constexpr std::string_view k_GnuUcrtLibs[] = {
-        "mingw32", "mingwex", "ucrt", "kernel32", "advapi32", "bcrypt", "ws2_32",
+        "mingw32", "mingwex", "ucrt", "kernel32", "synchronization", "advapi32", "bcrypt", "ws2_32",
     };
     for (const std::string_view k_Lib : k_GnuUcrtLibs)
     {

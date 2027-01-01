@@ -289,6 +289,61 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     Expect("strict rejects thin archive",
            !thinBad.m_Error.empty() && thinBad.m_Error.find("thin") != std::string::npos, thinBad.m_Error);
 
+    // Empty archive and unrecognized member rejected in strict mode.
+    Write(k_ArmVendor / "libz.a", "!<arch>\n");
+    auto emptyBad = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64", "aarch64-unknown-linux-gnu",
+                                                 "glibc", "sdk-empty");
+    Expect("strict rejects empty archive",
+           !emptyBad.m_Error.empty() && emptyBad.m_Error.find("no object members") != std::string::npos,
+           emptyBad.m_Error);
+
+    Write(k_ArmVendor / "libz.a", MakeArchive("junk.o", "not-an-object-at-all-0123456789"));
+    auto junkBad = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64", "aarch64-unknown-linux-gnu",
+                                                "glibc", "sdk-junk");
+    Expect("strict rejects unrecognized archive member",
+           !junkBad.m_Error.empty() && junkBad.m_Error.find("unrecognized") != std::string::npos, junkBad.m_Error);
+
+    // COFF BigObj with MSVC /DEFAULTLIB directive (NUL-terminated) in windows-x64-gnu rejected.
+    auto makeBigObj = [](std::uint16_t machine, std::string_view drectve) -> std::string
+    {
+        std::string obj;
+        PushLe16(obj, 0x0000U); // Sig1
+        PushLe16(obj, 0xFFFFU); // Sig2
+        PushLe16(obj, 2U);      // Version = 2 (BigObj)
+        PushLe16(obj, machine); // Machine at offset 6
+        obj.resize(44, '\0');
+        PushLe32(obj, drectve.empty() ? 0U : 1U); // NumberOfSections at offset 44
+        obj.resize(56, '\0');
+        if (!drectve.empty())
+        {
+            obj += std::string(".drectve", 8);
+            PushLe32(obj, 0);
+            PushLe32(obj, 0);
+            PushLe32(obj, static_cast<std::uint32_t>(drectve.size()));
+            PushLe32(obj, 96);
+            PushLe32(obj, 0);
+            PushLe32(obj, 0);
+            PushLe16(obj, 0);
+            PushLe16(obj, 0);
+            PushLe32(obj, 0x00100A00U);
+            obj.append(drectve.data(), drectve.size());
+        }
+        return obj;
+    };
+    const std::string k_BigMsvcObj =
+        makeBigObj(0x8664U, std::string_view("/DEFAULTLIB:LIBCMT\0/DEFAULTLIB:OLDNAMES\0", 39));
+    Write(k_Spoofed / "spoofed.a", MakeArchive("big.obj", k_BigMsvcObj));
+    auto bigSpoof = Agni::VendorLinkInputsStrict({"spoofed"}, k_SdkVendor, "windows-x64-gnu",
+                                                 "x86_64-w64-windows-gnu", "ucrt", "sdk-big");
+    Expect("strict rejects BigObj MSVC /DEFAULTLIB with NUL delimiter",
+           !bigSpoof.m_Error.empty() && bigSpoof.m_Error.find("DEFAULTLIB:LIBCMT") != std::string::npos &&
+               bigSpoof.m_Error.find("OLDNAMES") == std::string::npos,
+           bigSpoof.m_Error);
+
+    // Valid standalone COFF BigObj accepted by CoffGnu validation.
+    const Fs::path k_BigGnuObjPath = work / "big_gnu.obj";
+    Write(k_BigGnuObjPath, makeBigObj(0x8664U, {}));
+
     // SanitizedCrossLinkEnv strips LINK and _LINK_.
     auto env = Agni::SanitizedCrossLinkEnv({"PKG_CONFIG_EXTRA", "LINK", "_LINK_"});
     Expect("env strips LINK", HasArg(env.m_UnsetVars, "LINK"));
@@ -344,13 +399,18 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
                             }));
     }
 
-    // ElfGnu rejects builder/host RPATHs.
+    // ElfGnu rejects builder/host RPATHs (including -Wl,-rpath-link, and -R / -Wl,-R aliases).
     elfOpts.m_Kind = Agni::CrossProductKind::Executable;
-    elfOpts.m_ExtraLinkerArgs = {"-rpath=/home/builder/lib"};
-    auto elfBadRpath = Agni::PlanCrossLink(elfOpts);
-    Expect("ElfGnu rejects host RPATH",
-           !elfBadRpath && elfBadRpath.error().find("RPATH") != std::string::npos,
-           elfBadRpath ? "" : elfBadRpath.error());
+    for (const char* badRp :
+         {"-rpath=/home/builder/lib", "-Wl,-rpath-link,/home/builder/lib", "-R/home/builder/lib",
+          "-Wl,-R,/home/builder/lib"})
+    {
+        elfOpts.m_ExtraLinkerArgs = {badRp};
+        auto elfBadRpath = Agni::PlanCrossLink(elfOpts);
+        Expect("ElfGnu rejects host RPATH alias",
+               !elfBadRpath && elfBadRpath.error().find("RPATH") != std::string::npos,
+               elfBadRpath ? std::string(badRp) : elfBadRpath.error());
+    }
     elfOpts.m_ExtraLinkerArgs = {"-rpath=$ORIGIN/../lib"};
     auto elfOriginRpath = Agni::PlanCrossLink(elfOpts);
     Expect("ElfGnu allows $ORIGIN RPATH", elfOriginRpath.has_value(), elfOriginRpath ? "" : elfOriginRpath.error());
@@ -397,11 +457,13 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
         Expect("CoffGnu has gnu target", HasArg(coffDll->m_Arguments, "--target=x86_64-w64-windows-gnu"));
         Expect("CoffGnu has -resource-dir", HasArgPrefix(coffDll->m_Arguments, "-resource-dir="));
         Expect("CoffGnu has -shared", HasArg(coffDll->m_Arguments, "-shared"));
+        Expect("CoffGnu has -nodefaultlibs", HasArg(coffDll->m_Arguments, "-nodefaultlibs"));
         Expect("CoffGnu has --out-implib", HasArgPrefix(coffDll->m_Arguments, "-Wl,--out-implib,"));
         Expect("CoffGnu has -lucrt", HasArg(coffDll->m_Arguments, "-lucrt"));
         Expect("CoffGnu has -lmingw32", HasArg(coffDll->m_Arguments, "-lmingw32"));
         Expect("CoffGnu has -lmingwex", HasArg(coffDll->m_Arguments, "-lmingwex"));
         Expect("CoffGnu has -lkernel32", HasArg(coffDll->m_Arguments, "-lkernel32"));
+        Expect("CoffGnu has -lsynchronization", HasArg(coffDll->m_Arguments, "-lsynchronization"));
         Expect("CoffGnu has no --dynamic-linker",
                std::none_of(coffDll->m_Arguments.begin(), coffDll->m_Arguments.end(),
                             [](const std::string& a)
@@ -447,6 +509,10 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     auto badElfObj = coffOpts;
     badElfObj.m_Objects = {k_X64ObjPath.string()};
     Expect("CoffGnu rejects ELF obj", !Agni::PlanCrossLink(badElfObj).has_value());
+
+    auto bigGnuOpts = coffOpts;
+    bigGnuOpts.m_Objects = {k_BigGnuObjPath.string()};
+    Expect("CoffGnu accepts AMD64 BigObj", Agni::PlanCrossLink(bigGnuOpts).has_value());
 
     // CoffGnu static archive uses deterministic llvm-ar qcsDL.
     Agni::CrossLinkOptions coffArOpts = coffOpts;
