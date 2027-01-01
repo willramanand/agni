@@ -101,20 +101,32 @@ auto DefinedSymbol(std::string_view line) -> std::optional<std::string>
     return name;
 }
 
-// The panic code a `agni_panic` call passes (`@.panic.P0001`), else "panic".
+// The panic code a `agni_panic` call passes (`@.panic.P0001` or `@.panic.linear.0`), else "panic".
 auto PanicCode(std::string_view line) -> std::string
 {
-    const auto k_At = line.find("@.panic.");
+    constexpr std::string_view k_Prefix = "@.panic.";
+    const auto k_At = line.find(k_Prefix);
     if (k_At == std::string_view::npos)
     {
         return "panic";
     }
-    size_t end = k_At + 8;
+    size_t end = k_At + k_Prefix.size();
     while (end < line.size() && std::isalnum(static_cast<unsigned char>(line[end])))
     {
         ++end;
     }
-    return std::string(line.substr(k_At + 8, end - k_At - 8));
+    const std::string_view k_Code = line.substr(k_At + k_Prefix.size(), end - k_At - k_Prefix.size());
+    if (k_Code.empty())
+    {
+        return "panic";
+    }
+    const bool k_LinearBoundary =
+        end == line.size() || line[end] == '.' || line[end] == ',' || line[end] == ')' || line[end] == ' ';
+    if (k_Code == "linear" && k_LinearBoundary)
+    {
+        return "P0009";
+    }
+    return std::string(k_Code);
 }
 } // namespace
 

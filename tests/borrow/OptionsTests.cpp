@@ -62,7 +62,10 @@ void CheckRequests()
                 !k_Second.m_LivenessReport && k_Second.m_Fault == Fault::Off &&
                 k_Second.m_SkippedSite == NoteSite::Store && k_Second.m_LogDirectory == "second",
             "switch leakage");
-    Require(k_Second.UseDenseForSmallBody(20) && !k_Second.UseDenseForSmallBody(21), "body cutoff");
+    Require(!k_Second.UseDenseForSmallBody(20), "skipped site disables dense small-body");
+    Set("AGNI_INTERNAL_BORROW_SPARSE_FAULT", "off");
+    const auto k_Third = ReadBorrowOptions();
+    Require(k_Third.UseDenseForSmallBody(20) && !k_Third.UseDenseForSmallBody(21), "body cutoff");
 }
 
 void CheckOverride()
@@ -88,17 +91,27 @@ void CheckOverride()
 void CheckCutoff()
 {
     using Agni::Borrow::ParseSmallBodyBytes;
-    for (const auto* invalid : {"", " 7", "-1", "7!", "18446744073709551616"})
+    for (const auto* invalid : {"", " 7", "-1", "7!", "18446744073709551615x", "18446744073709551616"})
     {
         Require(ParseSmallBodyBytes(invalid) == 2048, "cutoff fallback");
     }
     Require(ParseSmallBodyBytes("001") == 1, "cutoff leading zero");
+    Require(ParseSmallBodyBytes("18446744073709551610") == 18446744073709551610ULL, "cutoff max minus 5");
+    Require(ParseSmallBodyBytes("18446744073709551611") == 18446744073709551611ULL, "cutoff max minus 4");
+    Require(ParseSmallBodyBytes("18446744073709551612") == 18446744073709551612ULL, "cutoff max minus 3");
+    Require(ParseSmallBodyBytes("18446744073709551613") == 18446744073709551613ULL, "cutoff max minus 2");
+    Require(ParseSmallBodyBytes("18446744073709551614") == 18446744073709551614ULL, "cutoff max minus 1");
+    Require(ParseSmallBodyBytes("18446744073709551615") == 18446744073709551615ULL, "cutoff max");
     Set("AGNI_INTERNAL_BORROW_SMALL", "0");
     Require(!ReadBorrowOptions().UseDenseForSmallBody(0), "disabled cutoff");
     Set("AGNI_INTERNAL_BORROW_SMALL", "32");
     Set("AGNI_INTERNAL_BORROW_SPARSE_FAULT", "replay");
     Require(!ReadBorrowOptions().UseDenseForSmallBody(1), "fault requires sparse");
+    Set("AGNI_INTERNAL_BORROW_SPARSE_FAULT", "note_store");
+    Require(!ReadBorrowOptions().UseDenseForSmallBody(1), "note selector requires sparse");
     Set("AGNI_INTERNAL_BORROW_SPARSE_FAULT", "off");
+    Set("AGNI_INTERNAL_SPARSE_CROSSCHECK", "0");
+    Require(ReadBorrowOptions().UseDenseForSmallBody(1), "normal dispatch restored");
     Set("AGNI_INTERNAL_SPARSE_CROSSCHECK", "1");
     Require(!ReadBorrowOptions().UseDenseForSmallBody(1), "crosscheck requires sparse");
 }

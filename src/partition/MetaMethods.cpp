@@ -91,8 +91,15 @@ auto Instantiator::MakeFunctionPointer(const MetaScope& scope, const Type& fnPtr
 
 auto Instantiator::MethodCanBecomeFnPtr(const Function& fn, const Type& ret) const -> bool
 {
-    return !(fn.m_UnsafeFunction || fn.m_StoreInto || fn.m_BorrowSource || ret.ContainsBorrow() ||
-             std::ranges::find(fn.m_ReplacesParameters, true) != fn.m_ReplacesParameters.end());
+    const bool k_HasPinningParam = std::ranges::any_of(fn.m_Parameters,
+                                                       [](const Parameter& p)
+                                                       {
+                                                           return p.m_Pinning;
+                                                       });
+    const bool k_HasReplacesParam = std::ranges::find(fn.m_ReplacesParameters, true) != fn.m_ReplacesParameters.end();
+    return !(fn.m_UnsafeFunction || fn.m_StoreInto || fn.m_BorrowSource || ret.ContainsBorrow() || fn.m_DynInterface ||
+             fn.m_BoundInterface || !fn.m_DestructorTarget.empty() || fn.m_Test || fn.m_Bench || k_HasReplacesParam ||
+             k_HasPinningParam);
 }
 
 auto Instantiator::RewriteMetaMethodCall(const Expr& e, const std::string& method, const MetaScope& scope) -> E

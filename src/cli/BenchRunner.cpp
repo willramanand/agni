@@ -1,6 +1,7 @@
 #include "cli/BenchRunner.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -136,6 +137,74 @@ auto BenchMedian(std::vector<double> vals) -> double
     const size_t k_N = vals.size();
     return (k_N % 2 == 1) ? vals[k_N / 2] : 0.5 * (vals[k_N / 2 - 1] + vals[k_N / 2]);
 }
+
+auto FormatBenchId(const BenchEntry& entry) -> std::string
+{
+    return entry.m_Module + "::" + entry.m_Name;
+}
+
+auto FormatBenchList(const std::vector<std::string>& ids) -> std::string
+{
+    std::string out;
+    for (size_t i = 0; i < ids.size(); ++i)
+    {
+        if (i > 0)
+        {
+            out += ", ";
+        }
+        out += ids[i];
+    }
+    return out;
+}
+
+auto ResolveAbMatch(const BenchEntry& target, const std::vector<BenchEntry>& abEntries)
+    -> std::expected<const BenchEntry*, Cp::Error>
+{
+    std::vector<const BenchEntry*> exactMatches;
+    for (const auto& candidate : abEntries)
+    {
+        if (candidate.m_Module == target.m_Module && candidate.m_Name == target.m_Name)
+        {
+            exactMatches.push_back(&candidate);
+        }
+    }
+    if (exactMatches.size() == 1)
+    {
+        return exactMatches[0];
+    }
+    if (exactMatches.size() > 1)
+    {
+        return std::unexpected(
+            Cp::Error("PKG0010", "--ab binary has ambiguous exact match for bench '" + FormatBenchId(target) + "'"));
+    }
+
+    std::vector<const BenchEntry*> shortMatches;
+    for (const auto& candidate : abEntries)
+    {
+        if (candidate.m_Name == target.m_Name)
+        {
+            shortMatches.push_back(&candidate);
+        }
+    }
+    if (shortMatches.size() == 1)
+    {
+        return shortMatches[0];
+    }
+    if (shortMatches.size() > 1)
+    {
+        std::vector<std::string> candidateIds;
+        candidateIds.reserve(shortMatches.size());
+        for (const BenchEntry* candidate : shortMatches)
+        {
+            candidateIds.push_back(FormatBenchId(*candidate));
+        }
+        std::sort(candidateIds.begin(), candidateIds.end());
+        return std::unexpected(Cp::Error("PKG0010", "--ab binary has ambiguous short-name match for bench '" +
+                                                        FormatBenchId(target) + "'; candidates: [" +
+                                                        FormatBenchList(candidateIds) + "]"));
+    }
+    return nullptr;
+}
 } // namespace
 
 auto RunBenchmarks(ProjectReport& report, const ProjectBuild& build, const Project::FeatureSets& features,
@@ -209,10 +278,82 @@ auto RunBenchmarks(ProjectReport& report, const ProjectBuild& build, const Proje
         }
         abEntries = std::move(*listed);
     }
+    std::vector<const BenchEntry*> abMatches;
+    if (!abPath.empty())
+    {
+        if (pending.empty())
+        {
+            std::vector<std::string> unmatchedPrimary;
+            unmatchedPrimary.reserve(k_All->size());
+            for (const auto& entryItem : *k_All)
+            {
+                unmatchedPrimary.push_back(FormatBenchId(entryItem));
+            }
+            std::sort(unmatchedPrimary.begin(), unmatchedPrimary.end());
+
+            std::vector<std::string> unmatchedAb;
+            unmatchedAb.reserve(abEntries.size());
+            for (const auto& entryItem : abEntries)
+            {
+                unmatchedAb.push_back(FormatBenchId(entryItem));
+            }
+            std::sort(unmatchedAb.begin(), unmatchedAb.end());
+
+            return std::unexpected(
+                Cp::Error("PKG0010", "--ab comparison has no matched benchmarks; primary unmatched: [" +
+                                         FormatBenchList(unmatchedPrimary) + "]; ab unmatched: [" +
+                                         FormatBenchList(unmatchedAb) + "]"));
+        }
+
+        abMatches.reserve(pending.size());
+        std::vector<bool> abMatched(abEntries.size(), false);
+        std::vector<std::string> unmatchedPrimary;
+        for (const auto& b : pending)
+        {
+            const auto k_MatchRes = ResolveAbMatch(b, abEntries);
+            if (!k_MatchRes)
+            {
+                return std::unexpected(k_MatchRes.error());
+            }
+            const BenchEntry* match = *k_MatchRes;
+            abMatches.push_back(match);
+            if (!match)
+            {
+                unmatchedPrimary.push_back(FormatBenchId(b));
+            }
+            else
+            {
+                const size_t k_Pos = static_cast<size_t>(match - abEntries.data());
+                abMatched[k_Pos] = true;
+            }
+        }
+        if (!unmatchedPrimary.empty())
+        {
+            std::sort(unmatchedPrimary.begin(), unmatchedPrimary.end());
+            std::vector<std::string> unmatchedAb;
+            for (size_t i = 0; i < abEntries.size(); ++i)
+            {
+                if (!abMatched[i])
+                {
+                    unmatchedAb.push_back(FormatBenchId(abEntries[i]));
+                }
+            }
+            std::sort(unmatchedAb.begin(), unmatchedAb.end());
+            std::string message =
+                "--ab binary has unmatched benchmarks; primary unmatched: [" + FormatBenchList(unmatchedPrimary) + "]";
+            if (!unmatchedAb.empty())
+            {
+                message += "; ab unmatched: [" + FormatBenchList(unmatchedAb) + "]";
+            }
+            return std::unexpected(Cp::Error("PKG0010", message));
+        }
+    }
     report.m_BenchRan = true;
     bool ratioExceeded = false;
-    for (const auto& b : pending)
+    std::vector<std::string> unavailableRatios;
+    for (size_t benchIdx = 0; benchIdx < pending.size(); ++benchIdx)
     {
+        const auto& b = pending[benchIdx];
         const auto k_RunRes = RunBenchProcess(k_Binary, b.m_Index, 300, 25);
         if (!k_RunRes)
         {
@@ -250,31 +391,7 @@ auto RunBenchmarks(ProjectReport& report, const ProjectBuild& build, const Proje
         }
         if (!abPath.empty())
         {
-            const BenchEntry* other = nullptr;
-            for (const auto& candidate : abEntries)
-            {
-                if (candidate.m_Module == b.m_Module && candidate.m_Name == b.m_Name)
-                {
-                    other = &candidate;
-                    break;
-                }
-            }
-            if (!other)
-            {
-                for (const auto& candidate : abEntries)
-                {
-                    if (candidate.m_Name == b.m_Name)
-                    {
-                        other = &candidate;
-                        break;
-                    }
-                }
-            }
-            if (!other)
-            {
-                return std::unexpected(
-                    Cp::Error("PKG0010", "--ab binary has no matching bench '" + b.m_Module + "::" + b.m_Name + "'"));
-            }
+            const BenchEntry* other = abMatches[benchIdx];
             constexpr size_t k_Rounds = 10;
             std::vector<double> ratios;
             ratios.reserve(k_Rounds);
@@ -310,7 +427,7 @@ auto RunBenchmarks(ProjectReport& report, const ProjectBuild& build, const Proje
                 }
                 const double k_Ma = BenchMedian(sa->m_NsPerIter);
                 const double k_Mb = BenchMedian(sb->m_NsPerIter);
-                if (k_Mb > 0.0)
+                if (std::isfinite(k_Ma) && std::isfinite(k_Mb) && k_Ma > 0.0 && k_Mb > 0.0)
                 {
                     ratios.push_back(k_Ma / k_Mb);
                 }
@@ -320,13 +437,15 @@ auto RunBenchmarks(ProjectReport& report, const ProjectBuild& build, const Proje
                 std::sort(ratios.begin(), ratios.end());
                 row.m_RatioMin = ratios.front();
                 row.m_RatioMax = ratios.back();
-                const size_t k_Rn = ratios.size();
-                row.m_RatioMedian =
-                    (k_Rn % 2 == 1) ? ratios[k_Rn / 2] : 0.5 * (ratios[k_Rn / 2 - 1] + ratios[k_Rn / 2]);
+                row.m_RatioMedian = BenchMedian(ratios);
                 if (maxRatio && *row.m_RatioMedian > *maxRatio)
                 {
                     ratioExceeded = true;
                 }
+            }
+            else
+            {
+                unavailableRatios.push_back(FormatBenchId(b));
             }
         }
         if (!report.m_Json)
@@ -342,6 +461,10 @@ auto RunBenchmarks(ProjectReport& report, const ProjectBuild& build, const Proje
             {
                 std::cout << " [A/B median=" << *row.m_RatioMedian << "x, range=" << *row.m_RatioMin << ".."
                           << *row.m_RatioMax << "x]";
+            }
+            else if (!abPath.empty())
+            {
+                std::cout << " [A/B unavailable: no valid comparison ratio]";
             }
             std::cout << '\n';
         }
@@ -369,6 +492,13 @@ auto RunBenchmarks(ProjectReport& report, const ProjectBuild& build, const Proje
         {
             return std::unexpected(Cp::Error("PKG0002", k_Written.error()));
         }
+    }
+    if (!unavailableRatios.empty())
+    {
+        report.Emit(1, "PKG0010",
+                    "benchmark A/B comparison unavailable: no valid ratio computed for [" +
+                        FormatBenchList(unavailableRatios) + "]");
+        return 1;
     }
     if (ratioExceeded)
     {

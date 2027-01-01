@@ -13,6 +13,7 @@
 #include "platform/Files.hpp"
 
 #ifdef _WIN32
+#include <limits>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -31,15 +32,25 @@ namespace
 // The response file's bytes. LLVM tools (lld-link, ld.lld, clang, llvm-ar) read
 // a response file without a BOM as UTF-8. Preserve already-valid UTF-8 inputs
 // verbatim; otherwise transcode Windows ACP -> UTF-8 (pure ASCII is identical).
-auto ResponseFileBytes(const std::string& text) -> std::string
-{
+// Must run per-argument BEFORE quoting so DBCS trail bytes (e.g. 0x5C) are
+// never misinterpreted as backslash escapes and valid UTF-8 arguments are not
+// tainted by ACP bytes in a different argument.
 #ifdef _WIN32
-    bool ascii = true;
+auto IsAscii(std::string_view text) -> bool
+{
     for (const char k_C : text)
     {
-        ascii = ascii && static_cast<unsigned char>(k_C) < 0x80;
+        if (static_cast<unsigned char>(k_C) >= 0x80U)
+        {
+            return false;
+        }
     }
-    if (ascii)
+    return true;
+}
+
+auto ResponseFileBytes(const std::string& text) -> std::string
+{
+    if (IsAscii(text) || text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
     {
         return text;
     }
@@ -54,19 +65,23 @@ auto ResponseFileBytes(const std::string& text) -> std::string
         return text;
     }
     std::wstring wide(static_cast<std::size_t>(k_WideSize), L'\0');
-    MultiByteToWideChar(CP_ACP, 0, text.data(), k_Length, wide.data(), k_WideSize);
+    if (MultiByteToWideChar(CP_ACP, 0, text.data(), k_Length, wide.data(), k_WideSize) <= 0)
+    {
+        return text;
+    }
     const int k_Utf8Size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), k_WideSize, nullptr, 0, nullptr, nullptr);
     if (k_Utf8Size <= 0)
     {
         return text;
     }
     std::string utf8(static_cast<std::size_t>(k_Utf8Size), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, wide.data(), k_WideSize, utf8.data(), k_Utf8Size, nullptr, nullptr);
+    if (WideCharToMultiByte(CP_UTF8, 0, wide.data(), k_WideSize, utf8.data(), k_Utf8Size, nullptr, nullptr) <= 0)
+    {
+        return text;
+    }
     return utf8;
-#else
-    return text;
-#endif
 }
+#endif
 
 auto ResolveFlavor(ResponseFileFlavor flavor) -> ResponseFileFlavor
 {
@@ -114,6 +129,14 @@ auto ResponseFileArgument(std::string_view argument) -> std::string
 
 auto ResponseFileArgument(std::string_view argument, ResponseFileFlavor flavor) -> std::string
 {
+#ifdef _WIN32
+    std::string normalized;
+    if (!IsAscii(argument))
+    {
+        normalized = ResponseFileBytes(std::string(argument));
+        argument = normalized;
+    }
+#endif
     const ResponseFileFlavor k_Resolved = ResolveFlavor(flavor);
     std::string quoted = "\"";
     if (k_Resolved == ResponseFileFlavor::Windows)
@@ -176,7 +199,7 @@ auto WithResponseFile(std::vector<std::string> arguments, const Fs::path& respon
     {
         return arguments;
     }
-    if (const auto k_Written = TryWriteWholeFile(responseFile, ResponseFileBytes(listed)); !k_Written)
+    if (const auto k_Written = TryWriteWholeFile(responseFile, listed); !k_Written)
     {
         return std::unexpected(k_Written.error());
     }

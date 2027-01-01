@@ -23,6 +23,8 @@
 namespace Agni::SyntaxCodecInternal
 {
 
+inline constexpr uint64_t k_AstCodecMaxDecodedStringBytes = uint64_t{64} << 20u;
+
 class CodecReader
 {
 public:
@@ -32,6 +34,8 @@ public:
     bool m_Failed = false;
     size_t m_Depth = 0;
     uint64_t m_NodeCount = 0;
+    uint64_t m_DecodedStringBytes = 0;
+    uint64_t m_MaxDecodedStringBytes = k_AstCodecMaxDecodedStringBytes;
     std::vector<std::string> m_Strings;
     std::vector<std::optional<TypeName>> m_TypeNames;
     std::vector<Expr*> m_ExprById;
@@ -236,7 +240,14 @@ public:
             m_Failed = true;
             return {};
         }
-        return m_Strings[static_cast<size_t>(k_Idx)];
+        const auto& str = m_Strings[static_cast<size_t>(k_Idx)];
+        if (str.size() > m_MaxDecodedStringBytes || m_DecodedStringBytes > m_MaxDecodedStringBytes - str.size())
+        {
+            m_Failed = true;
+            return {};
+        }
+        m_DecodedStringBytes += str.size();
+        return str;
     }
 
     auto ReadTypeName() -> TypeName

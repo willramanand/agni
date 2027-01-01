@@ -7,8 +7,10 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "protocol/Json.hpp"
@@ -20,8 +22,50 @@ namespace Fs = std::filesystem;
 auto SequenceLength(unsigned char lead) -> size_t;
 class LineIndex
 {
+    static constexpr size_t k_CheckpointStride = 256;
+    struct Checkpoint
+    {
+        size_t m_Byte = 0;
+        size_t m_Utf16 = 0;
+    };
+    struct Cursor
+    {
+        size_t m_Line = 0;
+        size_t m_Byte = 0;
+        size_t m_Units = 0;
+        bool m_Utf8 = false;
+        bool m_Valid = false;
+    };
     const std::string& m_Text;
     std::vector<size_t> m_Starts{0};
+    mutable std::unordered_map<size_t, std::vector<Checkpoint>> m_Checkpoints;
+    mutable Cursor m_Cursor;
+
+    auto EnsureCheckpoints(size_t line, size_t lineStart, size_t lineEnd) const -> const std::vector<Checkpoint>&
+    {
+        const auto k_Found = m_Checkpoints.find(line);
+        if (k_Found != m_Checkpoints.end())
+        {
+            return k_Found->second;
+        }
+        std::vector<Checkpoint> points;
+        points.reserve((lineEnd - lineStart) / k_CheckpointStride + 1);
+        size_t at = lineStart;
+        size_t utf16 = 0;
+        size_t nextMark = lineStart;
+        while (at < lineEnd)
+        {
+            if (at >= nextMark)
+            {
+                points.push_back({at, utf16});
+                nextMark = at + k_CheckpointStride;
+            }
+            const auto k_Width = SequenceLength(static_cast<unsigned char>(m_Text[at]));
+            utf16 += k_Width == 4 ? 2 : 1;
+            at += k_Width;
+        }
+        return m_Checkpoints.emplace(line, std::move(points)).first->second;
+    }
 
 public:
     explicit LineIndex(const std::string& source) : m_Text(source)
@@ -72,14 +116,39 @@ public:
         byte = std::min(byte, m_Text.size());
         const auto k_Line =
             static_cast<size_t>(std::upper_bound(m_Starts.begin(), m_Starts.end(), byte) - m_Starts.begin() - 1);
-        const auto k_End = std::min(byte, ContentEnd(k_Line));
+        const auto k_Start = m_Starts[k_Line];
+        const auto k_LineEnd = ContentEnd(k_Line);
+        const auto k_End = std::min(byte, k_LineEnd);
+        size_t at = k_Start;
         size_t units = 0;
-        for (size_t at = m_Starts[k_Line]; at < k_End;)
+        if (m_Cursor.m_Valid && m_Cursor.m_Line == k_Line && m_Cursor.m_Utf8 == utf8 && m_Cursor.m_Byte <= k_End &&
+            k_End - m_Cursor.m_Byte <= k_CheckpointStride)
+        {
+            at = m_Cursor.m_Byte;
+            units = m_Cursor.m_Units;
+        }
+        else if (k_End - k_Start > k_CheckpointStride)
+        {
+            const auto& points = EnsureCheckpoints(k_Line, k_Start, k_LineEnd);
+            const auto k_It = std::upper_bound(points.begin(), points.end(), k_End,
+                                               [](size_t value, const Checkpoint& cp)
+                                               {
+                                                   return value < cp.m_Byte;
+                                               });
+            if (k_It != points.begin())
+            {
+                const auto& cp = *std::prev(k_It);
+                at = cp.m_Byte;
+                units = utf8 ? (cp.m_Byte - k_Start) : cp.m_Utf16;
+            }
+        }
+        while (at < k_End)
         {
             const auto k_Width = SequenceLength(static_cast<unsigned char>(m_Text[at]));
             units += utf8 ? k_Width : (k_Width == 4 ? 2 : 1);
             at += k_Width;
         }
+        m_Cursor = {k_Line, at, units, utf8, true};
         return Agni::Protocol::Json::Object()
             .Set("line", Agni::Protocol::Json::Number(static_cast<int64_t>(k_Line)))
             .Set("character", Agni::Protocol::Json::Number(static_cast<int64_t>(units)));
@@ -105,9 +174,31 @@ public:
             return m_Text.size();
         }
         const auto k_Row = static_cast<size_t>(line);
-        auto at = m_Starts[k_Row];
+        const auto k_Start = m_Starts[k_Row];
+        if (character <= 0)
+        {
+            return k_Start;
+        }
         const auto k_End = ContentEnd(k_Row);
+        auto at = k_Start;
         int64_t units = 0;
+        if (k_End - k_Start > k_CheckpointStride)
+        {
+            const auto& points = EnsureCheckpoints(k_Row, k_Start, k_End);
+            const auto k_Target = static_cast<uint64_t>(character);
+            const auto k_It = std::upper_bound(points.begin(), points.end(), k_Target,
+                                               [&](uint64_t value, const Checkpoint& cp)
+                                               {
+                                                   const auto k_CpUnits = utf8 ? (cp.m_Byte - k_Start) : cp.m_Utf16;
+                                                   return value < static_cast<uint64_t>(k_CpUnits);
+                                               });
+            if (k_It != points.begin())
+            {
+                const auto& cp = *std::prev(k_It);
+                at = cp.m_Byte;
+                units = static_cast<int64_t>(utf8 ? (cp.m_Byte - k_Start) : cp.m_Utf16);
+            }
+        }
         while (at < k_End)
         {
             const auto k_Width = SequenceLength(static_cast<unsigned char>(m_Text[at]));

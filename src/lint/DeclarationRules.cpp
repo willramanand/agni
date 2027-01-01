@@ -15,9 +15,13 @@
 #include "model/Unit.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
+#include "syntax/Lexer.hpp"
+#include "syntax/Token.hpp"
+#include "syntax/Trivia.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -32,7 +36,31 @@ namespace Agni
 namespace
 {
 
-auto MarkerRemovalSpan(std::string_view text, const ConformanceDecl& decl) -> Span
+auto HasCommentTrivia(const std::vector<Trivia>& trivia, size_t start, size_t end) -> bool
+{
+    if (start >= end)
+    {
+        return false;
+    }
+    return std::ranges::any_of(trivia,
+                               [&](const Trivia& t)
+                               {
+                                   return (t.m_Kind == Trivia::Kind::LineComment ||
+                                           t.m_Kind == Trivia::Kind::BlockComment) &&
+                                          t.m_Span.m_End > start && t.m_Span.m_Start < end;
+                               });
+}
+
+auto TrimHorizontalWsLeft(std::string_view text, size_t pos, size_t floorPos) -> size_t
+{
+    while (pos > floorPos && (text[pos - 1] == ' ' || text[pos - 1] == '\t'))
+    {
+        --pos;
+    }
+    return pos;
+}
+
+auto MarkerRemovalSpan(std::string_view text, const ConformanceDecl& decl, Span ownerSpan) -> Span
 {
     if (decl.m_Statement && decl.m_StatementSpan.m_Start < decl.m_StatementSpan.m_End &&
         decl.m_StatementSpan.m_End <= text.size())
@@ -43,44 +71,86 @@ auto MarkerRemovalSpan(std::string_view text, const ConformanceDecl& decl) -> Sp
     {
         return {};
     }
-    size_t after = decl.m_Span.m_End;
-    while (after < text.size() && (text[after] == ' ' || text[after] == '\t'))
+    if (ownerSpan.m_Start >= decl.m_Span.m_Start || decl.m_Span.m_End > ownerSpan.m_End ||
+        ownerSpan.m_End > text.size())
     {
-        ++after;
+        return {};
     }
-    if (after < text.size() && text[after] == ',')
+    Source head;
+    head.m_Text = std::string(text.substr(ownerSpan.m_Start, ownerSpan.m_End - ownerSpan.m_Start));
+    std::vector<Token> tokens;
+    std::vector<Trivia> trivia;
+    if (!TryLex(head, tokens, &trivia))
     {
-        ++after;
-        while (after < text.size() && (text[after] == ' ' || text[after] == '\t'))
+        return {};
+    }
+    const size_t k_RelStart = decl.m_Span.m_Start - ownerSpan.m_Start;
+    const size_t k_RelEnd = decl.m_Span.m_End - ownerSpan.m_Start;
+    std::optional<size_t> prevIdx;
+    std::optional<size_t> nextIdx;
+    for (size_t i = 0; i < tokens.size(); ++i)
+    {
+        if (tokens[i].m_Kind == Token::Kind::End)
+        {
+            break;
+        }
+        if (tokens[i].m_Span.m_End <= k_RelStart)
+        {
+            prevIdx = i;
+        }
+        else if (!nextIdx && tokens[i].m_Span.m_Start >= k_RelEnd)
+        {
+            nextIdx = i;
+            break;
+        }
+    }
+    const bool k_NextIsComma =
+        nextIdx && tokens[*nextIdx].m_Kind == Token::Kind::Symbol && tokens[*nextIdx].m_Text == ",";
+    const bool k_TrailingCommaOnly = k_NextIsComma && *nextIdx + 1 < tokens.size() &&
+                                     tokens[*nextIdx + 1].m_Kind == Token::Kind::Symbol &&
+                                     tokens[*nextIdx + 1].m_Text == "{";
+    if (k_NextIsComma && !k_TrailingCommaOnly)
+    {
+        const Span k_Comma = tokens[*nextIdx].m_Span;
+        if (HasCommentTrivia(trivia, k_RelEnd, k_Comma.m_End))
+        {
+            return {};
+        }
+        size_t after = ownerSpan.m_Start + k_Comma.m_End;
+        while (after < ownerSpan.m_End && (text[after] == ' ' || text[after] == '\t'))
         {
             ++after;
         }
         return {decl.m_Span.m_Start, after};
     }
-    size_t before = decl.m_Span.m_Start;
-    while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t'))
+    if (!prevIdx)
     {
-        --before;
+        return {};
     }
-    if (before > 0 && text[before - 1] == ',')
+    const auto& prev = tokens[*prevIdx];
+    const bool k_PrevIsComma = prev.m_Kind == Token::Kind::Symbol && prev.m_Text == ",";
+    const bool k_PrevIsIntroducer = (prev.m_Kind == Token::Kind::Symbol && prev.m_Text == ":") ||
+                                    (prev.m_Kind == Token::Kind::Word && prev.m_Text == "impl");
+    if (!k_PrevIsComma && !k_PrevIsIntroducer)
     {
-        --before;
-        while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t'))
+        return {};
+    }
+    if (HasCommentTrivia(trivia, prev.m_Span.m_Start, k_RelStart))
+    {
+        return {};
+    }
+    size_t rmEnd = decl.m_Span.m_End;
+    if (k_TrailingCommaOnly)
+    {
+        const Span k_Comma = tokens[*nextIdx].m_Span;
+        if (HasCommentTrivia(trivia, k_RelEnd, k_Comma.m_End))
         {
-            --before;
+            return {};
         }
-        return {before, decl.m_Span.m_End};
+        rmEnd = ownerSpan.m_Start + k_Comma.m_End;
     }
-    if (before >= 4 && text.substr(before - 4, 4) == "impl" && (before == 4 || !WordByte(text[before - 5])))
-    {
-        size_t start = before - 4;
-        if (start > 0 && (text[start - 1] == ' ' || text[start - 1] == '\t'))
-        {
-            --start;
-        }
-        return {start, decl.m_Span.m_End};
-    }
-    return decl.m_Span;
+    const size_t k_RmStart = TrimHorizontalWsLeft(text, ownerSpan.m_Start + prev.m_Span.m_Start, ownerSpan.m_Start);
+    return {k_RmStart, rmEnd};
 }
 
 } // namespace
@@ -139,15 +209,20 @@ void RedundantMarkerOverrides(const Unit& unit, std::vector<Diagnostic>& out)
                                                     : CapProp::ReloadSafe;
         const std::string k_Target = decl.m_Target.m_Name.Str();
         bool redundant = false;
+        Span ownerSpan{};
         if (decl.m_Owner && !decl.m_Statement)
         {
             if (decl.m_OwnerEnumeration && *decl.m_Owner < module.m_Enumerations.size())
             {
-                redundant = MarkerOverrideIsRedundant(module.m_Enumerations[*decl.m_Owner], k_Prop);
+                const auto& owner = module.m_Enumerations[*decl.m_Owner];
+                ownerSpan = owner.m_Span;
+                redundant = MarkerOverrideIsRedundant(owner, k_Prop);
             }
             else if (!decl.m_OwnerEnumeration && *decl.m_Owner < module.m_Structures.size())
             {
-                redundant = MarkerOverrideIsRedundant(module.m_Structures[*decl.m_Owner], k_Prop);
+                const auto& owner = module.m_Structures[*decl.m_Owner];
+                ownerSpan = owner.m_Span;
+                redundant = MarkerOverrideIsRedundant(owner, k_Prop);
             }
         }
         else
@@ -156,6 +231,7 @@ void RedundantMarkerOverrides(const Unit& unit, std::vector<Diagnostic>& out)
             {
                 if (s.m_Name == k_Target)
                 {
+                    ownerSpan = s.m_Span;
                     redundant = MarkerOverrideIsRedundant(s, k_Prop);
                     break;
                 }
@@ -166,6 +242,7 @@ void RedundantMarkerOverrides(const Unit& unit, std::vector<Diagnostic>& out)
                 {
                     if (e.m_Name == k_Target)
                     {
+                        ownerSpan = e.m_Span;
                         redundant = MarkerOverrideIsRedundant(e, k_Prop);
                         break;
                     }
@@ -176,7 +253,7 @@ void RedundantMarkerOverrides(const Unit& unit, std::vector<Diagnostic>& out)
         {
             continue;
         }
-        const Span k_FixSpan = MarkerRemovalSpan(text, decl);
+        const Span k_FixSpan = MarkerRemovalSpan(text, decl, ownerSpan);
         Diagnostic d;
         d.m_Code = DiagnosticRules::k_CapabilityRedundantUnsafe.m_Code;
         d.m_Message = "redundant `impl unsafe ";
@@ -610,7 +687,194 @@ void CheckDerefShadowUnit(const Program& program, const Unit& unit,
     {
         std::unordered_map<std::string, std::string> members;
         std::unordered_set<std::string> visited;
+        const auto k_AddInterfaceSurface = [&](const Interface* rootIface)
+        {
+            if (!rootIface)
+            {
+                return;
+            }
+            if (!rootIface->m_EffectiveSlots.empty())
+            {
+                for (const auto& slot : rootIface->m_EffectiveSlots)
+                {
+                    if (slot.m_Interface && slot.m_RequirementIndex < slot.m_Interface->m_Requirements.size())
+                    {
+                        members.try_emplace(slot.m_Interface->m_Requirements[slot.m_RequirementIndex].m_Name,
+                                            slot.m_Interface->m_Name);
+                    }
+                }
+                return;
+            }
+            std::vector<const Interface*> queue{rootIface};
+            std::unordered_set<const Interface*> seen{rootIface};
+            for (size_t q = 0; q < queue.size(); ++q)
+            {
+                const Interface* iface = queue[q];
+                for (const auto& req : iface->m_Requirements)
+                {
+                    members.try_emplace(req.m_Name, iface->m_Name);
+                }
+                for (const auto& parent : iface->m_Parents)
+                {
+                    if (parent.m_Resolved && seen.insert(parent.m_Resolved).second)
+                    {
+                        queue.push_back(parent.m_Resolved);
+                    }
+                }
+            }
+        };
+        std::function<std::string(const Type&, const std::vector<Type>*)> typeKey;
+        typeKey = [&](const Type& t, const std::vector<Type>* overrideArgs) -> std::string
+        {
+            std::string key = std::to_string(static_cast<unsigned>(t.m_Form)) + ':';
+            key += t.m_Name.Str();
+            if (overrideArgs && !overrideArgs->empty())
+            {
+                key += '<';
+                for (size_t i = 0; i < overrideArgs->size(); ++i)
+                {
+                    if (i > 0)
+                    {
+                        key += ',';
+                    }
+                    key += typeKey((*overrideArgs)[i], nullptr);
+                }
+                key += '>';
+                return key;
+            }
+            if (t.m_Args && !t.m_Args->empty())
+            {
+                key += '<';
+                for (size_t i = 0; i < t.m_Args->size(); ++i)
+                {
+                    if (i > 0)
+                    {
+                        key += ',';
+                    }
+                    key += typeKey((*t.m_Args)[i].m_Type, nullptr);
+                }
+                key += '>';
+                return key;
+            }
+            if (t.m_Form == Type::Form::Named && program.m_Structures)
+            {
+                if (const auto k_Sit = program.m_Structures->find(t.m_Name); k_Sit != program.m_Structures->end() &&
+                                                                             k_Sit->second->m_InstanceOf &&
+                                                                             !k_Sit->second->m_InstanceArgs.empty())
+                {
+                    key = std::to_string(static_cast<unsigned>(t.m_Form)) + ':' + k_Sit->second->m_InstanceOf->m_Name;
+                    key += '<';
+                    for (size_t i = 0; i < k_Sit->second->m_InstanceArgs.size(); ++i)
+                    {
+                        if (i > 0)
+                        {
+                            key += ',';
+                        }
+                        key += typeKey(k_Sit->second->m_InstanceArgs[i], nullptr);
+                    }
+                    key += '>';
+                    return key;
+                }
+            }
+            if (t.m_Element)
+            {
+                key += '[' + typeKey(*t.m_Element, nullptr) + ']';
+            }
+            if (t.m_Error)
+            {
+                key += '!' + typeKey(*t.m_Error, nullptr);
+            }
+            if (t.m_Params && !t.m_Params->empty())
+            {
+                key += '(';
+                for (size_t i = 0; i < t.m_Params->size(); ++i)
+                {
+                    if (i > 0)
+                    {
+                        key += ',';
+                    }
+                    key += typeKey((*t.m_Params)[i], nullptr);
+                }
+                key += ')';
+            }
+            return key;
+        };
+        std::function<Type(const Type&, const std::unordered_map<std::string, Type>&)> substType;
+        substType = [&](const Type& t, const std::unordered_map<std::string, Type>& env) -> Type
+        {
+            if (env.empty())
+            {
+                return t;
+            }
+            if (t.m_Form == Type::Form::Parameter)
+            {
+                if (const auto k_It = env.find(t.m_Name.Str()); k_It != env.end())
+                {
+                    return k_It->second;
+                }
+                return t;
+            }
+            Type out = t;
+            if (t.m_Element)
+            {
+                out.m_Element = std::make_shared<Type>(substType(*t.m_Element, env));
+            }
+            if (t.m_Error)
+            {
+                out.m_Error = std::make_shared<Type>(substType(*t.m_Error, env));
+            }
+            if (t.m_Params)
+            {
+                auto params = std::make_shared<std::vector<Type>>();
+                params->reserve(t.m_Params->size());
+                for (const auto& p : *t.m_Params)
+                {
+                    params->push_back(substType(p, env));
+                }
+                out.m_Params = std::move(params);
+            }
+            if (t.m_Args)
+            {
+                auto args = std::make_shared<TypeArguments>();
+                args->reserve(t.m_Args->size());
+                for (const auto& a : *t.m_Args)
+                {
+                    TypeArgument copy = a;
+                    copy.m_Type = substType(a.m_Type, env);
+                    args->push_back(std::move(copy));
+                }
+                out.m_Args = std::move(args);
+            }
+            else if (t.m_Form == Type::Form::Named && program.m_Structures)
+            {
+                if (const auto k_Sit = program.m_Structures->find(t.m_Name);
+                    k_Sit != program.m_Structures->end() && k_Sit->second->m_InstanceOf)
+                {
+                    auto args = std::make_shared<TypeArguments>();
+                    args->reserve(k_Sit->second->m_InstanceArgs.size());
+                    bool changed = false;
+                    for (const auto& arg : k_Sit->second->m_InstanceArgs)
+                    {
+                        Type mapped = substType(arg, env);
+                        if (typeKey(mapped, nullptr) != typeKey(arg, nullptr))
+                        {
+                            changed = true;
+                        }
+                        TypeArgument entry;
+                        entry.m_Type = std::move(mapped);
+                        args->push_back(std::move(entry));
+                    }
+                    if (changed)
+                    {
+                        out.m_Args = std::move(args);
+                    }
+                }
+            }
+            return out;
+        };
         Type cur = rootTarget;
+        std::vector<Type> curArgs;
+        bool argsOverridden = false;
         for (size_t hop = 0; hop < 8; ++hop)
         {
             while (cur.Reference() || cur.m_Form == Type::Form::Owner)
@@ -625,69 +889,136 @@ void CheckDerefShadowUnit(const Program& program, const Unit& unit,
                     {
                         for (const auto& [k_Unused, k_Iface] : gp.m_Interfaces)
                         {
-                            if (k_Iface)
-                            {
-                                for (const auto& req : k_Iface->m_Requirements)
-                                {
-                                    members.try_emplace(req.m_Name, k_Iface->m_Name);
-                                }
-                            }
+                            k_AddInterfaceSurface(k_Iface);
                         }
                     }
                 }
                 break;
             }
-            if (cur.m_Form != Type::Form::Named || !visited.insert(cur.m_Name.Str()).second)
+            if (cur.m_Form != Type::Form::Named || !program.m_Structures)
             {
                 break;
             }
-            if (program.m_Structures)
+            const auto k_Sit = program.m_Structures->find(cur.m_Name);
+            if (k_Sit == program.m_Structures->end())
             {
-                if (const auto k_Sit = program.m_Structures->find(cur.m_Name); k_Sit != program.m_Structures->end())
+                break;
+            }
+            const Structure* st = k_Sit->second;
+            const Structure* baseSt = st->m_InstanceOf ? st->m_InstanceOf : st;
+            std::vector<Type> stepArgs;
+            if (!curArgs.empty())
+            {
+                stepArgs = curArgs;
+            }
+            else if (cur.m_Args && !cur.m_Args->empty())
+            {
+                stepArgs.reserve(cur.m_Args->size());
+                for (const auto& arg : *cur.m_Args)
                 {
-                    const Structure* st = k_Sit->second;
-                    const Structure* baseSt = st->m_InstanceOf ? st->m_InstanceOf : st;
-                    for (const auto& f : st->m_Fields)
-                    {
-                        members.try_emplace(f.m_Name, baseSt->m_Name);
-                    }
-                    const std::string k_Prefix = baseSt->m_Name + '.';
-                    for (const auto& u : program.m_Units)
-                    {
-                        if (!u || u->m_Module.m_Name != baseSt->m_ModuleName)
-                        {
-                            continue;
-                        }
-                        for (const auto& fn : u->m_Module.m_Functions)
-                        {
-                            if (fn.m_Receiver && fn.m_Name.starts_with(k_Prefix) && !fn.m_ConformanceQualifier &&
-                                !conformanceFns.contains(&fn))
-                            {
-                                members.try_emplace(fn.m_Name.substr(k_Prefix.size()), baseSt->m_Name);
-                            }
-                        }
-                    }
-                    for (const auto* table :
-                         {st->m_InterfaceMethods.get(), baseSt != st ? baseSt->m_InterfaceMethods.get() : nullptr})
-                    {
-                        if (table)
-                        {
-                            for (const auto& [k_Mname, k_Unused] : *table)
-                            {
-                                members.try_emplace(k_Mname, baseSt->m_Name);
-                            }
-                        }
-                    }
-                    const auto k_Next = k_ResolveTarget(baseSt->m_Type.m_Name.Str());
-                    if (!k_Next)
-                    {
-                        break;
-                    }
-                    cur = *k_Next;
+                    stepArgs.push_back(arg.m_Type);
+                }
+            }
+            else if (st->m_InstanceOf)
+            {
+                stepArgs = st->m_InstanceArgs;
+            }
+            const std::string k_StepKey = baseSt->m_Name + (stepArgs.empty() ? std::string{} : typeKey(cur, &stepArgs));
+            if (!visited.insert(k_StepKey).second)
+            {
+                break;
+            }
+            for (const auto& f : st->m_Fields)
+            {
+                members.try_emplace(f.m_Name, baseSt->m_Name);
+            }
+            const std::string k_Prefix = baseSt->m_Name + '.';
+            for (const auto& u : program.m_Units)
+            {
+                if (!u || u->m_Module.m_Name != baseSt->m_ModuleName)
+                {
                     continue;
                 }
+                for (const auto& fn : u->m_Module.m_Functions)
+                {
+                    if (fn.m_Receiver && fn.m_Name.starts_with(k_Prefix) && !fn.m_ConformanceQualifier &&
+                        !conformanceFns.contains(&fn))
+                    {
+                        members.try_emplace(fn.m_Name.substr(k_Prefix.size()), baseSt->m_Name);
+                    }
+                }
             }
-            break;
+            for (const auto* table : {argsOverridden ? nullptr : st->m_InterfaceMethods.get(),
+                                      (baseSt != st || argsOverridden) ? baseSt->m_InterfaceMethods.get() : nullptr})
+            {
+                if (table)
+                {
+                    for (const auto& [k_Mname, k_Unused] : *table)
+                    {
+                        members.try_emplace(k_Mname, baseSt->m_Name);
+                    }
+                }
+            }
+            std::optional<Type> nextOpt;
+            if (!argsOverridden)
+            {
+                nextOpt = k_ResolveTarget(st->m_Type.m_Name.Str());
+            }
+            if (!nextOpt && (baseSt != st || argsOverridden))
+            {
+                nextOpt = k_ResolveTarget(baseSt->m_Type.m_Name.Str());
+            }
+            if (!nextOpt)
+            {
+                break;
+            }
+            std::unordered_map<std::string, Type> stepEnv;
+            for (size_t i = 0; i < baseSt->m_Generics.size() && i < stepArgs.size(); ++i)
+            {
+                stepEnv.emplace(baseSt->m_Generics[i].m_Name, stepArgs[i]);
+            }
+            Type nextType = substType(*nextOpt, stepEnv);
+            Type probe = nextType;
+            while (probe.Reference() || probe.m_Form == Type::Form::Owner)
+            {
+                probe = *probe.m_Element;
+            }
+            curArgs.clear();
+            argsOverridden = false;
+            if (probe.m_Form == Type::Form::Named)
+            {
+                if (probe.m_Args && !probe.m_Args->empty())
+                {
+                    curArgs.reserve(probe.m_Args->size());
+                    for (const auto& arg : *probe.m_Args)
+                    {
+                        curArgs.push_back(arg.m_Type);
+                    }
+                    argsOverridden = true;
+                }
+                else if (const auto k_Nit = program.m_Structures->find(probe.m_Name);
+                         k_Nit != program.m_Structures->end() && k_Nit->second->m_InstanceOf)
+                {
+                    bool changed = false;
+                    std::vector<Type> mappedArgs;
+                    mappedArgs.reserve(k_Nit->second->m_InstanceArgs.size());
+                    for (const auto& arg : k_Nit->second->m_InstanceArgs)
+                    {
+                        Type mapped = substType(arg, stepEnv);
+                        if (typeKey(mapped, nullptr) != typeKey(arg, nullptr))
+                        {
+                            changed = true;
+                        }
+                        mappedArgs.push_back(std::move(mapped));
+                    }
+                    if (changed)
+                    {
+                        curArgs = std::move(mappedArgs);
+                        argsOverridden = true;
+                    }
+                }
+            }
+            cur = std::move(nextType);
         }
         return members;
     };

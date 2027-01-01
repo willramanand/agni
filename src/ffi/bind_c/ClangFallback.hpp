@@ -1105,6 +1105,8 @@ public:
 
         const std::string k_CxOutput = RenderCx();
         std::vector<ManifestInput> inputs;
+        std::vector<ManifestLookup> lookups;
+        bool lookupsComplete = true;
         bool cacheable = true;
         for (const auto& [k_RootIdx, k_Rel] : manifestInside)
         {
@@ -1112,9 +1114,18 @@ public:
             if (k_Br.m_Status != BoundedRead::Status::Ok || !SafeRelativePath(k_Rel))
             {
                 cacheable = false;
+                lookupsComplete = false;
                 continue;
             }
+            if (!CollectHeaderLookups(k_Br.m_Text, k_RootIdx, k_Rel, m_Opts.m_AllRoots, lookups))
+            {
+                lookupsComplete = false;
+            }
             inputs.push_back({k_RootIdx, k_Rel, TextDigest(k_Br.m_Text)});
+        }
+        if (!lookupsComplete)
+        {
+            cacheable = false;
         }
 
         const std::string k_ClangVer = "clang AST fallback";
@@ -1133,11 +1144,22 @@ public:
             << "\n"
             << "options = " << TomlQuote(m_Opts.m_OptionsDigest) << "\n"
             << "output = " << TomlQuote(TextDigest(k_CxOutput)) << "\n";
+        const std::string k_LookupsToml = FormatManifestLookups(lookups, lookupsComplete, m_Opts.m_AllRoots.size());
+        std::string lookupsHeader;
+        std::string lookupsTables;
+        if (!k_LookupsToml.empty())
+        {
+            const size_t k_Nl = k_LookupsToml.find('\n');
+            lookupsHeader = k_LookupsToml.substr(0, k_Nl + 1);
+            lookupsTables = k_LookupsToml.substr(k_Nl + 1);
+        }
+        man << lookupsHeader;
         for (const ManifestInput& in : inputs)
         {
             man << "\n[[input]]\nroot = " << in.m_Root << "\npath = " << TomlQuote(in.m_Path)
                 << "\ndigest = " << TomlQuote(in.m_Digest) << "\n";
         }
+        man << lookupsTables;
         for (const ManifestSkip& sk : m_Skips)
         {
             man << "\n[[skipped]]\nkind = " << TomlQuote(sk.m_Kind) << "\nname = " << TomlQuote(sk.m_Name)

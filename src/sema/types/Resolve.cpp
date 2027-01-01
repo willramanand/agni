@@ -845,7 +845,11 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
                         if (r.m_Name == k_Method && r.m_AsyncFunction)
                         {
                             declared = true;
-                            borrows = borrows || AsyncRequirementBorrows(program, k_Owner, *k_Interface, r);
+                            const bool k_ReceiverBorrows =
+                                parameter.m_Type.BorrowParameter() ||
+                                (parameter.m_Type.m_Form != Type::Form::Parameter && parameter.m_Type.ContainsBorrow());
+                            borrows = borrows ||
+                                      AsyncRequirementBorrows(program, k_Owner, *k_Interface, r, k_ReceiverBorrows);
                             break;
                         }
                     }

@@ -1,6 +1,7 @@
 #include "driver/PanicGate.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <expected>
 #include <map>
@@ -18,6 +19,7 @@
 #include "ir/ArrayPassing.hpp"
 #include "lowering/api/Emit.hpp"
 #include "lowering/api/Options.hpp"
+#include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/SummaryStale.hpp"
@@ -25,6 +27,7 @@
 #include "partition/PanicGraph.hpp"
 #include "partition/Partition.hpp"
 #include "partition/Reachability.hpp"
+#include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceFile.hpp"
@@ -258,12 +261,41 @@ auto CheckPanicReachability(Program& program, Source& report, const PanicGateOpt
     }
     // The build's own lowering: the same partition and checks give the same
     // calls.
+    const auto k_ParseOptToggle = [](const char* name) -> std::optional<bool>
+    {
+        const auto k_Env = TryEnvironmentValue(name);
+        if (!k_Env || !*k_Env || (*k_Env)->empty())
+        {
+            return std::nullopt;
+        }
+        std::string lower = **k_Env;
+        for (char& ch : lower)
+        {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (lower == "on" || lower == "1" || lower == "true")
+        {
+            return true;
+        }
+        if (lower == "off" || lower == "0" || lower == "false")
+        {
+            return false;
+        }
+        return std::nullopt;
+    };
     LoweringOptions lowering;
     // RF2.d.6 (F-043, D1094): the gate leaves out the P0008 unsafe-precondition
     // checks: they are a dev-build debugging aid (off in release,
     // `--unsafe-checks`), so a dev `agni check` judges the same panics as the
     // release library ships with. The dev binary keeps them.
     lowering.m_UnsafeChecks = false;
+    lowering.m_Optimize = options.m_Release;
+    lowering.m_OptBounds = k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS");
+    lowering.m_OptAggregate = k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE");
+    lowering.m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION");
+    lowering.m_OptRangeProof = k_ParseOptToggle("AGNI_INTERNAL_OPT_RANGE_PROOF");
+    lowering.m_OptAttrs = k_ParseOptToggle("AGNI_INTERNAL_OPT_ATTRS");
+    lowering.m_OptAsync = k_ParseOptToggle("AGNI_INTERNAL_OPT_ASYNC");
     auto plannedCgus = TryPlanPartition(program, options.m_Release, ReachabilityOptions{});
     if (!plannedCgus)
     {
@@ -274,11 +306,78 @@ auto CheckPanicReachability(Program& program, Source& report, const PanicGateOpt
         k_Fail("E9000", plannedCgus.error().m_Message);
         return {};
     }
+    const auto k_Cgus = std::move(*plannedCgus);
+    const struct ResetTransientAsyncFrames
+    {
+        Program& m_Program;
+        const Partition& m_Partition;
+        ResetTransientAsyncFrames(Program& p, const Partition& part) : m_Program(p), m_Partition(part)
+        {
+        }
+        ResetTransientAsyncFrames(const ResetTransientAsyncFrames&) = delete;
+        auto operator=(const ResetTransientAsyncFrames&) -> ResetTransientAsyncFrames& = delete;
+        ResetTransientAsyncFrames(ResetTransientAsyncFrames&&) = delete;
+        auto operator=(ResetTransientAsyncFrames&&) -> ResetTransientAsyncFrames& = delete;
+        ~ResetTransientAsyncFrames()
+        {
+            const auto k_OwnedIn = [](const auto& vec, const Function* target)
+            {
+                return std::any_of(vec.begin(), vec.end(),
+                                   [target](const auto& item)
+                                   {
+                                       return item.get() == target;
+                                   });
+            };
+            if (m_Program.m_PartitionMutatedAsync &&
+                (!m_Partition.m_Instances.empty() || !m_Partition.m_ExpandedFunctions.empty()))
+            {
+                for (const auto& op : m_Program.m_StructureInstances)
+                {
+                    if (op->m_InstanceOf && op->m_InstanceOf->m_AsyncFn && op->m_AsyncFn &&
+                        (k_OwnedIn(m_Partition.m_Instances, op->m_AsyncFn) ||
+                         k_OwnedIn(m_Partition.m_ExpandedFunctions, op->m_AsyncFn)))
+                    {
+                        op->m_AsyncFn = nullptr;
+                        op->m_AsyncSlots.clear();
+                        op->m_AsyncStates = 0;
+                        op->m_Fields.clear();
+                    }
+                }
+            }
+            if (!m_Partition.m_ExpandedFunctions.empty())
+            {
+                const auto k_RestoreUnitAsync = [&](Function& f)
+                {
+                    if (!f.m_AsyncFunction || !f.m_AsyncOp || !f.m_AsyncOp->m_AsyncFn || f.m_AsyncOp->m_AsyncFn == &f)
+                    {
+                        return;
+                    }
+                    if (k_OwnedIn(m_Partition.m_ExpandedFunctions, f.m_AsyncOp->m_AsyncFn))
+                    {
+                        f.m_AsyncOp->m_AsyncFn = &f;
+                    }
+                };
+                for (const auto& unit : m_Program.m_Units)
+                {
+                    for (auto& f : unit->m_Module.m_Functions)
+                    {
+                        k_RestoreUnitAsync(f);
+                    }
+                    for (const auto& fp : unit->m_Module.m_SynthesizedMethods)
+                    {
+                        if (fp)
+                        {
+                            k_RestoreUnitAsync(*fp);
+                        }
+                    }
+                }
+            }
+        }
+    } k_ResetFrames{program, k_Cgus};
     if (!report.m_Diagnostics.empty())
     {
         return {};
     }
-    const auto k_Cgus = std::move(*plannedCgus);
     SettleLoweringMemos(program);
     PanicGraph graph;
     for (size_t i = 0; i < k_Cgus.m_Cgus.size(); ++i)

@@ -103,6 +103,7 @@ auto CheckCompatibleLocked(const ProcessBinding& binding, const std::filesystem:
 
 auto LoadLlvmApiPinned(const std::filesystem::path& canonLibrary, LlvmApi& api, bool& outPinned) -> std::string
 {
+    api = LlvmApi{};
     outPinned = false;
     const std::string k_Shown = canonLibrary.string();
     std::string osError;
@@ -115,7 +116,6 @@ auto LoadLlvmApiPinned(const std::filesystem::path& canonLibrary, LlvmApi& api, 
     void* versionPtr = handle.Find("LLVMGetVersion");
     if (!versionPtr)
     {
-        api = LlvmApi{};
         return "LLVM library " + k_Shown + " lacks LLVMGetVersion";
     }
     Bind(loaded.m_LlvmGetVersion, versionPtr);
@@ -128,7 +128,6 @@ auto LoadLlvmApiPinned(const std::filesystem::path& canonLibrary, LlvmApi& api, 
         // Keep the LLVM library loaded so teardown cannot crash in its destructors/TLS (FR-115).
         handle.KeepLoaded();
         outPinned = true;
-        api = LlvmApi{};
         return versionError;
     }
 #define AGNI_LLVM_FN(member, symbol)                                                                                   \
@@ -142,7 +141,6 @@ auto LoadLlvmApiPinned(const std::filesystem::path& canonLibrary, LlvmApi& api, 
         {                                                                                                              \
             handle.KeepLoaded();                                                                                       \
             outPinned = true;                                                                                          \
-            api = LlvmApi{};                                                                                           \
             return "LLVM library " + k_Shown + " lacks " #symbol;                                                      \
         }                                                                                                              \
     }

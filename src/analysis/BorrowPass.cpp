@@ -787,19 +787,21 @@ auto TryCheckBorrows(Program& program, uint64_t& work, bool rootOnly, BorrowFact
     {
         starts.emplace_back(unit->m_Source, unit->m_Source->m_Diagnostics.size());
     }
-    if (!rootOnly)
+    const bool k_RunRootOnly = rootOnly && program.m_BorrowsChecked;
+    if (!k_RunRootOnly)
     {
         program.m_BorrowsChecked = false;
     }
-    const bool k_Ok = CheckBorrowFunctions(program, work, rootOnly && program.m_BorrowsChecked, report);
+    const bool k_Ok = CheckBorrowFunctions(program, work, k_RunRootOnly, report);
     BorrowAbort() = BorrowAbort::None;
-    if (k_Ok)
+    MergeDiagnostics(entry, k_EntryStart, starts);
+    SpellItemPaths(program, entry, k_EntryStart);
+    const bool k_Succeeded = k_Ok && entry.m_Diagnostics.size() <= k_EntryStart;
+    if (k_Succeeded && !k_RunRootOnly)
     {
         program.m_BorrowsChecked = true;
     }
-    MergeDiagnostics(entry, k_EntryStart, starts);
-    SpellItemPaths(program, entry, k_EntryStart);
-    return k_Ok && entry.m_Diagnostics.size() <= k_EntryStart;
+    return k_Succeeded;
 }
 
 void CheckBorrows(Program& program, uint64_t& work, bool rootOnly, BorrowFacts* facts, const PassReport* report)

@@ -567,29 +567,66 @@ void StdlibCache::PublishSummaries(const Digest& ctxKey, const SummaryFile& fres
         // its reach entries.
         const Fs::path k_Rpath = ReachPath(ctxKey);
         std::error_code ec;
+        const bool k_ReachExisted = Fs::is_regular_file(Fs::symlink_status(k_Rpath, ec)) && !ec;
         bool reachSame = false;
-        if (Fs::is_regular_file(Fs::symlink_status(k_Rpath, ec)) && !ec)
+        std::optional<std::string> priorReach;
+        if (k_ReachExisted)
         {
-            const auto k_CurReach = ReadBounded(k_Rpath, k_ReachText.size() + 1);
-            reachSame = k_CurReach.m_Status == BoundedRead::Status::Ok && k_CurReach.m_Text == k_ReachText;
+            const auto k_CurReach = ReadBounded(k_Rpath, k_StdCacheMaxSummaryBytes);
+            if (k_CurReach.m_Status == BoundedRead::Status::Ok)
+            {
+                reachSame = k_CurReach.m_Text == k_ReachText;
+                if (!reachSame)
+                {
+                    priorReach = k_CurReach.m_Text;
+                }
+            }
         }
+        bool reachOk = reachSame;
         if (!reachSame)
         {
-            updated = WriteAndPublishBestEffort(k_Rpath, k_ReachText) || updated;
+            reachOk = WriteAndPublishBestEffort(k_Rpath, k_ReachText);
+            if (!reachOk)
+            {
+                return;
+            }
+            updated = true;
         }
         const Fs::path k_Spath = SummaryPath(ctxKey);
+        ec.clear();
         bool sumSame = false;
         if (Fs::is_regular_file(Fs::symlink_status(k_Spath, ec)) && !ec)
         {
             const auto k_CurSum = ReadBounded(k_Spath, k_SumText.size() + 1);
             sumSame = k_CurSum.m_Status == BoundedRead::Status::Ok && k_CurSum.m_Text == k_SumText;
         }
+        bool sumOk = sumSame;
         if (!sumSame)
         {
-            updated = WriteAndPublishBestEffort(k_Spath, k_SumText) || updated;
+            sumOk = WriteAndPublishBestEffort(k_Spath, k_SumText);
+            if (!sumOk)
+            {
+                if (!reachSame)
+                {
+                    if (priorReach)
+                    {
+                        (void)WriteAndPublishBestEffort(k_Rpath, *priorReach);
+                    }
+                    else if (!k_ReachExisted)
+                    {
+                        ec.clear();
+                        Fs::remove(k_Rpath, ec);
+                    }
+                }
+                return;
+            }
+            updated = true;
         }
-        DaemonStoreSummaryReach(k_Rpath, m_Secret, mergedReach);
-        DaemonStoreSummaryFile(k_Spath, m_Secret, merged);
+        if (reachOk && sumOk)
+        {
+            DaemonStoreSummaryReach(k_Rpath, m_Secret, mergedReach);
+            DaemonStoreSummaryFile(k_Spath, m_Secret, merged);
+        }
     }
     // Run GC trim outside `merge_lock` so sibling processes' summary merges do
     // not stall on a cache directory scan.

@@ -43,6 +43,9 @@ namespace Agni::BorrowInternal
 // One engine run borrows its program, function, source and receiver index.
 // The table slot owns the per-run scratch state. Its pools outlive the
 // handles below and are bound to the calling thread only within run().
+[[nodiscard]]
+auto OptionalMatchArmPossible(const Expr& e, const MatchArm& arm, const Value& value) -> bool;
+
 class BorrowChecker
 {
     BorrowTablesSlot m_TablesSlot;
@@ -1258,7 +1261,8 @@ class BorrowChecker
         Prune(state, m_Liveness->Before(st.m_Body.Get()));
     }
     void BranchIf(const Stmt& st, State state, std::vector<std::optional<State>>& outs);
-    void BranchMatch(const Stmt& st, State state, std::vector<std::optional<State>>& outs);
+    void BranchMatch(const Stmt& st, State state, std::vector<std::optional<State>>& outs,
+                     bool hasScrutineeExit = false);
 
     // Forward loan dataflow over the body's graph (history.md#r4-foundations R4a
     // a4, D105): a worklist in reverse postorder. A block re-runs only when its

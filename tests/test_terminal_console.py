@@ -58,6 +58,7 @@ describe = api("GetConsoleScreenBufferInfo", W.BOOL, H, PTR)
 mode = api("GetConsoleMode", W.BOOL, H, PTR)
 read = api("ReadConsoleOutputCharacterW", W.BOOL, H, PTR, W.DWORD, Cell, PTR)
 send = api("WriteConsoleInputW", W.BOOL, H, PTR, W.DWORD, PTR)
+ctrl_event = api("GenerateConsoleCtrlEvent", W.BOOL, W.DWORD, W.DWORD)
 count = api("GetConsoleProcessList", W.DWORD, PTR, W.DWORD)
 
 
@@ -149,7 +150,7 @@ def worker(exe, root):
         if flags == 0:
             emit(Record(2, Payload(mouse=Mouse(pos, 0, 0, 0))))
 
-    for case in ("keyboard", "cancel", "mouse", "version", "guide", "resize", "check",
+    for case in ("keyboard", "cancel", "break", "mouse", "version", "guide", "resize", "check",
                  "build", "test", "run", "lint"):
         actions = {"check":"1","build":"2","test":"3","run":"4","lint":"5"}
         if case in actions:
@@ -162,7 +163,8 @@ def worker(exe, root):
                         "fn main():i32 {if(narrow(7)==7){return 0;} return 1;}"
             }[case]
             (root / "main.agni").write_text("module main;\n"+code+"\n", encoding="utf8")
-        proc = subprocess.Popen([exe, "ui"], cwd=root, env=env)
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP if case == "break" else 0
+        proc = subprocess.Popen([exe, "ui"], cwd=root, env=env, creationflags=flags)
         try:
             expect(proc, "$ agni check")
             if case == "guide":
@@ -210,6 +212,8 @@ def worker(exe, root):
                 key(0x1B, "\x1b")
             elif case == "cancel":
                 key(0x43, "\x03")
+            elif case == "break":
+                require(ctrl_event(1, proc.pid))
             elif case == "mouse":
                 build = expect(proc, "2  Build")
                 mouse(build, flags=1, state=0)
@@ -224,7 +228,7 @@ def worker(exe, root):
                 expect(proc, "$ agni --version")
                 mouse(expect(proc, "[Enter] Launch"))
             status = proc.wait(timeout=120 if case in actions else 10)
-            assert status == {"cancel":130,"check":1,"run":42}.get(case,0), (case,status,capture())
+            assert status == {"cancel":130,"break":130,"check":1,"run":42}.get(case,0), (case,status,capture())
             if case == "build":
                 assert (root / ".agni").is_dir()
             for action, marker in (("check","error["),("test","menu_probe"),("lint","W0925")):
@@ -263,7 +267,7 @@ def main():
             if log.exists():
                 print(log.read_text(encoding="utf8"), file=sys.stderr)
             return run.returncode
-    print("11 native console cases passed")
+    print("12 native console cases passed")
     return 0
 
 

@@ -424,6 +424,35 @@ auto IrTypes::Literal(const std::vector<IrType>& fields, bool spaced) -> IrType
     }
     return IrType(slot.get());
 }
+auto IrTypes::PackedLiteral(const std::vector<IrType>& fields, std::vector<IrTypeNode::PackedMember> packedMembers)
+    -> IrType
+{
+    auto spelling = fields.empty() ? std::string("{}") : "{" + Join(fields) + "}";
+    std::string key = spelling;
+    key.push_back('\0');
+    key += "packed";
+    for (const auto k_F : fields)
+    {
+        key.push_back('\0');
+        key += std::to_string(std::bit_cast<uintptr_t>(k_F.Raw()));
+    }
+    for (const auto& member : packedMembers)
+    {
+        key.push_back('\0');
+        key += std::to_string(std::bit_cast<uintptr_t>(member.m_Shape.Raw()));
+        key.push_back(':');
+        key += std::to_string(member.m_Align);
+    }
+    auto& slot = m_Nodes[key];
+    if (!slot)
+    {
+        slot = std::make_unique<IrTypeNode>(IrTypeNode{
+            IrTypeNode::Kind::Struct, 0, 0, {}, fields, false, false, std::move(spelling), FieldMarkers(fields)});
+        slot->m_HasTaggedChild = true;
+        slot->m_PackedMembers = std::move(packedMembers);
+    }
+    return IrType(slot.get());
+}
 auto IrTypes::Array(uint64_t length, IrType element) -> IrType
 {
     auto spelling = "[" + std::to_string(length) + " x " + element.Text() + "]";
@@ -469,7 +498,19 @@ auto IrTypes::AlignMarker(uint64_t alignment) -> IrType
         k_Found != m_Nodes.end()
             ? IrType(k_Found->second.get())
             : Intern({IrTypeNode::Kind::Vector, 0, k_Lanes, k_Lane, {}, false, false, std::move(spelling)});
-    return Array(0, k_Vector);
+    const std::string k_MarkerSpelling = "[0 x " + k_Vector.Text() + "]";
+    std::string key = k_MarkerSpelling;
+    key.push_back('\0');
+    key += "align_marker";
+    auto& slot = m_Nodes[key];
+    if (!slot)
+    {
+        slot = std::make_unique<IrTypeNode>(
+            IrTypeNode{IrTypeNode::Kind::Array, 0, 0, k_Vector, {}, false, false, k_MarkerSpelling});
+        slot->m_HasTaggedChild = true;
+        slot->m_IsAlignMarker = true;
+    }
+    return IrType(slot.get());
 }
 auto LlvmName(char sigil, const std::string& name) -> std::string
 {
@@ -691,6 +732,18 @@ void IrTypes::SetBits(IrType namedType, std::vector<IrTypeNode::BitMember> membe
     }
     node.m_BitMembers = std::move(members);
 }
+auto IrTypes::FindCheckedShape(const std::string& key) const -> std::optional<IrType>
+{
+    if (const auto k_Found = m_CheckedShapeCache.find(key); k_Found != m_CheckedShapeCache.end())
+    {
+        return k_Found->second;
+    }
+    return std::nullopt;
+}
+void IrTypes::CacheCheckedShape(const std::string& key, IrType shape)
+{
+    m_CheckedShapeCache.emplace(key, shape);
+}
 auto IrTypes::UnionMembers(IrType type) -> const std::vector<IrType>*
 {
     return type->m_UnionMembers.empty() ? nullptr : &type->m_UnionMembers;
@@ -705,8 +758,7 @@ auto IrTypes::Fields(IrType type) const -> const std::vector<IrType>*
 }
 auto IrTypes::IsAlignMarker(IrType type) -> bool
 {
-    return type->m_Kind == IrTypeNode::Kind::Array && type->m_Length == 0 &&
-           type->m_Element->m_Kind == IrTypeNode::Kind::Vector;
+    return type && type->m_IsAlignMarker;
 }
 auto IrTypes::Physical(IrType type, size_t logical) const -> size_t
 {

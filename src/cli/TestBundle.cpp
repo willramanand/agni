@@ -54,9 +54,9 @@ struct StagedTestProgram
 // single-binary test bundling, rewrite it into a self-contained module
 // `p<bundle_slot>` exposing `pub fn __agni_prog_main_<bundle_slot>(): i32`.
 // Returns nullopt for any file that uses unmangled C exports/externs, `@link`,
-// `import c`, `@build::embed_*`, package-local module imports, or non-standard
-// `main` signatures so the caller falls back transparently to a per-program
-// binary.
+// `import c`, `@build::embed_*`, `std::env::args`/`current_exe`, package-local
+// module imports, or non-standard `main` signatures so the caller falls back
+// transparently to a per-program binary.
 auto StageTestProgramForBundle(const Fs::path& file, size_t bundleSlot, const Agni::BuildConfig& cfg,
                                const std::string& importAlias, bool validImportAlias,
                                const std::map<std::string, std::string>& dependencies)
@@ -102,6 +102,7 @@ auto StageTestProgramForBundle(const Fs::path& file, size_t bundleSlot, const Ag
         }
     }
 
+    bool importsStdEnv = false;
     for (const auto& imp : mod.m_Imports)
     {
         if (!imp.m_CHeader.empty())
@@ -115,6 +116,33 @@ auto StageTestProgramForBundle(const Fs::path& file, size_t bundleSlot, const Ag
         if (!k_Allowed)
         {
             return std::nullopt;
+        }
+        // Bundled test programs share a dispatcher binary that receives
+        // `--agni-run-prog=<idx>` as argv[1] and reports the bundle path as
+        // argv[0]/current_exe(). `std::env::args()` reads OS argv directly
+        // without stripping dispatch flags, so fall back to standalone bins.
+        std::vector<std::string_view> segs;
+        for (size_t pos = 0; pos < imp.m_Path.size();)
+        {
+            const size_t k_Next = imp.m_Path.find_first_of(".:", pos);
+            if (k_Next == std::string::npos)
+            {
+                segs.emplace_back(imp.m_Path.data() + pos, imp.m_Path.size() - pos);
+                break;
+            }
+            if (k_Next > pos)
+            {
+                segs.emplace_back(imp.m_Path.data() + pos, k_Next - pos);
+            }
+            pos = k_Next + 1;
+        }
+        if (segs.size() >= 2 && segs[0] == "std" && segs[1] == "env")
+        {
+            if (segs.size() >= 3 && (segs[2] == "args" || segs[2] == "current_exe"))
+            {
+                return std::nullopt;
+            }
+            importsStdEnv = true;
         }
     }
 
@@ -209,6 +237,18 @@ auto StageTestProgramForBundle(const Fs::path& file, size_t bundleSlot, const Ag
         }
         return false;
     };
+
+    if (importsStdEnv)
+    {
+        for (const auto& tok : tokens)
+        {
+            if (tok.m_Kind == Agni::Token::Kind::Word && !k_InInactive(tok.m_Span.m_Start) &&
+                (tok.m_Text == "args" || tok.m_Text == "current_exe"))
+            {
+                return std::nullopt;
+            }
+        }
+    }
 
     std::optional<Agni::Span> moduleDeclSpan;
     std::string origModuleName;

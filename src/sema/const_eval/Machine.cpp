@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -14,6 +15,78 @@
 
 namespace Agni::ConstEval::Internal
 {
+namespace
+{
+
+// Direct single IEEE-754 round-to-nearest-even conversion from Wide integer to
+// target floating precision without intermediate double rounding.
+auto WideToFloat(Wide value, const Type& target) -> double
+{
+    if (value == 0)
+    {
+        return 0.0;
+    }
+    const bool k_Neg = value < 0;
+    const UnsignedWide k_Mag =
+        k_Neg ? (UnsignedWide{0} - static_cast<UnsignedWide>(value)) : static_cast<UnsignedWide>(value);
+    int precision = 53;
+    int maxExp = 1023;
+    if (target.m_Name == "f32")
+    {
+        precision = 24;
+        maxExp = 127;
+    }
+    else if (target.m_Name == "f16")
+    {
+        precision = 11;
+        maxExp = 15;
+    }
+    else if (target.m_Name == "bf16")
+    {
+        precision = 8;
+        maxExp = 127;
+    }
+    int bitLen = 0;
+    UnsignedWide tmp = k_Mag;
+    while (tmp != 0)
+    {
+        tmp >>= 1U;
+        ++bitLen;
+    }
+    double magFloat = 0.0;
+    if (bitLen <= precision)
+    {
+        magFloat = static_cast<double>(static_cast<uint64_t>(k_Mag));
+    }
+    else
+    {
+        int shift = bitLen - precision;
+        UnsignedWide sig = k_Mag >> static_cast<unsigned>(shift);
+        const UnsignedWide k_Half = UnsignedWide{1} << static_cast<unsigned>(shift - 1);
+        const UnsignedWide k_Mask = (UnsignedWide{1} << static_cast<unsigned>(shift)) - UnsignedWide{1};
+        const UnsignedWide k_Rem = k_Mag & k_Mask;
+        if (k_Rem > k_Half || (k_Rem == k_Half && (sig & UnsignedWide{1}) != 0))
+        {
+            ++sig;
+            if (sig == (UnsignedWide{1} << static_cast<unsigned>(precision)))
+            {
+                sig >>= 1U;
+                ++shift;
+            }
+        }
+        if (shift + (precision - 1) > maxExp)
+        {
+            magFloat = std::numeric_limits<double>::infinity();
+        }
+        else
+        {
+            magFloat = std::ldexp(static_cast<double>(static_cast<uint64_t>(sig)), shift);
+        }
+    }
+    return k_Neg ? -magFloat : magFloat;
+}
+
+} // namespace
 
 auto Machine::SiteModule() const -> const std::string&
 {
@@ -163,7 +236,7 @@ auto Machine::Cells(const Value& v) -> uint64_t
 // is in the read's own step).
 auto Machine::Copied(const Value& v, Span at) -> Value
 {
-    if (!v.m_Parts.empty() && !Charge(Cells(v), at))
+    if ((!v.m_Parts.empty() || v.m_Text.has_value()) && !Charge(Cells(v), at))
     {
         return {};
     }
@@ -426,27 +499,103 @@ auto Machine::EvalWideValue(const Expr& e) -> Wide
     return Eval(e).m_Bits;
 }
 
+// L-7 slice 4b: capture a stable symbol + field/index path so evaluating later operands
+// cannot invalidate a raw element pointer or replay index side effects.
+auto Machine::CapturePlace(const Expr& e) -> std::optional<PlacePath>
+{
+    if (e.m_Kind == Expr::Kind::Name)
+    {
+        if (m_Locals && m_Locals->contains(e.m_Symbol))
+        {
+            return PlacePath{e.m_Symbol, {}};
+        }
+        return std::nullopt;
+    }
+    if ((e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Index) && !e.m_Args.empty() && e.m_Args[0])
+    {
+        std::optional<PlacePath> path = CapturePlace(*e.m_Args[0]);
+        if (Failed() || !path)
+        {
+            return std::nullopt;
+        }
+        const bool k_IsIndex = e.m_Kind == Expr::Kind::Index;
+        if (k_IsIndex && (e.m_Args.size() < 2 || !e.m_Args[1]))
+        {
+            Fail("this index has no value in const fn evaluation", e.m_Span);
+            return std::nullopt;
+        }
+        const Wide k_At =
+            k_IsIndex ? EvalWideValue(*e.m_Args[1]) : (e.m_FieldIndices.empty() ? Wide{-1} : Wide(e.m_FieldIndices[0]));
+        if (Failed())
+        {
+            return std::nullopt;
+        }
+        const Value* base = ResolvePlace(*path);
+        if (Failed() || !base)
+        {
+            return std::nullopt;
+        }
+        if (k_At < 0 || k_At >= Wide(base->m_Parts.size()))
+        {
+            if (k_IsIndex)
+            {
+                Fail("index " + std::to_string(static_cast<long long>(k_At)) + " out of bounds for length " +
+                         std::to_string(base->m_Parts.size()) + " in const fn evaluation",
+                     e.m_Span);
+                return std::nullopt;
+            }
+            Fail("this field has no value in const fn evaluation", e.m_Span);
+            return std::nullopt;
+        }
+        path->m_Steps.push_back(PlaceStep{static_cast<size_t>(k_At), k_IsIndex, e.m_Span});
+        return path;
+    }
+    return std::nullopt;
+}
+
+auto Machine::ResolvePlace(const PlacePath& path) -> Value*
+{
+    if (!m_Locals)
+    {
+        return nullptr;
+    }
+    const auto k_Found = m_Locals->find(path.m_Symbol);
+    if (k_Found == m_Locals->end())
+    {
+        return nullptr;
+    }
+    Value* cur = &k_Found->second;
+    for (const PlaceStep& step : path.m_Steps)
+    {
+        if (step.m_Index >= cur->m_Parts.size())
+        {
+            if (step.m_IsIndex)
+            {
+                Fail("index " + std::to_string(step.m_Index) + " out of bounds for length " +
+                         std::to_string(cur->m_Parts.size()) + " in const fn evaluation",
+                     step.m_Span);
+            }
+            else
+            {
+                Fail("this field has no value in const fn evaluation", step.m_Span);
+            }
+            return nullptr;
+        }
+        cur = &cur->m_Parts[step.m_Index];
+    }
+    return cur;
+}
+
 // L-7 slice 4b: the local a place chain (`x`, `x.f`, `x[i].g`) names, or nullptr when `e`
 // is no place rooted at a local. Index operands run (and are bounds-checked) here.
 auto Machine::Place(const Expr& e) -> Value*
 {
-    if (e.m_Kind == Expr::Kind::Name)
+    const std::optional<PlacePath> k_Path = CapturePlace(e);
+    if (Failed() || !k_Path)
     {
-        if (m_Locals)
-        {
-            if (const auto k_Found = m_Locals->find(e.m_Symbol); k_Found != m_Locals->end())
-            {
-                return &k_Found->second;
-            }
-        }
         return nullptr;
     }
-    if ((e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Index) && !e.m_Args.empty() && e.m_Args[0])
-    {
-        Value* base = Place(*e.m_Args[0]);
-        return base ? Part(*base, e) : nullptr;
-    }
-    return nullptr;
+    return ResolvePlace(*k_Path);
 }
 
 // The field / element of aggregate `base` that Member / Index `e` selects.
@@ -478,6 +627,13 @@ auto Machine::Aggregate(const Expr& e) -> Value
     Value out;
     if (e.m_Kind == Expr::Kind::ArrayRepeat)
     {
+        const Type k_ArrayType = (m_Generics && m_Generics->m_Substitute) ? Concrete(e.m_Type) : e.m_Type;
+        if (k_ArrayType.m_Form != Type::Form::Array || k_ArrayType.m_LengthExpr ||
+            k_ArrayType.m_Length == Type::k_Unsized)
+        {
+            Fail("array repeat length could not be resolved in const fn evaluation", e.m_Span);
+            return {};
+        }
         const Value k_Element = Eval(*e.m_Args[0]);
         if (Failed())
         {
@@ -487,16 +643,16 @@ auto Machine::Aggregate(const Expr& e) -> Value
         // allocated: nested repeats multiply, so `[[[0u8; 1000]; 1000]; 1000]` fails here
         // instead of allocating 1e9 cells.
         const uint64_t k_Each = Cells(k_Element);
-        if (e.m_Type.m_Length != 0 && k_Each > k_StepBudget / e.m_Type.m_Length)
+        if (k_ArrayType.m_Length != 0 && k_Each > k_StepBudget / k_ArrayType.m_Length)
         {
             Charge(k_StepBudget + 1, e.m_Span); // the product alone is over the budget
             return {};
         }
-        if (!Charge(k_Each * e.m_Type.m_Length, e.m_Span))
+        if (!Charge(k_Each * k_ArrayType.m_Length, e.m_Span))
         {
             return {};
         }
-        out.m_Parts.assign(static_cast<size_t>(e.m_Type.m_Length), k_Element);
+        out.m_Parts.assign(static_cast<size_t>(k_ArrayType.m_Length), k_Element);
         return out;
     }
     if (e.m_Kind == Expr::Kind::Initializer && e.m_UpdateBase)
@@ -602,9 +758,14 @@ auto Machine::Eval(const Expr& e) -> Value
         }
         break;
     case Expr::Kind::PlaceValue:
-        if (e.m_Args.empty() && m_PlaceValue)
+        if (e.m_Args.empty() && m_PlacePath)
         {
-            return Copied(*m_PlaceValue, e.m_Span);
+            const Value* target = ResolvePlace(*m_PlacePath);
+            if (Failed() || !target)
+            {
+                return {};
+            }
+            return Copied(*target, e.m_Span);
         }
         if (e.m_Args.size() == 1)
         {
@@ -693,36 +854,16 @@ auto Machine::Eval(const Expr& e) -> Value
                          e.m_Span);
                     return {};
                 }
-                struct ScopeGuard
-                {
-                    Machine& m_Machine;
-                    std::unordered_map<int, ConstEval::Value>* m_Locals;
-                    const ConstEval::Value* m_PlaceValue;
-                    std::vector<MetaScope> m_MetaScopes;
-                    const Function* m_InstanceOf;
-                    std::vector<Type> m_InstanceArgs;
-                    std::optional<std::string> m_SiteModuleOverride;
-                    ~ScopeGuard()
-                    {
-                        m_Machine.m_Locals = m_Locals;
-                        m_Machine.m_PlaceValue = m_PlaceValue;
-                        m_Machine.m_MetaScopes = std::move(m_MetaScopes);
-                        m_Machine.m_InstanceOf = m_InstanceOf;
-                        m_Machine.m_InstanceArgs = std::move(m_InstanceArgs);
-                        m_Machine.m_SiteModuleOverride = std::move(m_SiteModuleOverride);
-                        --m_Machine.m_Depth;
-                    }
-                };
                 std::unordered_map<int, ConstEval::Value> emptyLocals;
                 const ScopeGuard k_Guard{*this,
                                          m_Locals,
-                                         m_PlaceValue,
+                                         m_PlacePath,
                                          std::move(m_MetaScopes),
                                          m_InstanceOf,
                                          std::move(m_InstanceArgs),
                                          std::move(m_SiteModuleOverride)};
                 m_Locals = &emptyLocals;
-                m_PlaceValue = nullptr;
+                m_PlacePath = nullptr;
                 m_MetaScopes.clear();
                 m_InstanceOf = nullptr;
                 m_InstanceArgs.clear();
@@ -850,11 +991,17 @@ auto Machine::Eval(const Expr& e) -> Value
             const bool k_FromFloat = Floating(e.m_Args[0]->m_Type);
             if (Floating(e.m_Type))
             {
-                // Integer operands fit 64 bits (no wider integer type).
-                const double k_AsFloat = k_FromFloat ? FloatValue(k_A)
-                                         : k_A < 0   ? static_cast<double>(static_cast<int64_t>(k_A))
-                                                     : static_cast<double>(static_cast<uint64_t>(k_A));
-                return Encode(k_AsFloat, e.m_Type);
+                if (k_FromFloat)
+                {
+                    return Encode(FloatValue(k_A), e.m_Type);
+                }
+                const double k_Rounded = WideToFloat(k_A, e.m_Type);
+                if (!std::isfinite(k_Rounded) && (e.m_Type.m_Name == "f32" || e.m_Type.Half()))
+                {
+                    Fail("'as' of integer overflows " + e.m_Type.m_Name.Str() + " in const fn evaluation", e.m_Span);
+                    return {};
+                }
+                return Encode(k_Rounded, e.m_Type);
             }
             if (k_FromFloat)
             {
@@ -1157,14 +1304,25 @@ auto Machine::Select(const Expr& e) -> const MatchArm*
                 }
                 else
                 {
-                    hit = hit || (pattern.m_Low && pattern.m_Low->m_Constant &&
-                                  k_Scrutinee.m_Bits >= Wide(*pattern.m_Low->m_Constant) &&
-                                  k_Scrutinee.m_Bits <= pattern.Last());
+                    if (!Tick(pattern.m_Span))
+                    {
+                        return nullptr;
+                    }
+                    if (pattern.m_Low && pattern.m_Low->m_Constant &&
+                        k_Scrutinee.m_Bits >= Wide(*pattern.m_Low->m_Constant) && k_Scrutinee.m_Bits <= pattern.Last())
+                    {
+                        hit = true;
+                        break;
+                    }
                 }
             }
         }
         else if (!hit)
         {
+            if (!Tick(arm.m_Span))
+            {
+                return nullptr;
+            }
             hit = k_Scrutinee.m_Bits == static_cast<Wide>(arm.m_VariantIndex);
             for (size_t i = 0; hit && i < arm.m_Symbols.size(); ++i)
             {
@@ -1207,9 +1365,27 @@ auto Machine::Invoke(const Function& f, std::vector<Value> args, Span at, std::v
              at);
         return {};
     }
-    const Function* savedInstance = std::exchange(m_InstanceOf, f.m_Generics.empty() ? nullptr : &f);
-    std::vector<Type> savedArgs = std::exchange(m_InstanceArgs, std::move(typeArgs));
-    std::optional<std::string> savedSiteModule = m_SiteModuleOverride;
+    std::unordered_map<int, Value> frame;
+    for (size_t i = 0; i < f.m_Parameters.size() && i < args.size(); ++i)
+    {
+        frame[f.m_Parameters[i].m_Symbol] = std::move(args[i]);
+    }
+    // Caller field-loop bindings and callee generic arguments have separate lexical owners;
+    // ScopeGuard clears and restores them on every exit path.
+    const ScopeGuard k_Guard{
+        *this,
+        m_Locals,
+        m_PlacePath,
+        std::move(m_MetaScopes),
+        m_InstanceOf,
+        std::move(m_InstanceArgs),
+        m_SiteModuleOverride,
+    };
+    m_Locals = &frame;
+    m_PlacePath = nullptr;
+    m_MetaScopes.clear();
+    m_InstanceOf = f.m_Generics.empty() ? nullptr : &f;
+    m_InstanceArgs = std::move(typeArgs);
     if (m_Generics && m_Generics->m_Program)
     {
         auto cached = m_FnSiteModules.find(&f);
@@ -1245,18 +1421,7 @@ auto Machine::Invoke(const Function& f, std::vector<Value> args, Span at, std::v
             m_SiteModuleOverride = cached->second;
         }
     }
-    std::unordered_map<int, Value> frame;
-    for (size_t i = 0; i < f.m_Parameters.size() && i < args.size(); ++i)
-    {
-        frame[f.m_Parameters[i].m_Symbol] = std::move(args[i]);
-    }
-    auto* saved = std::exchange(m_Locals, &frame);
     const Flow k_Flow = f.m_Body ? Statement(*f.m_Body) : Flow::Normal;
-    m_Locals = saved;
-    m_SiteModuleOverride = std::move(savedSiteModule);
-    m_InstanceOf = savedInstance;
-    m_InstanceArgs = std::move(savedArgs);
-    --m_Depth;
     if (Failed())
     {
         return {};
@@ -1310,9 +1475,28 @@ auto Machine::Statement(const Stmt& st) -> Flow
         return Flow::Normal;
     case Stmt::Kind::Assign:
     {
-        // A local or a field / element chain of one (slice 4b). The target is found
-        // first; the value cannot move it (calls run in their own frames).
-        Value* target = Place(*st.m_Place);
+        // A local or a field / element chain of one (slice 4b). Capture a stable
+        // symbol + field/index path so evaluating the RHS cannot dangle a raw element
+        // pointer or replay index side effects.
+        const std::optional<PlacePath> k_Path = CapturePlace(*st.m_Place);
+        if (Failed())
+        {
+            return Flow::Normal;
+        }
+        if (!k_Path)
+        {
+            Fail("assignment target is not a local in const fn evaluation", st.m_Place->m_Span);
+            return Flow::Normal;
+        }
+        // `x op= v` checked into `x = PlaceValue op v` (the empty PlaceValue = x's value).
+        const PlacePath* saved = std::exchange(m_PlacePath, &(*k_Path));
+        Value v = Eval(*st.m_Expr);
+        m_PlacePath = saved;
+        if (Failed())
+        {
+            return Flow::Normal;
+        }
+        Value* target = ResolvePlace(*k_Path);
         if (Failed())
         {
             return Flow::Normal;
@@ -1320,14 +1504,6 @@ auto Machine::Statement(const Stmt& st) -> Flow
         if (!target)
         {
             Fail("assignment target is not a local in const fn evaluation", st.m_Place->m_Span);
-            return Flow::Normal;
-        }
-        // `x op= v` checked into `x = PlaceValue op v` (the empty PlaceValue = x's value).
-        const Value* saved = std::exchange(m_PlaceValue, target);
-        Value v = Eval(*st.m_Expr);
-        m_PlaceValue = saved;
-        if (Failed())
-        {
             return Flow::Normal;
         }
         *target = std::move(v);

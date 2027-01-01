@@ -132,7 +132,7 @@ public:
     // sp6g: the base regions in creation order (the C side indexes them by loan
     // as they come).
     [[nodiscard]]
-    auto MadeBases() const
+    auto MadeBases() const noexcept -> const std::vector<Handle>&
     {
         return m_MadeBases;
     }

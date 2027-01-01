@@ -21,11 +21,13 @@
 
 #include <memory>
 #else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <array>
+#include <cerrno>
 #include <cstddef>
-#include <fstream>
-#include <ios>
-#include <system_error>
 #endif
 
 namespace Agni
@@ -67,9 +69,10 @@ auto StreamFile(Hasher& hasher, const Fs::path& file, uint64_t limit, Hasher* al
     };
     const Closer k_Closer{k_Handle};
     // symlink_status's "regular file": not a directory, not a name-surrogate
-    // reparse point.
+    // reparse point, and backed by disk storage.
     FILE_ATTRIBUTE_TAG_INFO tag{};
-    if (!GetFileInformationByHandleEx(k_Handle, FileAttributeTagInfo, &tag, sizeof tag) ||
+    if (GetFileType(k_Handle) != FILE_TYPE_DISK ||
+        !GetFileInformationByHandleEx(k_Handle, FileAttributeTagInfo, &tag, sizeof tag) ||
         (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
         ((tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && IsReparseTagNameSurrogate(tag.ReparseTag)))
     {
@@ -115,46 +118,79 @@ auto StreamFile(Hasher& hasher, const Fs::path& file, uint64_t limit, Hasher* al
     }
     return streamed;
 #else
-    std::error_code error;
-    if (!Fs::is_regular_file(Fs::symlink_status(file, error)) || error)
+    int fd = -1;
+    do
+    {
+        // Open once without following symlinks or blocking on a FIFO; validate
+        // the opened descriptor itself before reading any bytes.
+        fd = ::open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NOCTTY | O_NONBLOCK | O_NOFOLLOW);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0)
     {
         return std::nullopt;
     }
-    std::ifstream in(file, std::ios::binary);
-    if (!in)
+    struct Closer
+    {
+        int m_Fd;
+        explicit Closer(int handle) : m_Fd(handle)
+        {
+        }
+        Closer(const Closer&) = delete;
+        auto operator=(const Closer&) -> Closer& = delete;
+        ~Closer()
+        {
+            ::close(m_Fd);
+        }
+    };
+    const Closer k_Closer{fd};
+    struct stat info{};
+    if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode))
     {
         return std::nullopt;
     }
     std::array<char, 65536> buffer{};
     Streamed streamed;
-    while (in && streamed.m_Size < limit)
+    while (streamed.m_Size < limit)
     {
-        const auto k_Want = std::min<uint64_t>(buffer.size(), limit - streamed.m_Size);
-        in.read(buffer.data(), static_cast<std::streamsize>(k_Want));
-        const auto k_Got = static_cast<uint64_t>(in.gcount());
+        const auto k_Want = static_cast<size_t>(std::min<uint64_t>(buffer.size(), limit - streamed.m_Size));
+        const ssize_t k_Got = ::read(fd, buffer.data(), k_Want);
+        if (k_Got < 0)
+        {
+            if (errno == EINTR)
+            {
+                continue;
+            }
+            return std::nullopt;
+        }
         if (k_Got == 0)
         {
             break;
         }
-        streamed.m_Size += k_Got;
+        const auto k_Count = static_cast<size_t>(k_Got);
+        streamed.m_Size += k_Count;
         if (bytesStreamed)
         {
-            *bytesStreamed += k_Got;
+            *bytesStreamed += k_Count;
         }
-        hasher.Update(buffer.data(), static_cast<size_t>(k_Got));
+        hasher.Update(buffer.data(), k_Count);
         if (also)
         {
-            also->Update(buffer.data(), static_cast<size_t>(k_Got));
+            also->Update(buffer.data(), k_Count);
         }
     }
-    if (in.bad())
-    {
-        return std::nullopt;
-    }
-    if (in && streamed.m_Size == limit)
+    if (streamed.m_Size == limit)
     {
         char extra = 0;
-        streamed.m_More = static_cast<bool>(in.read(&extra, 1)) && in.gcount() == 1;
+        ssize_t got = 0;
+        do
+        {
+            got = ::read(fd, &extra, 1);
+        } while (got < 0 && errno == EINTR);
+        if (got < 0)
+        {
+            return std::nullopt;
+        }
+        streamed.m_More = (got == 1);
     }
     return streamed;
 #endif

@@ -437,9 +437,17 @@ auto ValidateLocks(const Scope& scope, const std::vector<Layer>& layers) -> std:
         }
         return {};
     };
+    const auto k_LayerPrefix = [&](const Layer& layer) -> std::string
+    {
+        return layer.m_Directory == scope.m_Root
+                   ? ""
+                   : layer.m_Directory.lexically_relative(scope.m_Root).generic_string() + "/";
+    };
     for (const auto& layer : layers)
     {
-        if (const auto k_Ok = k_Inspect(layer.m_Settings, {}); !k_Ok)
+        const std::string k_Prefix = k_LayerPrefix(layer);
+        const std::string k_Pattern = k_Prefix.empty() ? "" : k_Prefix + "**";
+        if (const auto k_Ok = k_Inspect(layer.m_Settings, k_Pattern); !k_Ok)
         {
             return k_Ok;
         }
@@ -447,9 +455,7 @@ auto ValidateLocks(const Scope& scope, const std::vector<Layer>& layers) -> std:
     for (const auto& layer : layers)
     {
         size_t count = 0;
-        const std::string k_Prefix = layer.m_Directory == scope.m_Root
-                                         ? ""
-                                         : layer.m_Directory.lexically_relative(scope.m_Root).generic_string() + "/";
+        const std::string k_Prefix = k_LayerPrefix(layer);
         for (const auto& row : layer.m_Overrides)
         {
             count += row.m_Paths.size();

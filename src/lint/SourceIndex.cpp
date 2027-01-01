@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <optional>
 
 #include "source/SourceFile.hpp"
 #include "syntax/Lexer.hpp"
@@ -12,13 +13,40 @@ namespace Agni
 namespace
 {
 
-auto SkipQuotedLiteral(std::string_view text, size_t pos, char quote) -> size_t
+auto TrySkipComment(std::string_view text, size_t& pos, size_t limit) -> bool
 {
-    const size_t k_N = text.size();
-    ++pos;
-    while (pos < k_N)
+    if (pos + 1 >= limit || text[pos] != '/')
     {
-        if (text[pos] == '\\' && pos + 1 < k_N)
+        return false;
+    }
+    if (text[pos + 1] == '/')
+    {
+        pos += 2;
+        while (pos < limit && text[pos] != '\n')
+        {
+            ++pos;
+        }
+        return true;
+    }
+    if (text[pos + 1] == '*')
+    {
+        pos += 2;
+        while (pos + 1 < limit && (text[pos] != '*' || text[pos + 1] != '/'))
+        {
+            ++pos;
+        }
+        pos = (pos + 1 < limit) ? pos + 2 : limit;
+        return true;
+    }
+    return false;
+}
+
+auto SkipQuotedLiteral(std::string_view text, size_t pos, char quote, size_t limit) -> size_t
+{
+    ++pos;
+    while (pos < limit)
+    {
+        if (text[pos] == '\\' && pos + 1 < limit)
         {
             pos += 2;
             continue;
@@ -29,7 +57,307 @@ auto SkipQuotedLiteral(std::string_view text, size_t pos, char quote) -> size_t
         }
         ++pos;
     }
-    return k_N;
+    return limit;
+}
+
+auto SkipRawFrom(std::string_view text, size_t from, size_t quotes, size_t limit) -> size_t
+{
+    size_t pos = from;
+    while (pos < limit)
+    {
+        if (text[pos] != '"')
+        {
+            ++pos;
+            continue;
+        }
+        size_t run = 0;
+        while (pos < limit && text[pos] == '"')
+        {
+            ++pos;
+            ++run;
+        }
+        if (run == quotes)
+        {
+            return pos;
+        }
+    }
+    return limit;
+}
+
+auto SkipStringLiteral(std::string_view text, size_t opener, size_t limit) -> size_t
+{
+    size_t quotes = 0;
+    while (opener + quotes < limit && text[opener + quotes] == '"')
+    {
+        ++quotes;
+    }
+    if (quotes == 2)
+    {
+        return opener + 2;
+    }
+    if (quotes >= 3)
+    {
+        return SkipRawFrom(text, opener + quotes, quotes, limit);
+    }
+    return SkipQuotedLiteral(text, opener, '"', limit);
+}
+
+constexpr size_t k_MaxInterpDepth = 64;
+
+auto FindWordInRange(std::string_view text, size_t start, size_t limit, std::string_view needle, size_t depth)
+    -> std::optional<Span>;
+
+auto SkipInterpolatedHole(std::string_view text, size_t openBrace, size_t limit, size_t depth, size_t& splitOut,
+                          size_t& closeOut) -> bool
+{
+    splitOut = std::string_view::npos;
+    size_t pos = openBrace + 1;
+    size_t braceDepth = 0;
+    while (pos < limit)
+    {
+        if (TrySkipComment(text, pos, limit))
+        {
+            continue;
+        }
+        const char k_C = text[pos];
+        if (k_C == '$' && pos + 1 < limit && text[pos + 1] == '"')
+        {
+            if (depth >= k_MaxInterpDepth)
+            {
+                return false;
+            }
+            size_t nestedQuotes = 0;
+            size_t nested = pos + 1;
+            while (nested < limit && text[nested] == '"')
+            {
+                ++nested;
+                ++nestedQuotes;
+            }
+            if (nestedQuotes == 2)
+            {
+                pos = nested;
+                continue;
+            }
+            const bool k_NestedRaw = nestedQuotes >= 3;
+            while (nested < limit)
+            {
+                const char k_Ch = text[nested];
+                if (k_Ch == '"')
+                {
+                    if (!k_NestedRaw)
+                    {
+                        ++nested;
+                        break;
+                    }
+                    size_t run = 0;
+                    while (nested < limit && text[nested] == '"')
+                    {
+                        ++nested;
+                        ++run;
+                    }
+                    if (run == nestedQuotes)
+                    {
+                        break;
+                    }
+                }
+                else if ((!k_NestedRaw && k_Ch == '\\' && nested + 1 < limit) ||
+                         ((k_Ch == '{' || k_Ch == '}') && nested + 1 < limit && text[nested + 1] == k_Ch))
+                {
+                    nested += 2;
+                }
+                else if (k_Ch == '{')
+                {
+                    size_t innerSplit = 0;
+                    size_t innerClose = 0;
+                    if (!SkipInterpolatedHole(text, nested, limit, depth + 1, innerSplit, innerClose))
+                    {
+                        return false;
+                    }
+                    nested = innerClose + 1;
+                }
+                else
+                {
+                    ++nested;
+                }
+            }
+            pos = nested;
+            continue;
+        }
+        if (k_C == '"')
+        {
+            pos = SkipStringLiteral(text, pos, limit);
+            continue;
+        }
+        if (k_C == '\'')
+        {
+            pos = SkipQuotedLiteral(text, pos, '\'', limit);
+            continue;
+        }
+        if (k_C == '(' || k_C == '[' || k_C == '{')
+        {
+            ++braceDepth;
+            ++pos;
+            continue;
+        }
+        if ((k_C == ')' || k_C == ']') && braceDepth > 0)
+        {
+            --braceDepth;
+            ++pos;
+            continue;
+        }
+        if (k_C == '}')
+        {
+            if (braceDepth == 0)
+            {
+                closeOut = pos;
+                if (splitOut == std::string_view::npos)
+                {
+                    splitOut = pos;
+                }
+                return true;
+            }
+            --braceDepth;
+            ++pos;
+            continue;
+        }
+        if (k_C == ':' && pos + 1 < limit && text[pos + 1] == ':')
+        {
+            pos += 2;
+            continue;
+        }
+        if (braceDepth == 0 && k_C == ':')
+        {
+            if (splitOut == std::string_view::npos)
+            {
+                splitOut = pos;
+            }
+            while (pos < limit && text[pos] != '}' && text[pos] != '\n' && text[pos] != '"')
+            {
+                ++pos;
+            }
+            if (pos < limit && text[pos] == '}')
+            {
+                continue;
+            }
+            return false;
+        }
+        if (braceDepth == 0 && k_C == ',' && splitOut == std::string_view::npos)
+        {
+            splitOut = pos;
+        }
+        ++pos;
+    }
+    return false;
+}
+
+auto ScanInterpolatedForWord(std::string_view text, size_t start, size_t limit, std::string_view needle, size_t depth,
+                             std::optional<Span>& matchOut) -> size_t
+{
+    size_t pos = start + 1;
+    size_t quotes = 0;
+    while (pos < limit && text[pos] == '"')
+    {
+        ++pos;
+        ++quotes;
+    }
+    if (quotes == 2)
+    {
+        return pos;
+    }
+    const bool k_Raw = quotes >= 3;
+    while (pos < limit)
+    {
+        const char k_C = text[pos];
+        if (k_C == '"')
+        {
+            if (!k_Raw)
+            {
+                return pos + 1;
+            }
+            size_t run = 0;
+            while (pos < limit && text[pos] == '"')
+            {
+                ++pos;
+                ++run;
+            }
+            if (run == quotes)
+            {
+                return pos;
+            }
+        }
+        else if ((!k_Raw && k_C == '\\' && pos + 1 < limit) ||
+                 ((k_C == '{' || k_C == '}') && pos + 1 < limit && text[pos + 1] == k_C))
+        {
+            pos += 2;
+        }
+        else if (k_C == '{')
+        {
+            size_t split = 0;
+            size_t close = 0;
+            if (depth >= k_MaxInterpDepth || !SkipInterpolatedHole(text, pos, limit, depth + 1, split, close))
+            {
+                return limit;
+            }
+            if (!matchOut)
+            {
+                matchOut = FindWordInRange(text, pos + 1, split, needle, depth + 1);
+            }
+            pos = close + 1;
+        }
+        else
+        {
+            ++pos;
+        }
+    }
+    return limit;
+}
+
+auto FindWordInRange(std::string_view text, size_t start, size_t limit, std::string_view needle, size_t depth)
+    -> std::optional<Span>
+{
+    size_t i = start;
+    while (i < limit)
+    {
+        if (TrySkipComment(text, i, limit))
+        {
+            continue;
+        }
+        if (text[i] == '$' && i + 1 < limit && text[i + 1] == '"')
+        {
+            std::optional<Span> holeMatch;
+            i = ScanInterpolatedForWord(text, i, limit, needle, depth, holeMatch);
+            if (holeMatch)
+            {
+                return holeMatch;
+            }
+            continue;
+        }
+        if (text[i] == '"')
+        {
+            i = SkipStringLiteral(text, i, limit);
+            continue;
+        }
+        if (text[i] == '\'')
+        {
+            i = SkipQuotedLiteral(text, i, text[i], limit);
+            continue;
+        }
+        if (WordByte(text[i]) && std::isdigit(static_cast<unsigned char>(text[i])) == 0)
+        {
+            const size_t k_Start = i;
+            while (i < limit && WordByte(text[i]))
+            {
+                ++i;
+            }
+            if (text.substr(k_Start, i - k_Start) == needle)
+            {
+                return Span{k_Start, i};
+            }
+            continue;
+        }
+        ++i;
+    }
+    return std::nullopt;
 }
 
 // Reuse the parser's bounded interpolation scanner. Literal text and format
@@ -123,27 +451,10 @@ void ScanSource(Source& source, SourceIndex& index)
     size_t i = 0;
     while (i < k_N)
     {
-        if (k_Text[i] == '/' && i + 1 < k_N && k_Text[i + 1] == '/')
+        const size_t k_CommentStart = i;
+        if (TrySkipComment(k_Text, i, k_N))
         {
-            const size_t k_Start = i;
-            i += 2;
-            while (i < k_N && k_Text[i] != '\n')
-            {
-                ++i;
-            }
-            index.m_Comments.push_back({k_Start, i});
-            continue;
-        }
-        if (k_Text[i] == '/' && i + 1 < k_N && k_Text[i + 1] == '*')
-        {
-            const size_t k_Start = i;
-            i += 2;
-            while (i + 1 < k_N && (k_Text[i] != '*' || k_Text[i + 1] != '/'))
-            {
-                ++i;
-            }
-            i = (i + 1 < k_N) ? i + 2 : k_N;
-            index.m_Comments.push_back({k_Start, i});
+            index.m_Comments.push_back({k_CommentStart, i});
             continue;
         }
         // Raw strings may contain entire comment lines. For interpolations, start
@@ -153,26 +464,28 @@ void ScanSource(Source& source, SourceIndex& index)
         {
             const size_t k_Opener = i + (k_Text[i] == '$' ? 1u : 0u);
             const size_t k_After = k_Opener == i ? k_Opener + 1 : IndexInterpolation(source, index, i);
-            if (k_Text.substr(k_Opener, 3) == "\"\"\"")
+            size_t quotes = 0;
+            while (k_Opener + quotes < k_N && k_Text[k_Opener + quotes] == '"')
             {
-                size_t end = k_Opener + 3;
-                while (end < k_N && k_Text[end] == '"')
-                {
-                    ++end;
-                }
-                const auto k_Quotes = k_Text.substr(k_Opener, end - k_Opener);
-                const auto k_Closing = k_Text.find(k_Quotes, std::max(k_After, end));
-                i = k_Closing == std::string_view::npos ? k_N : k_Closing + k_Quotes.size();
+                ++quotes;
+            }
+            if (quotes == 2)
+            {
+                i = k_Opener + 2;
+            }
+            else if (quotes >= 3)
+            {
+                i = SkipRawFrom(k_Text, std::max(k_After, k_Opener + quotes), quotes, k_N);
             }
             else
             {
-                i = SkipQuotedLiteral(k_Text, k_After - 1, '"');
+                i = SkipQuotedLiteral(k_Text, k_After - 1, '"', k_N);
             }
             continue;
         }
         if (k_Text[i] == '\'')
         {
-            i = SkipQuotedLiteral(k_Text, i, k_Text[i]);
+            i = SkipQuotedLiteral(k_Text, i, k_Text[i], k_N);
             continue;
         }
         if (WordByte(k_Text[i]) && std::isdigit(static_cast<unsigned char>(k_Text[i])) == 0)
@@ -418,50 +731,7 @@ auto FindIdentSpan(const Source& source, Span range, std::string_view name) -> S
     {
         return range;
     }
-    const std::string_view k_Text = source.m_Text;
-    size_t i = range.m_Start;
-    while (i < range.m_End)
-    {
-        if (k_Text[i] == '/' && i + 1 < range.m_End && k_Text[i + 1] == '/')
-        {
-            i += 2;
-            while (i < range.m_End && k_Text[i] != '\n')
-            {
-                ++i;
-            }
-            continue;
-        }
-        if (k_Text[i] == '/' && i + 1 < range.m_End && k_Text[i + 1] == '*')
-        {
-            i += 2;
-            while (i + 1 < range.m_End && (k_Text[i] != '*' || k_Text[i + 1] != '/'))
-            {
-                ++i;
-            }
-            i = (i + 1 < range.m_End) ? i + 2 : range.m_End;
-            continue;
-        }
-        if (k_Text[i] == '\'')
-        {
-            i = std::min(SkipQuotedLiteral(k_Text, i, k_Text[i]), range.m_End);
-            continue;
-        }
-        if (WordByte(k_Text[i]) && std::isdigit(static_cast<unsigned char>(k_Text[i])) == 0)
-        {
-            const size_t k_Start = i;
-            while (i < range.m_End && WordByte(k_Text[i]))
-            {
-                ++i;
-            }
-            if (k_Text.substr(k_Start, i - k_Start) == name)
-            {
-                return {k_Start, i};
-            }
-            continue;
-        }
-        ++i;
-    }
-    return range;
+    return FindWordInRange(source.m_Text, range.m_Start, range.m_End, name, 0).value_or(range);
 }
 
 auto FindDeclNameSpan(const Source& source, Span range, std::string_view declName, std::string_view kw) -> Span
@@ -499,50 +769,7 @@ auto FindDeclNameSpan(const Source& source, Span range, std::string_view declNam
 
 auto ContainsAsKeyword(std::string_view text) -> bool
 {
-    size_t i = 0;
-    const size_t k_N = text.size();
-    while (i < k_N)
-    {
-        if (text[i] == '\'')
-        {
-            i = SkipQuotedLiteral(text, i, text[i]);
-            continue;
-        }
-        if (text[i] == '/' && i + 1 < k_N && text[i + 1] == '/')
-        {
-            i += 2;
-            while (i < k_N && text[i] != '\n')
-            {
-                ++i;
-            }
-            continue;
-        }
-        if (text[i] == '/' && i + 1 < k_N && text[i + 1] == '*')
-        {
-            i += 2;
-            while (i + 1 < k_N && (text[i] != '*' || text[i + 1] != '/'))
-            {
-                ++i;
-            }
-            i = (i + 1 < k_N) ? i + 2 : k_N;
-            continue;
-        }
-        if (WordByte(text[i]) && std::isdigit(static_cast<unsigned char>(text[i])) == 0)
-        {
-            const size_t k_Start = i;
-            while (i < k_N && WordByte(text[i]))
-            {
-                ++i;
-            }
-            if (text.substr(k_Start, i - k_Start) == "as")
-            {
-                return true;
-            }
-            continue;
-        }
-        ++i;
-    }
-    return false;
+    return FindWordInRange(text, 0, text.size(), "as", 0).has_value();
 }
 
 } // namespace Agni

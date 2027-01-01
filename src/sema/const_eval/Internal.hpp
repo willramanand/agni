@@ -146,13 +146,26 @@ enum class Flow
     Return
 };
 
+struct PlaceStep
+{
+    size_t m_Index = 0;
+    bool m_IsIndex = false;
+    Span m_Span{};
+};
+
+struct PlacePath
+{
+    int m_Symbol = -1;
+    std::vector<PlaceStep> m_Steps;
+};
+
 struct Machine
 {
     const ConstEval::Resolve& m_Resolve;
     uint64_t m_Steps = 0;
     int m_Depth = 0;
     std::unordered_map<int, ConstEval::Value>* m_Locals = nullptr;
-    const ConstEval::Value* m_PlaceValue = nullptr; // `x op= v`: x, read in place while v runs
+    const PlacePath* m_PlacePath = nullptr; // `x op= v`: stable place path resolved when PlaceValue runs
     ConstEval::Value m_Returned{};
     // L-7 slice 6: the generic const fn running now (nullptr = none) and its type arguments.
     const ConstEval::Generics* m_Generics = nullptr;
@@ -185,6 +198,39 @@ struct Machine
     std::unordered_map<const Function*, std::string> m_FnSiteModules{};
     std::optional<Failure> m_Failure{};
 
+    struct ScopeGuard
+    {
+        Machine& m_Machine;
+        std::unordered_map<int, ConstEval::Value>* m_Locals;
+        const PlacePath* m_PlacePath;
+        std::vector<MetaScope> m_MetaScopes;
+        const Function* m_InstanceOf;
+        std::vector<Type> m_InstanceArgs;
+        std::optional<std::string> m_SiteModuleOverride;
+        ScopeGuard(Machine& machine, std::unordered_map<int, ConstEval::Value>* locals, const PlacePath* placePath,
+                   std::vector<MetaScope> metaScopes, const Function* instanceOf, std::vector<Type> instanceArgs,
+                   std::optional<std::string> siteModuleOverride)
+            : m_Machine(machine), m_Locals(locals), m_PlacePath(placePath), m_MetaScopes(std::move(metaScopes)),
+              m_InstanceOf(instanceOf), m_InstanceArgs(std::move(instanceArgs)),
+              m_SiteModuleOverride(std::move(siteModuleOverride))
+        {
+        }
+        ScopeGuard(const ScopeGuard&) = delete;
+        auto operator=(const ScopeGuard&) -> ScopeGuard& = delete;
+        ScopeGuard(ScopeGuard&&) = delete;
+        auto operator=(ScopeGuard&&) -> ScopeGuard& = delete;
+        ~ScopeGuard()
+        {
+            m_Machine.m_Locals = m_Locals;
+            m_Machine.m_PlacePath = m_PlacePath;
+            m_Machine.m_MetaScopes = std::move(m_MetaScopes);
+            m_Machine.m_InstanceOf = m_InstanceOf;
+            m_Machine.m_InstanceArgs = std::move(m_InstanceArgs);
+            m_Machine.m_SiteModuleOverride = std::move(m_SiteModuleOverride);
+            --m_Machine.m_Depth;
+        }
+    };
+
     [[nodiscard]]
     auto SiteModule() const -> const std::string&;
     [[nodiscard]]
@@ -209,6 +255,8 @@ struct Machine
     auto Binary(const Expr& e) -> Wide;
     auto FloatBinary(const Expr& e, double a, double b) -> Wide;
     auto EvalWideValue(const Expr& e) -> Wide;
+    auto CapturePlace(const Expr& e) -> std::optional<PlacePath>;
+    auto ResolvePlace(const PlacePath& path) -> Value*;
     auto Place(const Expr& e) -> Value*;
     auto Part(ConstEval::Value& base, const Expr& e) -> Value*;
     auto Aggregate(const Expr& e) -> Value;

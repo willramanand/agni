@@ -175,10 +175,7 @@ auto BoundRoot(const Expr& e) -> const Expr*
     {
         return RootName(&e);
     }
-    const bool k_Len =
-        e.m_Kind == Expr::Kind::Length || ((e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall) &&
-                                           (e.m_Text == "len" || e.m_Text.ends_with(".len")) && e.m_Args.size() == 1);
-    return k_Len && !e.m_Args.empty() ? RootName(e.m_Args[0].Get()) : nullptr;
+    return e.m_Kind == Expr::Kind::Length && e.m_Args.size() == 1 ? RootName(e.m_Args[0].Get()) : nullptr;
 }
 
 // A bound the range form may evaluate once instead of per test: a literal, a
@@ -230,15 +227,26 @@ void Touched::Expr(const struct Expr* e)
     {
         Add(e->m_Args[0].Get());
     }
+    if (e->m_Count)
+    {
+        Expr(e->m_Count.get());
+    }
+    if (e->m_UpdateBase)
+    {
+        Expr(e->m_UpdateBase.Get());
+    }
     for (const auto& a : e->m_Args)
     {
         Expr(a.Get());
     }
     for (const auto& arm : e->m_Arms)
     {
-        Expr(arm->m_Guard.Get());
-        Expr(arm->m_Expr.Get());
-        Stmt(arm->m_Body.Get());
+        if (arm)
+        {
+            Expr(arm->m_Guard.Get());
+            Expr(arm->m_Expr.Get());
+            Stmt(arm->m_Body.Get());
+        }
     }
 }
 

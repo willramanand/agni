@@ -2,12 +2,15 @@
 
 #include "DiagnosticIndex.hpp"
 #include "DiagnosticRender.hpp"
+#include "Utf8.h"
 #include "protocol/Json.hpp"
 #include "query/Bundle.hpp"
 #include "query/QueryJson.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -113,8 +116,38 @@ auto LookupExplainLinks(const Protocol::Json& explainLinks, std::string_view cod
 
 auto BoundedCodeEcho(std::string_view code) -> std::string
 {
-    std::string out = SanitizeTerminalText(code.substr(0, std::min(code.size(), k_MaxExplainEcho)));
-    if (code.size() > k_MaxExplainEcho)
+    const std::string k_Sanitized = SanitizeTerminalText(code);
+    std::string out;
+    out.reserve(std::min(k_Sanitized.size(), k_MaxExplainEcho) + 3);
+    std::array<unsigned char, 4> window{};
+    size_t pos = 0;
+    bool truncated = false;
+    while (pos < k_Sanitized.size())
+    {
+        const size_t k_WinLen = std::min(k_Sanitized.size() - pos, window.size());
+        std::memcpy(window.data(), k_Sanitized.data() + pos, k_WinLen);
+        const AgniUtf8Scalar k_Scalar = agni_utf8_decode(window.data(), k_WinLen);
+        if (k_Scalar.width == 0)
+        {
+            if (out.size() + 3 > k_MaxExplainEcho)
+            {
+                truncated = true;
+                break;
+            }
+            const size_t k_Skip = agni_utf8_maximal_subpart(window.data(), k_WinLen);
+            out.append("\xEF\xBF\xBD");
+            pos += (k_Skip > 0) ? k_Skip : 1;
+            continue;
+        }
+        if (out.size() + k_Scalar.width > k_MaxExplainEcho)
+        {
+            truncated = true;
+            break;
+        }
+        out.append(k_Sanitized.data() + pos, k_Scalar.width);
+        pos += k_Scalar.width;
+    }
+    if (truncated)
     {
         out += "...";
     }
@@ -273,6 +306,8 @@ auto RunExplainCommand(int argc, const char* const* argv, const CommandContext& 
 
     auto guideTopics = Protocol::Json::Array();
     auto exampleIds = Protocol::Json::Array();
+    QueryStatus status = QueryStatus::Ok;
+    std::vector<QueryWarning> warnings;
     const BundleResult k_BundleRes = LoadAgentBundle(false, false, true);
     if (k_BundleRes.m_Bundle.has_value())
     {
@@ -281,6 +316,27 @@ auto RunExplainCommand(int argc, const char* const* argv, const CommandContext& 
         {
             guideTopics = CopyStringArray(linkEntry->Get("guide_topics"));
             exampleIds = CopyStringArray(linkEntry->Get("example_ids"));
+        }
+    }
+    else
+    {
+        status = QueryStatus::Partial;
+        if (k_BundleRes.m_Error.has_value())
+        {
+            warnings.push_back(QueryWarning{
+                .m_Code = k_BundleRes.m_Error->m_Code.empty() ? std::string("bundle_unavailable")
+                                                              : k_BundleRes.m_Error->m_Code,
+                .m_Message = k_BundleRes.m_Error->m_Message.empty()
+                                 ? std::string("agent explain links bundle is unavailable")
+                                 : k_BundleRes.m_Error->m_Message,
+            });
+        }
+        else
+        {
+            warnings.push_back(QueryWarning{
+                .m_Code = "bundle_unavailable",
+                .m_Message = "agent explain links bundle is unavailable",
+            });
         }
     }
 
@@ -293,7 +349,7 @@ auto RunExplainCommand(int argc, const char* const* argv, const CommandContext& 
     data.Set("example_ids", std::move(exampleIds));
 
     const auto k_Env =
-        BuildEnvelope("explain", QueryStatus::Ok, k_Toolchain, k_EmptySel, std::move(data), {}, std::nullopt);
+        BuildEnvelope("explain", status, k_Toolchain, k_EmptySel, std::move(data), warnings, std::nullopt);
     WriteJsonLine(k_Env);
     return 0;
 }

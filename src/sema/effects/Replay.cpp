@@ -250,7 +250,7 @@ auto EffectReplay::Apply(const RecordedEffect& fx, size_t unitIdx) -> ReplayActi
         }
         const Function* caller = FindFn(fx.m_Member).first;
         const auto [k_Callee, k_OwnerIdx] = FindFn(fx.m_Primary);
-        if (!caller || !k_Callee || k_OwnerIdx >= m_Program.m_Units.size() ||
+        if (!caller || !k_Callee || (k_OwnerIdx >= m_Program.m_Units.size() && !k_Callee->m_AsyncBody) ||
             k_Callee->m_Generics.size() != fx.m_Args.size())
         {
             return false;

@@ -26,6 +26,44 @@ namespace Fs = std::filesystem;
 
 namespace
 {
+enum class CoffSectionKind : std::uint8_t
+{
+    Undefined,
+    Section,
+    Absolute,
+    Debug,
+    Reserved,
+};
+
+struct DecodedCoffSection
+{
+    CoffSectionKind m_Kind = CoffSectionKind::Reserved;
+    std::uint16_t m_Index = 0; // 1-based when m_Kind == CoffSectionKind::Section
+};
+
+// Matches CoffInspection.cpp: PE/COFF real 1-based sections span 0x0001..0xFEFF;
+// 0x0000, 0xFFFE, 0xFFFF, and 0xFF00..0xFFFD are sentinels.
+auto DecodeCoffSectionNumber(std::uint16_t raw) -> DecodedCoffSection
+{
+    if (raw == 0U)
+    {
+        return {CoffSectionKind::Undefined, 0U};
+    }
+    if (raw <= 0xFEFFU)
+    {
+        return {CoffSectionKind::Section, raw};
+    }
+    if (raw == 0xFFFFU)
+    {
+        return {CoffSectionKind::Absolute, 0U};
+    }
+    if (raw == 0xFFFEU)
+    {
+        return {CoffSectionKind::Debug, 0U};
+    }
+    return {CoffSectionKind::Reserved, 0U};
+}
+
 void AppendBe32(std::string& out, std::uint32_t v)
 {
     out.push_back(static_cast<char>((v >> 24U) & 0xFFU));
@@ -152,7 +190,7 @@ auto ExtractCoffDefinedExternals(std::string_view bytes, std::vector<std::string
         const std::uint32_t k_NZeros = LinkInternal::ReadLe32(raw + k_Off);
         const std::uint32_t k_NStrOff = LinkInternal::ReadLe32(raw + k_Off + 4);
         const std::uint32_t k_Value = LinkInternal::ReadLe32(raw + k_Off + 8);
-        const auto k_SecNum = static_cast<std::int16_t>(LinkInternal::ReadLe16(raw + k_Off + 12));
+        const DecodedCoffSection k_Sec = DecodeCoffSectionNumber(LinkInternal::ReadLe16(raw + k_Off + 12));
         const auto k_Sclass = static_cast<std::uint8_t>(raw[k_Off + 16]);
         const auto k_Naux = static_cast<std::uint8_t>(raw[k_Off + 17]);
         if (k_Sclass == 105U)
@@ -160,24 +198,56 @@ auto ExtractCoffDefinedExternals(std::string_view bytes, std::vector<std::string
             return false; // IMAGE_SYM_CLASS_WEAK_EXTERNAL: fall back cleanly to
                           // loose objects.
         }
-        // IMAGE_SYM_CLASS_EXTERNAL == 2; defined if sec_num > 0, absolute (-1), or
-        // common.
-        if (k_Sclass == 2U && (k_SecNum > 0 || k_SecNum == -1 || (k_SecNum == 0 && k_Value > 0)))
+        // IMAGE_SYM_CLASS_EXTERNAL == 2; defined if real section (0x0001..0xFEFF),
+        // absolute (0xFFFF), or common (0x0000 with value > 0).
+        if (k_Sclass == 2U)
         {
-            if (k_NZeros == 0)
+            bool isDefined = false;
+            switch (k_Sec.m_Kind)
             {
-                const auto k_Resolved = k_LookupStr(k_NStrOff);
-                if (!k_Resolved)
+            case CoffSectionKind::Undefined:
+                isDefined = k_Value > 0;
+                break;
+            case CoffSectionKind::Section:
+                if (static_cast<std::size_t>(k_Sec.m_Index) > k_NumSections)
                 {
                     return false;
                 }
-                out.push_back(*k_Resolved);
+                isDefined = true;
+                break;
+            case CoffSectionKind::Absolute:
+                isDefined = true;
+                break;
+            case CoffSectionKind::Debug:
+            case CoffSectionKind::Reserved:
+                isDefined = false;
+                break;
             }
-            else
+            if (isDefined)
             {
-                const std::string_view k_ShortName(bytes.data() + k_Off, 8);
-                const std::size_t k_Nul = k_ShortName.find('\0');
-                out.push_back(k_Nul == std::string_view::npos ? k_ShortName : k_ShortName.substr(0, k_Nul));
+                if (k_NZeros == 0)
+                {
+                    const auto k_Resolved = k_LookupStr(k_NStrOff);
+                    if (!k_Resolved)
+                    {
+                        return false;
+                    }
+                    if (!k_Resolved->empty())
+                    {
+                        out.push_back(*k_Resolved);
+                    }
+                }
+                else
+                {
+                    const std::string_view k_ShortName(bytes.data() + k_Off, 8);
+                    const std::size_t k_Nul = k_ShortName.find('\0');
+                    const std::string_view k_Trimmed =
+                        k_Nul == std::string_view::npos ? k_ShortName : k_ShortName.substr(0, k_Nul);
+                    if (!k_Trimmed.empty())
+                    {
+                        out.push_back(k_Trimmed);
+                    }
+                }
             }
         }
         const std::uint32_t k_Step = 1U + static_cast<std::uint32_t>(k_Naux);

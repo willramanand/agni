@@ -1,8 +1,9 @@
 #include "borrow/options/BorrowOptions.hpp"
 
+#include <charconv>
 #include <cstdint>
-#include <limits>
 #include <string_view>
+#include <system_error>
 
 namespace Agni::Borrow
 {
@@ -179,15 +180,15 @@ auto ParseSmallBodyBytes(std::string_view value) noexcept -> std::uint64_t
     {
         return k_DefaultSmallBodyBytes;
     }
-    constexpr std::uint64_t k_MaxPrefix = (std::numeric_limits<std::uint64_t>::max() / 10U) - 1U;
+    // std::from_chars accepts ASCII digits only for unsigned integers and checks
+    // full consumption plus overflow through UINT64_MAX.
     std::uint64_t parsed = 0;
-    for (const char k_Character : value)
+    const char* const k_Begin = value.data();
+    const char* const k_End = k_Begin + value.size();
+    const auto [k_Ptr, k_Error] = std::from_chars(k_Begin, k_End, parsed);
+    if (k_Error != std::errc{} || k_Ptr != k_End)
     {
-        if (k_Character < '0' || k_Character > '9' || parsed > k_MaxPrefix)
-        {
-            return k_DefaultSmallBodyBytes;
-        }
-        parsed = (parsed * 10U) + static_cast<std::uint64_t>(k_Character - '0');
+        return k_DefaultSmallBodyBytes;
     }
     return parsed;
 }
@@ -195,8 +196,8 @@ auto ParseSmallBodyBytes(std::string_view value) noexcept -> std::uint64_t
 [[nodiscard]]
 auto BorrowOptions::UseDenseForSmallBody(std::uint64_t bytes) const noexcept -> bool
 {
-    return !m_Crosscheck && m_Fault == Fault::Off && !m_Forced && m_Engine == Engine::Sparse && m_SmallBodyBytes > 0 &&
-           bytes <= m_SmallBodyBytes;
+    return !m_Crosscheck && m_Fault == Fault::Off && m_SkippedSite == NoteSite::None && !m_Forced &&
+           m_Engine == Engine::Sparse && m_SmallBodyBytes > 0 && bytes <= m_SmallBodyBytes;
 }
 
 } // namespace Agni::Borrow

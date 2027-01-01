@@ -105,6 +105,7 @@ auto HydratePackageSnapshotProgram(
 auto HydratePackageSnapshotUnits(
     const PackageSnapshot& snapshot, const std::filesystem::path& packageRoot, Program& program,
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstreamStates = {},
-    bool requireSurfaceMatch = false, int64_t nowNs = StdSnapshotNowNs()) -> bool;
+    bool requireSurfaceMatch = false, int64_t nowNs = StdSnapshotNowNs(),
+    const std::unordered_map<std::string, std::filesystem::path>* pkgRoots = nullptr) -> bool;
 
 } // namespace Agni

@@ -129,10 +129,24 @@ void ReferentSources(Stmt& st, std::vector<std::pair<int, const Expr*>>& out)
     {
         out.emplace_back(st.m_Symbol, st.m_Expr.Get());
     }
-    else if (st.m_Kind == Stmt::Kind::Assign && st.m_Place && st.m_Place->m_Kind == Expr::Kind::Name &&
-             st.m_Place->m_Symbol >= 0 && st.m_Expr && st.m_Place->m_Type.ContainsBorrow())
+    else if (st.m_Kind == Stmt::Kind::IfLet && st.m_Symbol >= 0 && st.m_Condition && st.m_Type.ContainsBorrow())
     {
-        out.emplace_back(st.m_Place->m_Symbol, st.m_Expr.Get());
+        out.emplace_back(st.m_Symbol, st.m_Condition.Get());
+    }
+    else if (st.m_Kind == Stmt::Kind::Assign && st.m_Place && st.m_Expr && st.m_Place->m_Type.ContainsBorrow())
+    {
+        const Expr* root = st.m_Place.Get();
+        while ((root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Index) && !root->m_Args.empty() &&
+               root->m_Args[0])
+        {
+            root = root->m_Args[0].Get();
+        }
+        const bool k_DirectAggregate = root == st.m_Place.Get() || (!root->m_Type.Reference() && !root->m_Type.Slice());
+        if (root->m_Kind == Expr::Kind::Name && root->m_LinkName.Empty() && root->m_Symbol >= 0 &&
+            root->m_Type.ContainsBorrow() && k_DirectAggregate)
+        {
+            out.emplace_back(root->m_Symbol, st.m_Expr.Get());
+        }
     }
     for (auto& inner : st.m_Statements)
     {
@@ -157,6 +171,24 @@ void ReferentSources(Stmt& st, std::vector<std::pair<int, const Expr*>>& out)
 }
 void ArmSources(Expr& e, std::vector<std::pair<int, const Expr*>>& out)
 {
+    if (e.m_Kind == Expr::Kind::Match && !e.m_Args.empty() && e.m_Args[0])
+    {
+        const Expr* scrutinee = e.m_Args[0].Get();
+        for (auto& arm : e.m_Arms)
+        {
+            if (!arm)
+            {
+                continue;
+            }
+            for (size_t i = 0; i < arm->m_Symbols.size() && i < arm->m_Types.size(); ++i)
+            {
+                if (arm->m_Symbols[i] >= 0 && arm->m_Types[i].ContainsBorrow())
+                {
+                    out.emplace_back(arm->m_Symbols[i], scrutinee);
+                }
+            }
+        }
+    }
     for (auto& arg : e.m_Args)
     {
         if (arg)

@@ -95,6 +95,8 @@ struct FileRequest
     std::filesystem::path m_HeaderPath;
     // R6a.8: `--link-lib=NAME` system libraries, in first-use order.
     std::vector<std::string> m_LinkLibraries;
+    // CR-054: `--link-dir=DIR` absolute library search directories, in precedence order.
+    std::vector<std::string> m_LinkLibraryDirs;
     // VG G3a/G3b: `--link-archive=PATH` static archives and `--link-cpp`.
     std::vector<std::string> m_LinkArchives;
     // P2 b8 kill switch: `--no-incremental` / AGNI_NO_INCREMENTAL=1 reads no

@@ -124,13 +124,21 @@ void ImplyOrderEquality(const Program& program, Source& source, GenericParam& p)
     {
         if (p.m_Interfaces[i].second == eq)
         {
-            if (!p.m_InterfaceArgs[i].empty())
+            const auto& eqArgs = p.m_InterfaceArgs[i];
+            if (!eqArgs.empty())
             {
-                RecordThreadStop(source, "E0101",
-                                 "Order requires Eq with Self; a bound cannot also name Eq with "
-                                 "another argument",
-                                 p.m_Span);
-                return;
+                const Type& arg = eqArgs.front();
+                const bool k_IsSelf = eqArgs.size() == 1 && arg == p.m_Type &&
+                                      (p.m_Type.m_ParameterScope.Empty() || arg.m_ParameterScope.Empty() ||
+                                       arg.m_ParameterScope == p.m_Type.m_ParameterScope);
+                if (!k_IsSelf)
+                {
+                    RecordThreadStop(source, "E0101",
+                                     "Order requires Eq with Self; a bound cannot also name Eq with "
+                                     "another argument",
+                                     p.m_Span);
+                    return;
+                }
             }
             return;
         }
@@ -313,6 +321,8 @@ void ExpandParentInterfaces(Program& program, GenericParam& p)
         std::vector<Type> m_Args;
         std::string m_Key;
         size_t m_Depth = 0;
+        size_t m_Prev = 0;
+        bool m_HasPrev = false;
     };
     std::vector<Entry> expanded;
     std::vector<Entry> worklist;
@@ -324,16 +334,44 @@ void ExpandParentInterfaces(Program& program, GenericParam& p)
         {
             continue;
         }
-        Entry e{p.m_Interfaces[i].first, iface, p.m_InterfaceArgs[i],
-                BoundArgumentsText(*iface, p.m_InterfaceArgs[i], p.m_Type), 0};
+        Entry e{p.m_Interfaces[i].first,
+                iface,
+                p.m_InterfaceArgs[i],
+                BoundArgumentsText(*iface, p.m_InterfaceArgs[i], p.m_Type),
+                0,
+                0,
+                false};
         expanded.push_back(e);
         worklist.push_back(std::move(e));
     }
+    const auto k_ExceedsSameInterfaceLimit = [&](size_t startIdx, const Interface* next) -> bool
+    {
+        size_t repeats = 0;
+        size_t idx = startIdx;
+        while (true)
+        {
+            const Entry& cur = worklist[idx];
+            if (cur.m_Interface == next)
+            {
+                ++repeats;
+                if (repeats >= k_MaxParentExpansionDepth)
+                {
+                    return true;
+                }
+            }
+            if (!cur.m_HasPrev)
+            {
+                break;
+            }
+            idx = cur.m_Prev;
+        }
+        return false;
+    };
     for (size_t cursor = 0; cursor < worklist.size(); ++cursor)
     {
         const Interface* current = worklist[cursor].m_Interface;
         const size_t k_Depth = worklist[cursor].m_Depth;
-        if (!current || current->m_Poisoned || k_Depth >= k_MaxParentExpansionDepth)
+        if (!current || current->m_Poisoned)
         {
             continue;
         }
@@ -341,6 +379,10 @@ void ExpandParentInterfaces(Program& program, GenericParam& p)
         for (const auto& parent : current->m_Parents)
         {
             if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
+            {
+                continue;
+            }
+            if (k_Depth >= k_MaxParentExpansionDepth && k_ExceedsSameInterfaceLimit(cursor, parent.m_Resolved))
             {
                 continue;
             }
@@ -361,8 +403,13 @@ void ExpandParentInterfaces(Program& program, GenericParam& p)
             {
                 continue;
             }
-            Entry next{FindInterfaceUnit(program, parent.m_Resolved), parent.m_Resolved, std::move(parentArgs),
-                       k_ParentKey, k_Depth + 1};
+            Entry next{FindInterfaceUnit(program, parent.m_Resolved),
+                       parent.m_Resolved,
+                       std::move(parentArgs),
+                       k_ParentKey,
+                       k_Depth + 1,
+                       cursor,
+                       true};
             p.m_Interfaces.emplace_back(next.m_Owner, next.m_Interface);
             p.m_InterfaceArgs.push_back(next.m_Args);
             expanded.push_back(next);
@@ -763,8 +810,13 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
         // projection `T.Name` its bounds (one level), so `T.Device` meets `D:
         // Device` and its methods dispatch per instance like `T`'s.
         p.m_Projections.clear();
+        // R8.1 (D861) / FR-51: `F: FnOnce(): R + Transfer` and `F: Fn(..): R + Owned`
+        // may outlive the caller's frame (or reject borrows), so neither implies `ref`:
+        // the closure must own its captures and the body may box or store it.
+        SyncParameterTraits(p);
         if (p.m_Type.m_Form == Type::Form::Parameter)
         {
+            const bool k_ReceiverBorrows = p.m_Type.BorrowParameter();
             for (const auto& [k_Owner, k_Interface] : p.m_Interfaces)
             {
                 for (const auto& a : k_Interface->m_Types)
@@ -794,17 +846,14 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
                     q.m_ReloadSafeBound = bound->m_ReloadSafeBound;
                     p.m_Projections.push_back(std::move(q));
                 }
-                AppendAsyncOpProjections(program, p, p.m_Type, k_Owner, *k_Interface, p.m_Span, p.m_Name + ".");
+                AppendAsyncOpProjections(program, p, p.m_Type, k_Owner, *k_Interface, p.m_Span, p.m_Name + ".",
+                                         k_ReceiverBorrows);
                 if (HasThreadBail())
                 {
                     return;
                 }
             }
         }
-        // R8.1 (D861) / FR-51: `F: FnOnce(): R + Transfer` and `F: Fn(..): R + Owned`
-        // may outlive the caller's frame (or reject borrows), so neither implies `ref`:
-        // the closure must own its captures and the body may box or store it.
-        SyncParameterTraits(p);
     }
 }
 

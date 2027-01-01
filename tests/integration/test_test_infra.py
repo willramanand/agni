@@ -1329,7 +1329,7 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
             f'test "alpha" {{ assert({a_expr}); }}\n'
             f'test "beta" {{ assert({b_expr}); }}\n'
             'test "sentinel_no_run" {\n'
-            '    discard fs::write_file("sentinel.ran", b"ran");\n'
+            '    discard fs::write_file("../sentinel.ran", b"ran");\n'
             '    assert(true);\n'
             '}\n',
             encoding="utf-8",
@@ -1371,7 +1371,7 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
 
                 res = self._run(pkg, "test", "--offline", "--list", "--format", "json")
                 self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-                self.assertFalse((pkg / "sentinel.ran").exists(), "--list must NEVER execute test bodies")
+                self.assertFalse((pkg.parent / "sentinel.ran").exists(), "--list must NEVER execute test bodies")
                 data = json.loads(res.stdout)
                 self.assertEqual(data["schema"], "agni-test-list/1")
                 unit_names = [t["name"] for t in data["tests"]]

@@ -126,8 +126,12 @@ struct Subset
         case Expr::Kind::PointerMethod:
             // L-7 slice 6: `memory::size_of<T>()` / `align_of<T>()` over a type parameter
             // (a concrete one folded above).
+            if (e.m_Text == "distinct_repr" || e.m_Text == "enum_from_raw")
+            {
+                break; // Validate operand expressions below.
+            }
             if (e.m_Text == "type_id" || e.m_Text == "meta_has_hidden" || e.m_Text == "meta_fn_annotation" ||
-                e.m_Text == "meta_fn_has_annotation" || e.m_Text == "distinct_repr" || e.m_Text == "enum_from_raw" ||
+                e.m_Text == "meta_fn_has_annotation" ||
                 (e.m_Text == "uninit_value" && Runnable(e.m_CastType.Get(), m_AllowTypeParam)))
             {
                 return;

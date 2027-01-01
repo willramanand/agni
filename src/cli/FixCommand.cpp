@@ -209,12 +209,8 @@ auto SplitDiffLines(std::string_view text) -> std::vector<std::pair<std::string_
             lines.emplace_back(text.substr(pos), false);
             break;
         }
-        std::string_view line = text.substr(pos, k_Nl - pos);
-        if (!line.empty() && line.back() == '\r')
-        {
-            line.remove_suffix(1);
-        }
-        lines.emplace_back(line, true);
+        const std::string_view k_Line = text.substr(pos, k_Nl - pos);
+        lines.emplace_back(k_Line, true);
         pos = k_Nl + 1;
     }
     return lines;
@@ -572,6 +568,80 @@ auto CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics, const 
     }
     return out;
 }
+struct PlannedReplacement
+{
+    Fs::path m_FilePath;
+    std::string m_RelPath;
+    std::string m_OriginalSha256;
+    std::string m_Updated;
+};
+auto FormatCommittedList(const std::vector<std::string>& committed) -> std::string
+{
+    if (committed.empty())
+    {
+        return "none";
+    }
+    std::string out;
+    for (std::size_t i = 0; i < committed.size(); ++i)
+    {
+        if (i > 0)
+        {
+            out += ", ";
+        }
+        out += committed[i];
+    }
+    return out;
+}
+auto CommitPlannedReplacements(const std::vector<PlannedReplacement>& files) -> std::expected<void, Project::Error>
+{
+    // Re-verify every validated SHA-256 before writing the first file so a
+    // stale batch fails without modifying anything.
+    for (const auto& pf : files)
+    {
+        const auto k_Current = Agni::ReadBounded(pf.m_FilePath, Agni::SourceSizeLimit());
+        if (k_Current.m_Status != Agni::BoundedRead::Status::Ok)
+        {
+            return std::unexpected(
+                Project::Error("PKG0002", "cannot re-read fix target source before commit: " + pf.m_RelPath));
+        }
+        const std::string k_CurrentSha = Agni::Sha256Hex(k_Current.m_Text);
+        if (k_CurrentSha != pf.m_OriginalSha256)
+        {
+            return std::unexpected(Project::Error(
+                "PKG0011", "source file changed after validation: " + pf.m_RelPath + ": expected sha256 " +
+                               pf.m_OriginalSha256 + ", found " + k_CurrentSha + "; already committed: none"));
+        }
+    }
+    // Re-check immediately before each replace to narrow the race window and
+    // report any files already committed if a concurrent save lands mid-batch.
+    std::vector<std::string> committed;
+    committed.reserve(files.size());
+    for (const auto& pf : files)
+    {
+        const auto k_Current = Agni::ReadBounded(pf.m_FilePath, Agni::SourceSizeLimit());
+        if (k_Current.m_Status != Agni::BoundedRead::Status::Ok)
+        {
+            return std::unexpected(
+                Project::Error("PKG0002", "cannot re-read fix target source before commit: " + pf.m_RelPath +
+                                              "; already committed: " + FormatCommittedList(committed)));
+        }
+        const std::string k_CurrentSha = Agni::Sha256Hex(k_Current.m_Text);
+        if (k_CurrentSha != pf.m_OriginalSha256)
+        {
+            return std::unexpected(
+                Project::Error("PKG0011", "source file changed after validation: " + pf.m_RelPath +
+                                              ": expected sha256 " + pf.m_OriginalSha256 + ", found " + k_CurrentSha +
+                                              "; already committed: " + FormatCommittedList(committed)));
+        }
+        if (const auto k_Ok = Agni::TryReplaceFileContents(pf.m_FilePath, pf.m_Updated); !k_Ok)
+        {
+            return std::unexpected(
+                Project::Error("PKG0002", k_Ok.error() + "; already committed: " + FormatCommittedList(committed)));
+        }
+        committed.push_back(pf.m_RelPath);
+    }
+    return {};
+}
 } // namespace
 
 auto FixRequest::Check(const Project::Graph& inputs, const Project::FeatureSets& features,
@@ -620,6 +690,12 @@ auto FixRequest::Check(const Project::Graph& inputs, const Project::FeatureSets&
                                  "json",
                                  "--diagnostics-version",
                                  diagnosticsVersion};
+    const Agni::LanguageMode k_EffectiveLanguage = m_Build.m_LanguageMode.value_or(entry.m_LanguageMode);
+    if (k_EffectiveLanguage != Agni::LanguageMode::Legacy || m_Build.m_LanguageMode.has_value() ||
+        entry.m_LanguageModeExplicit)
+    {
+        cmd.push_back("--language=" + std::string(Agni::LanguageModeName(k_EffectiveLanguage)));
+    }
     if (unitTests)
     {
         cmd.emplace_back("--test");
@@ -747,8 +823,32 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
         {
             return std::unexpected(Project::Error("PKG0002", "invalid UTF-8 in entry source"));
         }
-        std::optional<std::string> planText;
+        std::optional<std::string> verifyPlanText;
         std::unique_ptr<Agni::SourcePlan> sp;
+        const auto k_RenderVerifyPlan =
+            [&](const Project::Graph& baseGraph, const Project::FeatureSets& features,
+                const Agni::SourcePlan& resolvedPlan) -> std::expected<std::string, Project::Error>
+        {
+            Project::Graph verifyGraph = baseGraph;
+            for (const auto& [k_PkgId, k_PlanPkg] : resolvedPlan.m_Packages)
+            {
+                if (k_PlanPkg.m_Language.empty())
+                {
+                    continue;
+                }
+                const auto k_ModeOpt = Agni::ParseLanguageMode(k_PlanPkg.m_Language);
+                if (!k_ModeOpt)
+                {
+                    continue;
+                }
+                if (const auto k_It = verifyGraph.m_Packages.find(k_PkgId); k_It != verifyGraph.m_Packages.end())
+                {
+                    k_It->second.m_LanguageMode = *k_ModeOpt;
+                    k_It->second.m_LanguageModeExplicit = true;
+                }
+            }
+            return Project::TryRenderSourcePlan(verifyGraph, features, m_ProfileChain);
+        };
         const auto k_AssignDepModes = [&](Agni::SourcePlan& plan, std::string_view keepLegacyId)
         {
             for (auto& [k_PkgId, pkg] : plan.m_Packages)
@@ -803,13 +903,24 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
             {
                 return std::unexpected(k_PlanTextRes.error());
             }
-            planText = *k_PlanTextRes;
-            sp = Agni::TryReadSourcePlan(entrySrc, Fs::path(), &*planText);
+            const std::string& planText = *k_PlanTextRes;
+            sp = Agni::TryReadSourcePlan(entrySrc, Fs::path(), &planText);
             if (!sp)
             {
                 return std::unexpected(Project::Error("PKG0002", "failed to read source plan for oo-syntax migration"));
             }
             k_AssignDepModes(*sp, sp->m_EntryPackage);
+            const auto k_VerifyPlanTextRes = k_RenderVerifyPlan(m_Graph, m_FeatureSets, *sp);
+            if (!k_VerifyPlanTextRes)
+            {
+                return std::unexpected(k_VerifyPlanTextRes.error());
+            }
+            verifyPlanText = *k_VerifyPlanTextRes;
+            if (!Agni::TryReadSourcePlan(entrySrc, Fs::path(), &*verifyPlanText))
+            {
+                return std::unexpected(
+                    Project::Error("PKG0002", "failed to validate verification source plan for oo-syntax migration"));
+            }
         }
         std::vector<Agni::Token> entryTokens;
         Agni::Module entryMod;
@@ -838,6 +949,7 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
         {
             Fs::path m_FilePath;
             std::string m_RelPath;
+            std::string m_OriginalSha256;
             std::string m_Updated;
             std::string m_Diff;
             std::size_t m_EditCount = 0;
@@ -852,6 +964,7 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
             Fs::path m_Entry;
             Fs::path m_LoadRoot;
             bool m_UseTestPackage = false;
+            std::string m_VerifyPlanText;
         };
         std::vector<ExtraVerifyTarget> extraEntriesToVerify;
         const TestPackage k_TestPackage(m_Graph);
@@ -957,7 +1070,8 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
                 std::string diff = BuildUnifiedDiff(relStr, text, updated);
                 totalOoEdits += fileEdits.size();
                 combinedOoDiff += diff;
-                plannedOoFiles.push_back({filePath, relStr, std::move(updated), std::move(diff), fileEdits.size()});
+                plannedOoFiles.push_back(
+                    {filePath, relStr, k_FileSha, std::move(updated), std::move(diff), fileEdits.size()});
                 return true;
             }
             return false;
@@ -1164,6 +1278,7 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
                 loadRoot = k_CanonEntryParent;
             }
             std::unique_ptr<Agni::SourcePlan> extraSp;
+            std::string extraVerifyPlanText;
             Fs::path extraLoadRoot = loadRoot;
             if (!k_ExtraInStdRoot)
             {
@@ -1195,6 +1310,18 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
                 const std::string k_KeepLegacyId =
                     k_UseTestPackage ? (sp ? sp->m_EntryPackage : std::string{}) : extraSp->m_EntryPackage;
                 k_AssignDepModes(*extraSp, k_KeepLegacyId);
+                const auto k_ExtraVerifyPlanRes = k_RenderVerifyPlan(extraGraph, extraFeatures, *extraSp);
+                if (!k_ExtraVerifyPlanRes)
+                {
+                    return std::unexpected(k_ExtraVerifyPlanRes.error());
+                }
+                extraVerifyPlanText = *k_ExtraVerifyPlanRes;
+                if (!Agni::TryReadSourcePlan(extraSrc, Fs::path(), &extraVerifyPlanText))
+                {
+                    return std::unexpected(Project::Error(
+                        "PKG0002",
+                        "failed to validate verification source plan for oo-syntax migration: " + extraPath.string()));
+                }
                 if (k_UseTestPackage)
                 {
                     extraLoadRoot = extraGraph.m_Packages.at(extraGraph.m_Entry).m_SourceRoot;
@@ -1231,29 +1358,33 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
             }
             if (extraChanged)
             {
-                extraEntriesToVerify.push_back({extraPath, loadRoot, k_UseTestPackage});
+                extraEntriesToVerify.push_back({extraPath, loadRoot, k_UseTestPackage, std::move(extraVerifyPlanText)});
             }
         }
 
         if (!k_DryRun)
         {
+            std::vector<PlannedReplacement> ooReplacements;
+            ooReplacements.reserve(plannedOoFiles.size());
             for (const auto& pf : plannedOoFiles)
             {
-                if (const auto k_Ok = Agni::TryReplaceFileContents(pf.m_FilePath, pf.m_Updated); !k_Ok)
-                {
-                    return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
-                }
+                ooReplacements.push_back({pf.m_FilePath, pf.m_RelPath, pf.m_OriginalSha256, pf.m_Updated});
             }
-            // Verify migrated sources check cleanly under language mode 2026.
+            if (const auto k_Ok = CommitPlannedReplacements(ooReplacements); !k_Ok)
+            {
+                return std::unexpected(k_Ok.error());
+            }
+            // Verify migrated sources check cleanly under language mode 2026
+            // using the per-package language decisions recorded during migration.
             // Skip for shipped stdlib while OpenUnit still parses shipped std in Legacy mode.
-            if (!plannedOoFiles.empty() && !k_InStdRoot && planText)
+            if (!plannedOoFiles.empty() && !k_InStdRoot && verifyPlanText)
             {
                 const auto k_CompilerRes = Agni::TryExecutablePath();
                 if (!k_CompilerRes)
                 {
                     return std::unexpected(Project::Error("PKG0002", k_CompilerRes.error()));
                 }
-                const auto k_VerifyPlan = PlanFile::Create(*planText);
+                const auto k_VerifyPlan = PlanFile::Create(*verifyPlanText);
                 if (!k_VerifyPlan)
                 {
                     return std::unexpected(k_VerifyPlan.error());
@@ -1302,27 +1433,11 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
                 }
                 for (const auto& target : extraEntriesToVerify)
                 {
-                    Project::Graph extraVerifyGraph;
-                    if (target.m_UseTestPackage)
+                    if (target.m_VerifyPlanText.empty())
                     {
-                        extraVerifyGraph = k_TestPackage.GraphFor(target.m_Entry);
+                        continue;
                     }
-                    else
-                    {
-                        extraVerifyGraph = m_Graph;
-                        auto& extraVerifyPkg = extraVerifyGraph.m_Packages.at(extraVerifyGraph.m_Entry);
-                        extraVerifyPkg.m_Root = k_NormRoot;
-                        extraVerifyPkg.m_Entry = target.m_Entry;
-                        extraVerifyPkg.m_SourceRoot = target.m_LoadRoot;
-                    }
-                    const auto& extraVerifyFeatures = target.m_UseTestPackage ? testFeatureSets : m_FeatureSets;
-                    const auto k_ExtraVerifyPlanText =
-                        Project::TryRenderSourcePlan(extraVerifyGraph, extraVerifyFeatures, m_ProfileChain);
-                    if (!k_ExtraVerifyPlanText)
-                    {
-                        return std::unexpected(k_ExtraVerifyPlanText.error());
-                    }
-                    const auto k_ExtraVerifyPlan = PlanFile::Create(*k_ExtraVerifyPlanText);
+                    const auto k_ExtraVerifyPlan = PlanFile::Create(target.m_VerifyPlanText);
                     if (!k_ExtraVerifyPlan)
                     {
                         return std::unexpected(k_ExtraVerifyPlan.error());
@@ -1451,6 +1566,7 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
     {
         Fs::path m_FilePath;
         std::string m_RelPath;
+        std::string m_OriginalSha256;
         std::string m_Updated;
         std::string m_Diff;
         std::size_t m_EditCount = 0;
@@ -1518,18 +1634,22 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
             std::string diff = BuildUnifiedDiff(relStr, text, updated);
             totalEdits += expanded.size();
             combinedDiff += diff;
-            plannedFiles.push_back({k_FilePath, relStr, std::move(updated), std::move(diff), expanded.size()});
+            plannedFiles.push_back(
+                {k_FilePath, relStr, k_FileSha, std::move(updated), std::move(diff), expanded.size()});
         }
     }
 
     if (!k_DryRun)
     {
+        std::vector<PlannedReplacement> fileReplacements;
+        fileReplacements.reserve(plannedFiles.size());
         for (const auto& pf : plannedFiles)
         {
-            if (const auto k_Ok = Agni::TryReplaceFileContents(pf.m_FilePath, pf.m_Updated); !k_Ok)
-            {
-                return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
-            }
+            fileReplacements.push_back({pf.m_FilePath, pf.m_RelPath, pf.m_OriginalSha256, pf.m_Updated});
+        }
+        if (const auto k_Ok = CommitPlannedReplacements(fileReplacements); !k_Ok)
+        {
+            return std::unexpected(k_Ok.error());
         }
         if (diagnosticsJsonPath.empty())
         {
@@ -1790,7 +1910,7 @@ auto FixRequest::RunFix(bool dryRun, const std::set<std::string>& codeFilters, b
     }
 
     // Validate the complete edit set before replacing even the first source.
-    std::map<Fs::path, std::string> replacements;
+    std::vector<PlannedReplacement> replacements;
     std::size_t totalFixes = 0;
     std::size_t modifiedFiles = 0;
     const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
@@ -1854,17 +1974,14 @@ auto FixRequest::RunFix(bool dryRun, const std::set<std::string>& codeFilters, b
             }
             else
             {
-                replacements.emplace(k_FilePath, std::move(updated));
+                replacements.push_back({k_FilePath, k_RelStr, k_FileSha, std::move(updated)});
             }
         }
     }
 
-    for (const auto& [k_FilePath, k_Updated] : replacements)
+    if (const auto k_Ok = CommitPlannedReplacements(replacements); !k_Ok)
     {
-        if (const auto k_Ok = Agni::TryReplaceFileContents(k_FilePath, k_Updated); !k_Ok)
-        {
-            return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
-        }
+        return std::unexpected(k_Ok.error());
     }
     if (!report.m_Json)
     {

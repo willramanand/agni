@@ -27,31 +27,12 @@ typedef BOOL(WINAPI* AgniMiniDumpWriteDumpFn)(HANDLE, DWORD, HANDLE, MINIDUMP_TY
 static int agni_crash_installed = 0;
 static long agni_crash_busy = 0;
 static long agni_crash_in_filter = 0;
+static long agni_filter_readers = 0;
 static uint64_t agni_crash_seq = 0;
 #if !defined(__OPTIMIZE__)
 static void agni_fr_record_exception(EXCEPTION_POINTERS* ep);
 #endif
-// The dump thread missed a deadline and may still be inside a request: no new request (and no
-// dbghelp unload) until it signals done (RO review 10).
-static int agni_crash_worker_stuck = 0;
-// The directory of the request in flight. The request never points at a caller's stack, so a
-// dump_now that timed out cannot leave the dump thread reading a dead frame.
-static wchar_t agni_crash_req_dir_w[AGNI_CRASH_DIR_CAP];
-// Owner-only DACL for dumps / reports ("D:P(A;;FA;;;OW)", built at install: the filter never
-// allocates). NULL until install; dump_now without install builds a temporary one.
-static PSECURITY_DESCRIPTOR agni_crash_sd = NULL;
-
-static HMODULE agni_dbghelp_mod = NULL;
-static AgniMiniDumpWriteDumpFn agni_minidump_fn = NULL;
 static LPTOP_LEVEL_EXCEPTION_FILTER agni_prev_filter = NULL;
-
-static wchar_t agni_crash_dir_w[AGNI_CRASH_DIR_CAP];
-static int agni_crash_dump_kind = 0;
-static uint32_t agni_crash_keep_last = 5;
-
-static HANDLE agni_crash_req_ev = NULL;
-static HANDLE agni_crash_done_ev = NULL;
-static HANDLE agni_crash_thread = NULL;
 
 typedef struct
 {
@@ -65,6 +46,81 @@ typedef struct
     int err;
 } AgniCrashRequest;
 
+// Per-install worker state. Heap-allocated so a timed-out worker stays completely isolated
+// (its own events, module handle, DACL, directory buffers, and request slot) from later
+// installations and is never freed or reused until its thread exits.
+enum
+{
+    AGNI_WORKER_IDLE = 0,
+    AGNI_WORKER_BUSY = 1,
+    AGNI_WORKER_TIMED_OUT = 2,
+    AGNI_WORKER_QUIT = 3
+};
+
+#define AGNI_CRASH_EX_CHAIN_CAP 8
+
+typedef struct AgniCrashWorker
+{
+    EXCEPTION_POINTERS ep_copy;
+    EXCEPTION_RECORD ep_recs[AGNI_CRASH_EX_CHAIN_CAP];
+    CONTEXT ep_ctx;
+    HANDLE req_ev;
+    HANDLE done_ev;
+    HANDLE thread;
+    HMODULE dbghelp_mod;
+    AgniMiniDumpWriteDumpFn minidump_fn;
+    // Owner-only DACL for dumps / reports ("D:P(A;;FA;;;OW)", built at install: the filter never
+    // allocates).
+    PSECURITY_DESCRIPTOR sd;
+    wchar_t default_dir_w[AGNI_CRASH_DIR_CAP];
+    // The directory of the request in flight. The request never points at a caller's stack, so a
+    // dump_now that timed out cannot leave the dump thread reading a dead frame.
+    wchar_t req_dir_w[AGNI_CRASH_DIR_CAP];
+    int dump_kind;
+    uint32_t keep_last;
+    AgniCrashRequest req;
+    long req_state;
+    long stop_requested;
+    int quit_sent;
+    struct AgniCrashWorker* next_retired;
+} AgniCrashWorker;
+
+static PEXCEPTION_POINTERS agni_snapshot_exception(AgniCrashWorker* w, EXCEPTION_POINTERS* ep)
+{
+    if (!ep)
+    {
+        return NULL;
+    }
+    w->ep_copy.ExceptionRecord = NULL;
+    w->ep_copy.ContextRecord = NULL;
+    if (ep->ExceptionRecord)
+    {
+        size_t count = 0;
+        const EXCEPTION_RECORD* src = ep->ExceptionRecord;
+        while (src && count < AGNI_CRASH_EX_CHAIN_CAP)
+        {
+            w->ep_recs[count] = *src;
+            w->ep_recs[count].ExceptionRecord = NULL;
+            if (count > 0)
+            {
+                w->ep_recs[count - 1].ExceptionRecord = &w->ep_recs[count];
+            }
+            src = src->ExceptionRecord;
+            ++count;
+        }
+        w->ep_copy.ExceptionRecord = &w->ep_recs[0];
+    }
+    if (ep->ContextRecord)
+    {
+        w->ep_ctx = *ep->ContextRecord;
+        w->ep_copy.ContextRecord = &w->ep_ctx;
+    }
+    return &w->ep_copy;
+}
+
+static AgniCrashWorker* agni_active_worker = NULL;
+static AgniCrashWorker* agni_retired_workers = NULL;
+
 // A protected DACL with one ACE: full access for the file's owner (OWNER RIGHTS), nobody else.
 // Free with LocalFree. NULL on failure (the caller then refuses to write).
 static PSECURITY_DESCRIPTOR agni_crash_owner_only_sd(void)
@@ -77,7 +133,90 @@ static PSECURITY_DESCRIPTOR agni_crash_owner_only_sd(void)
     return sd;
 }
 
-static AgniCrashRequest agni_crash_req;
+static int agni_worker_try_begin(AgniCrashWorker* w)
+{
+    long expected = AGNI_WORKER_IDLE;
+    if (__atomic_compare_exchange_n(&w->req_state, &expected, AGNI_WORKER_BUSY, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+    {
+        return 1;
+    }
+    // Acquire exclusive TIMED_OUT -> BUSY ownership BEFORE polling the auto-reset done_ev so
+    // concurrent callers can never consume done_ev and lose the CAS (which would wedge the slot).
+    if (expected == AGNI_WORKER_TIMED_OUT &&
+        __atomic_compare_exchange_n(&w->req_state, &expected, AGNI_WORKER_BUSY, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+    {
+        if (WaitForSingleObject(w->done_ev, 0) == WAIT_OBJECT_0)
+        {
+            return 1;
+        }
+        __atomic_store_n(&w->req_state, AGNI_WORKER_TIMED_OUT, __ATOMIC_RELEASE);
+    }
+    return 0;
+}
+
+static void agni_worker_finish(AgniCrashWorker* w)
+{
+    __atomic_store_n(&w->req_state, AGNI_WORKER_IDLE, __ATOMIC_RELEASE);
+}
+
+static void agni_worker_mark_timed_out(AgniCrashWorker* w)
+{
+    long expected = AGNI_WORKER_BUSY;
+    __atomic_compare_exchange_n(&w->req_state, &expected, AGNI_WORKER_TIMED_OUT, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+static void agni_destroy_worker(AgniCrashWorker* w)
+{
+    if (!w)
+    {
+        return;
+    }
+    if (w->thread)
+    {
+        CloseHandle(w->thread);
+    }
+    if (w->req_ev)
+    {
+        CloseHandle(w->req_ev);
+    }
+    if (w->done_ev)
+    {
+        CloseHandle(w->done_ev);
+    }
+    if (w->dbghelp_mod)
+    {
+        FreeLibrary(w->dbghelp_mod);
+    }
+    if (w->sd)
+    {
+        LocalFree(w->sd);
+    }
+    free(w);
+}
+
+// Reaps any retired workers whose threads have exited; must hold agni_crash_busy.
+static void agni_reap_retired_workers(void)
+{
+    AgniCrashWorker** link = &agni_retired_workers;
+    while (*link)
+    {
+        AgniCrashWorker* rw = *link;
+        if (WaitForSingleObject(rw->thread, 0) == WAIT_OBJECT_0)
+        {
+            *link = rw->next_retired;
+            agni_destroy_worker(rw);
+            continue;
+        }
+        if (!rw->quit_sent && agni_worker_try_begin(rw))
+        {
+            rw->req.quit = 1;
+            __atomic_store_n(&rw->req_state, AGNI_WORKER_QUIT, __ATOMIC_RELEASE);
+            SetEvent(rw->req_ev);
+            rw->quit_sent = 1;
+        }
+        link = &rw->next_retired;
+    }
+}
 
 static void agni_crash_stack_init(void)
 {
@@ -129,6 +268,46 @@ static void agni_write_stderr_raw(const char* text)
     }
 }
 
+// Whether `name` is a runtime-generated Windows dump name: <16 hex>-<pid>-<6+ digits>.dmp
+// (only those and their matching .txt companions are ever counted or pruned).
+static int agni_crash_is_report_name_w(const wchar_t* name)
+{
+    if (!name)
+    {
+        return 0;
+    }
+    size_t i = 0;
+    for (; i < 16; ++i)
+    {
+        wchar_t c = name[i];
+        if (!((c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f')))
+        {
+            return 0;
+        }
+    }
+    if (name[i++] != L'-')
+    {
+        return 0;
+    }
+    size_t digits = 0;
+    while (name[i] >= L'0' && name[i] <= L'9')
+    {
+        ++i;
+        ++digits;
+    }
+    if (digits == 0 || name[i++] != L'-')
+    {
+        return 0;
+    }
+    digits = 0;
+    while (name[i] >= L'0' && name[i] <= L'9')
+    {
+        ++i;
+        ++digits;
+    }
+    return digits >= 6 && wcscmp(name + i, L".dmp") == 0;
+}
+
 static void agni_prune_crash_dir(const wchar_t* dir_w, uint32_t keep_last)
 {
     if (keep_last == 0 || !dir_w || !dir_w[0])
@@ -136,7 +315,11 @@ static void agni_prune_crash_dir(const wchar_t* dir_w, uint32_t keep_last)
         return;
     }
     wchar_t pattern[AGNI_CRASH_DIR_CAP + 16];
-    swprintf(pattern, AGNI_CRASH_DIR_CAP + 16, L"%ls\\*.dmp", dir_w);
+    int pn = swprintf(pattern, AGNI_CRASH_DIR_CAP + 16, L"%ls\\*.dmp", dir_w);
+    if (pn < 0 || pn >= AGNI_CRASH_DIR_CAP + 16)
+    {
+        return;
+    }
     for (;;)
     {
         WIN32_FIND_DATAW fd;
@@ -154,6 +337,10 @@ static void agni_prune_crash_dir(const wchar_t* dir_w, uint32_t keep_last)
             {
                 continue;
             }
+            if (!agni_crash_is_report_name_w(fd.cFileName))
+            {
+                continue;
+            }
             ++count;
             if (!oldest[0] || wcscmp(fd.cFileName, oldest) < 0)
             {
@@ -167,7 +354,11 @@ static void agni_prune_crash_dir(const wchar_t* dir_w, uint32_t keep_last)
             return;
         }
         wchar_t target[AGNI_CRASH_DIR_CAP + MAX_PATH + 4];
-        swprintf(target, AGNI_CRASH_DIR_CAP + MAX_PATH + 4, L"%ls\\%ls", dir_w, oldest);
+        int tn = swprintf(target, AGNI_CRASH_DIR_CAP + MAX_PATH + 4, L"%ls\\%ls", dir_w, oldest);
+        if (tn < 0 || tn >= AGNI_CRASH_DIR_CAP + MAX_PATH + 4)
+        {
+            return;
+        }
         if (!DeleteFileW(target))
         {
             // A locked / ACL-protected oldest dump stays the oldest: retrying it would spin
@@ -178,8 +369,11 @@ static void agni_prune_crash_dir(const wchar_t* dir_w, uint32_t keep_last)
         if (len >= 4 && wcscmp(oldest + len - 4, L".dmp") == 0)
         {
             oldest[len - 4] = L'\0';
-            swprintf(target, AGNI_CRASH_DIR_CAP + MAX_PATH + 4, L"%ls\\%ls.txt", dir_w, oldest);
-            DeleteFileW(target);
+            tn = swprintf(target, AGNI_CRASH_DIR_CAP + MAX_PATH + 4, L"%ls\\%ls.txt", dir_w, oldest);
+            if (tn >= 0 && tn < AGNI_CRASH_DIR_CAP + MAX_PATH + 4)
+            {
+                DeleteFileW(target);
+            }
         }
     }
 }
@@ -277,20 +471,24 @@ static int agni_execute_dump_request(const AgniCrashRequest* req, AgniMiniDumpWr
     return result;
 }
 
-static DWORD WINAPI agni_crash_worker(LPVOID unused)
+static DWORD WINAPI agni_crash_worker(LPVOID param)
 {
-    (void)unused;
+    AgniCrashWorker* w = (AgniCrashWorker*)param;
     for (;;)
     {
-        WaitForSingleObject(agni_crash_req_ev, INFINITE);
-        if (agni_crash_req.quit)
+        WaitForSingleObject(w->req_ev, INFINITE);
+        if (w->req.quit || __atomic_load_n(&w->stop_requested, __ATOMIC_ACQUIRE))
         {
-            SetEvent(agni_crash_done_ev);
+            SetEvent(w->done_ev);
             return 0;
         }
-        AgniMiniDumpWriteDumpFn fn = agni_minidump_fn;
-        agni_crash_req.err = fn ? agni_execute_dump_request(&agni_crash_req, fn) : (int)ERROR_MOD_NOT_FOUND;
-        SetEvent(agni_crash_done_ev);
+        AgniMiniDumpWriteDumpFn fn = w->minidump_fn;
+        w->req.err = fn ? agni_execute_dump_request(&w->req, fn) : (int)ERROR_MOD_NOT_FOUND;
+        SetEvent(w->done_ev);
+        if (__atomic_load_n(&w->stop_requested, __ATOMIC_ACQUIRE))
+        {
+            return 0;
+        }
     }
 }
 
@@ -306,26 +504,42 @@ static LONG WINAPI agni_unhandled_exception_filter(EXCEPTION_POINTERS* ep)
 #if !defined(__OPTIMIZE__)
     agni_fr_record_exception(ep);
 #endif
-    if (agni_crash_req_ev && agni_crash_done_ev && !agni_crash_worker_stuck)
+    __atomic_fetch_add(&agni_filter_readers, 1, __ATOMIC_SEQ_CST);
+    AgniCrashWorker* w = __atomic_load_n(&agni_active_worker, __ATOMIC_SEQ_CST);
+    LPTOP_LEVEL_EXCEPTION_FILTER prev = __atomic_load_n(&agni_prev_filter, __ATOMIC_ACQUIRE);
+    if (w != NULL && agni_worker_try_begin(w))
     {
-        agni_crash_req.tid = GetCurrentThreadId();
-        agni_crash_req.ep = ep;
-        agni_crash_req.dir_w = agni_crash_dir_w;
-        agni_crash_req.sd = agni_crash_sd;
-        agni_crash_req.dump_kind = agni_crash_dump_kind;
-        agni_crash_req.keep_last = agni_crash_keep_last;
-        agni_crash_req.quit = 0;
-        agni_crash_req.err = 0;
-        SetEvent(agni_crash_req_ev);
-        WaitForSingleObject(agni_crash_done_ev, AGNI_CRASH_WAIT_MS);
+        w->req.tid = GetCurrentThreadId();
+        // Snapshot EXCEPTION_POINTERS/RECORD/CONTEXT into worker-owned storage so a timed-out
+        // worker never dereferences a dangling OS exception frame after CONTINUE_EXECUTION.
+        w->req.ep = agni_snapshot_exception(w, ep);
+        w->req.dir_w = w->default_dir_w;
+        w->req.sd = w->sd;
+        w->req.dump_kind = w->dump_kind;
+        w->req.keep_last = w->keep_last;
+        w->req.quit = 0;
+        w->req.err = 0;
+        SetEvent(w->req_ev);
+        if (WaitForSingleObject(w->done_ev, AGNI_CRASH_WAIT_MS) == WAIT_OBJECT_0)
+        {
+            agni_worker_finish(w);
+        }
+        else
+        {
+            agni_worker_mark_timed_out(w);
+        }
     }
+    __atomic_fetch_sub(&agni_filter_readers, 1, __ATOMIC_SEQ_CST);
     // Design: the fault continues to the previous filter, else to the OS (WER, a JIT / attached
     // debugger, the exception exit status), never swallowed here (RO review 8).
-    if (agni_prev_filter != NULL)
+    LONG action = prev != NULL ? prev(ep) : EXCEPTION_CONTINUE_SEARCH;
+    if (action == EXCEPTION_CONTINUE_EXECUTION)
     {
-        return agni_prev_filter(ep);
+        // Release entry guard once the previous filter resumes execution. Any timed-out worker
+        // still retains exclusive ownership of w->req via AGNI_WORKER_TIMED_OUT.
+        __atomic_store_n(&agni_crash_in_filter, 0, __ATOMIC_RELEASE);
     }
-    return EXCEPTION_CONTINUE_SEARCH;
+    return action;
 }
 
 int agni_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, uint32_t keep_last)
@@ -342,80 +556,74 @@ int agni_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, u
         __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
         return AGNI_CRASH_ERR_ALREADY;
     }
-    int dir_err = agni_utf8_to_wide_dir(dir_utf8, dir_len, agni_crash_dir_w, AGNI_CRASH_DIR_CAP);
+    agni_reap_retired_workers();
+    if (agni_retired_workers != NULL)
+    {
+        // A prior generation's dump worker has not acknowledged shutdown yet: never overlap
+        // installations or reuse dbghelp concurrently.
+        __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
+        return (int)ERROR_BUSY;
+    }
+    wchar_t dir_w[AGNI_CRASH_DIR_CAP];
+    int dir_err = agni_utf8_to_wide_dir(dir_utf8, dir_len, dir_w, AGNI_CRASH_DIR_CAP);
     if (dir_err != 0)
     {
         __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
         return dir_err;
     }
-    HMODULE mod = LoadLibraryExW(L"dbghelp.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!mod)
+    AgniCrashWorker* w = (AgniCrashWorker*)calloc(1, sizeof(*w));
+    if (!w)
+    {
+        __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
+        return (int)ERROR_OUTOFMEMORY;
+    }
+    w->dbghelp_mod = LoadLibraryExW(L"dbghelp.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!w->dbghelp_mod)
     {
         DWORD err = GetLastError();
+        free(w);
         __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
         return err ? (int)err : (int)ERROR_MOD_NOT_FOUND;
     }
-    AgniMiniDumpWriteDumpFn fn = (AgniMiniDumpWriteDumpFn)(void*)GetProcAddress(mod, "MiniDumpWriteDump");
-    if (!fn)
+    w->minidump_fn = (AgniMiniDumpWriteDumpFn)(void*)GetProcAddress(w->dbghelp_mod, "MiniDumpWriteDump");
+    if (!w->minidump_fn)
     {
         DWORD err = GetLastError();
-        FreeLibrary(mod);
+        agni_destroy_worker(w);
         __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
         return err ? (int)err : (int)ERROR_PROC_NOT_FOUND;
     }
-    PSECURITY_DESCRIPTOR sd = agni_crash_owner_only_sd();
-    HANDLE req_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
-    HANDLE done_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
-    if (!req_ev || !done_ev || !sd)
+    w->sd = agni_crash_owner_only_sd();
+    w->req_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+    w->done_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!w->req_ev || !w->done_ev || !w->sd)
     {
         DWORD err = GetLastError();
-        if (req_ev)
-        {
-            CloseHandle(req_ev);
-        }
-        if (done_ev)
-        {
-            CloseHandle(done_ev);
-        }
-        if (sd)
-        {
-            LocalFree(sd);
-        }
-        FreeLibrary(mod);
+        agni_destroy_worker(w);
         __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
         return err ? (int)err : (int)ERROR_OUTOFMEMORY;
     }
-    agni_crash_sd = sd;
-    agni_crash_worker_stuck = 0;
-    agni_dbghelp_mod = mod;
-    agni_minidump_fn = fn;
-    agni_crash_dump_kind = dump_kind;
-    agni_crash_keep_last = keep_last;
-    agni_crash_req_ev = req_ev;
-    agni_crash_done_ev = done_ev;
-    memset(&agni_crash_req, 0, sizeof(agni_crash_req));
+    wcsncpy(w->default_dir_w, dir_w, AGNI_CRASH_DIR_CAP - 1);
+    w->default_dir_w[AGNI_CRASH_DIR_CAP - 1] = L'\0';
+    w->dump_kind = dump_kind;
+    w->keep_last = keep_last;
+    w->req_state = AGNI_WORKER_IDLE;
+    w->stop_requested = 0;
 
-    HANDLE th = CreateThread(NULL, 0, agni_crash_worker, NULL, 0, NULL);
-    if (!th)
+    w->thread = CreateThread(NULL, 0, agni_crash_worker, w, 0, NULL);
+    if (!w->thread)
     {
         DWORD err = GetLastError();
-        CloseHandle(req_ev);
-        CloseHandle(done_ev);
-        FreeLibrary(mod);
-        LocalFree(sd);
-        agni_crash_sd = NULL;
-        agni_dbghelp_mod = NULL;
-        agni_minidump_fn = NULL;
-        agni_crash_req_ev = NULL;
-        agni_crash_done_ev = NULL;
+        agni_destroy_worker(w);
         __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
         return err ? (int)err : (int)ERROR_OUTOFMEMORY;
     }
-    agni_crash_thread = th;
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     agni_crash_stack_init();
     agni_rt_set_thread_stack_init_hook(agni_crash_stack_init);
-    agni_prev_filter = SetUnhandledExceptionFilter(agni_unhandled_exception_filter);
+    __atomic_store_n(&agni_active_worker, w, __ATOMIC_SEQ_CST);
+    LPTOP_LEVEL_EXCEPTION_FILTER prev = SetUnhandledExceptionFilter(agni_unhandled_exception_filter);
+    __atomic_store_n(&agni_prev_filter, prev, __ATOMIC_RELEASE);
     agni_crash_installed = 1;
     __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
     return 0;
@@ -432,18 +640,55 @@ int agni_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind, 
     while (__atomic_exchange_n(&agni_crash_busy, 1, __ATOMIC_ACQUIRE) != 0)
     {
     }
-    HMODULE temp_mod = NULL;
-    AgniMiniDumpWriteDumpFn fn = agni_minidump_fn;
-    if (!fn)
+    agni_reap_retired_workers();
+    AgniCrashWorker* w = __atomic_load_n(&agni_active_worker, __ATOMIC_ACQUIRE);
+    int res = 0;
+    if (w != NULL)
     {
-        temp_mod = LoadLibraryExW(L"dbghelp.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!agni_worker_try_begin(w))
+        {
+            __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
+            return (int)ERROR_BUSY;
+        }
+        wcsncpy(w->req_dir_w, dir_w, AGNI_CRASH_DIR_CAP - 1);
+        w->req_dir_w[AGNI_CRASH_DIR_CAP - 1] = L'\0';
+        w->req.tid = GetCurrentThreadId();
+        w->req.ep = NULL;
+        w->req.dir_w = w->req_dir_w;
+        w->req.sd = w->sd;
+        w->req.dump_kind = dump_kind;
+        w->req.keep_last = keep_last;
+        w->req.quit = 0;
+        w->req.err = 0;
+        SetEvent(w->req_ev);
+        // Bounded (RO review 10): a dump thread stuck in dbghelp or on a locked file cannot
+        // hang the caller.
+        if (WaitForSingleObject(w->done_ev, AGNI_CRASH_WAIT_MS) == WAIT_OBJECT_0)
+        {
+            res = w->req.err;
+            agni_worker_finish(w);
+        }
+        else
+        {
+            agni_worker_mark_timed_out(w);
+            res = (int)ERROR_TIMEOUT;
+        }
+    }
+    else
+    {
+        if (agni_retired_workers != NULL)
+        {
+            __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
+            return (int)ERROR_BUSY;
+        }
+        HMODULE temp_mod = LoadLibraryExW(L"dbghelp.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!temp_mod)
         {
             DWORD err = GetLastError();
             __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
             return err ? (int)err : (int)ERROR_MOD_NOT_FOUND;
         }
-        fn = (AgniMiniDumpWriteDumpFn)(void*)GetProcAddress(temp_mod, "MiniDumpWriteDump");
+        AgniMiniDumpWriteDumpFn fn = (AgniMiniDumpWriteDumpFn)(void*)GetProcAddress(temp_mod, "MiniDumpWriteDump");
         if (!fn)
         {
             DWORD err = GetLastError();
@@ -451,45 +696,6 @@ int agni_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind, 
             __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
             return err ? (int)err : (int)ERROR_PROC_NOT_FOUND;
         }
-    }
-    int res = 0;
-    if (agni_crash_installed && agni_crash_req_ev && agni_crash_done_ev)
-    {
-        if (agni_crash_worker_stuck)
-        {
-            // The late `done` of the request that timed out: only then is the thread free.
-            if (WaitForSingleObject(agni_crash_done_ev, 0) != WAIT_OBJECT_0)
-            {
-                __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
-                return (int)ERROR_BUSY;
-            }
-            agni_crash_worker_stuck = 0;
-        }
-        wcsncpy(agni_crash_req_dir_w, dir_w, AGNI_CRASH_DIR_CAP - 1);
-        agni_crash_req_dir_w[AGNI_CRASH_DIR_CAP - 1] = L'\0';
-        agni_crash_req.tid = GetCurrentThreadId();
-        agni_crash_req.ep = NULL;
-        agni_crash_req.dir_w = agni_crash_req_dir_w;
-        agni_crash_req.sd = agni_crash_sd;
-        agni_crash_req.dump_kind = dump_kind;
-        agni_crash_req.keep_last = keep_last;
-        agni_crash_req.quit = 0;
-        agni_crash_req.err = 0;
-        SetEvent(agni_crash_req_ev);
-        // Bounded (RO review 10): a dump thread stuck in dbghelp or on a locked file cannot
-        // hang the caller.
-        if (WaitForSingleObject(agni_crash_done_ev, AGNI_CRASH_WAIT_MS) == WAIT_OBJECT_0)
-        {
-            res = agni_crash_req.err;
-        }
-        else
-        {
-            agni_crash_worker_stuck = 1;
-            res = (int)ERROR_TIMEOUT;
-        }
-    }
-    else
-    {
         PSECURITY_DESCRIPTOR sd = agni_crash_owner_only_sd();
         AgniCrashRequest req;
         req.tid = GetCurrentThreadId();
@@ -505,9 +711,6 @@ int agni_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind, 
         {
             LocalFree(sd);
         }
-    }
-    if (temp_mod)
-    {
         FreeLibrary(temp_mod);
     }
     __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
@@ -521,54 +724,48 @@ void agni_rt_crash_uninstall(void)
     }
     if (!agni_crash_installed)
     {
+        agni_reap_retired_workers();
         __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
         return;
     }
-    SetUnhandledExceptionFilter(agni_prev_filter);
-    agni_prev_filter = NULL;
+    LPTOP_LEVEL_EXCEPTION_FILTER prev = __atomic_exchange_n(&agni_prev_filter, NULL, __ATOMIC_SEQ_CST);
+    SetUnhandledExceptionFilter(prev);
     agni_rt_set_thread_stack_init_hook(NULL);
-    int worker_exited = 1;
-    if (agni_crash_thread && agni_crash_req_ev && agni_crash_done_ev)
-    {
-        if (agni_crash_worker_stuck && WaitForSingleObject(agni_crash_done_ev, 0) == WAIT_OBJECT_0)
-        {
-            agni_crash_worker_stuck = 0;
-        }
-        agni_crash_req.quit = 1;
-        SetEvent(agni_crash_req_ev);
-        worker_exited = WaitForSingleObject(agni_crash_thread, 5000) == WAIT_OBJECT_0;
-        CloseHandle(agni_crash_thread);
-    }
-    if (worker_exited)
-    {
-        if (agni_crash_req_ev)
-        {
-            CloseHandle(agni_crash_req_ev);
-        }
-        if (agni_crash_done_ev)
-        {
-            CloseHandle(agni_crash_done_ev);
-        }
-        if (agni_dbghelp_mod)
-        {
-            FreeLibrary(agni_dbghelp_mod);
-        }
-        if (agni_crash_sd)
-        {
-            LocalFree(agni_crash_sd);
-        }
-    }
-    // else: a dump thread still inside dbghelp keeps its events, module and DACL (leaked, never
-    // freed under it).
-    agni_crash_sd = NULL;
-    agni_crash_worker_stuck = 0;
-    agni_crash_thread = NULL;
-    agni_crash_req_ev = NULL;
-    agni_crash_done_ev = NULL;
-    agni_dbghelp_mod = NULL;
-    agni_minidump_fn = NULL;
-    agni_crash_dir_w[0] = L'\0';
+    AgniCrashWorker* w = __atomic_exchange_n(&agni_active_worker, NULL, __ATOMIC_SEQ_CST);
     agni_crash_installed = 0;
+    while (__atomic_load_n(&agni_filter_readers, __ATOMIC_SEQ_CST) != 0)
+    {
+        Sleep(1);
+    }
+    if (w != NULL)
+    {
+        __atomic_store_n(&w->stop_requested, 1, __ATOMIC_RELEASE);
+        int worker_exited = 0;
+        if (agni_worker_try_begin(w))
+        {
+            w->req.quit = 1;
+            __atomic_store_n(&w->req_state, AGNI_WORKER_QUIT, __ATOMIC_RELEASE);
+            SetEvent(w->req_ev);
+            w->quit_sent = 1;
+            worker_exited = WaitForSingleObject(w->thread, 5000) == WAIT_OBJECT_0;
+        }
+        else
+        {
+            w->quit_sent = 0;
+            worker_exited = WaitForSingleObject(w->thread, 0) == WAIT_OBJECT_0;
+        }
+        if (worker_exited)
+        {
+            agni_destroy_worker(w);
+        }
+        else
+        {
+            // Keep the live worker and all its state completely isolated from future installs.
+            w->next_retired = agni_retired_workers;
+            agni_retired_workers = w;
+        }
+    }
+    agni_reap_retired_workers();
     __atomic_store_n(&agni_crash_busy, 0, __ATOMIC_RELEASE);
 }
 
@@ -1306,6 +1503,8 @@ static void agni_rt_flight_recorder_auto_init(void)
 #define AGNI_CRASH_NAME_CAP 64
 
 static int agni_crash_installed = 0;
+static pthread_mutex_t agni_crash_posix_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t agni_install_thread;
 static char agni_crash_dir_posix[1024];
 static uint32_t agni_crash_keep_last = 5;
 static uint64_t agni_crash_seq = 0;
@@ -1332,7 +1531,8 @@ typedef struct AgniAltstackHeader
     uint64_t check; // magic ^ lo ^ hi
 } AgniAltstackHeader;
 
-static void agni_write_fd_str(int fd, const char* s)
+// Async-signal-safe full string write. Returns 0 on success or positive errno on failure.
+static int agni_write_fd_str(int fd, const char* s)
 {
     size_t len = 0;
     while (s[len])
@@ -1342,13 +1542,22 @@ static void agni_write_fd_str(int fd, const char* s)
     while (len > 0)
     {
         ssize_t w = write(fd, s, len);
-        if (w <= 0)
+        if (w < 0)
         {
-            break;
+            if (errno == EINTR)
+            {
+                continue;
+            }
+            return errno ? errno : EIO;
+        }
+        if (w == 0)
+        {
+            return EIO;
         }
         s += w;
         len -= (size_t)w;
     }
+    return 0;
 }
 
 // `val` in decimal or lower-case hex, at least `width` digits (zero padded).
@@ -1491,10 +1700,12 @@ static int agni_crash_name_cmp(const void* a, const void* b)
 }
 
 // Keeps the newest `keep` std-generated reports in `dir` (names sort by timestamp first).
-// keep == 0 keeps everything. Never runs in the signal handler (opendir / qsort allocate).
-static void agni_prune_crash_dir_posix(const char* dir, uint32_t keep)
+// `limited == 0` keeps everything. `limited != 0 && keep == 0` removes all owned reports
+// (e.g., reserving a slot for a fault report when `keep_last == 1`).
+// Never runs in the signal handler (opendir / qsort allocate).
+static void agni_prune_crash_dir_posix_impl(const char* dir, int limited, uint32_t keep)
 {
-    if (keep == 0 || !dir || !dir[0])
+    if (!limited || !dir || !dir[0])
     {
         return;
     }
@@ -1541,6 +1752,17 @@ static void agni_prune_crash_dir_posix(const char* dir, uint32_t keep)
         }
     }
     free(names);
+}
+
+// `keep_last == 0` means unlimited retention; otherwise reserves `reserve` slots within `keep_last`.
+static void agni_prune_crash_dir_posix(const char* dir, uint32_t keep_last, uint32_t reserve)
+{
+    if (keep_last == 0)
+    {
+        return;
+    }
+    uint32_t keep = keep_last > reserve ? keep_last - reserve : 0;
+    agni_prune_crash_dir_posix_impl(dir, 1, keep);
 }
 
 static void agni_altstack_free(void* stack)
@@ -1694,24 +1916,24 @@ static void agni_posix_crash_handler(int signo, siginfo_t* info, void* uctx)
 
     if (fd >= 0)
     {
-        agni_write_fd_str(fd, "agni-crash-1\nsignal=");
-        agni_write_fd_str(fd, num);
-        agni_write_fd_str(fd, "\naddress=0x");
-        agni_write_fd_str(fd, addr);
-        agni_write_fd_str(fd, "\n");
+        (void)agni_write_fd_str(fd, "agni-crash-1\nsignal=");
+        (void)agni_write_fd_str(fd, num);
+        (void)agni_write_fd_str(fd, "\naddress=0x");
+        (void)agni_write_fd_str(fd, addr);
+        (void)agni_write_fd_str(fd, "\n");
         if (so)
         {
-            agni_write_fd_str(fd, "error=P0007 stack overflow\n");
+            (void)agni_write_fd_str(fd, "error=P0007 stack overflow\n");
         }
         close(fd);
     }
-    agni_write_fd_str(STDERR_FILENO, "agni-crash-1 signal=");
-    agni_write_fd_str(STDERR_FILENO, num);
+    (void)agni_write_fd_str(STDERR_FILENO, "agni-crash-1 signal=");
+    (void)agni_write_fd_str(STDERR_FILENO, num);
     if (so)
     {
-        agni_write_fd_str(STDERR_FILENO, " P0007 stack overflow");
+        (void)agni_write_fd_str(STDERR_FILENO, " P0007 stack overflow");
     }
-    agni_write_fd_str(STDERR_FILENO, "\n");
+    (void)agni_write_fd_str(STDERR_FILENO, "\n");
 
     // Re-raise under the previous disposition (SIG_DFL unless someone else had one) so a core
     // is written when policy allows and the parent sees WIFSIGNALED (RO review 8). The signal
@@ -1741,12 +1963,15 @@ int agni_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, u
     {
         return AGNI_CRASH_ERR_NOT_EXE;
     }
-    if (agni_crash_installed)
+    pthread_mutex_lock(&agni_crash_posix_lock);
+    if (__atomic_load_n(&agni_crash_installed, __ATOMIC_RELAXED))
     {
+        pthread_mutex_unlock(&agni_crash_posix_lock);
         return AGNI_CRASH_ERR_ALREADY;
     }
     if (!dir_utf8 || dir_len == 0 || dir_len >= sizeof(agni_crash_dir_posix) || memchr(dir_utf8, '\0', dir_len) != NULL)
     {
+        pthread_mutex_unlock(&agni_crash_posix_lock);
         return AGNI_CRASH_ERR_INVALID;
     }
     memcpy(agni_crash_dir_posix, dir_utf8, dir_len);
@@ -1757,30 +1982,50 @@ int agni_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, u
     }
     agni_crash_keep_last = keep_last;
     // Room for this run's fault report within keep_last (the handler cannot prune).
-    agni_prune_crash_dir_posix(agni_crash_dir_posix, keep_last > 1 ? keep_last - 1 : keep_last);
+    agni_prune_crash_dir_posix(agni_crash_dir_posix, keep_last, 1);
 
     if (!agni_altstack_key_ok && pthread_key_create(&agni_altstack_key, agni_altstack_free) == 0)
     {
         agni_altstack_key_ok = 1;
     }
-    // The installing thread: its own signal stack, restored at uninstall.
-    void* stack = agni_altstack_map();
-    if (!stack)
+    // The installing thread: reuse an existing Agni signal stack (e.g. after a cross-thread
+    // drop) so reinstall never leaks an untracked mmap; otherwise map and own a new one.
+    AgniAltstackHeader* existing = agni_current_altstack_header();
+    if (existing != NULL)
     {
-        return errno ? errno : ENOMEM;
+        agni_record_stack_bounds(existing);
+        agni_install_thread = pthread_self();
+        agni_install_altstack = NULL;
+        agni_have_prev_altstack = 0;
     }
-    stack_t ss;
-    memset(&ss, 0, sizeof(ss));
-    ss.ss_sp = stack;
-    ss.ss_size = AGNI_CRASH_ALTSTACK_SIZE;
-    if (sigaltstack(&ss, &agni_prev_altstack) != 0)
+    else
     {
-        int err = errno;
-        munmap(stack, AGNI_CRASH_ALTSTACK_SIZE);
-        return err;
+        void* stack = agni_altstack_map();
+        if (!stack)
+        {
+            int err = errno ? errno : ENOMEM;
+            pthread_mutex_unlock(&agni_crash_posix_lock);
+            return err;
+        }
+        stack_t ss;
+        memset(&ss, 0, sizeof(ss));
+        ss.ss_sp = stack;
+        ss.ss_size = AGNI_CRASH_ALTSTACK_SIZE;
+        if (sigaltstack(&ss, &agni_prev_altstack) != 0)
+        {
+            int err = errno;
+            munmap(stack, AGNI_CRASH_ALTSTACK_SIZE);
+            pthread_mutex_unlock(&agni_crash_posix_lock);
+            return err;
+        }
+        if (agni_altstack_key_ok && pthread_getspecific(agni_altstack_key) == NULL)
+        {
+            pthread_setspecific(agni_altstack_key, stack);
+        }
+        agni_install_thread = pthread_self();
+        agni_install_altstack = stack;
+        agni_have_prev_altstack = 1;
     }
-    agni_install_altstack = stack;
-    agni_have_prev_altstack = 1;
 
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
@@ -1794,7 +2039,8 @@ int agni_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, u
     sigaction(SIGABRT, &sa, &agni_old_abrt);
     // std threads (run_job) and adopted threads get their own signal stack (RO review 6).
     agni_rt_set_thread_stack_init_hook(agni_crash_stack_init);
-    agni_crash_installed = 1;
+    __atomic_store_n(&agni_crash_installed, 1, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&agni_crash_posix_lock);
     return 0;
 }
 
@@ -1824,22 +2070,26 @@ int agni_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind, 
     {
         return errno;
     }
-    agni_write_fd_str(fd, "agni-crash-1\ndump=manual\n");
-    close(fd);
-    // While the handler is installed, keep one slot for a fault report.
-    uint32_t keep = keep_last;
-    if (agni_crash_installed && keep > 1)
+    int write_err = agni_write_fd_str(fd, "agni-crash-1\ndump=manual\n");
+    int close_rc = close(fd);
+    int close_err = close_rc != 0 ? (errno ? errno : EIO) : 0;
+    if (write_err != 0 || close_err != 0)
     {
-        keep -= 1;
+        (void)unlink(path);
+        return write_err != 0 ? write_err : close_err;
     }
-    agni_prune_crash_dir_posix(dir, keep);
+    // While the handler is installed, reserve one slot for a fault report.
+    uint32_t reserve = __atomic_load_n(&agni_crash_installed, __ATOMIC_ACQUIRE) ? 1u : 0u;
+    agni_prune_crash_dir_posix(dir, keep_last, reserve);
     return 0;
 }
 
 void agni_rt_crash_uninstall(void)
 {
-    if (!agni_crash_installed)
+    pthread_mutex_lock(&agni_crash_posix_lock);
+    if (!__atomic_load_n(&agni_crash_installed, __ATOMIC_RELAXED))
     {
+        pthread_mutex_unlock(&agni_crash_posix_lock);
         return;
     }
     agni_rt_set_thread_stack_init_hook(NULL);
@@ -1850,14 +2100,24 @@ void agni_rt_crash_uninstall(void)
     sigaction(SIGABRT, &agni_old_abrt, NULL);
     if (agni_have_prev_altstack)
     {
-        if (sigaltstack(&agni_prev_altstack, NULL) == 0 && agni_install_altstack)
+        if (pthread_equal(pthread_self(), agni_install_thread))
         {
-            munmap(agni_install_altstack, AGNI_CRASH_ALTSTACK_SIZE);
+            if (sigaltstack(&agni_prev_altstack, NULL) == 0 && agni_install_altstack)
+            {
+                if (agni_altstack_key_ok && pthread_getspecific(agni_altstack_key) == agni_install_altstack)
+                {
+                    pthread_setspecific(agni_altstack_key, NULL);
+                }
+                munmap(agni_install_altstack, AGNI_CRASH_ALTSTACK_SIZE);
+            }
         }
+        // Else: cross-thread drop must not alter caller's sigaltstack or unmap the installing
+        // thread's live signal stack; agni_altstack_key frees it when the installing thread exits.
         agni_install_altstack = NULL;
         agni_have_prev_altstack = 0;
     }
-    agni_crash_installed = 0;
+    __atomic_store_n(&agni_crash_installed, 0, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&agni_crash_posix_lock);
 }
 
 // ============================================================================

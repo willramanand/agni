@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.20.1
+
+- chore(perf-gate): record Linux x64 and ARM64 runtime hardening link\_input\_bytes ([070818a0d](https://github.com/willramanand/agni/commit/070818a0dce8932380051afab231c1943b9fe3c1))
+- fix: resolve Linux clang-tidy, snapshot merge/hydration, and CI regressions ([4a9536282](https://github.com/willramanand/agni/commit/4a95362829067d0965335a7547eea23ad6f76f87))
+- fix(linux): guard Windows-only AsciiLower and fix range-loop temporary binding ([24eab822b](https://github.com/willramanand/agni/commit/24eab822b30ced23685fa4bc9c46f111114b7f39))
+- chore: update Windows perf-gate link\_input\_bytes for runtime hardening ([30a7c212b](https://github.com/willramanand/agni/commit/30a7c212be1fca144216049283a7bef68d194982))
+- chore: register Wave 2B partition headers in check\_host\_standard.py ([d3f38b94e](https://github.com/willramanand/agni/commit/d3f38b94e2d8fade5eb4a0c7a61688e253b4a00a))
+- fix: remediate Wave 4 CLI, platform, query, doc, format, lint, and LSP findings (74 items) ([4d8ed499f](https://github.com/willramanand/agni/commit/4d8ed499f62cc798af01616c805a852b682329e9))
+- fix: remediate Wave 3B cache keys, surface merge, incremental recheck, driver, dev-deps, and daemon findings ([b1b4509a7](https://github.com/willramanand/agni/commit/b1b4509a7c3e91fd477f662db463787b696e7c17))
+- fix: remediate Wave 3A cache, snapshot, publication, bind-c, link, and LLVM findings ([228359a54](https://github.com/willramanand/agni/commit/228359a54eccee99fec5175c22792af8fa8a962f))
+- fix: remediate Wave 2B pinning, generics, lowering, and async findings ([a5ffae43a](https://github.com/willramanand/agni/commit/a5ffae43ab47fbc9bb1fcfd9e0e4d1c7a21708ea))
+- fix: remediate Wave 2A compiler, borrow, runtime, IR, and partition findings ([35e07f458](https://github.com/willramanand/agni/commit/35e07f4589318c0fc036b2a52ef95ef29980de22))
+- fix(audit): remediate Wave 1 harness, runner, watch, verify, bench and probe findings (58 items) ([64703a8f9](https://github.com/willramanand/agni/commit/64703a8f9cc35a0a17094148164897863a9766e1))
+
 ## 0.20.0
 
 - chore(perf-gate): record Linux x64 and ARM64 O0 flight-recorder link\_input\_bytes ([3614240de](https://github.com/willramanand/agni/commit/3614240deb2425713b38d997f3c9c8107b628e92))

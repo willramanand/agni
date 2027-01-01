@@ -158,10 +158,14 @@ void RecheckInstances(Program& program, const Partition& result, std::span<const
     }
     for (size_t i = 0; i < result.m_ExpandedFunctions.size(); ++i)
     {
-        k_Check(*result.m_ExpandedFunctions[i], result.m_ExpandedUnits[i], BodyKind::Expansion);
-        if (failed)
+        auto& function = *result.m_ExpandedFunctions[i];
+        if (!function.m_AsyncBody)
         {
-            return;
+            k_Check(function, result.m_ExpandedUnits[i], BodyKind::Expansion);
+            if (failed)
+            {
+                return;
+            }
         }
     }
 }

@@ -7,7 +7,6 @@
 #include <llvm-c/TargetMachine.h>
 #include <llvm-c/Types.h>
 
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -53,7 +52,6 @@ auto GetHostCpuInfo() -> const HostCpuInfo&
 }
 struct LlvmEmitState
 {
-    std::atomic<bool> m_RemarksEnabled{false};
     std::mutex m_ClOptionsMutex;
     std::mutex m_PgoProfileMutex;
     std::string m_PgoProfileFile;
@@ -194,38 +192,47 @@ void InitializeLlvmRemarks(const LlvmApi& api)
                            "-pass-remarks-missed=inline|loop-vectorize|slp-vectorizer",
                            "-pass-remarks-analysis=inline|loop-vectorize|slp-vectorizer",
                        };
-                       EmitState().m_RemarksEnabled.store(true, std::memory_order_release);
                        ParseLlvmClOptionsLocked(api, static_cast<int>(std::size(k_Arguments)), k_Arguments);
                    });
 }
 
-auto ContainsAsciiNoCase(std::string_view haystack, std::string_view needle) noexcept -> bool
+auto IsAsciiAlpha(char ch) noexcept -> bool
+{
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+}
+
+auto IsAsciiAlnum(char ch) noexcept -> bool
+{
+    return IsAsciiAlpha(ch) || (ch >= '0' && ch <= '9');
+}
+
+auto AsciiLower(char ch) noexcept -> unsigned char
+{
+    auto byte = static_cast<unsigned char>(ch);
+    if (byte >= 'A' && byte <= 'Z')
+    {
+        byte = static_cast<unsigned char>(byte + ('a' - 'A'));
+    }
+    return byte;
+}
+
+auto FindAsciiNoCase(std::string_view haystack, std::string_view needle, std::size_t from = 0) noexcept -> std::size_t
 {
     if (needle.empty())
     {
-        return true;
+        return from <= haystack.size() ? from : std::string_view::npos;
     }
-    if (haystack.size() < needle.size())
+    if (from > haystack.size() || haystack.size() - from < needle.size())
     {
-        return false;
+        return std::string_view::npos;
     }
     const std::size_t k_Limit = haystack.size() - needle.size();
-    for (std::size_t i = 0; i <= k_Limit; ++i)
+    for (std::size_t i = from; i <= k_Limit; ++i)
     {
         bool match = true;
         for (std::size_t j = 0; j < needle.size(); ++j)
         {
-            unsigned char lhs = static_cast<unsigned char>(haystack[i + j]);
-            unsigned char rhs = static_cast<unsigned char>(needle[j]);
-            if (lhs >= 'A' && lhs <= 'Z')
-            {
-                lhs = static_cast<unsigned char>(lhs + ('a' - 'A'));
-            }
-            if (rhs >= 'A' && rhs <= 'Z')
-            {
-                rhs = static_cast<unsigned char>(rhs + ('a' - 'A'));
-            }
-            if (lhs != rhs)
+            if (AsciiLower(haystack[i + j]) != AsciiLower(needle[j]))
             {
                 match = false;
                 break;
@@ -233,50 +240,159 @@ auto ContainsAsciiNoCase(std::string_view haystack, std::string_view needle) noe
         }
         if (match)
         {
-            return true;
+            return i;
         }
     }
-    return false;
+    return std::string_view::npos;
 }
 
-auto ClassifyRemarkPass(std::string_view message) -> std::string
+auto ContainsAsciiNoCase(std::string_view haystack, std::string_view needle) noexcept -> bool
 {
-    if (ContainsAsciiNoCase(message, "slp"))
+    return FindAsciiNoCase(haystack, needle) != std::string_view::npos;
+}
+
+auto EndsWithAsciiNoCase(std::string_view text, std::string_view suffix) noexcept -> bool
+{
+    return text.size() >= suffix.size() && FindAsciiNoCase(text.substr(text.size() - suffix.size()), suffix) == 0;
+}
+
+// Removes quoted symbol names (`'...'`) and unquoted inline callee/caller tokens
+// so pass and decision classification inspect remark prose rather than identifiers.
+auto SanitizeRemarkText(std::string_view message) -> std::string
+{
+    constexpr char k_Placeholder = '\x01';
+    std::string out;
+    out.reserve(message.size());
+    for (std::size_t i = 0; i < message.size();)
+    {
+        const char k_Ch = message[i];
+        if (k_Ch == '\'' && (i == 0 || !IsAsciiAlpha(message[i - 1])))
+        {
+            std::size_t close = std::string_view::npos;
+            for (std::size_t j = i + 1; j < message.size(); ++j)
+            {
+                if (message[j] == '\'' && (j + 1 >= message.size() || !IsAsciiAlnum(message[j + 1])))
+                {
+                    close = j;
+                    break;
+                }
+            }
+            if (close != std::string_view::npos)
+            {
+                out.push_back(k_Placeholder);
+                i = close + 1;
+                continue;
+            }
+        }
+        out.push_back(k_Ch);
+        ++i;
+    }
+
+    const std::size_t k_Inlined = FindAsciiNoCase(out, "inlined into ");
+    if (k_Inlined != std::string_view::npos)
+    {
+        std::size_t callerStart = k_Inlined + std::string_view("inlined into ").size();
+        while (callerStart < out.size() && (out[callerStart] == ' ' || out[callerStart] == '\t'))
+        {
+            ++callerStart;
+        }
+        if (callerStart < out.size() && out[callerStart] != k_Placeholder)
+        {
+            std::size_t callerEnd = callerStart;
+            while (callerEnd < out.size())
+            {
+                const char k_C = out[callerEnd];
+                if (k_C == ' ' || k_C == '\t' || k_C == '\r' || k_C == '\n' || k_C == ',' || k_C == ';' || k_C == ':' ||
+                    k_C == '(' || k_C == ')')
+                {
+                    break;
+                }
+                ++callerEnd;
+            }
+            out.erase(callerStart, callerEnd - callerStart);
+        }
+
+        // Walk backward over inline qualifiers right before `inlined into ` to
+        // strip an unquoted leading callee symbol name if present.
+        std::size_t prefixEnd = k_Inlined;
+        const auto k_TrimTrailingSpaces = [&out](std::size_t& end)
+        {
+            while (end > 0 && (out[end - 1] == ' ' || out[end - 1] == '\t'))
+            {
+                --end;
+            }
+        };
+        k_TrimTrailingSpaces(prefixEnd);
+        for (const std::string_view k_Qual :
+             {std::string_view("be"), std::string_view("not"), std::string_view("never"), std::string_view("will"),
+              std::string_view("can"), std::string_view("cannot")})
+        {
+            const std::string_view k_Prefix(out.data(), prefixEnd);
+            if (EndsWithAsciiNoCase(k_Prefix, k_Qual) &&
+                (prefixEnd == k_Qual.size() || out[prefixEnd - k_Qual.size() - 1] == ' ' ||
+                 out[prefixEnd - k_Qual.size() - 1] == '\t'))
+            {
+                prefixEnd -= k_Qual.size();
+                k_TrimTrailingSpaces(prefixEnd);
+            }
+        }
+        if (prefixEnd > 0 && out[prefixEnd - 1] != k_Placeholder)
+        {
+            std::size_t tokenStart = prefixEnd;
+            while (tokenStart > 0 && out[tokenStart - 1] != ' ' && out[tokenStart - 1] != '\t')
+            {
+                --tokenStart;
+            }
+            if (tokenStart == 0)
+            {
+                out.erase(0, prefixEnd);
+            }
+        }
+    }
+
+    std::erase(out, k_Placeholder);
+    return out;
+}
+
+auto ClassifyRemarkPass(std::string_view decisionText) -> std::string
+{
+    if (ContainsAsciiNoCase(decisionText, "slp"))
     {
         return "slp-vectorizer";
     }
-    if (ContainsAsciiNoCase(message, "loop-vectorize") || ContainsAsciiNoCase(message, "vectorized loop") ||
-        ContainsAsciiNoCase(message, "loop not vectorized") || ContainsAsciiNoCase(message, "interleaved loop") ||
-        ContainsAsciiNoCase(message, "vectoriz"))
+    if (ContainsAsciiNoCase(decisionText, "loop-vectorize") || ContainsAsciiNoCase(decisionText, "vectorized loop") ||
+        ContainsAsciiNoCase(decisionText, "loop not vectorized") ||
+        ContainsAsciiNoCase(decisionText, "interleaved loop") || ContainsAsciiNoCase(decisionText, "vectoriz"))
     {
         return "loop-vectorize";
     }
-    if (ContainsAsciiNoCase(message, "inlin"))
+    if (ContainsAsciiNoCase(decisionText, "inlin"))
     {
         return "inline";
     }
     return "other";
 }
 
-auto ClassifyRemarkDecision(LLVMDiagnosticSeverity severity, std::string_view message) -> std::string
+auto ClassifyRemarkDecision(LLVMDiagnosticSeverity severity, std::string_view decisionText) -> std::string
 {
-    if (ContainsAsciiNoCase(message, "not inlined") || ContainsAsciiNoCase(message, "will not be inlined") ||
-        ContainsAsciiNoCase(message, "not vectorized") || ContainsAsciiNoCase(message, "cannot slp") ||
-        ContainsAsciiNoCase(message, "missed") || ContainsAsciiNoCase(message, "failed to") ||
-        ContainsAsciiNoCase(message, "failed:"))
+    if (ContainsAsciiNoCase(decisionText, "not inlined") || ContainsAsciiNoCase(decisionText, "will not be inlined") ||
+        ContainsAsciiNoCase(decisionText, "not vectorized") || ContainsAsciiNoCase(decisionText, "cannot slp") ||
+        ContainsAsciiNoCase(decisionText, "missed") || ContainsAsciiNoCase(decisionText, "failed to") ||
+        ContainsAsciiNoCase(decisionText, "failed:"))
     {
         return "missed";
     }
-    if (ContainsAsciiNoCase(message, "inlined into") || ContainsAsciiNoCase(message, "vectorized loop") ||
-        ContainsAsciiNoCase(message, "slp vectorized") || ContainsAsciiNoCase(message, "interleaved loop") ||
-        ContainsAsciiNoCase(message, "unrolled loop"))
+    if (ContainsAsciiNoCase(decisionText, "inlined into") || ContainsAsciiNoCase(decisionText, "vectorized loop") ||
+        ContainsAsciiNoCase(decisionText, "slp vectorized") || ContainsAsciiNoCase(decisionText, "interleaved loop") ||
+        ContainsAsciiNoCase(decisionText, "unrolled loop"))
     {
         return "applied";
     }
-    if (severity == LLVMDSNote || ContainsAsciiNoCase(message, "analysis") || ContainsAsciiNoCase(message, "cost") ||
-        ContainsAsciiNoCase(message, "threshold") || ContainsAsciiNoCase(message, "benefit") ||
-        ContainsAsciiNoCase(message, "could not") || ContainsAsciiNoCase(message, "unable to") ||
-        ContainsAsciiNoCase(message, "unsafe dependent") || ContainsAsciiNoCase(message, "might"))
+    if (severity == LLVMDSNote || ContainsAsciiNoCase(decisionText, "analysis") ||
+        ContainsAsciiNoCase(decisionText, "cost") || ContainsAsciiNoCase(decisionText, "threshold") ||
+        ContainsAsciiNoCase(decisionText, "benefit") || ContainsAsciiNoCase(decisionText, "could not") ||
+        ContainsAsciiNoCase(decisionText, "unable to") || ContainsAsciiNoCase(decisionText, "unsafe dependent") ||
+        ContainsAsciiNoCase(decisionText, "might"))
     {
         return "analysis";
     }
@@ -312,6 +428,23 @@ auto ExtractRemarkFunction(std::string_view pass, std::string_view message) -> s
         ++end;
     }
     return std::string(tail.substr(0, end));
+}
+
+struct ParsedRemark
+{
+    std::string m_Pass;
+    std::string m_Decision;
+    std::string m_Function;
+};
+
+auto ParseRemark(LLVMDiagnosticSeverity severity, std::string_view message) -> ParsedRemark
+{
+    const std::string k_DecisionText = SanitizeRemarkText(message);
+    ParsedRemark parsed;
+    parsed.m_Pass = ClassifyRemarkPass(k_DecisionText);
+    parsed.m_Decision = ClassifyRemarkDecision(severity, k_DecisionText);
+    parsed.m_Function = ExtractRemarkFunction(parsed.m_Pass, message);
+    return parsed;
 }
 
 auto ShouldKeepRemark(std::string_view pass, bool explainInlining, bool explainVectorization) noexcept -> bool
@@ -358,9 +491,9 @@ void HandleLlvmDiagnostic(LLVMDiagnosticInfoRef diagInfo, void* rawContext)
         {
             const std::string k_Text =
                 TakeLlvmMessage(state->m_Api, state->m_Api.m_LlvmGetDiagInfoDescription(diagInfo), "");
-            if (!k_Text.empty() && state->m_FirstError->empty())
+            if (state->m_FirstError->empty())
             {
-                *state->m_FirstError = k_Text;
+                *state->m_FirstError = k_Text.empty() ? "LLVM reported a diagnostic error" : k_Text;
             }
             if (state->m_PrevHandler)
             {
@@ -399,20 +532,20 @@ void HandleLlvmDiagnostic(LLVMDiagnosticInfoRef diagInfo, void* rawContext)
             {
                 return;
             }
-            std::string pass = ClassifyRemarkPass(k_Text);
+            ParsedRemark parsed = ParseRemark(k_Severity, k_Text);
             if (k_Severity == LLVMDSNote && !state->m_ExplainInlining && !state->m_ExplainVectorization &&
-                pass == "other")
+                parsed.m_Pass == "other")
             {
                 return;
             }
-            if (!ShouldKeepRemark(pass, state->m_ExplainInlining, state->m_ExplainVectorization))
+            if (!ShouldKeepRemark(parsed.m_Pass, state->m_ExplainInlining, state->m_ExplainVectorization))
             {
                 return;
             }
             LlvmOptRemark remark;
-            remark.m_Decision = ClassifyRemarkDecision(k_Severity, k_Text);
-            remark.m_Function = ExtractRemarkFunction(pass, k_Text);
-            remark.m_Pass = std::move(pass);
+            remark.m_Decision = std::move(parsed.m_Decision);
+            remark.m_Function = std::move(parsed.m_Function);
+            remark.m_Pass = std::move(parsed.m_Pass);
             remark.m_Message = k_Text;
             state->m_Remarks.push_back(std::move(remark));
         }
@@ -648,7 +781,6 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
     // H1.5 (D81): sanitizer passes after default<Ox> (clang's OptimizerLast
     // slot), sancov first.
     std::string pipeline = k_Recipe.m_Pipeline;
-    bool pgoUse = false;
     bool instrProfAdded = false;
     if (options.m_Optimize)
     {
@@ -668,7 +800,6 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
                 return result;
             }
             pipeline.insert(0, "pgo-instr-use,");
-            pgoUse = true;
             break;
         }
     }
@@ -709,8 +840,7 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
         InitializeLlvmRemarks(api);
         result.m_RemarksAvailable = true;
     }
-    const bool k_QuietRemarks = !k_WantRemarks && EmitState().m_RemarksEnabled.load(std::memory_order_acquire);
-    std::string pgoError;
+    std::string diagError;
     DiagnosticCaptureState diagState{
         .m_Api = api,
         .m_Capture = k_WantRemarks,
@@ -719,19 +849,18 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
         .m_PrevHandler = nullptr,
         .m_PrevContext = nullptr,
         .m_Remarks = result.m_Remarks,
-        .m_FirstError = pgoUse ? &pgoError : nullptr,
+        .m_FirstError = &diagError,
     };
-    const LlvmDiagnosticGuard k_DiagGuard(api, api.m_LlvmGetModuleContext(module), diagState,
-                                          k_WantRemarks || k_QuietRemarks || pgoUse);
+    const LlvmDiagnosticGuard k_DiagGuard(api, api.m_LlvmGetModuleContext(module), diagState, true);
     const auto k_PassesStart = std::chrono::steady_clock::now();
     if (LLVMErrorRef error = api.m_LlvmRunPasses(module, pipeline.c_str(), machine.m_Pm.m_Tm, k_PassOptions.m_Handle))
     {
         result.m_Error = TakePassError(api, error, "LLVM pass pipeline failed");
         return result;
     }
-    if (!pgoError.empty())
+    if (!diagError.empty())
     {
-        result.m_Error = std::move(pgoError);
+        result.m_Error = std::move(diagError);
         return result;
     }
     result.m_LlvmPassesMs =
@@ -777,6 +906,12 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
             result.m_Error = TakeLlvmMessage(api, asmMessage);
             return result;
         }
+        if (!diagError.empty())
+        {
+            const OwnedLlvm k_UnusedAsm(asmBuf, api.m_LlvmDisposeMemoryBuffer);
+            result.m_Error = std::move(diagError);
+            return result;
+        }
         const OwnedLlvm k_Asm(asmBuf, api.m_LlvmDisposeMemoryBuffer);
         result.m_Assembly.assign(api.m_LlvmGetBufferStart(k_Asm.m_Handle), api.m_LlvmGetBufferSize(k_Asm.m_Handle));
     }
@@ -794,6 +929,12 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
     else if (api.m_LlvmTargetMachineEmitToMemoryBuffer(machine.m_Pm.m_Tm, module, LLVMObjectFile, &message, &buffer))
     {
         result.m_Error = TakeLlvmMessage(api, message);
+        return result;
+    }
+    if (!diagError.empty())
+    {
+        const OwnedLlvm k_UnusedObject(buffer, api.m_LlvmDisposeMemoryBuffer);
+        result.m_Error = std::move(diagError);
         return result;
     }
     result.m_LlvmMcEmitMs =

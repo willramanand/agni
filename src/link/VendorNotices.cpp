@@ -1,14 +1,15 @@
 #include "link/VendorNotices.hpp"
 
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <ios>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
 
+#include "platform/Files.hpp"
 #include "platform/VendorCatalog.hpp"
 
 namespace Agni
@@ -48,10 +49,38 @@ auto WriteThirdPartyNotices(const Fs::path& output, const std::vector<std::strin
     const Fs::path k_Path = ThirdPartyNoticesPath(output);
     if (libs.empty())
     {
+        std::error_code statusEc;
+        const Fs::file_status k_Status = Fs::symlink_status(k_Path, statusEc);
+        if (statusEc == std::errc::no_such_file_or_directory || statusEc == std::errc::not_a_directory ||
+            (!statusEc && k_Status.type() == Fs::file_type::not_found))
+        {
+            return true;
+        }
+        if (statusEc)
+        {
+            error = "cannot inspect " + k_Path.string() + ": " + statusEc.message();
+            return false;
+        }
+        if (!Fs::is_regular_file(k_Status))
+        {
+            error = "cannot read " + k_Path.string() + ": not a regular file";
+            return false;
+        }
         std::string first;
         {
             std::ifstream in(k_Path, std::ios::binary);
-            if (!in || !std::getline(in, first) || !first.starts_with(k_Marker))
+            if (!in)
+            {
+                error = "cannot read " + k_Path.string();
+                return false;
+            }
+            std::getline(in, first);
+            if (in.bad() || (in.fail() && !in.eof()))
+            {
+                error = "cannot read " + k_Path.string();
+                return false;
+            }
+            if (!first.starts_with(k_Marker))
             {
                 return true;
             }
@@ -65,28 +94,39 @@ auto WriteThirdPartyNotices(const Fs::path& output, const std::vector<std::strin
         }
         return true;
     }
+    constexpr std::size_t k_MaxNoticeBytes = std::size_t{256} * 1024 * 1024;
     std::string text = std::string(k_Marker) + output.filename().string() + " (vendored by the Agni toolchain).\n";
     for (const auto& lib : libs)
     {
-        const std::ifstream k_In(vendorRoot / lib / "NOTICE.txt", std::ios::binary);
-        if (!k_In)
+        const Fs::path k_NoticePath = vendorRoot / lib / "NOTICE.txt";
+        std::error_code statusEc;
+        const Fs::file_status k_Status = Fs::status(k_NoticePath, statusEc);
+        if (statusEc == std::errc::no_such_file_or_directory || statusEc == std::errc::not_a_directory ||
+            (!statusEc && k_Status.type() == Fs::file_type::not_found))
         {
             error = "vendored library '" + lib + "' has no NOTICE.txt";
             return false;
         }
-        std::ostringstream body;
-        body << k_In.rdbuf();
-        text += "\n==== " + lib + " ====\n" + body.str();
+        if (statusEc)
+        {
+            error = "cannot inspect NOTICE.txt for vendored library '" + lib + "': " + statusEc.message();
+            return false;
+        }
+        const auto k_Read = ReadBounded(k_NoticePath, k_MaxNoticeBytes);
+        if (k_Read.m_Status != BoundedRead::Status::Ok)
+        {
+            error = "cannot read NOTICE.txt for vendored library '" + lib + "'";
+            return false;
+        }
+        text += "\n==== " + lib + " ====\n" + k_Read.m_Text;
         if (!text.empty() && text.back() != '\n')
         {
             text += '\n';
         }
     }
-    std::ofstream out(k_Path, std::ios::binary);
-    out << text;
-    if (!out.flush())
+    if (const auto k_Replaced = TryReplaceFileContents(k_Path, text); !k_Replaced)
     {
-        error = "cannot write " + k_Path.string();
+        error = k_Replaced.error();
         return false;
     }
     return true;

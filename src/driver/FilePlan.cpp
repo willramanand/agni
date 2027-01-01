@@ -438,11 +438,10 @@ auto FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) -> 
         m_SanitizeKey += "language=";
         m_SanitizeKey += LanguageModeName(request.m_LanguageMode);
     }
-    // H2.4a (D581): the checks shape every CGU's object, so a setting other than
-    // the optimization level's default is keyed (CGU keys + no-op manifest); the
-    // default keeps the keys it always had.
+    // H2.4a (D581): the checks shape every CGU's object, so always key the
+    // resolved effective setting directly instead of relying on profile defaults.
     m_UnsafeChecks = request.m_UnsafeChecksFlag.value_or(!request.m_Release);
-    m_UnsafeChecksKey = m_UnsafeChecks == !request.m_Release ? std::string() : (m_UnsafeChecks ? "on" : "off");
+    m_UnsafeChecksKey = m_UnsafeChecks ? "on" : "off";
     return true;
 }
 

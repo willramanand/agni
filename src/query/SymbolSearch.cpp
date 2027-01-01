@@ -979,6 +979,75 @@ auto ClampScore(int score, int minScore, int maxScore) noexcept -> int
     return std::max(minScore, std::min(maxScore, score));
 }
 
+auto NextSegmentReverse(std::string_view& path) noexcept -> std::string_view
+{
+    while (!path.empty() && (path.back() == ':' || path.back() == '.'))
+    {
+        path.remove_suffix(1);
+    }
+    if (path.empty())
+    {
+        return {};
+    }
+    const size_t k_ColonPos = path.rfind("::");
+    const size_t k_DotPos = path.rfind('.');
+    size_t segStart = 0;
+    size_t trimTo = 0;
+    if (k_ColonPos != std::string_view::npos && (k_DotPos == std::string_view::npos || k_ColonPos + 2 > k_DotPos + 1))
+    {
+        segStart = k_ColonPos + 2;
+        trimTo = k_ColonPos;
+    }
+    else if (k_DotPos != std::string_view::npos)
+    {
+        segStart = k_DotPos + 1;
+        trimTo = k_DotPos;
+    }
+    const std::string_view k_Seg = path.substr(segStart);
+    path = path.substr(0, trimTo);
+    return k_Seg;
+}
+
+auto OwnerMatchesQualified(std::string_view recOwner, std::string_view recModule, std::string_view queryOwner,
+                           bool& outExactCase) noexcept -> bool
+{
+    const bool k_OwnerHasQual =
+        recOwner.find("::") != std::string_view::npos || recOwner.find('.') != std::string_view::npos;
+    std::string_view qRem = queryOwner;
+    std::string_view oRem = recOwner;
+    std::string_view mRem = k_OwnerHasQual ? std::string_view{} : recModule;
+    size_t matchedSegments = 0;
+    bool exactCase = true;
+
+    for (;;)
+    {
+        const std::string_view k_QSeg = NextSegmentReverse(qRem);
+        if (k_QSeg.empty())
+        {
+            if (matchedSegments == 0)
+            {
+                return false;
+            }
+            outExactCase = exactCase;
+            return true;
+        }
+        std::string_view cSeg = NextSegmentReverse(oRem);
+        if (cSeg.empty())
+        {
+            cSeg = NextSegmentReverse(mRem);
+        }
+        if (cSeg.empty() || !EqualsIgnoreCaseAscii(cSeg, k_QSeg))
+        {
+            return false;
+        }
+        if (cSeg != k_QSeg)
+        {
+            exactCase = false;
+        }
+        ++matchedSegments;
+    }
+}
+
 auto MatchTier0Or1(const SymbolRecord& rec, const RecordTokens& rt, std::string_view trimmed,
                    const SplitQualified& split, std::string_view colonQuery, const std::vector<std::string>& chunks,
                    std::string_view& outReason) -> int
@@ -1005,11 +1074,11 @@ auto MatchTier0Or1(const SymbolRecord& rec, const RecordTokens& rt, std::string_
     // Tier 1: exact Owner + member match (from Owner::member, Owner.member, or "Owner member").
     if (split.m_HasSep && !k_RecOwner.empty())
     {
-        const std::string_view k_OwnerLast = LastSegment(split.m_Owner);
-        if (EqualsIgnoreCaseAscii(rt.m_LowerOwnerLast, k_OwnerLast) &&
+        bool exactOwnerCase = false;
+        if (OwnerMatchesQualified(k_RecOwner, rec.m_Module, split.m_Owner, exactOwnerCase) &&
             EqualsIgnoreCaseAscii(rec.m_Name, split.m_Member))
         {
-            const bool k_ExactCase = LastSegment(k_RecOwner) == k_OwnerLast && rec.m_Name == split.m_Member;
+            const bool k_ExactCase = exactOwnerCase && rec.m_Name == split.m_Member;
             const bool k_SepMatches = split.m_IsDoubleColon ? rec.m_Associated : !rec.m_Associated;
             outReason = "owner_and_member";
             return (k_ExactCase && k_SepMatches) ? 10 : 11;
@@ -1017,7 +1086,8 @@ auto MatchTier0Or1(const SymbolRecord& rec, const RecordTokens& rt, std::string_
     }
     if (chunks.size() == 2 && !k_RecOwner.empty())
     {
-        if (rt.m_LowerOwnerLast == chunks[0] && rt.m_LowerName == chunks[1])
+        bool exactOwnerCase = false;
+        if (OwnerMatchesQualified(k_RecOwner, rec.m_Module, chunks[0], exactOwnerCase) && rt.m_LowerName == chunks[1])
         {
             outReason = "owner_and_member";
             return 10;

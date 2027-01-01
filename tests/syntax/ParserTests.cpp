@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/DepthLimits.hpp"
@@ -74,6 +75,60 @@ void CheckInterpolation()
     Require(k_Inner.size() == 4 && k_Inner[0].m_Text == "x" && k_Inner[1].m_Text == "+" && k_Inner[2].m_Text == "2" &&
                 At(k_Inner[1].m_Span, 15, 16) && At(k_Inner.back().m_Span, 18, 18),
             "interpolation absolute offsets");
+
+    // CR-273: byte hex literals (including closing brace byte 0x7d) lex identically inside and
+    // outside interpolation holes while preserving escaped braces.
+    {
+        Agni::Source byteSrc{
+            "byte_interp.agni", R"(module demo; fn f() { let a = b'\x7d'; let s = $"{{{b'\x7d'}}}"; })", {}};
+        std::vector<Agni::Token> byteTokens;
+        Agni::Module byteMod;
+        Require(Agni::TryLex(byteSrc, byteTokens) && Agni::TryParse(byteSrc, byteTokens, byteMod) &&
+                    byteSrc.m_Diagnostics.empty(),
+                "CR-273: hex byte literal inside interpolation with escaped braces");
+        const auto k_LitPos = byteSrc.m_Text.find("$\"");
+        std::vector<Agni::InterpolationHole> byteHoles;
+        Require(Agni::TryInterpolationHoles(byteSrc, k_LitPos, byteHoles) && byteHoles.size() == 1,
+                "CR-273: single interpolation hole with byte literal");
+        const auto k_HoleTokens = Agni::LexInterpolationHole(byteSrc, byteHoles[0].m_Open + 1, byteHoles[0].m_Split);
+        Require(k_HoleTokens.size() == 2 && k_HoleTokens[0].m_Kind == Agni::Token::Kind::Char &&
+                    k_HoleTokens[0].m_Text == "b'\\x7d'",
+                "CR-273: byte literal token inside hole matches outside");
+    }
+
+    // CR-274: parser-confirmed generic type-argument commas stay inside the hole expression,
+    // while comparison and alignment commas split at the right boundary.
+    {
+        const auto k_SplitOf = [](const std::string& literal) -> std::pair<std::string, std::string>
+        {
+            Agni::Source src{"interp_generic.agni", literal, {}};
+            std::vector<Agni::Token> toks;
+            Require(Agni::TryLex(src, toks), "CR-274: lex interpolated literal");
+            std::vector<Agni::InterpolationHole> holes;
+            Require(Agni::TryInterpolationHoles(src, 0, holes) && holes.size() == 1, "CR-274: one interpolation hole");
+            const auto& h = holes[0];
+            return {literal.substr(h.m_Open + 1, h.m_Split - (h.m_Open + 1)),
+                    literal.substr(h.m_Split, h.m_Close - h.m_Split)};
+        };
+        const auto k_Call = k_SplitOf(R"($"{pair<i32, i64>(1, 2)}")");
+        Require(k_Call.first == "pair<i32, i64>(1, 2)" && k_Call.second.empty(),
+                "CR-274: two-argument generic call keeps type-arg comma");
+        const auto k_Nested = k_SplitOf(R"($"{pair<i32, Vec<u8, 4>>(1, 2), 10:x}")");
+        Require(k_Nested.first == "pair<i32, Vec<u8, 4>>(1, 2)" && k_Nested.second == ", 10:x",
+                "CR-274: nested generic call splits at alignment comma");
+        const auto k_CmpAlign = k_SplitOf(R"($"{a < b, 10}")");
+        Require(k_CmpAlign.first == "a < b" && k_CmpAlign.second == ", 10",
+                "CR-274: comparison splits at explicit alignment comma");
+        const auto k_CmpRight = k_SplitOf(R"($"{a < b, c > d}")");
+        Require(k_CmpRight.first == "a < b" && k_CmpRight.second == ", c > d",
+                "CR-274: non-generic angle brackets do not swallow comma");
+        const auto k_CallCmp = k_SplitOf(R"($"{pair<i32, i64>(a < b, c > d), 8}")");
+        Require(k_CallCmp.first == "pair<i32, i64>(a < b, c > d)" && k_CallCmp.second == ", 8",
+                "CR-274: generic call with comparison args splits at alignment");
+        const auto k_CallFmt = k_SplitOf(R"($"{pair<i32, i64>(1, 2):x}")");
+        Require(k_CallFmt.first == "pair<i32, i64>(1, 2)" && k_CallFmt.second == ":x",
+                "CR-274: generic call with format specifier");
+    }
 }
 
 void CheckFunction(const Agni::Function& fn)

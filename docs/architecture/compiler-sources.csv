@@ -1127,6 +1127,8 @@ src/codegen/instances.cpp,src/partition/InstanceOrigins.hpp,partition,src/partit
 src/codegen/instances.cpp,src/partition/InstanceShards.hpp,partition,src/partition/InstanceShards.hpp,7,all,,assign instance shards and providers
 src/codegen/instances.hpp,src/partition/InstancePlan.hpp,partition,src/partition/InstancePlan.hpp,7,all,,instance placement and reachability plan
 src/codegen/instances.hpp,src/partition/InstanceMemo.hpp,partition,src/partition/InstanceMemo.hpp,7,all,,capture and materialize placement records
+src/codegen/instances.hpp,src/partition/ConstStructFold.hpp,partition,src/partition/ConstStructFold.hpp,7,all,,pure constant struct folding and field mapping helpers
+src/codegen/instances.hpp,src/partition/ExpandedAsync.hpp,partition,src/partition/ExpandedAsync.hpp,7,all,,rebind expanded async poll metadata and CGU entries
 src/summary.hpp,src/model/BodySummary.hpp,model,src/model/BodySummary.hpp,6,all,,in-memory body summary records
 src/summary.hpp,src/cache/SummaryLimits.hpp,cache,src/cache/SummaryLimits.hpp,7,all,,bound untrusted summary input
 src/summary.cpp,src/model/BodySummaries.cpp,model,src/model/BodySummaries.cpp,6,all,crux_frontend,body eligibility and effects

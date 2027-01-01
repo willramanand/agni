@@ -272,7 +272,11 @@ auto TypeHoldsStructuralMarker(const Type& rootType, CapProp prop, const std::ve
                 (k_T->m_Element->m_Form == Type::Form::Interface &&
                  (k_CurProp == CapProp::Share || k_CurProp == CapProp::Transfer || k_CurProp == CapProp::ReloadSafe)))
             {
-                return k_T->m_Element && k_CurProp == CapProp::Transfer && k_T->m_Element->FnInterfaceTransfer();
+                if (!(k_T->m_Element && k_CurProp == CapProp::Transfer && k_T->m_Element->FnInterfaceTransfer()))
+                {
+                    return false;
+                }
+                break;
             }
             stack.push_back({k_T->m_Element.get(), k_CurProp});
             break;

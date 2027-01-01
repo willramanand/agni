@@ -8,6 +8,8 @@
 #include "model/Type.hpp"
 #include "model/TypeName.hpp"
 #include <string>
+#include <string_view>
+#include <unordered_set>
 
 namespace Agni
 {
@@ -22,7 +24,7 @@ public:
     }
 
     [[nodiscard]]
-    auto Contains(const Type& type) const -> bool
+    auto Contains(const Type& type, bool& hitCycle) const -> bool
     {
         constexpr uint64_t k_WideSimdLimit = 16;
         if (type.m_Form == Type::Form::Array || (type.Simd() && SimdLayout(type).m_Size > k_WideSimdLimit))
@@ -33,7 +35,8 @@ public:
         {
             return false;
         }
-        if ((type.m_Element && Contains(*type.m_Element)) || (type.m_Error && Contains(*type.m_Error)))
+        if ((type.m_Element && Contains(*type.m_Element, hitCycle)) ||
+            (type.m_Error && Contains(*type.m_Error, hitCycle)))
         {
             return true;
         }
@@ -41,11 +44,35 @@ public:
         {
             return false;
         }
-        return Nominal(type.m_Name.Str(), type.m_Traits && type.m_Traits->m_Enumeration);
+        return Nominal(type.m_Name.Str(), type.m_Traits && type.m_Traits->m_Enumeration, hitCycle);
     }
 
     [[nodiscard]]
     auto Nominal(const std::string& name, bool enumeration) const -> bool
+    {
+        bool hitCycle = false;
+        return Nominal(name, enumeration, hitCycle);
+    }
+
+private:
+    struct ActiveGuard
+    {
+        std::unordered_set<std::string_view>& m_Active;
+        std::string_view m_Key;
+        ActiveGuard(std::unordered_set<std::string_view>& active, std::string_view key) : m_Active(active), m_Key(key)
+        {
+            m_Active.insert(m_Key);
+        }
+        ~ActiveGuard()
+        {
+            m_Active.erase(m_Key);
+        }
+        ActiveGuard(const ActiveGuard&) = delete;
+        auto operator=(const ActiveGuard&) -> ActiveGuard& = delete;
+    };
+
+    [[nodiscard]]
+    auto Nominal(const std::string& name, bool enumeration, bool& hitCycle) const -> bool
     {
         if (m_Program.m_TraitsFinal)
         {
@@ -55,15 +82,27 @@ public:
                 return k_Hit->second;
             }
         }
+        if (m_Active.contains(name))
+        {
+            hitCycle = true;
+            return false;
+        }
 
         bool foundArray = false;
+        bool localCycle = false;
         if (enumeration)
         {
-            for (const auto& variant : m_Program.m_Enumerations->at(name)->m_Variants)
+            const auto k_Found = m_Program.m_Enumerations->find(name);
+            if (k_Found == m_Program.m_Enumerations->end() || !k_Found->second->m_Generics.empty())
+            {
+                return false;
+            }
+            const ActiveGuard k_Guard(m_Active, k_Found->first);
+            for (const auto& variant : k_Found->second->m_Variants)
             {
                 for (const auto& field : variant.m_Fields)
                 {
-                    foundArray = foundArray || Contains(field.m_Type);
+                    foundArray = foundArray || Contains(field.m_Type, localCycle);
                 }
             }
         }
@@ -72,11 +111,16 @@ public:
             // Packed layouts, bitfields and C unions have byte-storage bodies with
             // no typed leaves. The ABI passes them indirectly just like arrays.
             const auto& record = *k_Found->second;
+            if (!record.m_Generics.empty())
+            {
+                return false;
+            }
+            const ActiveGuard k_Guard(m_Active, k_Found->first);
             foundArray =
                 Layout::PackedCap(record.m_Annotations) != 0 || record.m_CUnion || Layout::HasBitfields(record);
             for (const auto& field : record.m_Fields)
             {
-                foundArray = foundArray || Contains(field.m_Type);
+                foundArray = foundArray || Contains(field.m_Type, localCycle);
             }
         }
         else
@@ -84,16 +128,20 @@ public:
             return false;
         }
 
-        if (m_Fill)
+        if (localCycle && !foundArray)
+        {
+            hitCycle = true;
+        }
+        else if (m_Fill)
         {
             m_Fill->emplace(name, foundArray);
         }
         return foundArray;
     }
 
-private:
     const Program& m_Program;
     StringUnorderedMap<bool>* m_Fill;
+    mutable std::unordered_set<std::string_view> m_Active;
 };
 
 } // namespace
@@ -117,6 +165,7 @@ void SettleLoweringMemos(const Program& program)
 
 auto ContainsArray(const Program& program, const Type& type) -> bool
 {
-    return ArrayPassing(program, nullptr).Contains(type);
+    bool hitCycle = false;
+    return ArrayPassing(program, nullptr).Contains(type, hitCycle);
 }
 } // namespace Agni

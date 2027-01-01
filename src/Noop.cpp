@@ -1824,6 +1824,147 @@ auto NoopAllowed(const NoopRequest& request) -> bool
 
 namespace
 {
+constexpr std::string_view k_HeaderDigestHeader = "agni-header-digest 1\n";
+constexpr std::string_view k_HeaderDigestMacDomain = "agni-header-digest-mac-1\n";
+constexpr size_t k_HeaderDigestMaxBytes = 65536;
+
+auto ParseDigestHex64(std::string_view hex) -> std::optional<Digest>
+{
+    if (hex.size() != 64)
+    {
+        return std::nullopt;
+    }
+    const auto k_Nibble = [](char ch) -> int
+    {
+        if (ch >= '0' && ch <= '9')
+        {
+            return ch - '0';
+        }
+        if (ch >= 'a' && ch <= 'f')
+        {
+            return 10 + (ch - 'a');
+        }
+        return -1;
+    };
+    Digest out{};
+    for (size_t i = 0; i < out.size(); ++i)
+    {
+        const int k_Hi = k_Nibble(hex[i * 2]);
+        const int k_Lo = k_Nibble(hex[i * 2 + 1]);
+        if (k_Hi < 0 || k_Lo < 0)
+        {
+            return std::nullopt;
+        }
+        out[i] = static_cast<unsigned char>((static_cast<unsigned>(k_Hi) << 4U) | static_cast<unsigned>(k_Lo));
+    }
+    return out;
+}
+
+auto VerifyHeaderDigestRecord(const Digest& secret, const Fs::path& slotDir, const std::string& headerPath) -> bool
+{
+    if (!TryRequireNoLinks(slotDir, Fs::path("header-digest"), "header digest record"))
+    {
+        return false;
+    }
+    const auto k_Read = ReadBounded(slotDir / "header-digest", k_HeaderDigestMaxBytes);
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        return false;
+    }
+    std::string_view bytes = k_Read.m_Text;
+    if (!bytes.starts_with(k_HeaderDigestHeader))
+    {
+        return false;
+    }
+    bytes.remove_prefix(k_HeaderDigestHeader.size());
+    constexpr std::string_view k_MacTag = "mac ";
+    if (bytes.size() < k_MacTag.size() + 64 + 1 || !bytes.starts_with(k_MacTag) || bytes[k_MacTag.size() + 64] != '\n')
+    {
+        return false;
+    }
+    const auto k_Mac = ParseDigestHex64(bytes.substr(k_MacTag.size(), 64));
+    if (!k_Mac)
+    {
+        return false;
+    }
+    bytes.remove_prefix(k_MacTag.size() + 64 + 1);
+    Hasher macHasher(secret);
+    macHasher.Update(k_HeaderDigestMacDomain).Update(bytes);
+    if (!DigestEqual(*k_Mac, macHasher.GetDigest()))
+    {
+        return false;
+    }
+    const auto k_NextLine = [&](std::string_view& line) -> bool
+    {
+        const size_t k_Nl = bytes.find('\n');
+        if (k_Nl == std::string_view::npos)
+        {
+            return false;
+        }
+        line = bytes.substr(0, k_Nl);
+        bytes.remove_prefix(k_Nl + 1);
+        return true;
+    };
+    std::string_view line;
+    if (!k_NextLine(line) || !line.starts_with("size "))
+    {
+        return false;
+    }
+    line.remove_prefix(5);
+    uint64_t expectedSize = 0;
+    const auto [k_SizePtr, k_SizeEc] = std::from_chars(line.data(), line.data() + line.size(), expectedSize);
+    if (k_SizeEc != std::errc{} || k_SizePtr != line.data() + line.size())
+    {
+        return false;
+    }
+    if (!k_NextLine(line) || !line.starts_with("digest "))
+    {
+        return false;
+    }
+    line.remove_prefix(7);
+    const auto k_ExpectedDigest = ParseDigestHex64(line);
+    if (!k_ExpectedDigest)
+    {
+        return false;
+    }
+    if (!bytes.starts_with("path "))
+    {
+        return false;
+    }
+    bytes.remove_prefix(5);
+    const size_t k_Colon = bytes.find(':');
+    if (k_Colon == std::string_view::npos)
+    {
+        return false;
+    }
+    size_t pathLen = 0;
+    const std::string_view k_LenText = bytes.substr(0, k_Colon);
+    const auto [k_LenPtr, k_LenEc] = std::from_chars(k_LenText.data(), k_LenText.data() + k_LenText.size(), pathLen);
+    if (k_LenEc != std::errc{} || k_LenPtr != k_LenText.data() + k_LenText.size())
+    {
+        return false;
+    }
+    bytes.remove_prefix(k_Colon + 1);
+    if (pathLen >= bytes.size() || bytes[pathLen] != '\n')
+    {
+        return false;
+    }
+    const std::string_view k_RecordedPath = bytes.substr(0, pathLen);
+    bytes.remove_prefix(pathLen + 1);
+    if (k_RecordedPath != headerPath)
+    {
+        return false;
+    }
+    if (!k_NextLine(line) || line != "end" || !bytes.empty())
+    {
+        return false;
+    }
+    // Read and digest the header directly so same-length edits (even with
+    // preserved timestamps) never pass as a no-op hit.
+    const auto k_Actual = FileProductDigest(secret, headerPath, expectedSize);
+    return k_Actual && k_Actual->m_Size == expectedSize && DigestEqual(k_Actual->m_Digest, *k_ExpectedDigest);
+}
+
 auto InputFileSizeLimit(std::string_view path) -> uint64_t
 {
     if (path.ends_with(".agni") || path.ends_with(".THIRD_PARTY_NOTICES.txt"))
@@ -2075,9 +2216,41 @@ auto Check(const NoopRequest& request, Timings& timings, std::optional<Digest>& 
         }
         return true;
     };
-    if (!k_CheckSidePath(request.m_TimingsPath, "timings") || !k_CheckSidePath(request.m_EmitDepsPath, "emit-deps"))
+    std::vector<std::pair<Fs::path, std::string_view>> sidePaths;
+    if (!request.m_TimingsPath.empty())
     {
-        return std::nullopt;
+        sidePaths.emplace_back(request.m_TimingsPath, "timings");
+        const auto k_DetailEnv = TryEnvironmentValue("AGNI_INTERNAL_TIMINGS_DETAIL");
+        if (k_DetailEnv && *k_DetailEnv && **k_DetailEnv == "1")
+        {
+            Fs::path detailPath = request.m_TimingsPath;
+            detailPath += ".detail.json";
+            sidePaths.emplace_back(std::move(detailPath), "timings detail");
+        }
+    }
+    if (!request.m_EmitDepsPath.empty())
+    {
+        sidePaths.emplace_back(request.m_EmitDepsPath, "emit-deps");
+    }
+    if (!request.m_Header.empty())
+    {
+        sidePaths.emplace_back(Fs::path(request.m_Header), "emit-header");
+    }
+    for (std::size_t i = 0; i < sidePaths.size(); ++i)
+    {
+        if (!k_CheckSidePath(sidePaths[i].first, sidePaths[i].second))
+        {
+            return std::nullopt;
+        }
+        for (std::size_t j = 0; j < i; ++j)
+        {
+            if (SamePath(sidePaths[i].first, sidePaths[j].first))
+            {
+                note(std::string(sidePaths[i].second) + " path conflicts with " + std::string(sidePaths[j].second) +
+                     ": " + sidePaths[i].first.string());
+                return std::nullopt;
+            }
+        }
     }
     // Products, under the output lock: the executable and the CGU manifest it was linked under
     // are the ones this manifest vouches for.
@@ -2107,6 +2280,16 @@ auto Check(const NoopRequest& request, Timings& timings, std::optional<Digest>& 
     {
         note("noop check failed: " + k_LinksOk.error());
         return std::nullopt;
+    }
+    if (!request.m_Header.empty())
+    {
+        std::error_code slotEc;
+        const Fs::path k_SlotDir = Fs::absolute(request.m_CacheRoot / k_SlotNow, slotEc);
+        if (slotEc || !VerifyHeaderDigestRecord(secret, k_SlotDir, request.m_Header))
+        {
+            note("output header content mismatch or missing digest record: " + request.m_Header);
+            return std::nullopt;
+        }
     }
     std::error_code manifestEc;
     const Fs::path k_CguManifestPath = Fs::absolute(request.m_CacheRoot / k_SlotNow / "manifest", manifestEc);

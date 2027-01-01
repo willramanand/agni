@@ -3599,9 +3599,11 @@ def _section_query_consumer_matrix() -> list[tuple[str, type[unittest.TestCase]]
                 "--format",
                 "json",
                 command="explain",
+                expect_status="partial",
                 extra_env={"AGNI_AGENT_BUNDLE_DIR": str(bad_ver)},
             )
             self.assertEqual(exp_json["data"]["code"], "E0202")  # type: ignore[index]
+            self.assertGreaterEqual(len(exp_json["warnings"]), 1)  # type: ignore[arg-type]
 
             doc_sample = self.cwd / "doc_sample.agni"
             doc_sample.write_text("module doc_sample;\n/// Sample doc.\npub fn f(): i32 { return 1; }\n", encoding="utf-8")
@@ -3655,6 +3657,477 @@ def _section_query_consumer_matrix() -> list[tuple[str, type[unittest.TestCase]]
             before_plain = snapshot_tree(plain_dir)
             self.invoke("new", plain_dir, status=1)
             self.assertEqual(before_plain, snapshot_tree(plain_dir))
+
+        def test_wave4_a5_regressions(self) -> None:
+            # CR-234: `More:` line preserves `--full` across paginated `agni api` text output.
+            full_page = self.invoke("api", "std::fs::File", "--full", "--limit", "1", "--offset", "0", status=0)
+            more_lines = [line for line in full_page.stdout.splitlines() if line.startswith("More: ")]
+            self.assertTrue(more_lines, f"expected More: pagination line in output:\n{full_page.stdout}")
+            self.assertIn("--full", more_lines[0])
+            self.assertIn("--offset 1", more_lines[0])
+            self.assertIn("--limit 1", more_lines[0])
+
+            # CR-235: `incomplete_scope` for `--scope all` must not suggest already-searched scopes.
+            outside_dir = self.cwd / "outside_cr235"
+            outside_dir.mkdir(parents=True, exist_ok=True)
+            incomp_all = self.invoke_json(
+                "api",
+                "--scope",
+                "all",
+                "missing_sym_cr235",
+                "--format",
+                "json",
+                command="api",
+                expect_status="error",
+                exit_code=1,
+                cwd=outside_dir,
+            )
+            self.assertEqual(incomp_all["error"]["code"], "incomplete_scope")  # type: ignore[index]
+            self.assertNotIn("next_argv", incomp_all["error"])  # type: ignore[operator]
+            self.assertNotIn("--scope std", incomp_all["error"]["message"])  # type: ignore[index]
+            self.assertNotIn("--scope project", incomp_all["error"]["message"])  # type: ignore[index]
+
+            # CR-239: Verification commands keep `--manifest-path` relative to caller cwd when targeting sibling/member.
+            pkg_a = self.cwd / "cr239_pkg_a"
+            pkg_b = self.cwd / "cr239_pkg_b"
+            for pkg_dir, pkg_name in ((pkg_a, "pkga"), (pkg_b, "pkgb")):
+                (pkg_dir / "src").mkdir(parents=True, exist_ok=True)
+                (pkg_dir / "agni.toml").write_text(
+                    f'[package]\nname = "{pkg_name}"\nversion = "0.1.0"\nentry = "src/main.agni"\n',
+                    encoding="utf-8",
+                )
+                (pkg_dir / "src" / "main.agni").write_text("module main;\nfn main(): i32 { return 0; }\n", encoding="utf-8")
+
+            sib_ctx = self.invoke_json(
+                "context",
+                "--manifest-path",
+                "../cr239_pkg_b/agni.toml",
+                "--format",
+                "json",
+                command="context",
+                cwd=pkg_a,
+            )
+            sib_ver = sib_ctx["data"]["verification"]  # type: ignore[index]
+            self.assertEqual(sib_ver["check_argv"], ["agni", "check", "--manifest-path", "../cr239_pkg_b/agni.toml"])
+            self.assertEqual(sib_ver["test_argv"], ["agni", "test", "--manifest-path", "../cr239_pkg_b/agni.toml"])
+
+            ws_root = self.cwd / "cr239_ws"
+            ws_member = ws_root / "member_b"
+            (ws_member / "src").mkdir(parents=True, exist_ok=True)
+            (ws_root / "agni.toml").write_text('[workspace]\nmembers = ["member_b"]\n', encoding="utf-8")
+            (ws_member / "agni.toml").write_text(
+                '[package]\nname = "member_b"\nversion = "0.1.0"\nentry = "src/main.agni"\n',
+                encoding="utf-8",
+            )
+            (ws_member / "src" / "main.agni").write_text(
+                "module main;\nfn main(): i32 { return 0; }\n", encoding="utf-8"
+            )
+            mem_ctx = self.invoke_json(
+                "context",
+                "--manifest-path",
+                "../cr239_ws/member_b/agni.toml",
+                "--format",
+                "json",
+                command="context",
+                cwd=pkg_a,
+            )
+            mem_ver = mem_ctx["data"]["verification"]  # type: ignore[index]
+            self.assertEqual(
+                mem_ver["check_argv"], ["agni", "check", "--manifest-path", "../cr239_ws/member_b/agni.toml"]
+            )
+            self.assertEqual(
+                mem_ver["test_argv"], ["agni", "test", "--manifest-path", "../cr239_ws/member_b/agni.toml"]
+            )
+
+            # CR-243: Valid empty explain_links.json returns status="ok" with no warnings; missing file returns partial+warning.
+            empty_bundle = self.cwd / "cr243_empty_bundle"
+            empty_bundle.mkdir(parents=True, exist_ok=True)
+            empty_bytes = b"{}\n"
+            (empty_bundle / "explain_links.json").write_bytes(empty_bytes)
+            (empty_bundle / "bundle.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": EXPECTED_SCHEMA,
+                        "generator_version": 1,
+                        "files": {
+                            "explain_links.json": {
+                                "bytes": len(empty_bytes),
+                                "sha256": _sha256_bytes(empty_bytes),
+                            }
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            ok_exp = self.invoke_json(
+                "explain",
+                "E0202",
+                "--format",
+                "json",
+                command="explain",
+                expect_status="ok",
+                extra_env={"AGNI_AGENT_BUNDLE_DIR": str(empty_bundle)},
+            )
+            self.assertEqual(ok_exp["warnings"], [])
+            self.assertEqual(ok_exp["data"]["guide_topics"], [])  # type: ignore[index]
+            self.assertEqual(ok_exp["data"]["example_ids"], [])  # type: ignore[index]
+
+            miss_bundle = self.cwd / "cr243_missing_bundle"
+            miss_bundle.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(empty_bundle / "bundle.json", miss_bundle / "bundle.json")
+            degraded_exp = self.invoke_json(
+                "explain",
+                "E0202",
+                "--format",
+                "json",
+                command="explain",
+                expect_status="partial",
+                extra_env={"AGNI_AGENT_BUNDLE_DIR": str(miss_bundle)},
+            )
+            self.assertGreaterEqual(len(degraded_exp["warnings"]), 1)  # type: ignore[arg-type]
+            self.assertEqual(degraded_exp["data"]["guide_topics"], [])  # type: ignore[index]
+            self.assertEqual(degraded_exp["data"]["example_ids"], [])  # type: ignore[index]
+
+            # CR-244: Truncated explain JSON error echoes remain valid UTF-8 across 2-, 3-, and 4-byte boundaries.
+            for label, bad_code in (
+                ("2byte", "a" * 15 + "\u00e9xyz"),
+                ("3byte", "a" * 14 + "\u20acxyz"),
+                ("4byte", "a" * 13 + "\U0001f600xyz"),
+            ):
+                with self.subTest(utf8_case=label):
+                    raw = subprocess.run(
+                        [str(AGNI), "explain", bad_code, "--format", "json"],
+                        cwd=self.cwd,
+                        env=dict(
+                            os.environ,
+                            NO_COLOR="1",
+                            AGNI_DAEMON="off",
+                            AGNI_STD_CACHE="off",
+                            AGNI_AGENT_BUNDLE_DIR=str(self.shared_bundle_dir),
+                        ),
+                        stdin=subprocess.DEVNULL,
+                        capture_output=True,
+                        timeout=60,
+                    )
+                    self.assertEqual(raw.returncode, 1)
+                    decoded = raw.stdout.decode("utf-8", errors="strict")
+                    doc = json.loads(decoded)
+                    self.assert_envelope(doc, "explain", "error")
+                    self.assertEqual(doc["error"]["code"], "not_found")
+                    self.assertIn("...", doc["error"]["message"])
+                    self.assertNotIn("\ufffd", doc["error"]["message"])
+
+            # CR-245: Module-qualified Owner::member / Owner.member scoring honors the requested module qualifier.
+            qual_proj = self.cwd / "cr245_proj"
+            (qual_proj / "src").mkdir(parents=True, exist_ok=True)
+            (qual_proj / "agni.toml").write_text(
+                '[package]\nname = "cr245"\nversion = "0.1.0"\nentry = "src/lib.agni"\n',
+                encoding="utf-8",
+            )
+            (qual_proj / "src" / "alpha.agni").write_text(
+                "\n".join(
+                    [
+                        "module alpha;",
+                        "pub struct Builder {",
+                        "    v: i32;",
+                        "}",
+                        "pub fn Builder::build(): i32 { return 1; }",
+                        "pub fn Builder.run(): i32 { return self.v; }",
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (qual_proj / "src" / "beta.agni").write_text(
+                "\n".join(
+                    [
+                        "module beta;",
+                        "pub struct Builder {",
+                        "    v: i32;",
+                        "}",
+                        "pub fn Builder::build(): i32 { return 2; }",
+                        "pub fn Builder.run(): i32 { return self.v; }",
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            (qual_proj / "src" / "lib.agni").write_text(
+                "module lib;\nimport alpha;\nimport beta;\n",
+                encoding="utf-8",
+            )
+            for query, expected_mod, expected_reason in (
+                ("alpha::Builder.build", "alpha", "exact_path"),
+                ("beta::Builder.build", "beta", "exact_path"),
+                ("alpha::Builder::run", "alpha", "owner_and_member"),
+                ("beta::Builder::run", "beta", "owner_and_member"),
+            ):
+                with self.subTest(qualified_query=query):
+                    res = self.invoke_json(
+                        "search",
+                        "--scope",
+                        "project",
+                        query,
+                        "--format",
+                        "json",
+                        command="search",
+                        cwd=qual_proj,
+                    )
+                    items = res["data"]["items"]  # type: ignore[index]
+                    self.assertTrue(items, f"expected hits for {query}")
+                    self.assertEqual(
+                        items[0]["module"],
+                        expected_mod,
+                        f"{query}: expected top hit in {expected_mod}, got {items[0]!r}",
+                    )
+                    self.assertEqual(items[0]["match_reason"], expected_reason)
+                    for other in items[1:]:
+                        if other["module"] in ("alpha", "beta") and other["module"] != expected_mod:
+                            self.assertNotEqual(other["match_reason"], "owner_and_member")
+
+            unqual = self.invoke_json(
+                "search",
+                "--scope",
+                "project",
+                "Builder::build",
+                "--format",
+                "json",
+                command="search",
+                cwd=qual_proj,
+            )
+            unqual_items = unqual["data"]["items"]  # type: ignore[index]
+            unqual_modules = {item["module"] for item in unqual_items}
+            self.assertTrue({"alpha", "beta"}.issubset(unqual_modules), f"got {unqual_items!r}")
+
+            # Shared shell-token splitter (no command execution) matching QueryJson::FormatArgvTokenForShell.
+            def split_display_argv(line: str) -> list[str]:
+                tokens: list[str] = []
+                i = 0
+                n = len(line)
+                while i < n:
+                    while i < n and line[i] == " ":
+                        i += 1
+                    if i >= n:
+                        break
+                    buf: list[str] = []
+                    if line[i] == "'":
+                        i += 1
+                        while i < n:
+                            if line[i] == "'":
+                                if os.name == "nt" and i + 1 < n and line[i + 1] == "'":
+                                    buf.append("'")
+                                    i += 2
+                                    continue
+                                if os.name != "nt" and line[i : i + 4] == "'\\''":
+                                    buf.append("'")
+                                    i += 4
+                                    continue
+                                i += 1
+                                break
+                            buf.append(line[i])
+                            i += 1
+                    else:
+                        while i < n and line[i] != " ":
+                            buf.append(line[i])
+                            i += 1
+                    tokens.append("".join(buf))
+                return tokens
+
+            # CR-236 & CR-238: Context and Search share shell-safe rendering for paths with spaces, $, backtick, Unicode.
+            special_dir_name = "mem $a `b` (c)" if os.name == "nt" else "mem $a `b` \u20ac"
+            special_ws = self.cwd / "cr236_ws"
+            special_member = special_ws / special_dir_name
+            (special_member / "src").mkdir(parents=True, exist_ok=True)
+            (special_ws / "agni.toml").write_text(
+                f'[workspace]\nmembers = ["{special_dir_name}"]\n',
+                encoding="utf-8",
+            )
+            (special_member / "agni.toml").write_text(
+                '[package]\nname = "special"\nversion = "0.1.0"\nentry = "src/main.agni"\n',
+                encoding="utf-8",
+            )
+            (special_member / "src" / "main.agni").write_text(
+                "module main;\nfn main(): i32 { return 0; }\n",
+                encoding="utf-8",
+            )
+            special_manifest_rel = f"{special_dir_name}/agni.toml"
+
+            ctx_special_json = self.invoke_json(
+                "context", "--format", "json", command="context", expect_status="partial", cwd=special_ws
+            )
+            self.assertEqual(
+                ctx_special_json["data"]["workspace"]["members"][0]["manifest_path"],  # type: ignore[index]
+                special_manifest_rel,
+            )
+            ctx_special_text = self.invoke("context", cwd=special_ws, status=0)
+            select_lines = [
+                line.strip() for line in ctx_special_text.stdout.splitlines() if "Select a member: " in line
+            ]
+            self.assertTrue(select_lines, ctx_special_text.stdout)
+            select_cmd = select_lines[0].split("Select a member: ", 1)[1]
+            self.assertEqual(
+                split_display_argv(select_cmd),
+                ["agni", "context", "--manifest-path", special_manifest_rel],
+            )
+            self.assertIn("'" + special_manifest_rel + "'", select_cmd)
+
+            ctx_member_text = self.invoke(
+                "context", "--manifest-path", special_manifest_rel, cwd=special_ws, status=0
+            )
+            check_lines = [line.strip() for line in ctx_member_text.stdout.splitlines() if line.strip().startswith("check: ")]
+            self.assertTrue(check_lines, ctx_member_text.stdout)
+            ctx_check_argv = split_display_argv(check_lines[0].split("check: ", 1)[1])
+            ctx_mp_idx = ctx_check_argv.index("--manifest-path")
+            self.assertEqual(ctx_check_argv[ctx_mp_idx + 1], special_manifest_rel)
+
+            search_special_text = self.invoke(
+                "search",
+                "--scope",
+                "std",
+                "read file",
+                "--limit",
+                "1",
+                "--manifest-path",
+                special_manifest_rel,
+                cwd=special_ws,
+                status=0,
+            )
+            search_next_lines = [line for line in search_special_text.stdout.splitlines() if line.startswith("Next: ")]
+            search_more_lines = [line for line in search_special_text.stdout.splitlines() if line.startswith("More: ")]
+            self.assertTrue(search_next_lines, search_special_text.stdout)
+            self.assertTrue(search_more_lines, search_special_text.stdout)
+            search_next_argv = split_display_argv(search_next_lines[0].split("Next: ", 1)[1])
+            search_more_argv = split_display_argv(search_more_lines[0].split("More: ", 1)[1])
+            self.assertEqual(search_next_argv[search_next_argv.index("--manifest-path") + 1], special_manifest_rel)
+            self.assertEqual(search_more_argv[search_more_argv.index("--manifest-path") + 1], special_manifest_rel)
+            self.assertEqual(search_more_argv[0:3], ["agni", "search", "read file"])
+            self.assertIn("'" + special_manifest_rel + "'", search_next_lines[0])
+            self.assertIn("'" + special_manifest_rel + "'", search_more_lines[0])
+            self.assertIn("'read file'", search_more_lines[0])
+
+            # CR-240 & CR-241: Examples pagination and Guide retry preserve language/target/manifest selection.
+            cross_target = "linux-x64" if os.name == "nt" else "windows-x64"
+            leg_pkg = self.cwd / "cr241_legacy_pkg"
+            (leg_pkg / "src").mkdir(parents=True, exist_ok=True)
+            (leg_pkg / "agni.toml").write_text(
+                '[package]\nname = "cr241legacy"\nversion = "0.1.0"\nentry = "src/main.agni"\nlanguage = "legacy"\n',
+                encoding="utf-8",
+            )
+            (leg_pkg / "src" / "main.agni").write_text(
+                "module main;\nfn main(): i32 { return 0; }\n",
+                encoding="utf-8",
+            )
+
+            ex_page0_text = self.invoke(
+                "examples",
+                "--language",
+                "2026",
+                "--target",
+                cross_target,
+                "--manifest-path",
+                "../cr241_legacy_pkg/agni.toml",
+                "--limit",
+                "1",
+                cwd=pkg_a,
+                status=0,
+            )
+            ex_more_lines = [line for line in ex_page0_text.stdout.splitlines() if line.startswith("More: ")]
+            self.assertTrue(ex_more_lines, ex_page0_text.stdout)
+            ex_more_argv = split_display_argv(ex_more_lines[0].split("More: ", 1)[1])
+            self.assertEqual(ex_more_argv[ex_more_argv.index("--language") + 1], "2026")
+            self.assertEqual(ex_more_argv[ex_more_argv.index("--target") + 1], cross_target)
+            self.assertEqual(ex_more_argv[ex_more_argv.index("--manifest-path") + 1], "../cr241_legacy_pkg/agni.toml")
+
+            # Follow the More: selection flags in JSON and confirm stream matches original offset=1.
+            ex_stream = self.invoke_json(
+                "examples",
+                "--language",
+                "2026",
+                "--target",
+                cross_target,
+                "--manifest-path",
+                "../cr241_legacy_pkg/agni.toml",
+                "--limit",
+                "2",
+                "--format",
+                "json",
+                command="examples",
+                cwd=pkg_a,
+            )
+            ex_follow = self.invoke_json(
+                *ex_more_argv[1:],
+                "--format",
+                "json",
+                command="examples",
+                cwd=pkg_a,
+            )
+            self.assertEqual(
+                ex_follow["data"]["items"][0]["id"],  # type: ignore[index]
+                ex_stream["data"]["items"][1]["id"],  # type: ignore[index]
+            )
+
+            guide_retry = self.invoke_json(
+                "guide",
+                "borrowin",
+                "--target",
+                cross_target,
+                "--manifest-path",
+                "../cr241_legacy_pkg/agni.toml",
+                "--format",
+                "json",
+                command="guide",
+                expect_status="error",
+                exit_code=1,
+                cwd=pkg_a,
+            )
+            self.assertEqual(guide_retry["error"]["code"], "not_found")  # type: ignore[index]
+            guide_next = guide_retry["error"].get("next_argv")  # type: ignore[index]
+            self.assertIsInstance(guide_next, list)
+            assert isinstance(guide_next, list)
+            self.assertEqual(guide_next[guide_next.index("--language") + 1], "legacy")
+            self.assertEqual(guide_next[guide_next.index("--target") + 1], cross_target)
+            self.assertEqual(guide_next[guide_next.index("--manifest-path") + 1], "../cr241_legacy_pkg/agni.toml")
+
+            # CR-242: Multiword topic survives pagination as a single shell-quoted argument.
+            multi_bundle = self.cwd / "cr242_bundle"
+            shutil.copytree(self.shared_bundle_dir, multi_bundle)
+            multi_topic = "error handling"
+            ex_data = json.loads((multi_bundle / "examples.json").read_text(encoding="utf-8"))
+            ex_items = ex_data["examples"] if isinstance(ex_data, dict) and "examples" in ex_data else ex_data["items"]
+            pos_items = [
+                item
+                for item in ex_items
+                if item.get("language_mode") == "2026" and item.get("verification_mode") != "expected_rejection"
+            ]
+            self.assertGreaterEqual(len(pos_items), 2)
+            for item in pos_items[:2]:
+                topics = list(item.get("topics", []))
+                if multi_topic not in topics:
+                    topics.append(multi_topic)
+                item["topics"] = topics
+            multi_ex_bytes = (json.dumps(ex_data) + "\n").encode("utf-8")
+            (multi_bundle / "examples.json").write_bytes(multi_ex_bytes)
+            bman = json.loads((multi_bundle / "bundle.json").read_text(encoding="utf-8"))
+            bman["files"]["examples.json"] = {
+                "bytes": len(multi_ex_bytes),
+                "sha256": _sha256_bytes(multi_ex_bytes),
+            }
+            (multi_bundle / "bundle.json").write_text(json.dumps(bman) + "\n", encoding="utf-8")
+
+            multi_text = self.invoke(
+                "examples",
+                multi_topic,
+                "--limit",
+                "1",
+                extra_env={"AGNI_AGENT_BUNDLE_DIR": str(multi_bundle)},
+                status=0,
+            )
+            multi_more = [line for line in multi_text.stdout.splitlines() if line.startswith("More: ")]
+            self.assertTrue(multi_more, multi_text.stdout)
+            multi_argv = split_display_argv(multi_more[0].split("More: ", 1)[1])
+            self.assertIn("--topic", multi_argv)
+            self.assertEqual(multi_argv[multi_argv.index("--topic") + 1], multi_topic)
+            self.assertIn("'" + multi_topic + "'", multi_more[0])
 
     return [("QueryConsumerMatrixTests", QueryQ01Q10Tests)]
 

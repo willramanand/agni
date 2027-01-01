@@ -31,7 +31,7 @@ struct Path
 // representation bound, checked where an origin is allocated.
 inline constexpr size_t k_ReturnedProjection = static_cast<size_t>(-3);
 inline constexpr size_t k_ReturnedOriginSpan = size_t{1} << 62u;
-inline auto ReturnedOrigin(size_t field) -> bool
+inline constexpr auto ReturnedOrigin(size_t field) -> bool
 {
     return field <= k_ReturnedProjection && field > k_ReturnedProjection - k_ReturnedOriginSpan;
 }
@@ -44,7 +44,7 @@ inline auto ReturnedOrigin(size_t field) -> bool
 // loaned place, its prefixes and every other origin, like any returned origin).
 inline constexpr size_t k_SplitOriginSpan = k_ReturnedOriginSpan >> 1u;
 inline constexpr size_t k_SplitProjection = k_ReturnedProjection - k_SplitOriginSpan;
-inline auto SplitOrigin(size_t field) -> bool
+inline constexpr auto SplitOrigin(size_t field) -> bool
 {
     return ReturnedOrigin(field) && field <= k_SplitProjection;
 }
@@ -68,7 +68,7 @@ inline constexpr size_t k_CarriedLoans = size_t{1} << 40u;
 // permits keep live. The range [2^62, 2^63) lies above carried_loans and below
 // the returned origins.
 inline constexpr size_t k_FreshOrigin = size_t{1} << 62u;
-inline auto FreshField(size_t field) -> bool
+inline constexpr auto FreshField(size_t field) -> bool
 {
     return field >= k_FreshOrigin && field < k_FreshOrigin + k_ReturnedOriginSpan;
 }
@@ -82,13 +82,13 @@ inline auto FreshField(size_t field) -> bool
 // [2^63, 2^63 + 2^61) lies above the fresh origins and below the returned
 // origins.
 inline constexpr size_t k_PointeeOrigin = size_t{1} << 63u;
-inline auto PointeeField(size_t field) -> bool
+inline constexpr auto PointeeField(size_t field) -> bool
 {
     return field >= k_PointeeOrigin && field < k_PointeeOrigin + (size_t{1} << 61u);
 }
 // A field that names new storage outside every place below its prefix (fresh /
 // pointee).
-inline auto DetachedField(size_t field) -> bool
+inline constexpr auto DetachedField(size_t field) -> bool
 {
     return FreshField(field) || PointeeField(field);
 }
@@ -101,8 +101,11 @@ inline constexpr size_t k_OwnerDeref = static_cast<size_t>(-1);
 inline constexpr size_t k_OptionalPayload = static_cast<size_t>(-2);
 // Result-position summary marker (D105): a path {base.., every_result, k}
 // stands for every result position of BorrowChecker::summary_types[k] below
-// `base`.
-inline constexpr size_t k_EveryResult = static_cast<size_t>(-4);
+// `base`. Placed immediately below the returned-origin range so it never
+// collides numerically with an allocated returned origin.
+inline constexpr size_t k_EveryResult = k_ReturnedProjection - k_ReturnedOriginSpan;
+static_assert(!ReturnedOrigin(k_EveryResult) && !DetachedField(k_EveryResult) && k_EveryResult != k_CarriedLoans &&
+              k_EveryResult != k_OptionalPayload && k_EveryResult != k_OwnerDeref);
 // E0902 when a result is matched or read through a reference with more than one
 // possible referent: which obligation to clear is unknown (D148; `discharge`
 // and place reads).

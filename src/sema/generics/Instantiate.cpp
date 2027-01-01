@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cstddef>
-#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -602,70 +601,9 @@ auto InstantiateType(Program& program, const Structure* structure, const Enumera
                     // d3 slice 7 (D755): a generic closure env has resolved field types
                     // (no written syntax): substitute the template's parameters. R9 s5:
                     // so has a generic async fn's operation (all its parameter types).
-                    const auto& boundArgs = instance.m_InstanceArgs;
-                    std::function<Type(const Type&)> map = [&](const Type& t) -> Type
-                    {
-                        if (HasThreadBail())
-                        {
-                            return t;
-                        }
-                        if (t.m_Form == Type::Form::Parameter)
-                        {
-                            for (size_t i = 0; i < generics.size(); ++i)
-                            {
-                                if (generics[i].m_Name == t.m_Name.Str())
-                                {
-                                    return boundArgs[i];
-                                }
-                            }
-                            return t;
-                        }
-                        if (!TypeMentionsParameter(t))
-                        {
-                            return t;
-                        }
-                        if (t.m_Form == Type::Form::Named)
-                        {
-                            auto mapped = SubstituteInstanceType(program, t, map);
-                            if (HasThreadBail())
-                            {
-                                return t;
-                            }
-                            return mapped;
-                        }
-                        if (t.SignatureLeaf())
-                        { // H9.3d: a fn-type field keeps its
-                          // params
-                            auto mapped = t.MapSignature(map);
-                            if (HasThreadBail())
-                            {
-                                return t;
-                            }
-                            return mapped;
-                        }
-                        auto element = map(*t.m_Element);
-                        if (HasThreadBail())
-                        {
-                            return t;
-                        }
-                        if (t.m_Form == Type::Form::Result)
-                        {
-                            auto err = map(*t.m_Error);
-                            if (HasThreadBail())
-                            {
-                                return t;
-                            }
-                            return Type::Result(std::move(element), std::move(err));
-                        }
-                        if (t.m_Form == Type::Form::Array)
-                        {
-                            return RebuildArrayType(std::move(element), t);
-                        }
-                        return Type::Compose(t.m_Form, std::move(element));
-                    };
                     for (const auto& field : structure->m_Fields)
                     {
-                        auto mapped = map(field.m_Type);
+                        auto mapped = SubstituteTypeParams(program, generics, instance.m_InstanceArgs, field.m_Type);
                         if (HasThreadBail())
                         {
                             return;

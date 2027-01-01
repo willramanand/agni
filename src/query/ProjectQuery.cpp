@@ -567,7 +567,49 @@ auto ResolveProfileChain(const std::optional<std::string>& requested, const Proj
 auto BuildVerificationCommands(const ProjectSnapshot& snap, const ProjectQueryOptions& opts) -> VerificationCommands
 {
     VerificationCommands cmds;
-    const bool k_NonDefaultManifest = !snap.m_ManifestRelPath.empty() && snap.m_ManifestRelPath != "agni.toml";
+    std::string manifestArg;
+    const bool k_HasExplicitManifest = opts.m_ManifestPath.has_value() && !opts.m_ManifestPath->empty();
+    if (k_HasExplicitManifest)
+    {
+        if (!snap.m_PackageRoot.empty())
+        {
+            std::error_code cwdEc;
+            const Fs::path k_Cwd = Fs::current_path(cwdEc);
+            if (!cwdEc && !k_Cwd.empty())
+            {
+                const std::string k_Rel = RelativePosixPath(snap.m_PackageRoot / "agni.toml", k_Cwd);
+                if (!k_Rel.empty() && !IsHostAbsolutePathString(k_Rel))
+                {
+                    manifestArg = k_Rel;
+                }
+            }
+        }
+        if (manifestArg.empty())
+        {
+            manifestArg = SanitizeManifestDisplayPath(*opts.m_ManifestPath);
+        }
+    }
+    else if (!snap.m_ManifestRelPath.empty() && snap.m_ManifestRelPath != "agni.toml")
+    {
+        if (!snap.m_PackageRoot.empty())
+        {
+            std::error_code cwdEc;
+            const Fs::path k_Cwd = Fs::current_path(cwdEc);
+            if (!cwdEc && !k_Cwd.empty())
+            {
+                const std::string k_Rel = RelativePosixPath(snap.m_PackageRoot / "agni.toml", k_Cwd);
+                if (!k_Rel.empty() && !IsHostAbsolutePathString(k_Rel))
+                {
+                    manifestArg = k_Rel;
+                }
+            }
+        }
+        if (manifestArg.empty())
+        {
+            manifestArg = snap.m_ManifestRelPath;
+        }
+    }
+    const bool k_NonDefaultManifest = !manifestArg.empty() && manifestArg != "agni.toml";
     const bool k_NonHostTarget = !snap.m_HostTarget.empty() && snap.m_SelectedTarget != snap.m_HostTarget;
     const bool k_NonDevProfile = !snap.m_Profile.empty() && snap.m_Profile != "dev";
     const bool k_HasFeatures = !opts.m_Features.empty();
@@ -577,7 +619,7 @@ auto BuildVerificationCommands(const ProjectSnapshot& snap, const ProjectQueryOp
         if (k_NonDefaultManifest)
         {
             argv.emplace_back("--manifest-path");
-            argv.push_back(snap.m_ManifestRelPath);
+            argv.push_back(manifestArg);
         }
         if (snap.m_LanguageSource == "cli" && !snap.m_LanguageName.empty())
         {
@@ -1997,7 +2039,10 @@ auto ExtractProjectSymbols(const ProjectSnapshot& snap, const TargetDescription&
     const PackageSpellingScope k_Spellings(BuildPackageSpellings(plan));
     const BuildConfig k_Build = BuildPackageBuildConfig(target, plan, snap.m_ProfileChain);
     Program program = LoadProgram(entrySrc, std::move(entryMod), entryPkg.m_SourceRoot, &plan, k_Build);
-    Check(program, false);
+    if (!program.m_Units.empty())
+    {
+        Check(program, false);
+    }
 
     if (auto diagErr = FindFirstFatalDiagnostic(entrySrc, program, snap.m_PackageRoot, snap.m_WorkspaceRoot))
     {
@@ -2182,7 +2227,10 @@ auto ExtractDependencySymbols(const ProjectSnapshot& snap, std::string_view depA
     const PackageSpellingScope k_Spellings(BuildPackageSpellings(plan));
     const BuildConfig k_Build = BuildPackageBuildConfig(target, plan, snap.m_ProfileChain);
     Program program = LoadProgram(entrySrc, std::move(entryMod), depPkg.m_SourceRoot, &plan, k_Build);
-    Check(program, false);
+    if (!program.m_Units.empty())
+    {
+        Check(program, false);
+    }
 
     if (auto diagErr = FindFirstFatalDiagnostic(entrySrc, program, depPkg.m_Root, snap.m_WorkspaceRoot))
     {

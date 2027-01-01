@@ -301,6 +301,16 @@ auto EffectReplay::DecodeType(std::string_view& cur, size_t depth) -> std::optio
     }
     case 'f':
     {
+        if (cur.empty())
+        {
+            return std::nullopt;
+        }
+        const char k_TransferCh = cur[0];
+        if (k_TransferCh != '0' && k_TransferCh != '1')
+        {
+            return std::nullopt;
+        }
+        cur.remove_prefix(1);
         const auto k_KindSv = TakeLenPrefixed(cur);
         const auto k_Count = TakeLenU64(cur);
         if (!k_KindSv || !k_Count || (*k_KindSv != "Fn" && *k_KindSv != "FnMut" && *k_KindSv != "FnOnce"))
@@ -313,7 +323,8 @@ auto EffectReplay::DecodeType(std::string_view& cur, size_t depth) -> std::optio
         {
             return std::nullopt;
         }
-        return Type::FnInterfaceType(std::string(*k_KindSv), std::move(*params), std::move(*result));
+        return Type::FnInterfaceType(std::string(*k_KindSv), std::move(*params), std::move(*result),
+                                     k_TransferCh == '1');
     }
     case 'I':
     case 'J':

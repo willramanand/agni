@@ -2535,8 +2535,13 @@ auto Checker::CastFits(const Expr& e, const Type& target) -> bool
         {
             return FloatingInIntegerRange(k_N, target);
         }
-        return target.m_Name == "f64" || !std::isfinite(k_N) ||
-               std::abs(k_N) <= HalfMax(target).value_or(std::numeric_limits<float>::max());
+        if (target.m_Name == "f16" || target.m_Name == "bf16")
+        {
+            // IEEE-754 RNE overflow midpoints (exact in f64), matching NumericOperations.cpp.
+            const double k_Overflow = target.m_Name == "f16" ? 65520.0 : 0x1.ffp127;
+            return !std::isfinite(k_N) || std::abs(k_N) < k_Overflow;
+        }
+        return target.m_Name == "f64" || !std::isfinite(k_N) || std::abs(k_N) <= std::numeric_limits<float>::max();
     }
     return true;
 }

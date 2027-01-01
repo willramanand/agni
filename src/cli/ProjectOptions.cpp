@@ -189,6 +189,7 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
                 return std::unexpected(k_Val.error());
             }
             opts.m_Manifest = *k_Val;
+            opts.m_ManifestExplicit = true;
         }
         else if (k_Arg == "--locked")
         {
@@ -215,10 +216,6 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             if (!Agni::ValidBuildName(opts.m_Build.m_Profile))
             {
                 return k_Fail("--profile takes a profile name");
-            }
-            if (opts.m_Build.m_Profile == "release")
-            {
-                opts.m_Build.m_Release = true;
             }
         }
         else if (k_Arg == "--features")
@@ -1435,6 +1432,16 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             opts.m_Positional.push_back(k_Arg);
         }
     }
+    // Normalize built-in profile selection once after parsing; --profile wins
+    // over --release to match ProjectPlan::Resolve for custom profiles.
+    if (opts.m_Build.m_Profile == "release")
+    {
+        opts.m_Build.m_Release = true;
+    }
+    else if (opts.m_Build.m_Profile == "dev")
+    {
+        opts.m_Build.m_Release = false;
+    }
     if (opts.m_Diagnostics && (!report.m_Json || (!k_CheckOrLint && report.m_Command != "build")))
     {
         return k_Fail("--diagnostics-version needs check or build with --format json");
@@ -1505,7 +1512,7 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
         // the release build does (agni check --release; the panic gate sees
         // release lowering).
         ((m_Build.m_Release && !k_CheckOrLint && report.m_Command != "fix" && !k_ExecutableCommand &&
-          report.m_Command != "test" && !k_BenchCmd && !k_Fuzz) ||
+          report.m_Command != "test" && report.m_Command != "doc" && !k_BenchCmd && !k_Fuzz) ||
          ((!m_Build.m_Profile.empty() || !m_Build.m_RequestedFeatures.empty() || m_Build.m_NoDefaultFeatures ||
            m_Build.m_AllFeatures || m_Build.m_LanguageMode.has_value()) &&
           report.m_Command == "clean") ||

@@ -380,6 +380,7 @@ typedef struct
     void (*panic)(const char*, const char*, unsigned, unsigned);
     uint64_t (*main_thread)(void);
     uint64_t (*claim_main_thread)(uint64_t);
+    void* (*try_allocate)(size_t, size_t, const char*);
 } AgniHostRt;
 
 static int agni_executable = 0;
@@ -388,7 +389,8 @@ static const AgniHostRt* agni_host_rt = NULL;
 
 void agni_rt_bind_host(const AgniHostRt* host)
 {
-    if (host && host->version == 1)
+    if (host && host->version == 2 && ((host->allocate != NULL) == (host->deallocate != NULL)) &&
+        ((host->try_allocate != NULL) == (host->deallocate != NULL)))
     {
         __atomic_store_n(&agni_host_rt, host, __ATOMIC_RELEASE);
     }
@@ -869,6 +871,45 @@ static size_t agni_header_size(size_t align)
 {
     return align > AGNI_MALLOC_ALIGN ? align : AGNI_MALLOC_ALIGN;
 }
+// Reserves a unique, non-wrapping trace id in [1, UINT64_MAX], or 0 when exhausted.
+static uint64_t agni_next_resource_id(void)
+{
+    uint64_t cur = __atomic_load_n(&next_resource, __ATOMIC_RELAXED);
+    for (;;)
+    {
+        if (cur == UINT64_MAX)
+        {
+            return 0;
+        }
+        if (__atomic_compare_exchange_n(&next_resource, &cur, cur + 1, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        {
+            return cur + 1;
+        }
+    }
+}
+static void* agni_trace_allocate(size_t bytes, size_t align, const char* type)
+{
+    const size_t header = agni_header_size(align);
+    if (bytes > AGNI_SIZE_LIMIT - header || __atomic_load_n(&next_resource, __ATOMIC_RELAXED) == UINT64_MAX)
+    {
+        return NULL;
+    }
+    char* block = agni_block_allocate(header + bytes, align);
+    if (!block)
+    {
+        return NULL;
+    }
+    const uint64_t id = agni_next_resource_id();
+    if (id == 0)
+    {
+        agni_block_free(block, header + bytes, align);
+        return NULL;
+    }
+    char* payload = block + header;
+    memcpy(payload - sizeof id, &id, sizeof id);
+    fprintf(stderr, "agni.alloc %llu %s\n", (unsigned long long)id, type);
+    return payload;
+}
 #endif
 // H1.5 (D84, D511): test-only fault, ASan variants only (trace or not): one byte read past the
 // new block, so ASan reports heap-buffer-overflow with the Crux allocation site as caller frame.
@@ -877,13 +918,16 @@ static size_t agni_header_size(size_t align)
 #define AGNI_ASAN_FAULT 1
 static void agni_asan_fault(const void* block, size_t bytes)
 {
+    // Relaxed atomics: threads may race on the first read; each computes the same answer.
     static int fault = -1;
-    if (fault < 0)
+    int seen = __atomic_load_n(&fault, __ATOMIC_RELAXED);
+    if (seen < 0)
     {
         const char* value = getenv("AGNI_INTERNAL_RUNTIME_FAULT");
-        fault = value && value[0] == 'h' && !strcmp(value, "heap-overflow");
+        seen = value && value[0] == 'h' && !strcmp(value, "heap-overflow");
+        __atomic_store_n(&fault, seen, __ATOMIC_RELAXED);
     }
-    if (fault)
+    if (seen)
     {
         volatile const char* past = (const char*)block + bytes;
         (void)*past;
@@ -907,6 +951,11 @@ __attribute__((no_sanitize("address"), used, visibility("default"))) const char*
 // AGNI_INTERNAL_RUNTIME_FAULT=try-alloc fails every call (tests reach the error path).
 void* agni_try_allocate(size_t bytes, size_t align, const char* type)
 {
+    const AgniHostRt* host = __atomic_load_n(&agni_host_rt, __ATOMIC_ACQUIRE);
+    if (__builtin_expect(host && host->try_allocate && host->try_allocate != agni_try_allocate, 0))
+    {
+        return host->try_allocate(bytes, align, type);
+    }
     // Relaxed atomics: threads may race on the first read; each computes the same answer.
     static int fault = -1;
     int seen = __atomic_load_n(&fault, __ATOMIC_RELAXED);
@@ -925,20 +974,11 @@ void* agni_try_allocate(size_t bytes, size_t align, const char* type)
         bytes = 1;
     }
 #if AGNI_TRACE_RESOURCES
-    const size_t header = agni_header_size(align);
-    if (bytes > AGNI_SIZE_LIMIT - header || next_resource == UINT64_MAX)
+    void* payload = agni_trace_allocate(bytes, align, type);
+    if (!payload)
     {
         return NULL;
     }
-    char* block = agni_block_allocate(header + bytes, align);
-    if (!block)
-    {
-        return NULL;
-    }
-    char* payload = block + header;
-    const uint64_t id = ++next_resource;
-    memcpy(payload - sizeof id, &id, sizeof id);
-    fprintf(stderr, "agni.alloc %llu %s\n", (unsigned long long)id, type);
 #ifdef AGNI_ASAN_FAULT
     agni_asan_fault(payload, bytes);
 #endif
@@ -972,20 +1012,11 @@ void* agni_allocate(size_t bytes, size_t align, const char* type, const char* fi
         agni_panic("P0005: allocation failed", file, line, column);
     }
 #if AGNI_TRACE_RESOURCES
-    const size_t header = agni_header_size(align);
-    if (bytes > AGNI_SIZE_LIMIT - header || next_resource == UINT64_MAX)
+    void* payload = agni_trace_allocate(bytes, align, type);
+    if (!payload)
     {
         agni_panic("P0005: allocation failed", file, line, column);
     }
-    char* block = agni_block_allocate(header + bytes, align);
-    if (!block)
-    {
-        agni_panic("P0005: allocation failed", file, line, column);
-    }
-    char* payload = block + header;
-    const uint64_t id = ++next_resource;
-    memcpy(payload - sizeof id, &id, sizeof id);
-    fprintf(stderr, "agni.alloc %llu %s\n", (unsigned long long)id, type);
 #ifdef AGNI_ASAN_FAULT
     agni_asan_fault(payload, bytes);
 #endif
@@ -1530,8 +1561,8 @@ const char* agni_rt_error_trace_file(uint32_t index)
 const AgniHostRt* agni_rt_host_table(void)
 {
     static const AgniHostRt table = {
-        1,          agni_allocate,       agni_deallocate,           agni_note_drop, agni_rt_flush_stdout,
-        agni_panic, agni_rt_main_thread, agni_rt_claim_main_thread,
+        2,          agni_allocate,       agni_deallocate,           agni_note_drop,    agni_rt_flush_stdout,
+        agni_panic, agni_rt_main_thread, agni_rt_claim_main_thread, agni_try_allocate,
     };
     return &table;
 }

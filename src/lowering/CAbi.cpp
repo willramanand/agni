@@ -111,10 +111,7 @@ auto Backend::ClassifyCPass(const Type& type, bool result, CRegisters* registers
     if (type.NullNiche())
     {
         // R6a.7 slice 2: the null niche, one pointer register like any C pointer.
-        if (registers && !result && registers->m_Integer > 0)
-        {
-            --registers->m_Integer;
-        }
+        // CSignature accounts for all !Memory scalars (including NullNiche) once.
         CPass out{CPass::Kind::Coerce, m_Types.Ptr(), 8};
         out.m_Nullable = true;
         return out;

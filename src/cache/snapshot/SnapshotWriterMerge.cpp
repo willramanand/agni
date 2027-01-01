@@ -22,13 +22,70 @@
 #include "cache/snapshot/ProgramTables.hpp"
 #include "cache/snapshot/SnapshotStore.hpp"
 #include "cache/snapshot/SourceStamp.hpp"
+#include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "source/ExportRoute.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
 
 namespace Agni::SnapshotInternal
 {
 
 namespace Fs = std::filesystem;
+
+namespace
+{
+
+auto ShouldKeepExistingEntry(const std::vector<std::string>& reqModules,
+                             const std::unordered_set<std::string>& validMods,
+                             const std::unordered_set<std::string>& changedMods, bool hasRetainedUnits,
+                             bool allowEmptyIfRetained = false) -> bool
+{
+    if (reqModules.empty())
+    {
+        return allowEmptyIfRetained && (hasRetainedUnits || changedMods.empty());
+    }
+    for (const auto& m : reqModules)
+    {
+        if (!validMods.contains(m) || changedMods.contains(m))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void MergeFilteredEntries(std::vector<RawProgramEntry>& dst, const std::vector<RawProgramEntry>& extra,
+                          const std::unordered_set<std::string>& validMods,
+                          const std::unordered_set<std::string>& changedMods, bool hasRetainedUnits,
+                          bool allowEmptyIfRetained = false)
+{
+    std::unordered_set<std::string> seen;
+    seen.reserve(dst.size() + extra.size());
+    for (const auto& e : dst)
+    {
+        seen.insert(e.m_Key);
+    }
+    for (const auto& e : extra)
+    {
+        if (seen.contains(e.m_Key))
+        {
+            continue;
+        }
+        if (ShouldKeepExistingEntry(e.m_ReqModules, validMods, changedMods, hasRetainedUnits, allowEmptyIfRetained))
+        {
+            seen.insert(e.m_Key);
+            dst.push_back(e);
+        }
+    }
+    std::sort(dst.begin(), dst.end(),
+              [](const RawProgramEntry& a, const RawProgramEntry& b)
+              {
+                  return a.m_Key < b.m_Key;
+              });
+}
+
+} // namespace
 
 void MergeExistingSnapshot(const Digest& contextDigest, const Fs::path& rootDir, const StdSnapshot* existingToMerge,
                            int64_t nowNs, std::map<std::string, SnapshotUnitRecord>& mergedUnits, ProgramTablesBlob& pt)
@@ -37,26 +94,42 @@ void MergeExistingSnapshot(const Digest& contextDigest, const Fs::path& rootDir,
     {
         return;
     }
+    std::unordered_set<std::string> refreshedMods;
+    refreshedMods.reserve(mergedUnits.size());
+    for (const auto& entry : mergedUnits)
+    {
+        refreshedMods.insert(entry.first);
+    }
+    std::unordered_set<std::string> changedMods;
     for (const auto& eu : existingToMerge->m_Units)
     {
-        if (mergedUnits.contains(eu.m_ModuleName))
+        if (const auto k_ExistingIt = mergedUnits.find(eu.m_ModuleName); k_ExistingIt != mergedUnits.end())
         {
+            const auto& freshIdx = k_ExistingIt->second.m_Index;
+            if (!DigestEqual(eu.m_SourceBlake3, freshIdx.m_SourceBlake3) || eu.m_DepModules != freshIdx.m_DepModules ||
+                eu.m_RelPath != freshIdx.m_RelPath || eu.m_RuntimePath != freshIdx.m_RuntimePath)
+            {
+                changedMods.insert(eu.m_ModuleName);
+            }
             continue;
         }
         if (mergedUnits.size() >= k_StdSnapshotMaxUnits)
         {
-            break;
+            changedMods.insert(eu.m_ModuleName);
+            continue;
         }
         FileStatMeta dummy{};
         const Fs::path k_Full = rootDir / Fs::path(eu.m_RelPath);
         if (!VerifyStdSnapshotUnitFresh(eu, k_Full, nowNs, dummy))
         {
+            changedMods.insert(eu.m_ModuleName);
             continue;
         }
         const std::string_view k_ExistingRaw = existingToMerge->RawView();
         if (static_cast<size_t>(eu.m_SourceOffset) + eu.m_SourceSize > k_ExistingRaw.size() ||
             static_cast<size_t>(eu.m_BlobOffset) + eu.m_BlobSize > k_ExistingRaw.size())
         {
+            changedMods.insert(eu.m_ModuleName);
             continue;
         }
         SnapshotUnitRecord rec;
@@ -66,30 +139,41 @@ void MergeExistingSnapshot(const Digest& contextDigest, const Fs::path& rootDir,
         mergedUnits.emplace(eu.m_ModuleName, std::move(rec));
     }
 
-    // Keep only existing-only units whose transitive `dep_modules` are all in
-    // `merged_units`.
+    // Keep only retained units whose transitive `dep_modules` are all present
+    // and unchanged; propagate changes through refreshed units as well.
     bool pruned = true;
     while (pruned)
     {
         pruned = false;
         for (auto it = mergedUnits.begin(); it != mergedUnits.end();)
         {
-            bool depsOk = true;
+            bool depsPresent = true;
+            bool depChanged = false;
             for (const auto& d : it->second.m_Index.m_DepModules)
             {
                 if (!mergedUnits.contains(d))
                 {
-                    depsOk = false;
+                    depsPresent = false;
                     break;
                 }
+                if (changedMods.contains(d))
+                {
+                    depChanged = true;
+                }
             }
-            if (!depsOk)
+            const bool k_IsRefreshed = refreshedMods.contains(it->first);
+            if (!depsPresent || (!k_IsRefreshed && depChanged))
             {
+                changedMods.insert(it->first);
                 it = mergedUnits.erase(it);
                 pruned = true;
             }
             else
             {
+                if (depChanged && changedMods.insert(it->first).second)
+                {
+                    pruned = true;
+                }
                 ++it;
             }
         }
@@ -126,31 +210,96 @@ void MergeExistingSnapshot(const Digest& contextDigest, const Fs::path& rootDir,
     {
         validMods.insert(k_M);
     }
+    const bool k_HasRetainedUnits = std::any_of(validMods.begin(), validMods.end(),
+                                                [&](const std::string& m)
+                                                {
+                                                    return !refreshedMods.contains(m);
+                                                });
+    std::unordered_set<std::string> retainedNominalKeys;
+    if (!ept.m_NominalLayouts.empty() || !ept.m_NominalDepths.empty())
+    {
+        const auto k_CollectRetainedNominals =
+            [&](const std::vector<RawProgramEntry>& entries, bool allowEmptyIfRetained)
+        {
+            for (const auto& e : entries)
+            {
+                if (ShouldKeepExistingEntry(e.m_ReqModules, validMods, changedMods, k_HasRetainedUnits,
+                                            allowEmptyIfRetained))
+                {
+                    retainedNominalKeys.insert(e.m_Key);
+                }
+            }
+        };
+        k_CollectRetainedNominals(ept.m_StructInstances, false);
+        k_CollectRetainedNominals(ept.m_EnumInstances, false);
+        k_CollectRetainedNominals(ept.m_TupleStructures, true);
+        k_CollectRetainedNominals(ept.m_ClosureEnvironments, false);
+        k_CollectRetainedNominals(ept.m_ResultShapes, true);
+        for (size_t snapIdx = 0; snapIdx < existingToMerge->m_Units.size(); ++snapIdx)
+        {
+            const auto& eu = existingToMerge->m_Units[snapIdx];
+            if (refreshedMods.contains(eu.m_ModuleName) || !validMods.contains(eu.m_ModuleName))
+            {
+                continue;
+            }
+            Source decodedSrc;
+            Module decodedMod;
+            std::vector<Span> decodedInactive;
+            StdSnapshotUnitFixups decodedFixups;
+            const Fs::path k_Full = rootDir / Fs::path(eu.m_RelPath);
+            if (!existingToMerge->DecodeUnit(snapIdx, k_Full, decodedSrc, decodedMod, decodedInactive, decodedFixups))
+            {
+                continue;
+            }
+            for (const auto& st : decodedMod.m_Structures)
+            {
+                if (!st.m_Type.m_Name.Empty())
+                {
+                    retainedNominalKeys.insert(st.m_Type.m_Name.Str());
+                }
+            }
+            for (const auto& en : decodedMod.m_Enumerations)
+            {
+                if (!en.m_Type.m_Name.Empty())
+                {
+                    retainedNominalKeys.insert(en.m_Type.m_Name.Str());
+                }
+            }
+        }
+    }
     pt.m_HasConstFor = pt.m_HasConstFor || ept.m_HasConstFor;
     pt.m_AliasResultPositions = std::max(pt.m_AliasResultPositions, ept.m_AliasResultPositions);
     pt.m_TypeNameBytesSpent = std::max(pt.m_TypeNameBytesSpent, ept.m_TypeNameBytesSpent);
-    MergeRawEntries(pt.m_StructInstances, ept.m_StructInstances, validMods);
-    MergeRawEntries(pt.m_EnumInstances, ept.m_EnumInstances, validMods);
-    MergeRawEntries(pt.m_TupleStructures, ept.m_TupleStructures, validMods);
-    MergeRawEntries(pt.m_ClosureEnvironments, ept.m_ClosureEnvironments, validMods);
-    MergeRawEntries(pt.m_ResultShapes, ept.m_ResultShapes, validMods);
+    MergeFilteredEntries(pt.m_StructInstances, ept.m_StructInstances, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_EnumInstances, ept.m_EnumInstances, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_TupleStructures, ept.m_TupleStructures, validMods, changedMods, k_HasRetainedUnits, true);
+    MergeFilteredEntries(pt.m_ClosureEnvironments, ept.m_ClosureEnvironments, validMods, changedMods,
+                         k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_ResultShapes, ept.m_ResultShapes, validMods, changedMods, k_HasRetainedUnits, true);
     for (const auto& [k_K, k_Lay] : ept.m_NominalLayouts)
     {
-        pt.m_NominalLayouts.try_emplace(k_K, k_Lay);
+        if (retainedNominalKeys.contains(k_K))
+        {
+            pt.m_NominalLayouts.try_emplace(k_K, k_Lay);
+        }
     }
     for (const auto& [k_K, k_D] : ept.m_NominalDepths)
     {
-        pt.m_NominalDepths.try_emplace(k_K, k_D);
+        if (retainedNominalKeys.contains(k_K))
+        {
+            pt.m_NominalDepths.try_emplace(k_K, k_D);
+        }
     }
-    MergeRawEntries(pt.m_Conformances, ept.m_Conformances, validMods);
-    MergeRawEntries(pt.m_AssociatedTypes, ept.m_AssociatedTypes, validMods);
-    MergeRawEntries(pt.m_AssociatedConsts, ept.m_AssociatedConsts, validMods);
-    MergeRawEntries(pt.m_ConformanceMethods, ept.m_ConformanceMethods, validMods);
-    MergeRawEntries(pt.m_ConformanceHomes, ept.m_ConformanceHomes, validMods);
-    MergeRawEntries(pt.m_StructInterfaceMethods, ept.m_StructInterfaceMethods, validMods);
-    MergeRawEntries(pt.m_ConstForReqs, ept.m_ConstForReqs, validMods);
-    MergeRawEntries(pt.m_GenericEdges, ept.m_GenericEdges, validMods);
-    MergeRawEntries(pt.m_StaticAssertReqs, ept.m_StaticAssertReqs, validMods);
+    MergeFilteredEntries(pt.m_Conformances, ept.m_Conformances, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_AssociatedTypes, ept.m_AssociatedTypes, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_AssociatedConsts, ept.m_AssociatedConsts, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_ConformanceMethods, ept.m_ConformanceMethods, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_ConformanceHomes, ept.m_ConformanceHomes, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_StructInterfaceMethods, ept.m_StructInterfaceMethods, validMods, changedMods,
+                         k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_ConstForReqs, ept.m_ConstForReqs, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_GenericEdges, ept.m_GenericEdges, validMods, changedMods, k_HasRetainedUnits);
+    MergeFilteredEntries(pt.m_StaticAssertReqs, ept.m_StaticAssertReqs, validMods, changedMods, k_HasRetainedUnits);
 }
 
 auto AssembleSnapshotBytes(const Digest& secret, const Digest& contextDigest, const Program& program,

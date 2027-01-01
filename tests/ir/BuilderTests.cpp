@@ -809,6 +809,93 @@ void AttributesAndBranchWeights()
                         "!1 = !{!\"branch_weights\", i32 7, i32 13}\n") != std::string::npos,
             "branch_weights metadata:\n" + k_Full);
 }
+
+// CR-249: StaticStorage expands image bytes only when define is true.
+void StaticStorageDeclarationSkipsImage()
+{
+    IrTypes defTypes;
+    TextSink defSink{defTypes};
+    ModuleBuilder defModule{defTypes, defSink};
+    const std::string k_Image{'\x01', '\x02', '\x03', '\x04'};
+    const auto k_DefAddr =
+        defModule.StaticStorage("@shared_data", defTypes.I32(), 4, &k_Image, true, false, 4, ThreadLocal::None);
+    Require(!defTypes.HasError() && static_cast<bool>(k_DefAddr), "defining static storage failed");
+    const auto k_DefGlobals = defSink.GlobalsText();
+    Require(k_DefGlobals == "@shared_data = hidden constant [4 x i8] [i8 1, i8 2, i8 3, i8 4], align 4\n",
+            "defining static storage text: " + k_DefGlobals);
+
+    IrTypes useTypes;
+    TextSink useSink{useTypes};
+    ModuleBuilder useModule{useTypes, useSink};
+    // Mismatched image length would fail CheckInit if expanded while define=false.
+    const std::string k_WrongLengthImage(16, '\x5a');
+    const auto k_UseAddr = useModule.StaticStorage("@shared_data", useTypes.I32(), 4, &k_WrongLengthImage, false, false,
+                                                   4, ThreadLocal::None);
+    Require(!useTypes.HasError() && static_cast<bool>(k_UseAddr), "consuming static storage should skip image");
+    const auto k_UseGlobals = useSink.GlobalsText();
+    Require(k_UseGlobals == "@shared_data = external hidden global [4 x i8], align 4\n",
+            "consuming static storage text: " + k_UseGlobals);
+}
+
+// CR-250: TextSink::EntryPoint preserves non-default calling conventions and result attributes.
+void EntryPointCallingConvention()
+{
+    IrTypes t;
+    TextSink sink{t};
+    ModuleBuilder module{t, sink};
+    Callee winI32{"entry_win64", t.I32(), {}, {}, {}};
+    winI32.m_CallConv = 79;
+    module.Declare(winI32);
+    module.EntryPoint(module.LookupCallee("entry_win64"));
+    const auto k_WinI32Code = sink.TakeCode();
+    Require(k_WinI32Code == "define i32 @main() {\nentry:\n  %status = call win64cc i32 @entry_win64()\n"
+                            "  ret i32 %status\n}\n",
+            "win64cc i32 entry: " + k_WinI32Code);
+
+    Callee sysvI8{"entry_sysv", t.Integer(8), {}, {}, {}, {}, {{Attribute::SignExt}}};
+    sysvI8.m_CallConv = 78;
+    module.Declare(sysvI8);
+    module.EntryPoint(module.LookupCallee("entry_sysv"), {false, false, false, false, false, "", true});
+    const auto k_SysvI8Code = sink.TakeCode();
+    Require(k_SysvI8Code == "define i32 @main() {\nentry:\n  %result = call x86_64_sysvcc signext i8 @entry_sysv()\n"
+                            "  %status = sext i8 %result to i32\n  ret i32 %status\n}\n",
+            "x86_64_sysvcc i8 entry: " + k_SysvI8Code);
+
+    Callee vecVoid{"entry_vec", t.VoidType(), {}, {}, {}};
+    vecVoid.m_CallConv = 80;
+    module.Declare(vecVoid);
+    module.EntryPoint(module.LookupCallee("entry_vec"));
+    const auto k_VecVoidCode = sink.TakeCode();
+    Require(k_VecVoidCode == "define i32 @main() {\nentry:\n  call x86_vectorcallcc void @entry_vec()\n"
+                             "  ret i32 0\n}\n",
+            "x86_vectorcallcc void entry: " + k_VecVoidCode);
+}
+
+// CR-251: User zero-length SIMD array fields must not be mistaken for AlignMarker padding.
+void AlignMarkerDistinction()
+{
+    IrTypes t;
+    const auto k_RealField = t.Array(0, t.Vector(16, t.I8()));
+    const auto k_Marker = t.AlignMarker(16);
+    Require(k_RealField.Text() == k_Marker.Text(), "marker and zero-length vector array share IR spelling");
+    Require(k_RealField != k_Marker, "marker must be distinct from real zero-length SIMD array");
+    Require(!IrTypes::IsAlignMarker(k_RealField), "real zero-length SIMD field flagged as align marker");
+    Require(IrTypes::IsAlignMarker(k_Marker), "generated align marker not recognized");
+    Require(!IrTypes::IsAlignMarker(IrType{}), "null type flagged as align marker");
+    Require(t.AlignMarker(16) == k_Marker, "align marker must be interned");
+
+    const auto k_WithReal = t.Literal({k_RealField, t.I32()}, false);
+    const auto k_WithMarker = t.Literal({k_Marker, t.I32()}, false);
+    Require(k_WithReal != k_WithMarker, "structs with real field and align marker must stay distinct");
+    Require(t.Physical(k_WithReal, 0) == 0 && t.Physical(k_WithReal, 1) == 1,
+            "logical/physical mismatch with zero-length SIMD field");
+    Require(t.Physical(k_WithMarker, 0) == 1 && t.Physical(k_WithMarker, 1) == 2,
+            "logical/physical mismatch with generated align marker");
+
+    const auto k_Mixed = t.Literal({t.I8(), k_RealField, t.AlignMarker(32), t.I32()}, false);
+    Require(t.Physical(k_Mixed, 0) == 0 && t.Physical(k_Mixed, 1) == 1 && t.Physical(k_Mixed, 2) == 3,
+            "logical/physical mismatch with both zero-length SIMD field and align marker");
+}
 } // namespace
 } // namespace Agni::Lowering
 
@@ -820,6 +907,9 @@ auto main() -> int
     Agni::Lowering::Arguments();
     Agni::Lowering::CguLinkage();
     Agni::Lowering::AttributesAndBranchWeights();
+    Agni::Lowering::StaticStorageDeclarationSkipsImage();
+    Agni::Lowering::EntryPointCallingConvention();
+    Agni::Lowering::AlignMarkerDistinction();
     std::puts("ir-builder: ok");
     return 0;
 }

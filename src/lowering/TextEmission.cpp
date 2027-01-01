@@ -305,7 +305,8 @@ public:
         }
         if (k_ReturnsStatus)
         {
-            const std::string k_Call = "%status = call i32 " + MirFunctionName(SymbolOf(main)) + "()";
+            const std::string k_Call =
+                "%status = call " + MirResultText(main) + ' ' + MirFunctionName(SymbolOf(main)) + "()";
             m_Code << "  " << k_Call << "\n  ret i32 %status\n";
             RecordBlock(k_Call);
             RecordBlock("ret i32 %status");
@@ -315,7 +316,7 @@ public:
             const auto k_Bits = main.m_Result->m_Bits;
             const char* convert = k_Bits > 32 ? "trunc" : hooks.m_SignedStatus ? "sext" : "zext";
             const std::string k_Call =
-                "%result = call " + main.m_Result.Text() + ' ' + MirFunctionName(SymbolOf(main)) + "()";
+                "%result = call " + MirResultText(main) + ' ' + MirFunctionName(SymbolOf(main)) + "()";
             const std::string k_Cast =
                 std::string("%status = ") + convert + ' ' + main.m_Result.Text() + " %result to i32";
             m_Code << "  " << k_Call << "\n  " << k_Cast << "\n  ret i32 %status\n";
@@ -325,7 +326,7 @@ public:
         }
         else
         {
-            const std::string k_Call = "call void " + MirFunctionName(SymbolOf(main)) + "()";
+            const std::string k_Call = "call " + MirResultText(main) + ' ' + MirFunctionName(SymbolOf(main)) + "()";
             m_Code << "  " << k_Call << "\n  ret i32 0\n";
             RecordBlock(k_Call);
             RecordBlock("ret i32 0");

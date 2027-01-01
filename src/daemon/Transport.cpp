@@ -7,6 +7,8 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -26,6 +28,7 @@
 #include <sddl.h>
 #else
 #include <cerrno>
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -40,6 +43,55 @@ namespace Agni::DaemonInternal
 {
 
 namespace Fs = std::filesystem;
+
+namespace
+{
+
+constexpr uint32_t k_DaemonControlRpcTimeoutMs = 1000U;
+
+using SteadyClock = std::chrono::steady_clock;
+using OptionalDeadline = std::optional<SteadyClock::time_point>;
+
+auto MakeDeadline(uint32_t timeoutMs) -> OptionalDeadline
+{
+    if (timeoutMs == 0)
+    {
+        return std::nullopt;
+    }
+    return SteadyClock::now() + std::chrono::milliseconds(timeoutMs);
+}
+
+auto ReadRpcRequestType(std::string_view encodedReq) -> std::optional<DaemonMsgType>
+{
+    if (encodedReq.size() < k_DaemonHeaderBytes ||
+        std::memcmp(encodedReq.data(), k_DaemonMagic, sizeof(k_DaemonMagic)) != 0)
+    {
+        return std::nullopt;
+    }
+    WireReader r(encodedReq.substr(8, 12));
+    uint32_t ver = 0;
+    uint32_t typeRaw = 0;
+    uint32_t payloadLen = 0;
+    if (!r.ReadU32(ver) || !r.ReadU32(typeRaw) || !r.ReadU32(payloadLen) || ver != k_DaemonProtocolVersion ||
+        !ValidMsgType(typeRaw))
+    {
+        return std::nullopt;
+    }
+    return static_cast<DaemonMsgType>(typeRaw);
+}
+
+auto RpcIoDeadline(std::string_view encodedReq, uint32_t connectTimeoutMs) -> OptionalDeadline
+{
+    const auto k_Type = ReadRpcRequestType(encodedReq);
+    if (k_Type.has_value() && *k_Type == DaemonMsgType::CompileReq)
+    {
+        return std::nullopt;
+    }
+    const uint32_t k_TimeoutMs = std::max<uint32_t>(connectTimeoutMs, k_DaemonControlRpcTimeoutMs);
+    return MakeDeadline(k_TimeoutMs);
+}
+
+} // namespace
 
 #ifdef _WIN32
 auto Utf16ToUtf8(std::wstring_view wide) -> std::string
@@ -239,8 +291,30 @@ auto CurrentUserIdentity() -> std::string
 }
 
 // Overlapped exact read/write on a Windows Named Pipe handle (server side uses
-// FILE_FLAG_OVERLAPPED).
-auto PipeReadExactOverlapped(HANDLE pipe, void* dst, size_t len, DWORD timeoutMs) -> bool
+// FILE_FLAG_OVERLAPPED; client side opens with FILE_FLAG_OVERLAPPED).
+namespace
+{
+
+auto RemainingWinTimeoutMs(const OptionalDeadline& deadline, DWORD& outMs) -> bool
+{
+    if (!deadline.has_value())
+    {
+        outMs = INFINITE;
+        return true;
+    }
+    const auto k_Now = SteadyClock::now();
+    if (k_Now >= *deadline)
+    {
+        outMs = 0;
+        return false;
+    }
+    const auto k_Rem = std::chrono::duration_cast<std::chrono::milliseconds>(*deadline - k_Now).count();
+    const auto k_MaxWait = static_cast<long long>(INFINITE - 1U);
+    outMs = static_cast<DWORD>(std::clamp<long long>(k_Rem, 1, k_MaxWait));
+    return true;
+}
+
+auto PipeReadExactOverlappedDeadline(HANDLE pipe, void* dst, size_t len, const OptionalDeadline& deadline) -> bool
 {
     auto* bytes = static_cast<unsigned char*>(dst);
     size_t gotTotal = 0;
@@ -257,7 +331,6 @@ auto PipeReadExactOverlapped(HANDLE pipe, void* dst, size_t len, DWORD timeoutMs
             CloseHandle(m_H);
         }
     } const k_Guard{ev};
-    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     while (gotTotal < len)
     {
         ResetEvent(ev);
@@ -279,16 +352,15 @@ auto PipeReadExactOverlapped(HANDLE pipe, void* dst, size_t len, DWORD timeoutMs
         {
             return false;
         }
-        const auto k_Now = std::chrono::steady_clock::now();
-        if (k_Now >= k_Deadline)
+        DWORD waitMs = 0;
+        if (!RemainingWinTimeoutMs(deadline, waitMs))
         {
             CancelIoEx(pipe, &ov);
             DWORD canceledN = 0;
             (void)GetOverlappedResult(pipe, &ov, &canceledN, TRUE);
             return false;
         }
-        const auto k_Rem = std::chrono::duration_cast<std::chrono::milliseconds>(k_Deadline - k_Now).count();
-        const DWORD k_WaitRc = WaitForSingleObject(ev, static_cast<DWORD>(std::max<long long>(1, k_Rem)));
+        const DWORD k_WaitRc = WaitForSingleObject(ev, waitMs);
         if (k_WaitRc != WAIT_OBJECT_0)
         {
             CancelIoEx(pipe, &ov);
@@ -305,7 +377,8 @@ auto PipeReadExactOverlapped(HANDLE pipe, void* dst, size_t len, DWORD timeoutMs
     return true;
 }
 
-auto PipeWriteExactOverlapped(HANDLE pipe, const void* src, size_t len, DWORD timeoutMs) -> bool
+auto PipeWriteExactOverlappedDeadline(HANDLE pipe, const void* src, size_t len, const OptionalDeadline& deadline)
+    -> bool
 {
     const auto* bytes = static_cast<const unsigned char*>(src);
     size_t sentTotal = 0;
@@ -322,7 +395,6 @@ auto PipeWriteExactOverlapped(HANDLE pipe, const void* src, size_t len, DWORD ti
             CloseHandle(m_H);
         }
     } const k_Guard{ev};
-    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     while (sentTotal < len)
     {
         ResetEvent(ev);
@@ -344,16 +416,15 @@ auto PipeWriteExactOverlapped(HANDLE pipe, const void* src, size_t len, DWORD ti
         {
             return false;
         }
-        const auto k_Now = std::chrono::steady_clock::now();
-        if (k_Now >= k_Deadline)
+        DWORD waitMs = 0;
+        if (!RemainingWinTimeoutMs(deadline, waitMs))
         {
             CancelIoEx(pipe, &ov);
             DWORD canceledN = 0;
             (void)GetOverlappedResult(pipe, &ov, &canceledN, TRUE);
             return false;
         }
-        const auto k_Rem = std::chrono::duration_cast<std::chrono::milliseconds>(k_Deadline - k_Now).count();
-        const DWORD k_WaitRc = WaitForSingleObject(ev, static_cast<DWORD>(std::max<long long>(1, k_Rem)));
+        const DWORD k_WaitRc = WaitForSingleObject(ev, waitMs);
         if (k_WaitRc != WAIT_OBJECT_0)
         {
             CancelIoEx(pipe, &ov);
@@ -368,6 +439,52 @@ auto PipeWriteExactOverlapped(HANDLE pipe, const void* src, size_t len, DWORD ti
         sentTotal += n;
     }
     return true;
+}
+
+auto ReadFrameFromPipeOverlappedDeadline(HANDLE pipe, DaemonFrame& out, const OptionalDeadline& deadline) -> bool
+{
+    std::array<char, k_DaemonHeaderBytes> hdr{};
+    if (!PipeReadExactOverlappedDeadline(pipe, hdr.data(), hdr.size(), deadline))
+    {
+        return false;
+    }
+    if (std::memcmp(hdr.data(), k_DaemonMagic, sizeof(k_DaemonMagic)) != 0)
+    {
+        return false;
+    }
+    WireReader r(std::string_view(hdr.data() + 8, 12));
+    uint32_t ver = 0;
+    uint32_t typeRaw = 0;
+    uint32_t payloadLen = 0;
+    if (!r.ReadU32(ver) || !r.ReadU32(typeRaw) || !r.ReadU32(payloadLen))
+    {
+        return false;
+    }
+    if (ver != k_DaemonProtocolVersion || !ValidMsgType(typeRaw) || payloadLen > k_DaemonMaxFrameBytes)
+    {
+        return false;
+    }
+    out.m_Version = ver;
+    out.m_Type = static_cast<DaemonMsgType>(typeRaw);
+    out.m_Payload.resize(payloadLen);
+    if (payloadLen > 0 && !PipeReadExactOverlappedDeadline(pipe, out.m_Payload.data(), payloadLen, deadline))
+    {
+        out.m_Payload.clear();
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+auto PipeReadExactOverlapped(HANDLE pipe, void* dst, size_t len, DWORD timeoutMs) -> bool
+{
+    return PipeReadExactOverlappedDeadline(pipe, dst, len, SteadyClock::now() + std::chrono::milliseconds(timeoutMs));
+}
+
+auto PipeWriteExactOverlapped(HANDLE pipe, const void* src, size_t len, DWORD timeoutMs) -> bool
+{
+    return PipeWriteExactOverlappedDeadline(pipe, src, len, SteadyClock::now() + std::chrono::milliseconds(timeoutMs));
 }
 
 // Bounded wait for the client to finish draining the response and close its pipe handle so
@@ -472,36 +589,7 @@ auto ReadFrameFromPipeSync(HANDLE pipe, DaemonFrame& out) -> bool
 
 auto ReadFrameFromPipeOverlapped(HANDLE pipe, DaemonFrame& out, DWORD timeoutMs) -> bool
 {
-    std::array<char, k_DaemonHeaderBytes> hdr{};
-    if (!PipeReadExactOverlapped(pipe, hdr.data(), hdr.size(), timeoutMs))
-    {
-        return false;
-    }
-    if (std::memcmp(hdr.data(), k_DaemonMagic, sizeof(k_DaemonMagic)) != 0)
-    {
-        return false;
-    }
-    WireReader r(std::string_view(hdr.data() + 8, 12));
-    uint32_t ver = 0;
-    uint32_t typeRaw = 0;
-    uint32_t payloadLen = 0;
-    if (!r.ReadU32(ver) || !r.ReadU32(typeRaw) || !r.ReadU32(payloadLen))
-    {
-        return false;
-    }
-    if (ver != k_DaemonProtocolVersion || !ValidMsgType(typeRaw) || payloadLen > k_DaemonMaxFrameBytes)
-    {
-        return false;
-    }
-    out.m_Version = ver;
-    out.m_Type = static_cast<DaemonMsgType>(typeRaw);
-    out.m_Payload.resize(payloadLen);
-    if (payloadLen > 0 && !PipeReadExactOverlapped(pipe, out.m_Payload.data(), payloadLen, timeoutMs))
-    {
-        out.m_Payload.clear();
-        return false;
-    }
-    return true;
+    return ReadFrameFromPipeOverlappedDeadline(pipe, out, SteadyClock::now() + std::chrono::milliseconds(timeoutMs));
 }
 
 // Verifies that the named pipe kernel object is owned by the current user SID AND that the
@@ -615,7 +703,7 @@ auto ConnectWindowsPipe(const std::wstring& pipeName, uint32_t timeoutMs, bool& 
     for (;;)
     {
         HANDLE h = CreateFileW(pipeName.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                               SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
+                               SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION | FILE_FLAG_OVERLAPPED, nullptr);
         if (h != INVALID_HANDLE_VALUE)
         {
             if (!VerifyWindowsPipeServerIdentity(h))
@@ -762,100 +850,207 @@ auto VerifyPeerUid(int fd) -> bool
 #endif
 }
 
-auto FdReadExact(int fd, void* dst, size_t len, int timeoutMs) -> bool
+namespace
+{
+
+#if !defined(MSG_DONTWAIT) || !defined(SOCK_NONBLOCK)
+auto SetFdNonBlocking(int fd, bool nonBlocking, bool* prevNonBlocking = nullptr) -> bool
+{
+    const int k_Flags = ::fcntl(fd, F_GETFL, 0);
+    if (k_Flags < 0)
+    {
+        return false;
+    }
+    const bool k_WasNonBlocking = (k_Flags & O_NONBLOCK) != 0;
+    if (prevNonBlocking != nullptr)
+    {
+        *prevNonBlocking = k_WasNonBlocking;
+    }
+    if (k_WasNonBlocking == nonBlocking)
+    {
+        return true;
+    }
+    const int k_NewFlags = nonBlocking ? (k_Flags | O_NONBLOCK) : (k_Flags & ~O_NONBLOCK);
+    return ::fcntl(fd, F_SETFL, k_NewFlags) == 0;
+}
+#endif
+
+auto RemainingPollTimeoutMs(const OptionalDeadline& deadline, int& outMs) -> bool
+{
+    if (!deadline.has_value())
+    {
+        outMs = -1;
+        return true;
+    }
+    const auto k_Now = SteadyClock::now();
+    if (k_Now >= *deadline)
+    {
+        outMs = 0;
+        return false;
+    }
+    const auto k_Rem = std::chrono::duration_cast<std::chrono::milliseconds>(*deadline - k_Now).count();
+    const auto k_MaxPoll = static_cast<long long>(std::numeric_limits<int>::max());
+    outMs = static_cast<int>(std::clamp<long long>(k_Rem, 1, k_MaxPoll));
+    return true;
+}
+
+auto WaitFdReady(int fd, short events, const OptionalDeadline& deadline, short* reventsOut = nullptr) -> bool
+{
+    for (;;)
+    {
+        int pollMs = -1;
+        if (!RemainingPollTimeoutMs(deadline, pollMs))
+        {
+            return false;
+        }
+        struct pollfd pfd{};
+        pfd.fd = fd;
+        pfd.events = events;
+        const int k_Prc = ::poll(&pfd, 1, pollMs);
+        if (k_Prc < 0)
+        {
+            if (errno == EINTR)
+            {
+                continue;
+            }
+            return false;
+        }
+        if (k_Prc == 0)
+        {
+            return false;
+        }
+        if ((static_cast<unsigned>(pfd.revents) & static_cast<unsigned>(POLLNVAL)) != 0U)
+        {
+            return false;
+        }
+        if (reventsOut != nullptr)
+        {
+            *reventsOut = pfd.revents;
+        }
+        return true;
+    }
+}
+
+auto FdReadExactDeadline(int fd, void* dst, size_t len, const OptionalDeadline& deadline) -> bool
 {
     auto* bytes = static_cast<unsigned char*>(dst);
     size_t gotTotal = 0;
-    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     while (gotTotal < len)
     {
-        if (timeoutMs > 0)
+        if (deadline.has_value())
         {
-            const auto k_Now = std::chrono::steady_clock::now();
-            if (k_Now >= k_Deadline)
+            short revents = 0;
+            if (!WaitFdReady(fd, POLLIN, deadline, &revents))
             {
                 return false;
             }
-            const int k_Rem = static_cast<int>(std::max<long long>(
-                1, std::chrono::duration_cast<std::chrono::milliseconds>(k_Deadline - k_Now).count()));
-            struct pollfd pfd{};
-            pfd.fd = fd;
-            pfd.events = POLLIN;
-            int prc = 0;
-            do
-            {
-                prc = ::poll(&pfd, 1, k_Rem);
-            } while (prc < 0 && errno == EINTR);
-            if (prc <= 0)
+            if ((static_cast<unsigned>(revents) & (static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLHUP) |
+                                                   static_cast<unsigned>(POLLERR))) == 0U)
             {
                 return false;
             }
         }
-        ssize_t n = 0;
-        do
+        const ssize_t k_N = ::read(fd, bytes + gotTotal, len - gotTotal);
+        if (k_N > 0)
         {
-            n = ::read(fd, bytes + gotTotal, len - gotTotal);
-        } while (n < 0 && errno == EINTR);
-        if (n <= 0)
+            gotTotal += static_cast<size_t>(k_N);
+            continue;
+        }
+        if (k_N == 0)
         {
             return false;
         }
-        gotTotal += static_cast<size_t>(n);
+        if (errno == EINTR)
+        {
+            continue;
+        }
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
+        {
+            if (!deadline.has_value() && !WaitFdReady(fd, POLLIN, deadline))
+            {
+                return false;
+            }
+            continue;
+        }
+        return false;
     }
     return true;
 }
 
-auto FdWriteExact(int fd, const void* src, size_t len, int timeoutMs) -> bool
+auto FdWriteExactDeadline(int fd, const void* src, size_t len, const OptionalDeadline& deadline) -> bool
 {
+    if (len == 0)
+    {
+        return true;
+    }
     const auto* bytes = static_cast<const unsigned char*>(src);
     size_t sentTotal = 0;
-    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    unsigned sendFlags = 0U;
+#ifdef MSG_NOSIGNAL
+    sendFlags |= static_cast<unsigned>(MSG_NOSIGNAL);
+#endif
+#ifdef MSG_DONTWAIT
+    sendFlags |= static_cast<unsigned>(MSG_DONTWAIT);
+#else
+    bool prevNonBlocking = false;
+    if (!SetFdNonBlocking(fd, true, &prevNonBlocking))
+    {
+        return false;
+    }
+    struct RestoreFlagsGuard
+    {
+        int m_Fd;
+        bool m_Prev;
+        ~RestoreFlagsGuard()
+        {
+            (void)SetFdNonBlocking(m_Fd, m_Prev);
+        }
+    } const k_RestoreGuard{fd, prevNonBlocking};
+#endif
     while (sentTotal < len)
     {
-        if (timeoutMs > 0)
-        {
-            const auto k_Now = std::chrono::steady_clock::now();
-            if (k_Now >= k_Deadline)
-            {
-                return false;
-            }
-            const int k_Rem = static_cast<int>(std::max<long long>(
-                1, std::chrono::duration_cast<std::chrono::milliseconds>(k_Deadline - k_Now).count()));
-            struct pollfd pfd{};
-            pfd.fd = fd;
-            pfd.events = POLLOUT;
-            int prc = 0;
-            do
-            {
-                prc = ::poll(&pfd, 1, k_Rem);
-            } while (prc < 0 && errno == EINTR);
-            if (prc <= 0)
-            {
-                return false;
-            }
-        }
-        ssize_t n = 0;
-        do
-        {
-#ifdef MSG_NOSIGNAL
-            n = ::send(fd, bytes + sentTotal, len - sentTotal, MSG_NOSIGNAL);
-#else
-            n = ::send(fd, bytes + sentTotal, len - sentTotal, 0);
-#endif
-        } while (n < 0 && errno == EINTR);
-        if (n <= 0)
+        if (deadline.has_value() && SteadyClock::now() >= *deadline)
         {
             return false;
         }
-        sentTotal += static_cast<size_t>(n);
+        const ssize_t k_N = ::send(fd, bytes + sentTotal, len - sentTotal, static_cast<int>(sendFlags));
+        if (k_N > 0)
+        {
+            sentTotal += static_cast<size_t>(k_N);
+            continue;
+        }
+        if (k_N == 0)
+        {
+            return false;
+        }
+        if (errno == EINTR)
+        {
+            continue;
+        }
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
+        {
+            short revents = 0;
+            if (!WaitFdReady(fd, POLLOUT, deadline, &revents))
+            {
+                return false;
+            }
+            if ((static_cast<unsigned>(revents) & static_cast<unsigned>(POLLOUT)) == 0U &&
+                (static_cast<unsigned>(revents) & (static_cast<unsigned>(POLLERR) | static_cast<unsigned>(POLLHUP))) !=
+                    0U)
+            {
+                return false;
+            }
+            continue;
+        }
+        return false;
     }
     return true;
 }
 
-auto ReadFrameFromFd(int fd, DaemonFrame& out, int timeoutMs) -> bool
+auto ReadFrameFromFdDeadline(int fd, DaemonFrame& out, const OptionalDeadline& deadline) -> bool
 {
     std::array<char, k_DaemonHeaderBytes> hdr{};
-    if (!FdReadExact(fd, hdr.data(), hdr.size(), timeoutMs))
+    if (!FdReadExactDeadline(fd, hdr.data(), hdr.size(), deadline))
     {
         return false;
     }
@@ -878,12 +1073,35 @@ auto ReadFrameFromFd(int fd, DaemonFrame& out, int timeoutMs) -> bool
     out.m_Version = ver;
     out.m_Type = static_cast<DaemonMsgType>(typeRaw);
     out.m_Payload.resize(payloadLen);
-    if (payloadLen > 0 && !FdReadExact(fd, out.m_Payload.data(), payloadLen, timeoutMs))
+    if (payloadLen > 0 && !FdReadExactDeadline(fd, out.m_Payload.data(), payloadLen, deadline))
     {
         out.m_Payload.clear();
         return false;
     }
     return true;
+}
+
+} // namespace
+
+auto FdReadExact(int fd, void* dst, size_t len, int timeoutMs) -> bool
+{
+    const OptionalDeadline k_Deadline =
+        timeoutMs > 0 ? OptionalDeadline(SteadyClock::now() + std::chrono::milliseconds(timeoutMs)) : std::nullopt;
+    return FdReadExactDeadline(fd, dst, len, k_Deadline);
+}
+
+auto FdWriteExact(int fd, const void* src, size_t len, int timeoutMs) -> bool
+{
+    const OptionalDeadline k_Deadline =
+        timeoutMs > 0 ? OptionalDeadline(SteadyClock::now() + std::chrono::milliseconds(timeoutMs)) : std::nullopt;
+    return FdWriteExactDeadline(fd, src, len, k_Deadline);
+}
+
+auto ReadFrameFromFd(int fd, DaemonFrame& out, int timeoutMs) -> bool
+{
+    const OptionalDeadline k_Deadline =
+        timeoutMs > 0 ? OptionalDeadline(SteadyClock::now() + std::chrono::milliseconds(timeoutMs)) : std::nullopt;
+    return ReadFrameFromFdDeadline(fd, out, k_Deadline);
 }
 
 auto ConnectPosixSocket(const std::string& sockPath, uint32_t timeoutMs, bool& notFoundOut) -> int
@@ -896,16 +1114,67 @@ auto ConnectPosixSocket(const std::string& sockPath, uint32_t timeoutMs, bool& n
     }
     addr.sun_family = AF_UNIX;
     std::memcpy(addr.sun_path, sockPath.data(), sockPath.size() + 1);
-    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    const auto k_Deadline = SteadyClock::now() + std::chrono::milliseconds(timeoutMs);
     for (;;)
     {
-        const int k_Fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        unsigned sockFlags = static_cast<unsigned>(SOCK_STREAM);
+#ifdef SOCK_CLOEXEC
+        sockFlags |= static_cast<unsigned>(SOCK_CLOEXEC);
+#endif
+#ifdef SOCK_NONBLOCK
+        sockFlags |= static_cast<unsigned>(SOCK_NONBLOCK);
+#endif
+        const int k_Fd = ::socket(AF_UNIX, static_cast<int>(sockFlags), 0);
         if (k_Fd < 0)
         {
             return -1;
         }
+#ifndef SOCK_CLOEXEC
+        const int k_FdFlags = ::fcntl(k_Fd, F_GETFD, 0);
+        if (k_FdFlags < 0 ||
+            ::fcntl(k_Fd, F_SETFD,
+                    static_cast<int>(static_cast<unsigned>(k_FdFlags) | static_cast<unsigned>(FD_CLOEXEC))) != 0)
+        {
+            ::close(k_Fd);
+            return -1;
+        }
+#endif
+#ifndef SOCK_NONBLOCK
+        if (!SetFdNonBlocking(k_Fd, true))
+        {
+            ::close(k_Fd);
+            return -1;
+        }
+#endif
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        if (::connect(k_Fd, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr)) == 0)
+        int rc = ::connect(k_Fd, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr));
+        int connectErr = (rc == 0) ? 0 : errno;
+        if (rc != 0 && (connectErr == EINPROGRESS || connectErr == EALREADY || connectErr == EINTR))
+        {
+            short revents = 0;
+            if (!WaitFdReady(k_Fd, POLLOUT, k_Deadline, &revents))
+            {
+                ::close(k_Fd);
+                return -1;
+            }
+            int soErr = 0;
+            socklen_t soLen = sizeof(soErr);
+            if (::getsockopt(k_Fd, SOL_SOCKET, SO_ERROR, &soErr, &soLen) != 0)
+            {
+                ::close(k_Fd);
+                return -1;
+            }
+            if (soErr == 0)
+            {
+                rc = 0;
+                connectErr = 0;
+            }
+            else
+            {
+                connectErr = soErr;
+            }
+        }
+        if (rc == 0)
         {
 #ifdef SO_NOSIGPIPE
             const int k_One = 1;
@@ -918,22 +1187,24 @@ auto ConnectPosixSocket(const std::string& sockPath, uint32_t timeoutMs, bool& n
             }
             return k_Fd;
         }
-        const int k_Err = errno;
         ::close(k_Fd);
-        if (k_Err == ENOENT || k_Err == ECONNREFUSED)
+        if (connectErr == ENOENT || connectErr == ECONNREFUSED)
         {
             notFoundOut = true;
             return -1;
         }
-        if (k_Err != EAGAIN && k_Err != EINTR)
+        if (connectErr != EAGAIN && connectErr != EINTR)
         {
             return -1;
         }
-        if (std::chrono::steady_clock::now() >= k_Deadline)
+        const auto k_Now = SteadyClock::now();
+        if (k_Now >= k_Deadline)
         {
             return -1;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        const auto k_Rem = k_Deadline - k_Now;
+        const auto k_SleepDur = std::min<SteadyClock::duration>(std::chrono::milliseconds(10), k_Rem);
+        std::this_thread::sleep_for(k_SleepDur);
     }
 }
 #endif
@@ -943,6 +1214,7 @@ auto SendRpc(const std::string& endpointAddr, const std::string& encodedReq, Dae
              uint32_t connectTimeoutMs, bool& notFoundOut) -> bool
 {
     notFoundOut = false;
+    const OptionalDeadline k_IoDeadline = RpcIoDeadline(encodedReq, connectTimeoutMs);
 #ifdef _WIN32
     const std::wstring k_WidePipe = Utf8ToUtf16(endpointAddr);
     HANDLE pipe = ConnectWindowsPipe(k_WidePipe, connectTimeoutMs, notFoundOut);
@@ -958,11 +1230,11 @@ auto SendRpc(const std::string& endpointAddr, const std::string& encodedReq, Dae
             CloseHandle(m_H);
         }
     } const k_Guard{pipe};
-    if (!PipeWriteExactSync(pipe, encodedReq.data(), encodedReq.size()))
+    if (!PipeWriteExactOverlappedDeadline(pipe, encodedReq.data(), encodedReq.size(), k_IoDeadline))
     {
         return false;
     }
-    return ReadFrameFromPipeSync(pipe, respOut);
+    return ReadFrameFromPipeOverlappedDeadline(pipe, respOut, k_IoDeadline);
 #else
     const int k_Fd = ConnectPosixSocket(endpointAddr, connectTimeoutMs, notFoundOut);
     if (k_Fd < 0)
@@ -977,11 +1249,11 @@ auto SendRpc(const std::string& endpointAddr, const std::string& encodedReq, Dae
             ::close(m_Fd);
         }
     } const k_Guard{k_Fd};
-    if (!FdWriteExact(k_Fd, encodedReq.data(), encodedReq.size()))
+    if (!FdWriteExactDeadline(k_Fd, encodedReq.data(), encodedReq.size(), k_IoDeadline))
     {
         return false;
     }
-    return ReadFrameFromFd(k_Fd, respOut, 0);
+    return ReadFrameFromFdDeadline(k_Fd, respOut, k_IoDeadline);
 #endif
 }
 

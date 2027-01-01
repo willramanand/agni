@@ -156,10 +156,16 @@ void StdlibCache::PublishObject(const Digest& cguKey, const Fs::path& localObjec
         {
             const uint64_t k_Threshold =
                 std::min<uint64_t>(std::max<uint64_t>(k_Budget / 4, uint64_t{64} << 10U), uint64_t{4} << 20U);
-            const uint64_t k_Acc = m_WrittenBytes.fetch_add(expectedSize, std::memory_order_relaxed) + expectedSize;
-            if (k_Acc >= k_Threshold)
+            const uint64_t k_Prev = m_WrittenBytes.fetch_add(expectedSize, std::memory_order_relaxed);
+            const uint64_t k_Acc = k_Prev + expectedSize;
+            if (k_Prev == 0 || k_Acc >= k_Threshold)
             {
-                m_WrittenBytes.store(0, std::memory_order_relaxed);
+                // Store 1 (not 0) on reset or zero-byte first write so the next write
+                // does not re-arm the initial-write branch and double-call MaybeTrim().
+                if (k_Acc >= k_Threshold || k_Acc == 0)
+                {
+                    m_WrittenBytes.store(1, std::memory_order_relaxed);
+                }
                 MaybeTrim();
             }
         }

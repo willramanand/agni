@@ -13,9 +13,71 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace
 {
+
+auto IsSafeSiteSegment(std::string_view segment) -> bool
+{
+    if (segment.empty() || segment == "." || segment == ".." || segment.front() == '.')
+    {
+        return false;
+    }
+    return std::all_of(segment.begin(), segment.end(),
+                       [](char ch)
+                       {
+                           const auto k_Byte = static_cast<unsigned char>(ch);
+                           return std::isalnum(k_Byte) != 0 || ch == '.' || ch == '-' || ch == '_';
+                       });
+}
+
+auto IsSafeSitePagePath(std::string_view path) -> bool
+{
+    if (path.empty() || path.front() == '/' || path.back() == '/' ||
+        path.find_first_of("\\:") != std::string_view::npos)
+    {
+        return false;
+    }
+    std::vector<std::string_view> parts;
+    size_t start = 0;
+    while (start < path.size())
+    {
+        const size_t k_Slash = path.find('/', start);
+        const std::string_view k_Part =
+            k_Slash == std::string_view::npos ? path.substr(start) : path.substr(start, k_Slash - start);
+        if (!IsSafeSiteSegment(k_Part))
+        {
+            return false;
+        }
+        parts.push_back(k_Part);
+        if (k_Slash == std::string_view::npos)
+        {
+            break;
+        }
+        start = k_Slash + 1;
+    }
+    if (parts.empty())
+    {
+        return false;
+    }
+    if (parts.size() == 1)
+    {
+        const std::string_view k_File = parts[0];
+        return k_File == "index.html" || k_File == "all.html" || k_File == "search-index.js" || k_File == "search.js";
+    }
+    const std::string_view k_Dir = parts[0];
+    if (k_Dir == "m" || k_Dir == "t")
+    {
+        return parts.size() == 2;
+    }
+    if (k_Dir == "src")
+    {
+        return parts.size() >= 2;
+    }
+    return false;
+}
 
 // NOLINTNEXTLINE(misc-const-correctness) -- mirrors main(int, char**) argv pointer type
 auto Run(int argc, char** argv) -> int
@@ -125,20 +187,63 @@ auto Run(int argc, char** argv) -> int
             std::fprintf(stderr, "unclosed link '%s': wrong result or %.1f s\n", unit, k_Seconds);
         }
     }
+    // Pure path-unit checks for full emitted relative site paths (directory + file).
+    for (const char* validPath : {"index.html", "all.html", "search-index.js", "search.js", "m/foo.html", "t/m.P.html",
+                                  "src/main.agni.html", "src/nested/dir/mod.agni.html"})
+    {
+        if (!IsSafeSitePagePath(validPath))
+        {
+            ++failures;
+            std::fprintf(stderr, "page path check rejected valid path '%s'\n", validPath);
+        }
+    }
+    for (const char* invalidPath : {"",
+                                    "/index.html",
+                                    "/m/foo.html",
+                                    "C:/evil.html",
+                                    "..\\x.html",
+                                    "../x.html",
+                                    "m/../evil.html",
+                                    "m/./evil.html",
+                                    "m/.hidden.html",
+                                    ".hidden/page.html",
+                                    "../m/foo.html",
+                                    "evil/page.html",
+                                    "m/sub/page.html",
+                                    "m//page.html",
+                                    "m/",
+                                    "src/a/../../b.html",
+                                    "src/./a.html",
+                                    "m/a\\b.html",
+                                    "m/a:b.html",
+                                    "other.html"})
+    {
+        if (IsSafeSitePagePath(invalidPath))
+        {
+            ++failures;
+            std::fprintf(stderr, "page path check accepted unsafe path '%s'\n", invalidPath);
+        }
+    }
     // Crafted names in doc JSON never make a page path that leaves the site directory.
     const std::string k_Crafted =
         R"({"modules":[{"path":"..\\..\\x","items":[{"id":"..\\..\\x::P/Q:R","kind":"struct",)"
         R"("name":"P/Q:R"}]},{"path":"C:/evil","items":[]},{"path":"..","items":[]}]})";
     const auto k_Hostile = Agni::Doc::RenderSite(k_Crafted, {});
     bool escaped = static_cast<bool>(k_Hostile.m_Error);
+    size_t moduleOrTypePages = 0;
     for (const auto& page : k_Hostile.m_Pages)
     {
-        // At most `dir/file`, the file not a dot name, no separator or drive bytes in it.
-        const auto k_Slash = page.m_Path.find('/');
-        auto file = k_Slash == std::string::npos ? page.m_Path : page.m_Path.substr(k_Slash + 1);
-        escaped = escaped || file.empty() || file.front() == '.' || file.find_first_of("/\\:") != std::string::npos;
+        if (!IsSafeSitePagePath(page.m_Path))
+        {
+            escaped = true;
+            std::fprintf(stderr, "crafted page stems: unsafe path '%s'\n", page.m_Path.c_str());
+        }
+        if (page.m_Path.starts_with("m/") || page.m_Path.starts_with("t/"))
+        {
+            ++moduleOrTypePages;
+        }
     }
-    if (escaped || k_Hostile.m_Pages.empty())
+    if (escaped || k_Hostile.m_Pages.empty() || moduleOrTypePages < 4)
     {
         ++failures;
         std::fprintf(stderr, "crafted page stems: a page path leaves the site\n");
@@ -281,6 +386,100 @@ auto Run(int argc, char** argv) -> int
             ++failures;
             std::fprintf(stderr, "anchors: heading dedupe not per page\n%s\n%s\n%s\n", k_First.c_str(), k_Again.c_str(),
                          k_Shared.c_str());
+        }
+    }
+    // CR-138: @deprecated guidance and multi-line @example tags (with fence attrs and literal
+    // markup) render escaped in HTML instead of being silently dropped.
+    {
+        const std::string k_TagJson =
+            R"({"modules":[{"path":"m","items":[)"
+            R"({"id":"m::old","kind":"fn","name":"old","summary":"Old helper.",)"
+            R"("tags":[{"name":"deprecated","argument":"","text":"Use `new_fn` instead of <script>alert(1)</script>."},)"
+            R"({"name":"example","argument":"run expect-exit=0","text":"```agni\nfn main() {\n    let s = \"<script>x</script>\";\n}\n```"}]},)"
+            R"({"id":"m::bare","kind":"fn","name":"bare","summary":"Bare deprecated.",)"
+            R"("tags":[{"name":"deprecated","argument":"","text":""}]}]}]})";
+        const auto k_TagSite = Agni::Doc::RenderSite(k_TagJson, {});
+        std::string tagHtml;
+        for (const auto& page : k_TagSite.m_Pages)
+        {
+            if (page.m_Path == "m/m.html")
+            {
+                tagHtml = page.m_Html;
+            }
+        }
+        if (k_TagSite.m_Error || tagHtml.find("<h4>Deprecated</h4>") == std::string::npos ||
+            tagHtml.find("&lt;script&gt;alert(1)&lt;/script&gt;") == std::string::npos ||
+            tagHtml.find("<h4>Examples</h4>") == std::string::npos ||
+            tagHtml.find("<code>run expect-exit=0</code>") == std::string::npos ||
+            tagHtml.find("&lt;script&gt;x&lt;/script&gt;") == std::string::npos ||
+            tagHtml.find("<script>alert") != std::string::npos || tagHtml.find("<script>x") != std::string::npos ||
+            tagHtml.find("<li></li>") != std::string::npos)
+        {
+            ++failures;
+            std::fprintf(stderr, "CR-138: deprecated/example tags dropped or unescaped\n%s\n", tagHtml.c_str());
+        }
+    }
+    // U-016: a source file path whose emitted page equals another source file's directory prefix
+    // (including case-folded orderings and nested chains) must be disambiguated.
+    {
+        const std::string k_TreeJson =
+            R"({"modules":[{"path":"m","items":[)"
+            R"({"id":"m::f1","kind":"fn","name":"f1","file":"a.agni","line":1},)"
+            R"({"id":"m::f2","kind":"fn","name":"f2","file":"a.agni.html/b.agni","line":1},)"
+            R"({"id":"m::f3","kind":"fn","name":"f3","file":"a.agni.html/b.agni.html/c.agni","line":1},)"
+            R"({"id":"m::f4","kind":"fn","name":"f4","file":"X.agni.html/y.agni","line":1},)"
+            R"({"id":"m::f5","kind":"fn","name":"f5","file":"x.agni","line":1}]}]})";
+        const Agni::Doc::SourceTexts k_TreeSources = {
+            {"a.agni", "fn f1() {}\n"},
+            {"a.agni.html/b.agni", "fn f2() {}\n"},
+            {"a.agni.html/b.agni.html/c.agni", "fn f3() {}\n"},
+            {"X.agni.html/y.agni", "fn f4() {}\n"},
+            {"x.agni", "fn f5() {}\n"},
+        };
+        const auto k_TreeSite = Agni::Doc::RenderSite(k_TreeJson, k_TreeSources);
+        const auto k_Fold = [](std::string s)
+        {
+            for (auto& c : s)
+            {
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            return s;
+        };
+        std::vector<std::string> foldedPages;
+        bool badTree = static_cast<bool>(k_TreeSite.m_Error);
+        size_t srcCount = 0;
+        for (const auto& page : k_TreeSite.m_Pages)
+        {
+            if (!IsSafeSitePagePath(page.m_Path))
+            {
+                badTree = true;
+            }
+            if (page.m_Path.starts_with("src/"))
+            {
+                ++srcCount;
+            }
+            foldedPages.push_back(k_Fold(page.m_Path));
+        }
+        for (size_t i = 0; i < foldedPages.size(); ++i)
+        {
+            for (size_t j = 0; j < foldedPages.size(); ++j)
+            {
+                if (i == j)
+                {
+                    continue;
+                }
+                if (foldedPages[i] == foldedPages[j] || foldedPages[j].starts_with(foldedPages[i] + "/"))
+                {
+                    badTree = true;
+                    std::fprintf(stderr, "U-016: colliding output paths '%s' and '%s'\n", foldedPages[i].c_str(),
+                                 foldedPages[j].c_str());
+                }
+            }
+        }
+        if (badTree || srcCount != 5)
+        {
+            ++failures;
+            std::fprintf(stderr, "U-016: source page file/directory collision (srcCount=%zu)\n", srcCount);
         }
     }
     std::printf("%d failures, %d markdown cases\n", failures, cases);

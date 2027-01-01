@@ -180,9 +180,9 @@ struct EquivChecker
 
     auto EqType(const Type& a, const Type& b) -> bool
     {
-        if (a.m_Form != b.m_Form || a.m_SelfSpelled != b.m_SelfSpelled || a.m_ParameterScope != b.m_ParameterScope ||
-            a.m_Name != b.m_Name || a.m_Length != b.m_Length || a.m_LengthText != b.m_LengthText ||
-            a.m_Spelling != b.m_Spelling)
+        if (a.m_Form != b.m_Form || a.m_SelfSpelled != b.m_SelfSpelled || a.m_ShareQualified != b.m_ShareQualified ||
+            a.m_ParameterScope != b.m_ParameterScope || a.m_Name != b.m_Name || a.m_Length != b.m_Length ||
+            a.m_LengthText != b.m_LengthText || a.m_Spelling != b.m_Spelling)
         {
             return Fail("Type leaf mismatch");
         }
@@ -416,7 +416,9 @@ struct EquivChecker
             x->m_Autoref != y->m_Autoref || x->m_ScopedSpawn != y->m_ScopedSpawn ||
             x->m_Interpolation != y->m_Interpolation || x->m_Prechecked != y->m_Prechecked ||
             x->m_ResultConstructor != y->m_ResultConstructor || x->m_LayoutQuery != y->m_LayoutQuery ||
-            x->m_EmbedPending != y->m_EmbedPending || x->m_TreeDepth != y->m_TreeDepth ||
+            x->m_EmbedPending != y->m_EmbedPending || x->m_TypeLevelPath != y->m_TypeLevelPath ||
+            x->m_ContextualCall != y->m_ContextualCall || x->m_FieldShorthand != y->m_FieldShorthand ||
+            x->m_SynthesizedDefaults != y->m_SynthesizedDefaults || x->m_TreeDepth != y->m_TreeDepth ||
             x->m_ModuleSegments != y->m_ModuleSegments || x->m_LinkName != y->m_LinkName ||
             x->m_PackedAlign != y->m_PackedAlign || x->m_BitWidth != y->m_BitWidth ||
             x->m_BorrowSource != y->m_BorrowSource || x->m_BorrowField != y->m_BorrowField ||
@@ -445,9 +447,34 @@ struct EquivChecker
                 return Fail("Expr.floating_constant bits mismatch");
             }
         }
+        if ((x->m_BoundArguments == nullptr) != (y->m_BoundArguments == nullptr))
+        {
+            return Fail("Expr.bound_arguments null mismatch");
+        }
+        if (x->m_BoundArguments)
+        {
+            if (x->m_BoundArguments->size() != y->m_BoundArguments->size())
+            {
+                return Fail("Expr.bound_arguments size mismatch");
+            }
+            for (size_t i = 0; i < x->m_BoundArguments->size(); ++i)
+            {
+                if (!EqType((*x->m_BoundArguments)[i], (*y->m_BoundArguments)[i]))
+                {
+                    return false;
+                }
+            }
+        }
+        if ((x->m_BorrowSourcesMore == nullptr) != (y->m_BorrowSourcesMore == nullptr) ||
+            (x->m_BorrowSourcesMore && *x->m_BorrowSourcesMore != *y->m_BorrowSourcesMore))
+        {
+            return Fail("Expr.borrow_sources_more mismatch");
+        }
         if (!EqType(x->m_Type, y->m_Type) || x->m_CastType.Present() != y->m_CastType.Present() ||
             (x->m_CastType.Present() && !EqType(x->m_CastType.Get(), y->m_CastType.Get())) ||
-            !EqTypeArgs(x->m_TypeArgs.get(), y->m_TypeArgs.get()) || !EqOptExpr(x->m_Count.get(), y->m_Count.get()))
+            !EqTypeArgs(x->m_TypeArgs.get(), y->m_TypeArgs.get()) ||
+            !EqTypeArgs(x->m_OwnerTypeArgs.get(), y->m_OwnerTypeArgs.get()) ||
+            !EqOptExpr(x->m_Count.get(), y->m_Count.get()))
         {
             return false;
         }
@@ -465,6 +492,11 @@ struct EquivChecker
             {
                 return false;
             }
+        }
+        if (!EqOptExpr(x->m_UpdateBase.Get(), y->m_UpdateBase.Get()) ||
+            (x->m_UpdateBase && !EqSpan(x->m_UpdateBaseSpan, y->m_UpdateBaseSpan, "Expr.update_base_span")))
+        {
+            return false;
         }
         return true;
     }
@@ -586,7 +618,9 @@ struct EquivChecker
             if (px.m_Name != py.m_Name || !EqType(px.m_Type, py.m_Type) ||
                 !EqSpan(px.m_Span, py.m_Span, "Param.span") || px.m_MutableBinding != py.m_MutableBinding ||
                 px.m_Symbol != py.m_Symbol || px.m_RawAddress != py.m_RawAddress || px.m_Params != py.m_Params ||
-                px.m_Pinning != py.m_Pinning)
+                px.m_Pinning != py.m_Pinning || px.m_HasDefault != py.m_HasDefault ||
+                (px.m_HasDefault && (!EqSpan(px.m_DefaultSpan, py.m_DefaultSpan, "Param.default_span") ||
+                                     !EqOptExpr(px.m_DefaultExpr.get(), py.m_DefaultExpr.get()))))
             {
                 return Fail("Parameter mismatch");
             }
@@ -606,12 +640,12 @@ struct EquivChecker
     {
         if (a.m_Name != b.m_Name || !EqSpan(a.m_DeclaredStdRoot, b.m_DeclaredStdRoot, "std_root") ||
             !EqSpan(a.m_Doc, b.m_Doc, "Module.doc") || a.m_Inactive != b.m_Inactive ||
-            a.m_Functions.size() != b.m_Functions.size() || a.m_Constants.size() != b.m_Constants.size() ||
-            a.m_Aliases.size() != b.m_Aliases.size() || a.m_Imports.size() != b.m_Imports.size() ||
-            a.m_Structures.size() != b.m_Structures.size() || a.m_Enumerations.size() != b.m_Enumerations.size() ||
-            a.m_Globals.size() != b.m_Globals.size() || a.m_Interfaces.size() != b.m_Interfaces.size() ||
-            a.m_StdOnly.size() != b.m_StdOnly.size() || a.m_PkgOnly.size() != b.m_PkgOnly.size() ||
-            a.m_Conformances.size() != b.m_Conformances.size() ||
+            a.m_LanguageMode != b.m_LanguageMode || a.m_Functions.size() != b.m_Functions.size() ||
+            a.m_Constants.size() != b.m_Constants.size() || a.m_Aliases.size() != b.m_Aliases.size() ||
+            a.m_Imports.size() != b.m_Imports.size() || a.m_Structures.size() != b.m_Structures.size() ||
+            a.m_Enumerations.size() != b.m_Enumerations.size() || a.m_Globals.size() != b.m_Globals.size() ||
+            a.m_Interfaces.size() != b.m_Interfaces.size() || a.m_StdOnly.size() != b.m_StdOnly.size() ||
+            a.m_PkgOnly.size() != b.m_PkgOnly.size() || a.m_Conformances.size() != b.m_Conformances.size() ||
             a.m_AssociatedDefinitions.size() != b.m_AssociatedDefinitions.size() ||
             a.m_ExplicitOwnerArgs.size() != b.m_ExplicitOwnerArgs.size() ||
             a.m_StaticAsserts.size() != b.m_StaticAsserts.size() || a.m_ConditionInputs != b.m_ConditionInputs ||
@@ -706,8 +740,11 @@ struct EquivChecker
             const auto& y = b.m_Enumerations[i];
             if (x.m_Name != y.m_Name || x.m_ModuleName != y.m_ModuleName || !EqType(x.m_Type, y.m_Type) ||
                 !EqSpan(x.m_Span, y.m_Span, "Enum.span") || x.m_PublicSymbol != y.m_PublicSymbol ||
-                !EqOptType(x.m_ReprType, y.m_ReprType) || x.m_Variants.size() != y.m_Variants.size() ||
-                !EqBuiltinAnns(x.m_Annotations, y.m_Annotations) ||
+                !EqOptType(x.m_ReprType, y.m_ReprType) || !EqSpan(x.m_ReprSpan, y.m_ReprSpan, "Enum.repr_span") ||
+                !EqOptType(x.m_ColonSingleTarget, y.m_ColonSingleTarget) ||
+                (x.m_ColonSingleTarget.HasValue() &&
+                 !EqSpan(x.m_ColonSingleSpan, y.m_ColonSingleSpan, "Enum.colon_single_span")) ||
+                x.m_Variants.size() != y.m_Variants.size() || !EqBuiltinAnns(x.m_Annotations, y.m_Annotations) ||
                 !EqUserAnns(x.m_UserAnnotations, y.m_UserAnnotations) || !EqGenericParams(x.m_Generics, y.m_Generics) ||
                 !EqTargetPreds(x.m_TargetConditions, y.m_TargetConditions) || x.m_RefEnum != y.m_RefEnum ||
                 x.m_Linear != y.m_Linear || x.m_UnsafeShare != y.m_UnsafeShare ||
@@ -761,13 +798,22 @@ struct EquivChecker
             const auto& y = b.m_Interfaces[i];
             if (x.m_Name != y.m_Name || x.m_ModuleName != y.m_ModuleName ||
                 !EqSpan(x.m_Span, y.m_Span, "Interface.span") || x.m_PublicSymbol != y.m_PublicSymbol ||
-                !EqGenericParams(x.m_Generics, y.m_Generics) || x.m_Requirements.size() != y.m_Requirements.size() ||
-                x.m_Types.size() != y.m_Types.size() || x.m_Constants.size() != y.m_Constants.size() ||
+                !EqGenericParams(x.m_Generics, y.m_Generics) || x.m_Parents.size() != y.m_Parents.size() ||
+                x.m_Requirements.size() != y.m_Requirements.size() || x.m_Types.size() != y.m_Types.size() ||
+                x.m_Constants.size() != y.m_Constants.size() ||
                 !EqTargetPreds(x.m_TargetConditions, y.m_TargetConditions) ||
                 x.m_UnsafeInterface != y.m_UnsafeInterface || !EqSpan(x.m_Doc, y.m_Doc, "Interface.doc") ||
                 !EqBuiltinAnns(x.m_Annotations, y.m_Annotations))
             {
                 return Fail("Interface mismatch");
+            }
+            for (size_t j = 0; j < x.m_Parents.size(); ++j)
+            {
+                if (!EqType(x.m_Parents[j].m_Type, y.m_Parents[j].m_Type) ||
+                    !EqSpan(x.m_Parents[j].m_Span, y.m_Parents[j].m_Span, "Interface.parent.span"))
+                {
+                    return Fail("Interface.parent mismatch");
+                }
             }
             for (size_t j = 0; j < x.m_Requirements.size(); ++j)
             {
@@ -798,17 +844,38 @@ struct EquivChecker
                 }
             }
         }
+        for (size_t i = 0; i < a.m_StdOnly.size(); ++i)
+        {
+            if (a.m_StdOnly[i].first != b.m_StdOnly[i].first ||
+                !EqSpan(a.m_StdOnly[i].second, b.m_StdOnly[i].second, "std_only.span"))
+            {
+                return Fail("std_only mismatch");
+            }
+        }
+        for (size_t i = 0; i < a.m_PkgOnly.size(); ++i)
+        {
+            if (a.m_PkgOnly[i].first != b.m_PkgOnly[i].first ||
+                !EqSpan(a.m_PkgOnly[i].second, b.m_PkgOnly[i].second, "pkg_only.span"))
+            {
+                return Fail("pkg_only mismatch");
+            }
+        }
         for (size_t i = 0; i < a.m_Conformances.size(); ++i)
         {
             const auto& x = a.m_Conformances[i];
             const auto& y = b.m_Conformances[i];
             if (!EqType(x.m_InterfaceType, y.m_InterfaceType) || !EqType(x.m_Target, y.m_Target) ||
                 !EqSpan(x.m_Span, y.m_Span, "cd.span") ||
+                !EqSpan(x.m_InterfaceSpan, y.m_InterfaceSpan, "cd.interface_span") ||
+                !EqSpan(x.m_TargetSpan, y.m_TargetSpan, "cd.target_span") ||
                 !EqSpan(x.m_StatementSpan, y.m_StatementSpan, "cd.statement_span") ||
                 x.m_UnsafeMarker != y.m_UnsafeMarker || x.m_Negated != y.m_Negated || x.m_Statement != y.m_Statement ||
                 !EqTargetPreds(x.m_TargetConditions, y.m_TargetConditions) ||
-                !EqGenericParams(x.m_StatementGenerics, y.m_StatementGenerics) || x.m_Owner != y.m_Owner ||
-                x.m_OwnerEnumeration != y.m_OwnerEnumeration)
+                !EqGenericParams(x.m_StatementGenerics, y.m_StatementGenerics) || !EqSpan(x.m_Doc, y.m_Doc, "cd.doc") ||
+                !EqOptType(x.m_ResolvedTarget, y.m_ResolvedTarget) || x.m_StatementRecord != y.m_StatementRecord ||
+                x.m_Owner != y.m_Owner || x.m_OwnerEnumeration != y.m_OwnerEnumeration ||
+                x.m_Poisoned != y.m_Poisoned || x.m_DelegateField != y.m_DelegateField ||
+                (!x.m_DelegateField.empty() && !EqSpan(x.m_DelegateSpan, y.m_DelegateSpan, "cd.delegate_span")))
             {
                 return Fail("ConformanceDecl mismatch");
             }
@@ -819,9 +886,20 @@ struct EquivChecker
             const auto& y = b.m_AssociatedDefinitions[i];
             if (!EqType(x.m_Owner, y.m_Owner) || !EqOptType(x.m_Interface, y.m_Interface) || x.m_Name != y.m_Name ||
                 !EqType(x.m_Type, y.m_Type) || !EqSpan(x.m_Span, y.m_Span, "ad.span") ||
-                !EqTargetPreds(x.m_TargetConditions, y.m_TargetConditions) || x.m_Statement != y.m_Statement)
+                !EqTargetPreds(x.m_TargetConditions, y.m_TargetConditions) || !EqOptType(x.m_Resolved, y.m_Resolved) ||
+                x.m_Statement != y.m_Statement || x.m_Poisoned != y.m_Poisoned)
             {
                 return Fail("AssociatedDefinition mismatch");
+            }
+        }
+        for (size_t i = 0; i < a.m_ExplicitOwnerArgs.size(); ++i)
+        {
+            const auto& x = a.m_ExplicitOwnerArgs[i];
+            const auto& y = b.m_ExplicitOwnerArgs[i];
+            if (x.m_Owner != y.m_Owner || x.m_Suggestion != y.m_Suggestion || !EqSpan(x.m_Span, y.m_Span, "eo.span") ||
+                x.m_Respell != y.m_Respell)
+            {
+                return Fail("ExplicitOwnerArgs mismatch");
             }
         }
         for (size_t i = 0; i < a.m_StaticAsserts.size(); ++i)

@@ -57,7 +57,9 @@ void ForgetRootChecking(Program& program)
                       {
                           return false;
                       }
-                      program.m_Structures->erase(env->m_Type.m_Name.Str());
+                      const auto& key = env->m_Type.m_Name.Str();
+                      dropped.push_back(key);
+                      program.m_Structures->erase(key);
                       return true;
                   });
     // Phase 4A: selectively drop ONLY root-only instances (`!non_root_used`)

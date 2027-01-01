@@ -53,6 +53,7 @@ typedef struct { float f; int32_t i; } Mix;
 typedef struct { float a; float b; float c; float d; } H4f;
 typedef struct { double v[3]; } H3d;
 typedef struct { float a; } H1f;
+typedef struct { int64_t a; int64_t b; } TwoWord;
 """
 
 # One definition per line; lines tagged REC need records by value.
@@ -71,6 +72,7 @@ ATTR Odd P_c_odd(uint8_t s) { Odd o = {{s, (uint8_t)(s + 1), (uint8_t)(s + 2)}};
 ATTR int32_t P_c_odd_sum(Odd o) { return o.b[0] + o.b[1] * 10 + o.b[2] * 100; } /*REC*/
 ATTR Mix P_c_mix(int32_t s) { Mix m = {(float)s * 0.5f, s}; return m; } /*REC*/
 ATTR double P_c_mix_sum(Mix m) { return m.f + m.i * 10; } /*REC*/
+ATTR int64_t P_c_null3_two(int32_t* a, int32_t* b, int32_t* c, TwoWord w) { return (a ? *a : 100) + (b ? *b * 10 : 200) + (c ? *c * 100 : 300) + w.a * 1000 + w.b * 100000; } /*REC*/
 ATTR int64_t P_c_apply(int64_t (ATTR *cb)(int64_t, double), int64_t v, double w) { return cb(v, w) + 1; }
 static ATTR int64_t P_c_twice(int64_t v, double w) { return 2 * v + (int64_t)w; }
 int64_t (ATTR *P_c_get(void))(int64_t, double) { return P_c_twice; }
@@ -88,6 +90,7 @@ ATTR Odd P_x_odd(uint8_t s); /*REC*/
 ATTR int32_t P_x_odd_sum(Odd o); /*REC*/
 ATTR Mix P_x_mix(int32_t s); /*REC*/
 ATTR double P_x_mix_sum(Mix m); /*REC*/
+ATTR int64_t P_x_null3_two(int32_t* a, int32_t* b, int32_t* c, TwoWord w); /*REC*/
 ATTR H4f P_c_h4(float s) { H4f h = {s, s + 1, s + 2, s + 3}; return h; } /*HFA*/
 ATTR float P_c_h4_sum(H4f a, H4f b) { return a.a + a.b * 2 + a.c * 3 + a.d * 4 + b.a * 10 + b.b * 20 + b.c * 30 + b.d * 40; } /*HFA*/
 ATTR H3d P_c_h3(double s) { H3d h = {{s, s * 2, s * 3}}; return h; } /*HFA*/
@@ -117,6 +120,7 @@ int P_c_drive(void) {
     { Odd o = {{1, 2, 3}}; if (P_x_odd_sum(o) != 321) return 12; } /*REC*/
     { Mix m = P_x_mix(6); if (m.f != 3.0f || m.i != 6) return 13; } /*REC*/
     { Mix m = {0.5f, 4}; if (P_x_mix_sum(m) != 40.5) return 14; } /*REC*/
+    { int32_t x = 3, y = 7; TwoWord w = {11, 13}; if (P_x_null3_two(&x, (int32_t*)0, &y, w) != 1311903) return 14; } /*REC*/
     { H4f h = P_x_h4(1.5f); if (h.a != 1.5f || h.b != 2.5f || h.c != 3.5f || h.d != 4.5f) return 15; } /*HFA*/
     { H4f a = {1, 2, 3, 4}, b = {0.5f, 1, 1.5f, 2}; if (P_x_h4_sum(a, b) != 180.0f) return 15; } /*HFA*/
     { Vec2 v = {0.5, 0.25}; H1f f = {0.125f}; if (P_x_h_late(1, 2, 3, 4, 5, v, f) != 170.0) return 16; } /*HFA*/
@@ -137,6 +141,7 @@ c struct Mix { f: f32; i: i32; }
 c struct H4f { a: f32; b: f32; c: f32; d: f32; }
 c struct H3d { v: f64[3]; }
 c struct H1f { a: f32; }
+c struct TwoWord { a: i64; b: i64; }
 """
 
 CRUX_TEMPLATE = """
@@ -154,6 +159,7 @@ extern ABI fn P_c_odd(s: u8): Odd; //REC
 extern ABI fn P_c_odd_sum(o: Odd): i32; //REC
 extern ABI fn P_c_mix(s: i32): Mix; //REC
 extern ABI fn P_c_mix_sum(m: Mix): f64; //REC
+extern ABI fn P_c_null3_two(a: i32*?, b: i32*?, c: i32*?, w: TwoWord): i64; //REC
 extern ABI fn P_c_apply(cb: extern ABI fn(i64, f64): i64, v: i64, w: f64): i64;
 extern C fn P_c_get(): extern ABI fn(i64, f64): i64;
 extern C fn P_c_drive(): c_int;
@@ -185,6 +191,7 @@ export ABI fn P_x_odd(s: u8): Odd { return Odd { b: [s, s + 1, s + 2] }; } //REC
 export ABI fn P_x_odd_sum(o: Odd): i32 { return (o.b[0] as i32) + (o.b[1] as i32) * 10 + (o.b[2] as i32) * 100; } //REC
 export ABI fn P_x_mix(s: i32): Mix { return Mix { f: (s as f32) * 0.5, i: s }; } //REC
 export ABI fn P_x_mix_sum(m: Mix): f64 { return (m.f as f64) + (m.i as f64) * 10.0; } //REC
+export ABI fn P_x_null3_two(a: i32*?, b: i32*?, c: i32*?, w: TwoWord): i64 { var s: i64 = w.a * 1000 + w.b * 100000; unsafe { if let p = a { s = s + (*p as i64); } else { s = s + 100; } if let p = b { s = s + (*p as i64) * 10; } else { s = s + 200; } if let p = c { s = s + (*p as i64) * 100; } else { s = s + 300; } } return s; } //REC
 extern ABI fn P_cb(v: i64, w: f64): i64 { return v * 3 + (w as i64); }
 fn P_check(): i32 {
     var r = 0;
@@ -218,6 +225,9 @@ fn P_check(): i32 {
         let m = P_c_mix(6); //REC
         if (m.f != 3.0 || m.i != 6) { return 13; } //REC
         if (P_c_mix_sum(Mix { f: 0.5, i: 4 }) != 40.5) { return 14; } //REC
+        var n_x: i32 = 3; //REC
+        var n_y: i32 = 7; //REC
+        if (P_c_null3_two(&raw mut n_x, null, &raw mut n_y, TwoWord { a: 11, b: 13 }) != 1311903) { return 14; } //REC
     } //REC
     unsafe { //HFA
         let h = P_c_h4(1.5); //HFA

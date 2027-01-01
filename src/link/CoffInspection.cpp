@@ -18,6 +18,47 @@
 
 namespace Agni
 {
+namespace
+{
+enum class CoffSectionKind : std::uint8_t
+{
+    Undefined,
+    Section,
+    Absolute,
+    Debug,
+    Reserved,
+};
+
+struct DecodedCoffSection
+{
+    CoffSectionKind m_Kind = CoffSectionKind::Reserved;
+    std::uint16_t m_Index = 0; // 1-based when m_Kind == CoffSectionKind::Section
+};
+
+// PE/COFF SectionNumber is unsigned for real 1-based sections 0x0001..0xFEFF;
+// only 0x0000 (undefined/common), 0xFFFE (debug), 0xFFFF (absolute), and
+// 0xFF00..0xFFFD (reserved) are sentinel values.
+auto DecodeCoffSectionNumber(std::uint16_t raw) -> DecodedCoffSection
+{
+    if (raw == 0U)
+    {
+        return {CoffSectionKind::Undefined, 0U};
+    }
+    if (raw <= 0xFEFFU)
+    {
+        return {CoffSectionKind::Section, raw};
+    }
+    if (raw == 0xFFFFU)
+    {
+        return {CoffSectionKind::Absolute, 0U};
+    }
+    if (raw == 0xFFFEU)
+    {
+        return {CoffSectionKind::Debug, 0U};
+    }
+    return {CoffSectionKind::Reserved, 0U};
+}
+} // namespace
 
 auto InspectCoffObject(std::string_view bytes, CoffSymbolSummary& out) -> bool
 {
@@ -134,7 +175,7 @@ auto InspectCoffObject(std::string_view bytes, CoffSymbolSummary& out) -> bool
     {
         const std::size_t k_Off = static_cast<std::size_t>(k_SymOffset) + static_cast<std::size_t>(i) * 18U;
         const std::uint32_t k_Value = LinkInternal::ReadLe32(raw + k_Off + 8U);
-        const auto k_SecNum = static_cast<std::int16_t>(LinkInternal::ReadLe16(raw + k_Off + 12U));
+        const DecodedCoffSection k_Sec = DecodeCoffSectionNumber(LinkInternal::ReadLe16(raw + k_Off + 12U));
         const auto k_Sclass = static_cast<std::uint8_t>(raw[k_Off + 16U]);
         const auto k_Naux = static_cast<std::uint8_t>(raw[k_Off + 17U]);
         if (k_Sclass == 105U)
@@ -159,17 +200,24 @@ auto InspectCoffObject(std::string_view bytes, CoffSymbolSummary& out) -> bool
             }
             if (!k_Name->empty())
             {
-                if (k_SecNum == 0 && k_Value == 0)
+                switch (k_Sec.m_Kind)
                 {
-                    out.m_Undefined.emplace_back(*k_Name);
-                }
-                else if (k_SecNum > 0)
-                {
-                    if (static_cast<std::size_t>(k_SecNum) > k_NumSections)
+                case CoffSectionKind::Undefined:
+                    if (k_Value == 0)
+                    {
+                        out.m_Undefined.emplace_back(*k_Name);
+                    }
+                    else
+                    {
+                        out.m_DefinedData.emplace_back(*k_Name);
+                    }
+                    break;
+                case CoffSectionKind::Section:
+                    if (static_cast<std::size_t>(k_Sec.m_Index) > k_NumSections)
                     {
                         return false;
                     }
-                    if (secIsCode[static_cast<std::size_t>(k_SecNum - 1)])
+                    if (secIsCode[static_cast<std::size_t>(k_Sec.m_Index) - 1U])
                     {
                         out.m_DefinedCode.emplace_back(*k_Name);
                     }
@@ -177,10 +225,13 @@ auto InspectCoffObject(std::string_view bytes, CoffSymbolSummary& out) -> bool
                     {
                         out.m_DefinedData.emplace_back(*k_Name);
                     }
-                }
-                else if (k_SecNum == -1 || (k_SecNum == 0 && k_Value > 0))
-                {
+                    break;
+                case CoffSectionKind::Absolute:
                     out.m_DefinedData.emplace_back(*k_Name);
+                    break;
+                case CoffSectionKind::Debug:
+                case CoffSectionKind::Reserved:
+                    break;
                 }
             }
         }

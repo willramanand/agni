@@ -365,6 +365,10 @@ auto ExprViolatesAccessMode(const Expr& expr, int symbol, AccessCheckMode mode) 
             return true;
         }
     }
+    if (expr.m_UpdateBase != nullptr && ExprViolatesAccessMode(*expr.m_UpdateBase, symbol, mode))
+    {
+        return true;
+    }
     for (const auto& arm : expr.m_Arms)
     {
         if (arm == nullptr)
@@ -440,6 +444,10 @@ void CollectDeclaredSymbolsInExpr(const Expr& expr, std::unordered_set<int>& out
         {
             CollectDeclaredSymbolsInExpr(*arg, outSymbols);
         }
+    }
+    if (expr.m_UpdateBase != nullptr)
+    {
+        CollectDeclaredSymbolsInExpr(*expr.m_UpdateBase, outSymbols);
     }
     for (const auto& arm : expr.m_Arms)
     {
@@ -530,6 +538,10 @@ auto ExprHasRawAddress(const Expr& expr, int symbol) -> bool
         {
             return true;
         }
+    }
+    if (expr.m_UpdateBase != nullptr && ExprHasRawAddress(*expr.m_UpdateBase, symbol))
+    {
+        return true;
     }
     for (const auto& arm : expr.m_Arms)
     {
@@ -679,6 +691,10 @@ void CollectIndexedContainersInExpr(const Expr& expr, int indexSymbol, std::vect
             CollectIndexedContainersInExpr(*arg, indexSymbol, outContainers);
         }
     }
+    if (expr.m_UpdateBase != nullptr)
+    {
+        CollectIndexedContainersInExpr(*expr.m_UpdateBase, indexSymbol, outContainers);
+    }
     for (const auto& arm : expr.m_Arms)
     {
         if (arm == nullptr)
@@ -726,6 +742,10 @@ auto ExprReferencesSymbol(const Expr& expr, int symbol) -> bool
         {
             return true;
         }
+    }
+    if (expr.m_UpdateBase != nullptr && ExprReferencesSymbol(*expr.m_UpdateBase, symbol))
+    {
+        return true;
     }
     for (const auto& arm : expr.m_Arms)
     {

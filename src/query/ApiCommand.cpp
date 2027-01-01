@@ -351,33 +351,6 @@ void AppendActiveSelectionFlags(const ApiArgs& args, std::vector<std::string>& a
     }
 }
 
-auto FormatArgvTailForText(const std::vector<std::string>& argv) -> std::string
-{
-    std::string out;
-    for (const auto& raw : argv)
-    {
-        out.push_back(' ');
-        const std::string k_Clean = SanitizeTerminalText(raw);
-        const bool k_NeedsQuotes = k_Clean.empty() || k_Clean.find_first_of(" \t\n\"'") != std::string::npos;
-        if (!k_NeedsQuotes)
-        {
-            out.append(k_Clean);
-            continue;
-        }
-        out.push_back('"');
-        for (const char k_Ch : k_Clean)
-        {
-            if (k_Ch == '"' || k_Ch == '\\')
-            {
-                out.push_back('\\');
-            }
-            out.push_back(k_Ch);
-        }
-        out.push_back('"');
-    }
-    return out;
-}
-
 auto MakeFetchNextArgv(const ApiArgs& args) -> std::vector<std::string>
 {
     std::vector<std::string> argv = {"agni", "fetch"};
@@ -411,7 +384,7 @@ auto ContainsScope(const std::vector<std::string>& scopes, std::string_view targ
     return std::find(scopes.begin(), scopes.end(), target) != scopes.end();
 }
 
-auto MakeIncompleteScopeError(const ApiArgs& args, std::string_view symbol,
+auto MakeIncompleteScopeError(const ApiArgs& args, std::string_view requestedScope, std::string_view symbol,
                               const std::vector<std::string>& missingScopes,
                               const std::vector<std::string>& suggestions) -> QueryError
 {
@@ -427,6 +400,10 @@ auto MakeIncompleteScopeError(const ApiArgs& args, std::string_view symbol,
         missingList.append(missingScopes[i]);
     }
     err.m_Candidates = suggestions;
+    const bool k_CanSuggestStd =
+        requestedScope != "std" && requestedScope != "all" && !ContainsScope(missingScopes, "std");
+    const bool k_CanSuggestProject =
+        requestedScope != "project" && requestedScope != "all" && !ContainsScope(missingScopes, "project");
     if (HasMissingDependencyScope(missingScopes))
     {
         err.m_Message = "symbol '" + SanitizeTerminalText(symbol) +
@@ -434,7 +411,7 @@ auto MakeIncompleteScopeError(const ApiArgs& args, std::string_view symbol,
                         "); run 'agni fetch' or retry with an explicit --scope";
         err.m_NextArgv = MakeFetchNextArgv(args);
     }
-    else if (!ContainsScope(missingScopes, "std"))
+    else if (k_CanSuggestStd)
     {
         err.m_Message = "symbol '" + SanitizeTerminalText(symbol) +
                         "' was not found in available scopes (missing: " + missingList +
@@ -442,7 +419,7 @@ auto MakeIncompleteScopeError(const ApiArgs& args, std::string_view symbol,
         err.m_NextArgv = {"agni", "api", std::string(symbol), "--scope", "std"};
         AppendActiveSelectionFlags(args, err.m_NextArgv, false);
     }
-    else if (!ContainsScope(missingScopes, "project"))
+    else if (k_CanSuggestProject)
     {
         err.m_Message = "symbol '" + SanitizeTerminalText(symbol) +
                         "' was not found in available scopes (missing: " + missingList +
@@ -455,8 +432,6 @@ auto MakeIncompleteScopeError(const ApiArgs& args, std::string_view symbol,
         err.m_Message = "symbol '" + SanitizeTerminalText(symbol) +
                         "' was not found in available scopes (missing: " + missingList +
                         "); fix the missing scope and retry";
-        err.m_NextArgv = {"agni", "search", std::string(symbol)};
-        AppendActiveSelectionFlags(args, err.m_NextArgv, true);
     }
     return err;
 }
@@ -1402,14 +1377,18 @@ void PrintSymbolText(const SymbolRecord& rec, const ApiArgs& args)
         }
         if (k_End < k_Total)
         {
-            std::vector<std::string> extraFlags;
-            AppendActiveSelectionFlags(args, extraFlags, true);
-            std::cout << "More: agni api " << SanitizeTerminalText(rec.m_Path) << " --offset " << k_End;
+            std::vector<std::string> moreArgv = {"agni", "api", rec.m_Path, "--offset", std::to_string(k_End)};
             if (args.m_Limit != k_DefaultLimit)
             {
-                std::cout << " --limit " << args.m_Limit;
+                moreArgv.emplace_back("--limit");
+                moreArgv.push_back(std::to_string(args.m_Limit));
             }
-            std::cout << FormatArgvTailForText(extraFlags) << '\n';
+            if (args.m_Full)
+            {
+                moreArgv.emplace_back("--full");
+            }
+            AppendActiveSelectionFlags(args, moreArgv, true);
+            std::cout << "More: " << FormatArgvForShell(moreArgv) << '\n';
         }
     }
 }
@@ -1767,7 +1746,8 @@ auto RunApi(int argc, const char* const* argv, const CommandContext& ctx) -> int
     {
         if (!missingScopes.empty())
         {
-            const QueryError k_Err = MakeIncompleteScopeError(args, k_Symbol, missingScopes, k_Res.m_Suggestions);
+            const QueryError k_Err =
+                MakeIncompleteScopeError(args, k_RequestedScope, k_Symbol, missingScopes, k_Res.m_Suggestions);
             return EmitError("api", args.m_Format, k_Toolchain, sel, k_Err, 1);
         }
 
@@ -1813,7 +1793,8 @@ auto RunApi(int argc, const char* const* argv, const CommandContext& ctx) -> int
     {
         if (!missingScopes.empty())
         {
-            const QueryError k_Err = MakeIncompleteScopeError(args, k_Symbol, missingScopes, k_Res.m_Suggestions);
+            const QueryError k_Err =
+                MakeIncompleteScopeError(args, k_RequestedScope, k_Symbol, missingScopes, k_Res.m_Suggestions);
             return EmitError("api", args.m_Format, k_Toolchain, sel, k_Err, 1);
         }
         std::vector<std::string> nextArgv = {"agni", "search", k_Symbol};

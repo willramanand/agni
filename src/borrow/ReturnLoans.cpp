@@ -668,7 +668,10 @@ void BorrowChecker::VerifySplitReturn(const Value& value, const Parameter& param
         {
             return;
         }
-        if (Within(carried.m_At, m_Function.m_BorrowField) && carriedType.m_Form == Type::Form::MutableReference)
+        const bool k_Exclusive =
+            carriedType.m_Form == Type::Form::MutableReference ||
+            (carriedType.BorrowParameter() && carriedType.m_Traits && carriedType.m_Traits->m_MutableBorrows);
+        if (Within(carried.m_At, m_Function.m_BorrowField) && k_Exclusive)
         {
             exclusive.push_back(carried.m_Loan);
         }

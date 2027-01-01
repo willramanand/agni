@@ -79,9 +79,77 @@ auto CheckPassing() -> bool
     ok &= Check(*program.m_NominalContainsArray == k_Snapshot, "subsequent queries changed settled passing facts");
     return ok;
 }
+
+// CR-253 + U-027: unused recursive generic templates and malformed by-value cycles
+// must terminate cleanly without affecting legal indirect recursion.
+auto CheckRecursiveTermination() -> bool
+{
+    Agni::GenericParam typeParam{};
+    typeParam.m_Name = "T";
+    Structure unusedTemplate;
+    unusedTemplate.m_Generics.push_back(typeParam);
+    unusedTemplate.m_Fields.push_back({"self", Type("Loop"), {}});
+
+    Enumeration unusedEnumTemplate;
+    unusedEnumTemplate.m_Generics.push_back(typeParam);
+    unusedEnumTemplate.m_Variants.emplace_back().m_Fields.push_back({"wrap", Type("ELoop"), {}});
+
+    Structure directCycle;
+    directCycle.m_Fields.push_back({"self", Type("DirectCycle"), {}});
+
+    Structure mutualArrayA;
+    mutualArrayA.m_Fields.push_back({"b", Type("MutualArrayB"), {}});
+    mutualArrayA.m_Fields.push_back({"data", Type::Array(Type("i32"), 4), {}});
+    Structure mutualArrayB;
+    mutualArrayB.m_Fields.push_back({"a", Type("MutualArrayA"), {}});
+
+    Structure pureCycleA;
+    pureCycleA.m_Fields.push_back({"b", Type("PureCycleB"), {}});
+    Structure pureCycleB;
+    pureCycleB.m_Fields.push_back({"a", Type("PureCycleA"), {}});
+
+    Structure ptrNode;
+    ptrNode.m_Fields.push_back({"next", Type::Compose(Type::Form::Pointer, Type("PtrNode")), {}});
+    Structure ownNode;
+    ownNode.m_Fields.push_back({"next", Type::Compose(Type::Form::Owner, Type("OwnNode")), {}});
+    Structure refNode;
+    refNode.m_Fields.push_back({"next", Type::Compose(Type::Form::SharedReference, Type("RefNode")), {}});
+
+    Program program;
+    program.m_TraitsFinal = true;
+    program.m_Structures = std::make_unique<StringUnorderedMap<Structure*>>();
+    program.m_Enumerations = std::make_unique<StringUnorderedMap<Enumeration*>>();
+    program.m_NominalContainsArray = std::make_unique<StringUnorderedMap<bool>>();
+    program.m_Structures->emplace("Loop", &unusedTemplate);
+    program.m_Enumerations->emplace("ELoop", &unusedEnumTemplate);
+    program.m_Structures->emplace("DirectCycle", &directCycle);
+    program.m_Structures->emplace("MutualArrayA", &mutualArrayA);
+    program.m_Structures->emplace("MutualArrayB", &mutualArrayB);
+    program.m_Structures->emplace("PureCycleA", &pureCycleA);
+    program.m_Structures->emplace("PureCycleB", &pureCycleB);
+    program.m_Structures->emplace("PtrNode", &ptrNode);
+    program.m_Structures->emplace("OwnNode", &ownNode);
+    program.m_Structures->emplace("RefNode", &refNode);
+
+    Agni::SettleLoweringMemos(program);
+    const auto& memo = *program.m_NominalContainsArray;
+    bool ok = true;
+    ok &= Check(!memo.contains("Loop") && !memo.contains("ELoop"),
+                "uninstantiated generic template entered settled passing memo");
+    ok &= Check(!Agni::ContainsArray(program, Type("Loop")), "unused recursive template misclassified");
+    ok &= Check(!Agni::ContainsArray(program, Type("DirectCycle")), "direct cycle misclassified");
+    ok &= Check(memo.at("MutualArrayA") && memo.at("MutualArrayB"), "mutual cycle containing array must settle true");
+    ok &= Check(!memo.contains("PureCycleA") && !memo.contains("PureCycleB"),
+                "pure mutual cycle must not poison settled memo");
+    ok &= Check(!Agni::ContainsArray(program, Type("PureCycleA")) && !Agni::ContainsArray(program, Type("PureCycleB")),
+                "pure mutual cycle must terminate false");
+    ok &= Check(!memo.at("PtrNode") && !memo.at("OwnNode") && !memo.at("RefNode"),
+                "indirect legal recursion must settle to false");
+    return ok;
+}
 } // namespace
 
 auto main() -> int
 {
-    return CheckPassing() ? 0 : 1;
+    return (CheckPassing() && CheckRecursiveTermination()) ? 0 : 1;
 }

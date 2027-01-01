@@ -253,6 +253,10 @@ auto ContainsAnyReturnInExpr(const Expr& expr) -> bool
             return true;
         }
     }
+    if (expr.m_UpdateBase != nullptr && ContainsAnyReturnInExpr(*expr.m_UpdateBase))
+    {
+        return true;
+    }
     for (const auto& arm : expr.m_Arms)
     {
         if (arm == nullptr)
@@ -373,6 +377,94 @@ auto IsParameterSymbol(const Function& fn, int symbol) noexcept -> bool
     return false;
 }
 
+[[nodiscard]]
+auto ContainsEarlyExitInExpr(const Expr& expr) -> bool;
+
+[[nodiscard]]
+auto ContainsEarlyExitInStmt(const Stmt& stmt) -> bool
+{
+    if (stmt.m_Kind == Stmt::Kind::Return || stmt.m_Kind == Stmt::Kind::Break || stmt.m_Kind == Stmt::Kind::Continue)
+    {
+        return true;
+    }
+    if (stmt.m_Expr != nullptr && ContainsEarlyExitInExpr(*stmt.m_Expr))
+    {
+        return true;
+    }
+    if (stmt.m_Condition != nullptr && ContainsEarlyExitInExpr(*stmt.m_Condition))
+    {
+        return true;
+    }
+    if (stmt.m_Place != nullptr && ContainsEarlyExitInExpr(*stmt.m_Place))
+    {
+        return true;
+    }
+    for (const auto& child : stmt.m_Statements)
+    {
+        if (child != nullptr && ContainsEarlyExitInStmt(*child))
+        {
+            return true;
+        }
+    }
+    if (stmt.m_Body != nullptr && ContainsEarlyExitInStmt(*stmt.m_Body))
+    {
+        return true;
+    }
+    if (stmt.m_Otherwise != nullptr && ContainsEarlyExitInStmt(*stmt.m_Otherwise))
+    {
+        return true;
+    }
+    if (stmt.m_Init != nullptr && ContainsEarlyExitInStmt(*stmt.m_Init))
+    {
+        return true;
+    }
+    if (stmt.m_Increment != nullptr && ContainsEarlyExitInStmt(*stmt.m_Increment))
+    {
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]]
+auto ContainsEarlyExitInExpr(const Expr& expr) -> bool
+{
+    if (expr.m_Kind == Expr::Kind::Try)
+    {
+        return true;
+    }
+    for (const auto& arg : expr.m_Args)
+    {
+        if (arg != nullptr && ContainsEarlyExitInExpr(*arg))
+        {
+            return true;
+        }
+    }
+    if (expr.m_UpdateBase != nullptr && ContainsEarlyExitInExpr(*expr.m_UpdateBase))
+    {
+        return true;
+    }
+    for (const auto& arm : expr.m_Arms)
+    {
+        if (arm == nullptr)
+        {
+            continue;
+        }
+        if (arm->m_Guard != nullptr && ContainsEarlyExitInExpr(*arm->m_Guard))
+        {
+            return true;
+        }
+        if (arm->m_Expr != nullptr && ContainsEarlyExitInExpr(*arm->m_Expr))
+        {
+            return true;
+        }
+        if (arm->m_Body != nullptr && ContainsEarlyExitInStmt(*arm->m_Body))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 auto FindNrvoCandidate(const Function& fn, bool resultIndirect) -> NrvoCandidate
@@ -456,6 +548,10 @@ auto CanAssignDirectlyInPlace(const Stmt& assignStmt, const Function& fn) -> boo
     }
     const int k_TargetSymbol = assignStmt.m_Place->m_Symbol;
     if (!IsSimpleNonEscapingLocal(fn, k_TargetSymbol))
+    {
+        return false;
+    }
+    if (ContainsEarlyExitInExpr(*assignStmt.m_Expr))
     {
         return false;
     }
@@ -618,6 +714,7 @@ auto ExprEscapesRefParam(const Expr& expr, int symbol) -> bool
     }
     return false;
 }
+
 } // namespace
 
 auto IsNonEscapingRefParam(const Function& fn, int symbol) -> bool

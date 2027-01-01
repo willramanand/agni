@@ -384,6 +384,8 @@ struct Program
     mutable uint64_t m_InstanceVerdictCheckerHits = 0;
     mutable uint64_t m_InstanceVerdictCheckerMisses = 0;
     std::unordered_map<std::string, VerifiedInstanceVerdict> m_VerifiedInstanceVerdicts;
+    // Unit-level summary predictions validated when `.iver` was written (U-021).
+    std::unordered_map<std::string, Digest> m_VerifiedInstanceUnitPredictions;
     // P2 b4 (src/model/body_summaries.h): the build's module summaries (owned by the
     // driver; null = off) and a count of program-wide effects a body check made
     // (instances, closure environments, result shapes, async frames); a plain
@@ -428,6 +430,21 @@ struct Program
 // is no DLL / .so export and stays out of
 // `--emit-header`, so a dependency's C callbacks cannot leak their types into
 // the header.
+inline auto VerdictUnitKey(const Unit& unit) -> std::string
+{
+    std::string key = unit.m_PackageId;
+    key.push_back('\0');
+    if (unit.m_Source && !unit.m_Source->m_Path.empty())
+    {
+        key += unit.m_Source->m_Path;
+    }
+    else
+    {
+        key += "<module>:" + unit.m_Module.m_Name;
+    }
+    return key;
+}
+
 inline auto LibraryExport(const Program& program, const Unit& unit, const Function& f) -> bool
 {
     return f.m_CAbi == Function::CAbi::Export && !f.m_Instance && !unit.m_ShippedStd &&

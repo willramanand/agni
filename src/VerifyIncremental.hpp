@@ -15,12 +15,36 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Agni
 {
-// Record lines (tab-separated): "agni-build-record-1", "output <abs path>", "noop 0|1", then one
-// "cgu <index> <name> <key hex> <digest hex> <reused 0|1> <object path>" per CGU.
+struct BuildRecord
+{
+    struct Cgu
+    {
+        size_t m_Index = 0;
+        std::string m_Name;
+        std::string m_Key;
+        std::string m_Digest;
+        bool m_Reused = false;
+        std::filesystem::path m_Object;
+    };
+    std::filesystem::path m_Output;
+    bool m_Noop = false;
+    std::vector<Cgu> m_Cgus;
+};
+
+// Reversible escaping codec for tab-separated build record v2 fields. Escapes `\`, `\t`, `\n`,
+// `\r`, `|`, and ASCII control bytes (`< 0x20` or `0x7F`); passes UTF-8 bytes verbatim.
+auto EncodeBuildRecordField(std::string_view value) -> std::string;
+auto DecodeBuildRecordField(std::string_view encoded) -> std::optional<std::string>;
+auto ParseBuildRecord(std::string_view content) -> std::optional<BuildRecord>;
+
+// Record lines (v2, tab-separated with escaped fields): "agni-build-record-2",
+// "output\t<escaped abs path>", "noop\t0|1", then one
+// "cgu\t<index>\t<name>\t<key>\t<digest>\t<reused 0|1>\t<object>" per CGU.
 auto BuildRecordHeader(const std::filesystem::path& output, bool noop) -> std::string;
 auto BuildRecordCgu(size_t index, const std::string& name, const std::string& key, const std::string& digest,
                     bool reused, const std::filesystem::path& object) -> std::string;

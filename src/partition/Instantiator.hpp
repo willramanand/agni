@@ -256,7 +256,7 @@ private:
     // c7 slice 5 review: a scalar T under a bound with args naming another type
     // (`T: ops::Mul<V>` met by `f32 impl ops::Mul<V>;`) calls that conformance's
     // method, not the built-in operator.
-    static auto StatementConformance(const Expr& e, const Expr& c) -> bool;
+    auto StatementConformance(const Expr& e, const Expr& c) const -> bool;
     // The operand value of a by-reference operator argument (`&a` / a borrowed
     // temporary).
     static auto OperandValue(E e) -> E;

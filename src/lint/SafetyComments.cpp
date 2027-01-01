@@ -83,6 +83,12 @@ auto InspectSafetyComment(std::string_view text, Span cspan) -> SafetyVerdict
         return verdict;
     }
     const std::string_view k_Raw = text.substr(cspan.m_Start, cspan.m_End - cspan.m_Start);
+    std::string_view trimmedRaw = k_Raw;
+    while (!trimmedRaw.empty() && (trimmedRaw.front() == ' ' || trimmedRaw.front() == '\t'))
+    {
+        trimmedRaw.remove_prefix(1);
+    }
+    const bool k_IsBlockComment = trimmedRaw.starts_with("/*");
     size_t pos = 0;
     while (pos < k_Raw.size())
     {
@@ -93,7 +99,7 @@ auto InspectSafetyComment(std::string_view text, Span cspan) -> SafetyVerdict
         {
             line.remove_prefix(1);
         }
-        const bool k_IsDoc = line.starts_with("///");
+        const bool k_IsDoc = !k_IsBlockComment && line.starts_with("///") && !line.starts_with("////");
         const size_t k_SafetyPos = line.find("SAFETY");
         if (k_SafetyPos != std::string_view::npos)
         {

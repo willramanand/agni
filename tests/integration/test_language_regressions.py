@@ -15684,6 +15684,504 @@ fn main() {}
     return [("KilnBatch7LoanDropTests", KilnBatch7LoanDropTests)]
 
 
+def _section_const_eval_s3_regressions() -> list[tuple[str, type[unittest.TestCase]]]:
+    """Regression tests for Wave 2A Lane L4 Packet S3 (CR-043..CR-050)."""
+
+    import json
+    import os
+    from pathlib import Path
+    import subprocess
+    import tempfile
+    import unittest
+
+    COMPILER = get_compiler()
+    EXE = ".exe" if os.name == "nt" else ""
+
+    class ConstEvalS3RegressionTests(unittest.TestCase):
+        def setUp(self) -> None:
+            work = tempfile.TemporaryDirectory(prefix="const-eval-s3-")
+            self.addCleanup(work.cleanup)
+            self.root = Path(work.name)
+            self.env = dict(
+                os.environ,
+                AGNI_DAEMON="off",
+                AGNI_STD_CACHE=str(self.root / "std-cache"),
+                AGNI_COLOR="never",
+            )
+
+        def _write(self, name: str, code: str) -> Path:
+            path = self.root / name
+            path.write_text(code, encoding="utf-8")
+            return path
+
+        def _run(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [str(COMPILER), *args],
+                cwd=self.root,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+            )
+
+        def _check_json(self, src: Path) -> tuple[int, str]:
+            res = self._run(["check", str(src), "--format", "json"])
+            if res.stdout.strip().startswith("{"):
+                data = json.loads(res.stdout)
+                return res.returncode, json.dumps(data)
+            return res.returncode, res.stdout + res.stderr
+
+        def _build_and_run(self, name: str, code: str) -> None:
+            src = self._write(f"{name}.agni", code)
+            out = self.root / f"{name}{EXE}"
+            build = self._run(["build", str(src), "-o", str(out)])
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            run = subprocess.run([str(out)], cwd=self.root, capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+        def test_cr045_const_eval_int_to_f32_matches_runtime_bits(self) -> None:
+            self._build_and_run(
+                "cr045_f32_bits",
+                """\
+module main;
+import std::math;
+
+const fn to_f32_u64(x: u64): f32 { return x as f32; }
+const fn to_f32_i64(x: i64): f32 { return x as f32; }
+
+const PROBE_U64: u64 = 0x8000_0080_0000_0001; // 2^63 + 2^39 + 1
+const TIE_EVEN_U64: u64 = 0x8000_0080_0000_0000; // 2^63 + 2^39
+const TIE_ODD_U64: u64 = 0x8000_0180_0000_0000; // 2^63 + 2^40 + 2^39
+const C_PROBE: f32 = to_f32_u64(PROBE_U64);
+const C_TIE_EVEN: f32 = to_f32_u64(TIE_EVEN_U64);
+const C_TIE_ODD: f32 = to_f32_u64(TIE_ODD_U64);
+const C_U64_MAX: f32 = to_f32_u64(18446744073709551615);
+const C_I64_MAX: f32 = to_f32_i64(9223372036854775807);
+const C_I64_MIN: f32 = to_f32_i64(-9223372036854775808);
+
+fn main() {
+    let r_probe = to_f32_u64(PROBE_U64);
+    assert(C_PROBE.to_bits() == 0x5F00_0001, "const probe must not double-round");
+    assert(C_PROBE.to_bits() == r_probe.to_bits(), "const and runtime probe must match");
+    assert(C_TIE_EVEN.to_bits() == 0x5F00_0000, "tie even down");
+    assert(C_TIE_ODD.to_bits() == 0x5F00_0002, "tie odd up");
+    assert(C_U64_MAX.to_bits() == 0x5F80_0000, "u64 max");
+    assert(C_I64_MAX.to_bits() == 0x5F00_0000, "i64 max");
+    assert(C_I64_MIN.to_bits() == 0xDF00_0000, "i64 min");
+}
+""",
+            )
+
+        def test_cr049_enum_from_raw_and_distinct_repr_reject_non_const_operand(self) -> None:
+            bad_enum = self._write(
+                "cr049_bad_enum.agni",
+                """\
+module main;
+
+enum Tag: u8 { A = 1, B = 2 }
+fn runtime_tag(): u8 { return 1; }
+const fn bad(): Tag? { return Tag::from_raw(runtime_tag()); }
+fn main() {}
+""",
+            )
+            rc, out = self._check_json(bad_enum)
+            self.assertNotEqual(rc, 0)
+            self.assertIn("E0901", out)
+
+            ok_enum = self._write(
+                "cr049_ok_enum.agni",
+                """\
+module main;
+
+enum Tag: u8 { A = 1, B = 2 }
+distinct Id: u8;
+const fn good(): Tag? { return Tag::from_raw(1); }
+const fn good_raw(): u8 { return Tag::A.raw(); }
+const fn good_repr(): u8 { return Id::from_repr(7).repr(); }
+const C: bool = good() != null;
+const R: u8 = good_raw();
+const D: u8 = good_repr();
+fn main() { assert(C && R == 1 && D == 7); }
+""",
+            )
+            rc_ok, out_ok = self._check_json(ok_enum)
+            self.assertEqual(rc_ok, 0, out_ok)
+
+            bad_raw = self._write(
+                "cr049_bad_raw.agni",
+                """\
+module main;
+
+enum Tag: u8 { A = 1, B = 2 }
+fn runtime_enum(): Tag { return Tag::A; }
+const fn bad(): u8 { return runtime_enum().raw(); }
+fn main() {}
+""",
+            )
+            rc_raw, out_raw = self._check_json(bad_raw)
+            self.assertNotEqual(rc_raw, 0)
+            self.assertIn("E0901", out_raw)
+
+            bad_repr = self._write(
+                "cr049_bad_repr.agni",
+                """\
+module main;
+
+distinct Id: u8;
+fn runtime_id(): Id { return Id::from_repr(1); }
+const fn bad(): u8 { return runtime_id().repr(); }
+fn main() {}
+""",
+            )
+            rc_r, out_r = self._check_json(bad_repr)
+            self.assertNotEqual(rc_r, 0)
+            self.assertIn("E0901", out_r)
+
+        def test_cr047_generic_const_fn_array_repeat_lengths(self) -> None:
+            self._build_and_run(
+                "cr047_repeat",
+                """\
+module main;
+
+const fn zeros<const N: usize>(): u8[N] { return [0; N]; }
+
+const Z0: u8[0] = zeros<0>();
+const Z1: u8[1] = zeros<1>();
+const Z4: u8[4] = zeros<4>();
+
+fn main() {
+    assert(Z0.len() == 0);
+    assert(Z1.len() == 1 && Z1[0] == 0);
+    assert(Z4.len() == 4 && Z4[0] == 0 && Z4[3] == 0);
+}
+""",
+            )
+
+        def test_cr048_field_loop_does_not_override_generic_const_fn_type_arg(self) -> None:
+            self._build_and_run(
+                "cr048_shadow",
+                """\
+module main;
+import std::meta;
+import std::memory;
+
+struct Small { a: u8; }
+
+const fn width_of<T>(): usize { return memory::size_of<T>(); }
+
+const fn check_shadow(): usize {
+    var acc: usize = 0;
+    const for <T: Copy>(_f in meta::fields<Small>()) {
+        acc = acc + width_of<u64>() * 10 + memory::size_of<T>();
+    }
+    return acc;
+}
+
+const W: usize = check_shadow();
+
+fn main() {
+    assert(W == 81);
+}
+""",
+            )
+
+    return [("ConstEvalS3RegressionTests", ConstEvalS3RegressionTests)]
+
+
+def _section_lowering_w2b_l3_regressions() -> list[tuple[str, type[unittest.TestCase]]]:
+    """Regression tests for Wave 2B Lane 3 (CR-284, CR-293, CR-294, CR-303)."""
+
+    import os
+    from pathlib import Path
+    import subprocess
+    import tempfile
+    import unittest
+
+    COMPILER = get_compiler()
+
+    class LoweringW2BL3RegressionTests(unittest.TestCase):
+        def setUp(self) -> None:
+            work = tempfile.TemporaryDirectory(prefix="w2b-l3-")
+            self.addCleanup(work.cleanup)
+            self.root = Path(work.name)
+            self.env = dict(
+                os.environ,
+                AGNI_STD_CACHE=str(self.root / "std-cache"),
+                AGNI_INTERNAL_SINK_CHECK="",
+                AGNI_INTERNAL_BORROW_SMALL="",
+            )
+            self.env.pop("AGNI_DAEMON", None)
+
+        def _build_and_run(
+            self,
+            name: str,
+            source: str,
+            extra_flags: list[str] | None = None,
+            expected_exit: int = 0,
+        ) -> subprocess.CompletedProcess[str]:
+            src = self.root / f"{name}.agni"
+            out = self.root / (f"{name}.exe" if os.name == "nt" else name)
+            src.write_text(source, encoding="utf-8")
+            cmd = [
+                str(COMPILER),
+                "build",
+                str(src),
+                "-o",
+                str(out),
+                "--cache-root",
+                str(self.root / "cache"),
+            ]
+            if extra_flags:
+                cmd.extend(extra_flags)
+            build = subprocess.run(
+                cmd,
+                cwd=self.root,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            run = subprocess.run([str(out)], cwd=self.root, capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, expected_exit, run.stdout + run.stderr)
+            return run
+
+        def test_cr284_recursive_and_mutual_slice_full_debug_info(self) -> None:
+            self._build_and_run(
+                "cr284_recursive_slices",
+                """\
+module main;
+
+ref enum Node {
+    leaf { value: i32 },
+    branch { children: Slice<Node> },
+}
+
+ref enum Alpha {
+    done { id: i32 },
+    next { betas: Slice<Beta> },
+}
+
+ref enum Beta {
+    done { id: i32 },
+    next { alphas: Slice<Alpha> },
+}
+
+fn inspect(node: Node, alpha: Alpha): i32 {
+    let a = match node {
+        .leaf { value } => value,
+        .branch { children } => children.len() as i32,
+    };
+    let b = match alpha {
+        .done { id } => id,
+        .next { betas } => betas.len() as i32,
+    };
+    return a + b;
+}
+
+fn main() {
+    let node: Node = .leaf { value: 10 };
+    let alpha: Alpha = .done { id: 32 };
+    assert(inspect(node, alpha) == 42);
+}
+""",
+                extra_flags=["--debug=full"],
+            )
+
+        def test_cr293_half_overflow_midpoint_matches_const_eval(self) -> None:
+            self._build_and_run(
+                "cr293_half_midpoint_pass",
+                """\
+module main;
+import std::hint;
+import std::math;
+import std::memory;
+
+fn bits_f16(x: f16): u16 {
+    return memory::bitcast<u16>(x);
+}
+
+fn bits_bf16(x: bf16): u16 {
+    return memory::bitcast<u16>(x);
+}
+
+fn main() {
+    let r_max = hint::black_box(65504.0) as f16;
+    let r_mid_below = hint::black_box(65505.0) as f16;
+    let r_just_below = hint::black_box(65519.5) as f16;
+    let r_neg_mid_below = hint::black_box(-65505.0) as f16;
+    let r_neg_just_below = hint::black_box(-65519.5) as f16;
+    assert(bits_f16(r_max) == 0x7BFF);
+    assert(bits_f16(r_mid_below) == 0x7BFF);
+    assert(bits_f16(r_just_below) == 0x7BFF);
+    assert(bits_f16(r_neg_mid_below) == 0xFBFF);
+    assert(bits_f16(r_neg_just_below) == 0xFBFF);
+
+    let r_bf_below = hint::black_box(f64::from_bits(0x47EF_EFFF_FFFF_FFFF)) as bf16;
+    let r_bf_below32 = hint::black_box(f32::from_bits(0x7F7F_7FFF)) as bf16;
+    let r_bf_neg_below = hint::black_box(f64::from_bits(0xC7EF_EFFF_FFFF_FFFF)) as bf16;
+    assert(bits_bf16(r_bf_below) == 0x7F7F);
+    assert(bits_bf16(r_bf_below32) == 0x7F7F);
+    assert(bits_bf16(r_bf_neg_below) == 0xFF7F);
+}
+""",
+            )
+            for label, expr in (
+                ("pos_f16_mid", "hint::black_box(65520.0) as f16"),
+                ("neg_f16_mid", "hint::black_box(-65520.0) as f16"),
+                ("pos_bf16_mid", "hint::black_box(f64::from_bits(0x47EF_F000_0000_0000)) as bf16"),
+                ("neg_bf16_mid", "hint::black_box(f64::from_bits(0xC7EF_F000_0000_0000)) as bf16"),
+            ):
+                src = self.root / f"cr293_trap_{label}.agni"
+                out = self.root / (f"cr293_trap_{label}.exe" if os.name == "nt" else f"cr293_trap_{label}")
+                src.write_text(
+                    f"module main;\nimport std::hint;\nimport std::math;\nfn main() {{ let _v = {expr}; }}\n",
+                    encoding="utf-8",
+                )
+                build = subprocess.run(
+                    [str(COMPILER), "build", str(src), "-o", str(out), "--cache-root", str(self.root / "cache")],
+                    cwd=self.root,
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(build.returncode, 0, (label, build.stdout + build.stderr))
+                run = subprocess.run([str(out)], cwd=self.root, capture_output=True, text=True, timeout=60)
+                self.assertNotEqual(run.returncode, 0, (label, "expected P0004 trap"))
+                self.assertIn("P0004", run.stdout + run.stderr, (label, run.stdout + run.stderr))
+
+        def test_cr303_wide_int_to_bf16_no_double_rounding(self) -> None:
+            self._build_and_run(
+                "cr303_bf16_wide_int",
+                """\
+module main;
+import std::hint;
+import std::memory;
+
+fn bits_bf16(x: bf16): u16 {
+    return memory::bitcast<u16>(x);
+}
+
+const U64_ABOVE: u64 = 0x8080_0000_0000_0001;
+const U64_TIE_EVEN: u64 = 0x8080_0000_0000_0000;
+const U64_TIE_ODD: u64 = 0x8180_0000_0000_0000;
+const I64_ABOVE: i64 = 0x4080_0000_0000_0001;
+const I64_NEG_ABOVE: i64 = -0x4080_0000_0000_0001;
+const I64_MIN: i64 = -9223372036854775808;
+const U64_MAX: u64 = 0xFFFF_FFFF_FFFF_FFFF;
+const ONE_U128: u128 = 1;
+const ONE_I128: i128 = 1;
+const U128_ABOVE: u128 = (ONE_U128 << 127) + (ONE_U128 << 119) + 1;
+const U128_TIE_EVEN: u128 = (ONE_U128 << 127) + (ONE_U128 << 119);
+const I128_NEG_ABOVE: i128 = -((ONE_I128 << 126) + (ONE_I128 << 118) + 1);
+
+const C_U64_ABOVE: bf16 = U64_ABOVE as bf16;
+const C_U64_TIE_EVEN: bf16 = U64_TIE_EVEN as bf16;
+const C_U64_TIE_ODD: bf16 = U64_TIE_ODD as bf16;
+const C_I64_ABOVE: bf16 = I64_ABOVE as bf16;
+const C_I64_NEG_ABOVE: bf16 = I64_NEG_ABOVE as bf16;
+const C_I64_MIN: bf16 = I64_MIN as bf16;
+const C_U64_MAX: bf16 = U64_MAX as bf16;
+const C_U128_ABOVE: bf16 = U128_ABOVE as bf16;
+const C_U128_TIE_EVEN: bf16 = U128_TIE_EVEN as bf16;
+const C_I128_NEG_ABOVE: bf16 = I128_NEG_ABOVE as bf16;
+
+fn main() {
+    let r_u64_above = hint::black_box(U64_ABOVE) as bf16;
+    let r_u64_tie_even = hint::black_box(U64_TIE_EVEN) as bf16;
+    let r_u64_tie_odd = hint::black_box(U64_TIE_ODD) as bf16;
+    assert(bits_bf16(r_u64_above) == 0x5F01);
+    assert(bits_bf16(r_u64_above) == bits_bf16(C_U64_ABOVE));
+    assert(bits_bf16(r_u64_tie_even) == 0x5F00);
+    assert(bits_bf16(r_u64_tie_even) == bits_bf16(C_U64_TIE_EVEN));
+    assert(bits_bf16(r_u64_tie_odd) == 0x5F02);
+    assert(bits_bf16(r_u64_tie_odd) == bits_bf16(C_U64_TIE_ODD));
+
+    let r_i64_above = hint::black_box(I64_ABOVE) as bf16;
+    let r_i64_neg_above = hint::black_box(I64_NEG_ABOVE) as bf16;
+    let r_i64_min = hint::black_box(I64_MIN) as bf16;
+    let r_u64_max = hint::black_box(U64_MAX) as bf16;
+    assert(bits_bf16(r_i64_above) == 0x5E81);
+    assert(bits_bf16(r_i64_above) == bits_bf16(C_I64_ABOVE));
+    assert(bits_bf16(r_i64_neg_above) == 0xDE81);
+    assert(bits_bf16(r_i64_neg_above) == bits_bf16(C_I64_NEG_ABOVE));
+    assert(bits_bf16(r_i64_min) == 0xDF00);
+    assert(bits_bf16(r_i64_min) == bits_bf16(C_I64_MIN));
+    assert(bits_bf16(r_u64_max) == 0x5F80);
+    assert(bits_bf16(r_u64_max) == bits_bf16(C_U64_MAX));
+
+    let r_u128_above = hint::black_box(U128_ABOVE) as bf16;
+    let r_u128_tie_even = hint::black_box(U128_TIE_EVEN) as bf16;
+    let r_i128_neg_above = hint::black_box(I128_NEG_ABOVE) as bf16;
+    assert(bits_bf16(r_u128_above) == 0x7F01);
+    assert(bits_bf16(r_u128_above) == bits_bf16(C_U128_ABOVE));
+    assert(bits_bf16(r_u128_tie_even) == 0x7F00);
+    assert(bits_bf16(r_u128_tie_even) == bits_bf16(C_U128_TIE_EVEN));
+    assert(bits_bf16(r_i128_neg_above) == 0xFE81);
+    assert(bits_bf16(r_i128_neg_above) == bits_bf16(C_I128_NEG_ABOVE));
+}
+""",
+            )
+
+        def test_cr294_bf16_simd_mul_add_single_rounding(self) -> None:
+            self._build_and_run(
+                "cr294_bf16_mul_add",
+                """\
+module main;
+import std::hint;
+import std::memory;
+
+fn bf16_of(bits: u16): bf16 {
+    return memory::bitcast<bf16>(bits);
+}
+
+fn bits_of(x: bf16): u16 {
+    return memory::bitcast<u16>(x);
+}
+
+@codegen::noinline
+fn fma_bf16x4(a: Simd<bf16, 4>, b: Simd<bf16, 4>, c: Simd<bf16, 4>): Simd<bf16, 4> {
+    return a.mul_add(b, c);
+}
+
+fn main() {
+    // Lane 0: 1.5 * (1 + 2^-7) - 2^-55 < midpoint 0x3FC1.8 -> 0x3FC1 (not 0x3FC2)
+    // Lane 1: (1 + 2^-6) * (1 + 2^-2) + 2^-55 > midpoint 0x3FA2.8 -> 0x3FA3 (not 0x3FA2)
+    // Lane 2: (7 * 2^60) * (73 * 2^59) - 1.0 < overflow midpoint -> 0x7F7F (not +inf)
+    // Lane 3: (7 * 2^60) * (73 * 2^59) + 1.0 > overflow midpoint -> 0x7F80 (+inf)
+    let a: Simd<bf16, 4> = [
+        hint::black_box(bf16_of(0x3FC0)),
+        hint::black_box(bf16_of(0x3F82)),
+        hint::black_box(bf16_of(0x5EE0)),
+        hint::black_box(bf16_of(0x5EE0)),
+    ];
+    let b: Simd<bf16, 4> = [
+        hint::black_box(bf16_of(0x3F81)),
+        hint::black_box(bf16_of(0x3FA0)),
+        hint::black_box(bf16_of(0x6012)),
+        hint::black_box(bf16_of(0x6012)),
+    ];
+    let c: Simd<bf16, 4> = [
+        hint::black_box(bf16_of(0xA400)),
+        hint::black_box(bf16_of(0x2400)),
+        hint::black_box(bf16_of(0xBF80)),
+        hint::black_box(bf16_of(0x3F80)),
+    ];
+    let r = fma_bf16x4(a, b, c).to_array();
+    assert(bits_of(r[0]) == 0x3FC1);
+    assert(bits_of(r[1]) == 0x3FA3);
+    assert(bits_of(r[2]) == 0x7F7F);
+    assert(bits_of(r[3]) == 0x7F80);
+}
+""",
+            )
+
+    return [("LoweringW2BL3RegressionTests", LoweringW2BL3RegressionTests)]
+
+
 for _factory in (
     _section_doc_regressions,
     _section_syntax_and_types_a,
@@ -15712,6 +16210,8 @@ for _factory in (
     _section_call_resolution_regressions,
     _section_iflet_regressions,
     _section_loan_drop_regressions,
+    _section_const_eval_s3_regressions,
+    _section_lowering_w2b_l3_regressions,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

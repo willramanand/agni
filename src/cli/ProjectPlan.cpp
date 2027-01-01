@@ -375,6 +375,7 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
         return std::unexpected(k_Ok.error());
     }
     m_InteropLibraries = std::move(interopBuild->m_LinkLibraries);
+    m_InteropLibraryDirs = std::move(interopBuild->m_LinkLibraryDirs);
     m_InteropArchives = std::move(interopBuild->m_LinkArchives);
     return {};
 }

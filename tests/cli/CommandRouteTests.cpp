@@ -53,6 +53,15 @@ auto main() -> int
     }
     k_Check({"agni", "run", "--", "--json"}, CommandRoute::Project);
     k_Check({"agni", "run", "--format", "json", "--", "x"}, CommandRoute::Project, true);
+    k_Check({"agni", "fuzz", "mod::fn", "--", "--json"}, CommandRoute::Project, false);
+    k_Check({"agni", "fuzz", "mod::fn", "--", "--format", "json"}, CommandRoute::Project, false);
+    k_Check({"agni", "fuzz", "--json", "mod::fn", "--", "--format", "human"}, CommandRoute::Project, true);
+    k_Check({"agni", "check", "--json", "--format", "human"}, CommandRoute::Project, false);
+    k_Check({"agni", "check", "--format", "json", "--format", "human"}, CommandRoute::Project, false);
+    k_Check({"agni", "check", "--format", "human", "--format", "json"}, CommandRoute::Project, true);
+    k_Check({"agni", "check", "--format", "human", "--json"}, CommandRoute::Project, true);
+    k_Check({"agni", "check", "--format", "--json"}, CommandRoute::Project, false);
+    k_Check({"agni", "check", "--json", "--format", "invalid"}, CommandRoute::Project, true);
     k_Check({"agni", "lint", "main.agni"}, CommandRoute::Project);
     k_Check({"agni", "fmt"}, CommandRoute::Formatter);
     k_Check({"agni", "explain"}, CommandRoute::Explain);

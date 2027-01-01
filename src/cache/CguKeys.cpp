@@ -563,6 +563,7 @@ auto ComputeSingleCguBaseKey(const Hasher& base, const CguKeyContext& context, c
         {
             HashField(hasher, f.m_Function->m_LinkName);
         }
+        HashEntryMetadata(hasher, context, program, cgu);
     }
     else
     {
@@ -689,6 +690,7 @@ auto ComputeCguStructDigest(const CguKeyContext& context, const Program& program
         {
             HashCountField(hasher, "o=", k_Index);
         }
+        HashEntryMetadata(hasher, context, program, cgu);
     }
     else
     {
@@ -1069,6 +1071,77 @@ auto CguKeysDelta(const Digest& secret, const CguKeyContext& context, const Prog
 
 namespace
 {
+void HashCalleeType(Hasher& hasher, const Type& t, int depth = 0)
+{
+    if (depth > 32)
+    {
+        HashField(hasher, "#depth");
+        return;
+    }
+    HashCountField(hasher, "tf=", static_cast<size_t>(t.m_Form));
+    HashField(hasher, t.m_Name.Str());
+    HashCountField(hasher, "tl=", static_cast<size_t>(t.m_Length));
+    HashField(hasher, t.m_Element ? "e=1" : "e=0");
+    if (t.m_Element)
+    {
+        HashCalleeType(hasher, *t.m_Element, depth + 1);
+    }
+    HashField(hasher, t.m_Error ? "er=1" : "er=0");
+    if (t.m_Error)
+    {
+        HashCalleeType(hasher, *t.m_Error, depth + 1);
+    }
+    const size_t k_ParamCount = t.m_Params ? t.m_Params->size() : 0;
+    HashCountField(hasher, "tp=", k_ParamCount);
+    if (t.m_Params)
+    {
+        for (const auto& p : *t.m_Params)
+        {
+            HashCalleeType(hasher, p, depth + 1);
+        }
+    }
+}
+
+void HashCopiedCalleeSignature(Hasher& hasher, const Function& fn, std::string& bitScratch)
+{
+    HashField(hasher, "callee-sig");
+    HashField(hasher, fn.m_LinkName);
+    std::string flags;
+    flags.reserve(9);
+    flags += fn.m_PublicSymbol ? '1' : '0';
+    flags += fn.m_Closure ? '1' : '0';
+    flags += fn.m_NeverResult ? '1' : '0';
+    flags += fn.m_UnsafeFunction ? '1' : '0';
+    flags += fn.m_FreshLoan ? '1' : '0';
+    flags += fn.m_CarriedView ? '1' : '0';
+    flags += fn.m_LinearConsumer ? '1' : '0';
+    flags += fn.m_ScopeBody ? '1' : '0';
+    flags += static_cast<char>('0' + static_cast<int>(fn.m_CAbi));
+    HashField(hasher, flags);
+    HashCountField(hasher, "abi=", static_cast<size_t>(fn.m_Abi));
+    HashField(hasher, fn.m_InlineHint);
+    HashField(hasher, fn.m_DestructorTarget);
+    HashCalleeType(hasher, fn.m_Result);
+    HashCountField(hasher, "params=", fn.m_Parameters.size());
+    for (const auto& p : fn.m_Parameters)
+    {
+        HashCalleeType(hasher, p.m_Type);
+        std::string pflags;
+        pflags.reserve(4);
+        pflags += p.m_Params ? '1' : '0';
+        pflags += p.m_RawAddress ? '1' : '0';
+        pflags += p.m_Pinning ? '1' : '0';
+        pflags += p.m_MutableBinding ? '1' : '0';
+        HashField(hasher, pflags);
+    }
+    HashBitStringField(hasher, fn.m_ReplacesParameters, bitScratch);
+    HashCountField(hasher, "tf=", fn.m_TargetFeatures.size());
+    for (const auto& tf : fn.m_TargetFeatures)
+    {
+        HashField(hasher, tf);
+    }
+}
+
 // G0.3 A5: per-callee closure digest so editing an unrelated uncopied function
 // in the provider unit keeps caller CGUs cached while preserving byte-identical
 // codegen and panic/debug lines.
@@ -1085,13 +1158,14 @@ auto CopiedFunctionDigest(const Program& program, const Partition& cgus, size_t 
     const auto& unit = *program.m_Units.at(unitIdx);
     const auto& text = unit.m_Source->m_Text;
     Hasher hasher;
-    hasher.Update("agni-cgu-copied-fn-1\n");
+    hasher.Update("agni-cgu-copied-fn-2\n");
     HashField(hasher, ctx);
 
     worklist.clear();
     worklist.push_back(&root);
     visited.clear();
     visited.insert(&root);
+    std::unordered_set<const Function*> hashedVisible;
     const size_t k_Buckets = unitIdx < cgus.m_UnitBuckets.size() ? cgus.m_UnitBuckets[unitIdx] : 1;
     for (size_t wi = 0; wi < worklist.size(); ++wi)
     {
@@ -1139,10 +1213,19 @@ auto CopiedFunctionDigest(const Program& program, const Partition& cgus, size_t 
                 }
                 const Function* next = k_It->second;
                 const auto k_Nu = cgus.m_FunctionUnits.find(next);
-                if (k_Nu != cgus.m_FunctionUnits.end() && k_Nu->second == unitIdx &&
-                    !CguVisible(cgus, *next, k_Buckets) && visited.insert(next).second)
+                if (k_Nu != cgus.m_FunctionUnits.end() && k_Nu->second == unitIdx)
                 {
-                    worklist.push_back(next);
+                    if (!CguVisible(cgus, *next, k_Buckets))
+                    {
+                        if (visited.insert(next).second)
+                        {
+                            worklist.push_back(next);
+                        }
+                    }
+                    else if (hashedVisible.insert(next).second)
+                    {
+                        HashCopiedCalleeSignature(hasher, *next, bitScratch);
+                    }
                 }
             }
         }

@@ -36,15 +36,21 @@
 #include "daemon/ModuleCache.hpp"
 #include "daemon/SnapshotCache.hpp"
 #include "daemon/WarmProgram.hpp"
+#include "diagnostics/Diagnostic.hpp"
+#include "model/BodyEffects.hpp"
+#include "model/BodySummaries.hpp"
 #include "model/BodySummary.hpp"
+#include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
+#include "model/SurfaceHash.hpp"
 #include "model/Unit.hpp"
 #include "partition/Reachability.hpp"
 #include "platform/Environment.hpp"
 #include "platform/FileStat.hpp"
 #include "platform/Files.hpp"
 #include "source/ExportRoute.hpp"
+#include "source/InputProbe.hpp"
 #include "source/ModuleLookup.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
@@ -85,15 +91,64 @@ auto EstimateStatIndexBytes(const std::unordered_map<std::string, StatIndexEntry
     return total;
 }
 
+auto StringHeapBytes(const std::string& s) noexcept -> size_t
+{
+    static const size_t k_InlineCap = std::string{}.capacity();
+    const size_t k_Cap = s.capacity();
+    return k_Cap > k_InlineCap ? (k_Cap + 1) : 0;
+}
+
+auto StringVecBytes(const std::vector<std::string>& vec) noexcept -> size_t
+{
+    size_t total = vec.capacity() * sizeof(std::string);
+    for (const auto& s : vec)
+    {
+        total += StringHeapBytes(s);
+    }
+    return total;
+}
+
+auto BitVectorBytes(const std::vector<bool>& vec) noexcept -> size_t
+{
+    return ((vec.capacity() + 63U) / 64U) * 8U;
+}
+
+auto EstimateRecordedEffectBytes(const RecordedEffect& fx) noexcept -> size_t
+{
+    return StringHeapBytes(fx.m_Primary) + StringHeapBytes(fx.m_Member) + StringVecBytes(fx.m_Args);
+}
+
+auto EstimateReceiverViewBytes(const SummaryReceiverView& rv) noexcept -> size_t
+{
+    size_t total = StringHeapBytes(rv.m_LinkName) + rv.m_View.m_Entries.capacity() * sizeof(ReceiverViewEntry);
+    for (const auto& entry : rv.m_View.m_Entries)
+    {
+        total += StringVecBytes(entry.m_FieldNames) + entry.m_FieldIndices.capacity() * sizeof(size_t);
+    }
+    return total;
+}
+
 auto EstimateSummaryBytes(const SummaryFile& file) -> size_t
 {
-    size_t total = 64;
+    size_t total = sizeof(SummaryFile) + file.m_Units.capacity() * sizeof(UnitSummary);
     for (const auto& u : file.m_Units)
     {
-        total += sizeof(UnitSummary) + u.m_Deps.size() * sizeof(Digest);
+        total += u.m_Deps.capacity() * sizeof(Digest);
+        total += u.m_Functions.capacity() * sizeof(SummaryFunction);
         for (const auto& f : u.m_Functions)
         {
-            total += sizeof(SummaryFunction) + f.m_Name.size() + f.m_Replaces.size() / 8 + 16;
+            total += StringHeapBytes(f.m_Name) + BitVectorBytes(f.m_Replaces);
+        }
+        total += u.m_Effects.capacity() * sizeof(RecordedEffect);
+        for (const auto& fx : u.m_Effects)
+        {
+            total += EstimateRecordedEffectBytes(fx);
+        }
+        total += u.m_SurfaceDeps.capacity() * sizeof(SurfaceDependency);
+        total += u.m_InferredViews.capacity() * sizeof(SummaryReceiverView);
+        for (const auto& rv : u.m_InferredViews)
+        {
+            total += EstimateReceiverViewBytes(rv);
         }
     }
     return total;
@@ -101,22 +156,90 @@ auto EstimateSummaryBytes(const SummaryFile& file) -> size_t
 
 auto EstimateReachBytes(const SummaryReachMap& map) -> size_t
 {
-    size_t total = 64;
-    for (const auto& [k_Uk, k_Fns] : map.m_Units)
+    constexpr size_t k_OuterNodeOverhead =
+        sizeof(void*) * 2 + sizeof(std::string) + sizeof(std::unordered_map<std::string, SummaryFunctionReach>);
+    constexpr size_t k_InnerNodeOverhead = sizeof(void*) * 2 + sizeof(std::string) + sizeof(SummaryFunctionReach);
+    size_t total = sizeof(SummaryReachMap) + map.m_Units.bucket_count() * sizeof(void*);
+    for (const auto& unitEntry : map.m_Units)
     {
-        total += k_Uk.size() + 64;
-        for (const auto& [k_Fk, k_Fr] : k_Fns)
+        total += k_OuterNodeOverhead + StringHeapBytes(unitEntry.first);
+        total += unitEntry.second.bucket_count() * sizeof(void*);
+        for (const auto& fnEntry : unitEntry.second)
         {
-            total += k_Fk.size() + k_Fr.m_LinkName.size() + sizeof(SummaryFunctionReach) + 64;
-            for (const auto& c : k_Fr.m_Callees)
+            total += k_InnerNodeOverhead + StringHeapBytes(fnEntry.first) + StringHeapBytes(fnEntry.second.m_LinkName);
+            total += StringVecBytes(fnEntry.second.m_Callees);
+            total += StringVecBytes(fnEntry.second.m_NominalTypes);
+        }
+    }
+    return total;
+}
+
+auto EstimateDiagnosticBytes(const Diagnostic& diag) noexcept -> size_t
+{
+    size_t total = StringHeapBytes(diag.m_Code) + StringHeapBytes(diag.m_Message);
+    total += diag.m_Related.capacity() * sizeof(std::pair<Location, std::string>);
+    for (const auto& rel : diag.m_Related)
+    {
+        total += StringHeapBytes(rel.second);
+    }
+    if (diag.m_Fix.has_value())
+    {
+        total += StringHeapBytes(*diag.m_Fix);
+    }
+    if (diag.m_Facts.has_value())
+    {
+        total += StringHeapBytes(diag.m_Facts->m_Kind) + StringHeapBytes(diag.m_Facts->m_Rule) +
+                 StringHeapBytes(diag.m_Facts->m_Operation) + StringHeapBytes(diag.m_Facts->m_Place) +
+                 diag.m_Facts->m_Origin.capacity() * sizeof(DiagnosticOrigin) + StringVecBytes(diag.m_Facts->m_Notes) +
+                 diag.m_Facts->m_Reviews.capacity() * sizeof(ReviewedFix);
+        for (const auto& origin : diag.m_Facts->m_Origin)
+        {
+            total += StringHeapBytes(origin.m_Role) + StringHeapBytes(origin.m_Message);
+        }
+        for (const auto& review : diag.m_Facts->m_Reviews)
+        {
+            total += StringHeapBytes(review.m_Title) + StringHeapBytes(review.m_File) +
+                     StringHeapBytes(review.m_OriginalSha256) +
+                     review.m_Edits.capacity() * sizeof(std::pair<Span, std::string>);
+            for (const auto& edit : review.m_Edits)
             {
-                total += c.size() + 24;
-            }
-            for (const auto& t : k_Fr.m_NominalTypes)
-            {
-                total += t.size() + 24;
+                total += StringHeapBytes(edit.second);
             }
         }
+    }
+    total += diag.m_MachineEdits.capacity() * sizeof(MachineFixEdit);
+    for (const auto& edit : diag.m_MachineEdits)
+    {
+        total +=
+            StringHeapBytes(edit.m_File) + StringHeapBytes(edit.m_Replacement) + StringHeapBytes(edit.m_Applicability);
+    }
+    return total;
+}
+
+auto EstimateBodySummariesBytes(const BodySummaries& bs) -> size_t
+{
+    constexpr size_t k_PtrMapNodeOverhead = sizeof(void*) * 2 + sizeof(std::string) + sizeof(const UnitSummary*);
+    size_t total = sizeof(BodySummaries) + StringHeapBytes(bs.m_Context) + StringHeapBytes(bs.m_StdContext);
+    total += EstimateSummaryBytes(bs.m_Loaded) + EstimateSummaryBytes(bs.m_StdLoaded);
+    for (const auto* map : {&bs.m_ByPredict, &bs.m_BySource, &bs.m_StdByPredict, &bs.m_StdBySource})
+    {
+        total += map->bucket_count() * sizeof(void*);
+        for (const auto& entry : *map)
+        {
+            total += k_PtrMapNodeOverhead + StringHeapBytes(entry.first);
+        }
+    }
+    total += bs.m_Observations.capacity() * sizeof(SummaryObservation);
+    for (const auto& obs : bs.m_Observations)
+    {
+        total += StringHeapBytes(obs.m_FirstFunction);
+        total += obs.m_Excluded.size() * (sizeof(void*) * 4 + sizeof(std::string_view) + sizeof(uint64_t));
+        total += obs.m_Functions.bucket_count() * sizeof(void*);
+        for (const auto& fnEntry : obs.m_Functions)
+        {
+            total += (sizeof(void*) * 2 + sizeof(std::string) + sizeof(BodyEffects)) + StringHeapBytes(fnEntry.first);
+        }
+        total += obs.m_BorrowReports.capacity() * sizeof(const Function*);
     }
     return total;
 }
@@ -134,38 +257,65 @@ auto EstimateWarmProgramBytes(const WarmProgramEntry& entry) -> size_t
         {
             // Heuristic: checked AST + tables are roughly ~12x source size.
             total += u->m_Source ? (u->m_Source->m_Text.size() * 12 + 4096) : 4096;
+            total += u->m_Embedded.capacity() * sizeof(Unit::EmbeddedFile);
+            for (const auto& emb : u->m_Embedded)
+            {
+                total += StringHeapBytes(emb.m_Path) + StringHeapBytes(emb.m_Bytes);
+            }
         }
     }
+    total += entry.m_NonRootStamps.capacity() * sizeof(WarmUnitStamp);
     for (const auto& stamp : entry.m_NonRootStamps)
     {
-        total += sizeof(WarmUnitStamp) + stamp.m_CanonicalPath.size();
-        for (const auto& [k_EmbPath, k_EmbStat, k_EmbDigest] : stamp.m_EmbeddedStats)
+        total += StringHeapBytes(stamp.m_CanonicalPath) +
+                 stamp.m_EmbeddedStats.capacity() * sizeof(std::tuple<std::string, FileStatMeta, Digest>);
+        for (const auto& embStat : stamp.m_EmbeddedStats)
         {
-            (void)k_EmbStat;
-            (void)k_EmbDigest;
-            total += k_EmbPath.size() + sizeof(FileStatMeta) + sizeof(Digest) + 24;
+            total += StringHeapBytes(std::get<0>(embStat));
         }
     }
-    for (const auto& s : entry.m_UnitInputs)
+    total += entry.m_UniqueProbes.capacity() * sizeof(InputProbe);
+    for (const auto& probe : entry.m_UniqueProbes)
     {
-        total += s.size() + 32;
+        total += StringHeapBytes(probe.m_Path) + StringHeapBytes(probe.m_Other) + StringHeapBytes(probe.m_Result);
     }
-    for (const auto& s : entry.m_SourceFingerprints)
+    total += entry.m_UnitHadSkippedBodies.capacity() * sizeof(uint8_t);
+    total += StringVecBytes(entry.m_UnitInputs);
+    total += StringVecBytes(entry.m_SourceFingerprints);
+    total += entry.m_InterfaceFingerprints.capacity() * sizeof(std::pair<std::string, size_t>);
+    for (const auto& fp : entry.m_InterfaceFingerprints)
     {
-        total += s.size() + 32;
+        total += StringHeapBytes(fp.first);
     }
-    for (const auto& [k_Fp, k_Idx] : entry.m_InterfaceFingerprints)
+    total += entry.m_SourceDigests.capacity() * sizeof(Digest);
+    total += StringVecBytes(entry.m_InterfaceSurfaceHashes);
+    total += entry.m_UnitsByModule.bucket_count() * sizeof(void*);
+    for (const auto& modEntry : entry.m_UnitsByModule)
     {
-        (void)k_Idx;
-        total += k_Fp.size() + sizeof(size_t) + 32;
-    }
-    for (const auto& s : entry.m_InterfaceSurfaceHashes)
-    {
-        total += s.size() + 32;
+        total += (sizeof(void*) * 2 + sizeof(std::string) + sizeof(std::vector<size_t>)) +
+                 StringHeapBytes(modEntry.first) + modEntry.second.capacity() * sizeof(size_t);
     }
     if (entry.m_CachedSummaryReach)
     {
         total += EstimateReachBytes(*entry.m_CachedSummaryReach);
+    }
+    if (entry.m_CachedBodySummaries)
+    {
+        total += EstimateBodySummariesBytes(*entry.m_CachedBodySummaries);
+    }
+    total += entry.m_UnitWarnings.capacity() * sizeof(std::vector<Diagnostic>);
+    for (const auto& list : entry.m_UnitWarnings)
+    {
+        total += list.capacity() * sizeof(Diagnostic);
+        for (const auto& diag : list)
+        {
+            total += EstimateDiagnosticBytes(diag);
+        }
+    }
+    total += entry.m_ExtraNonRootWarnings.capacity() * sizeof(Diagnostic);
+    for (const auto& diag : entry.m_ExtraNonRootWarnings)
+    {
+        total += EstimateDiagnosticBytes(diag);
     }
     return total;
 }
@@ -711,8 +861,10 @@ auto ShouldAdmit(DaemonCacheOwner owner, size_t entryBytes) -> bool
     {
         return true;
     }
+    const uint64_t k_AdmitLimit =
+        k_Cfg.m_HighWatermarkBytes > 0 ? k_Cfg.m_HighWatermarkBytes : k_Cfg.m_WorkerTargetBytes;
     const auto k_Bytes = static_cast<uint64_t>(entryBytes);
-    if (k_Bytes > k_Cfg.m_WorkerTargetBytes)
+    if (k_Bytes > k_AdmitLimit)
     {
         Counters().m_Owners[OwnerIdx(owner)].m_AdmitBlocked.fetch_add(1, std::memory_order_relaxed);
         return false;
@@ -724,12 +876,11 @@ auto ShouldAdmit(DaemonCacheOwner owner, size_t entryBytes) -> bool
         const uint64_t k_Used = k_Retained > std::numeric_limits<uint64_t>::max() - k_Pinned
                                     ? std::numeric_limits<uint64_t>::max()
                                     : k_Retained + k_Pinned;
-        return k_Used <= k_Cfg.m_WorkerTargetBytes && k_Bytes <= (k_Cfg.m_WorkerTargetBytes - k_Used);
+        return k_Used <= k_AdmitLimit && k_Bytes <= (k_AdmitLimit - k_Used);
     };
     if (!k_Fits())
     {
-        const uint64_t k_Headroom =
-            k_Cfg.m_WorkerTargetBytes > k_Bytes ? k_Cfg.m_WorkerTargetBytes - k_Bytes : uint64_t{0};
+        const uint64_t k_Headroom = k_AdmitLimit > k_Bytes ? k_AdmitLimit - k_Bytes : uint64_t{0};
         const uint64_t k_TrimTarget = std::min(k_Cfg.m_LowWatermarkBytes, k_Headroom);
         TrimToTargetBytes(k_Cfg, k_TrimTarget);
         if (!k_Fits())

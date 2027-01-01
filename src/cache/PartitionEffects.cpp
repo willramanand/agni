@@ -130,19 +130,21 @@ auto UnitEffectMultisetDigest(const Program& program, size_t index, const Summar
 {
     const auto& unit = *program.m_Units.at(index);
     std::vector<std::string> items;
-    auto addTypeNominals = [&](std::string_view tag, const Type& t)
+    auto addTypeNominals = [&](std::string_view tag, std::string_view owner, const Type& t)
     {
         CollectMemoConcreteNominals(t,
                                     [&](std::string_view nom)
                                     {
                                         std::string entry(tag);
-                                        entry.append(nom);
+                                        AppendLengthPrefixed(entry, owner);
+                                        AppendLengthPrefixed(entry, nom);
                                         items.push_back(std::move(entry));
                                     });
     };
-    auto addCall = [&](std::string_view tag, const InstanceCall& call)
+    auto addCall = [&](std::string_view tag, std::string_view caller, const InstanceCall& call)
     {
         std::string entry(tag);
+        AppendLengthPrefixed(entry, caller);
         AppendLengthPrefixed(entry, call.m_Generic->m_LinkName);
         AppendLengthPrefixed(entry, std::to_string(call.m_Args.size()));
         for (const auto& a : call.m_Args)
@@ -184,11 +186,17 @@ auto UnitEffectMultisetDigest(const Program& program, size_t index, const Summar
                 items.push_back("sr:" + k_FnName);
                 for (const auto& callee : k_Sr.m_Callees)
                 {
-                    items.push_back("src:" + callee);
+                    std::string entry = "src:";
+                    AppendLengthPrefixed(entry, k_FnName);
+                    AppendLengthPrefixed(entry, callee);
+                    items.push_back(std::move(entry));
                 }
                 for (const auto& nom : k_Sr.m_NominalTypes)
                 {
-                    items.push_back("srn:" + nom);
+                    std::string entry = "srn:";
+                    AppendLengthPrefixed(entry, k_FnName);
+                    AppendLengthPrefixed(entry, nom);
+                    items.push_back(std::move(entry));
                 }
             }
         }
@@ -200,14 +208,14 @@ auto UnitEffectMultisetDigest(const Program& program, size_t index, const Summar
         {
             return;
         }
-        addTypeNominals("sig:", f.m_Result);
+        addTypeNominals("sig:", f.m_LinkName, f.m_Result);
         for (const auto& p : f.m_Parameters)
         {
-            addTypeNominals("sig:", p.m_Type);
+            addTypeNominals("sig:", f.m_LinkName, p.m_Type);
         }
         if (f.m_AsyncOp)
         {
-            addTypeNominals("sig:", f.m_AsyncOp->m_Type);
+            addTypeNominals("sig:", f.m_LinkName, f.m_AsyncOp->m_Type);
         }
         if (f.m_SummarySkipped || !f.m_Body)
         {
@@ -302,37 +310,49 @@ auto UnitEffectMultisetDigest(const Program& program, size_t index, const Summar
             callees.erase(std::unique(callees.begin(), callees.end()), callees.end());
             for (const auto& c : callees)
             {
-                items.push_back("src:" + c);
+                std::string entry = "src:";
+                AppendLengthPrefixed(entry, f.m_LinkName);
+                AppendLengthPrefixed(entry, c);
+                items.push_back(std::move(entry));
             }
             std::sort(nominals.begin(), nominals.end());
             nominals.erase(std::unique(nominals.begin(), nominals.end()), nominals.end());
             for (const auto& nom : nominals)
             {
-                items.push_back("srn:" + nom);
+                std::string entry = "srn:";
+                AppendLengthPrefixed(entry, f.m_LinkName);
+                AppendLengthPrefixed(entry, nom);
+                items.push_back(std::move(entry));
             }
             return;
         }
         std::function<void(const Expr&)> walkExpr;
         auto onType = [&](const Type& t)
         {
-            addTypeNominals("nom:", t);
+            addTypeNominals("nom:", f.m_LinkName, t);
         };
         walkExpr = [&](const Expr& e)
         {
             if (e.m_InstanceCall && e.m_InstanceCall->m_Generic && !e.m_InstanceCall->m_Generic->m_Builtin)
             {
-                addCall("inst:", *e.m_InstanceCall);
+                addCall("inst:", f.m_LinkName, *e.m_InstanceCall);
             }
             if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast)
             {
-                items.push_back("call:" + e.m_LinkName.Str());
+                std::string entry = "call:";
+                AppendLengthPrefixed(entry, f.m_LinkName);
+                AppendLengthPrefixed(entry, e.m_LinkName.Str());
+                items.push_back(std::move(entry));
             }
             if (e.m_Kind == Expr::Kind::Cast &&
                 (e.m_DynInterface || e.m_Type.InterfaceReference() || e.m_Type.OwnedClosure()))
             {
                 for (const auto& slot : e.m_FieldNames)
                 {
-                    items.push_back("slot:" + slot);
+                    std::string entry = "slot:";
+                    AppendLengthPrefixed(entry, f.m_LinkName);
+                    AppendLengthPrefixed(entry, slot);
+                    items.push_back(std::move(entry));
                 }
                 if (e.m_DynSlotCalls)
                 {
@@ -340,7 +360,7 @@ auto UnitEffectMultisetDigest(const Program& program, size_t index, const Summar
                     {
                         if (call && call->m_Generic && !call->m_Generic->m_Builtin)
                         {
-                            addCall("dyn:", *call);
+                            addCall("dyn:", f.m_LinkName, *call);
                         }
                     }
                 }
@@ -360,13 +380,13 @@ auto UnitEffectMultisetDigest(const Program& program, size_t index, const Summar
     {
         if (g.m_IsStatic)
         {
-            addTypeNominals("stat:", g.m_Type);
+            addTypeNominals("stat:", g.m_Name, g.m_Type);
         }
     }
 
     std::sort(items.begin(), items.end());
     Hasher hasher;
-    hasher.Update("agni-unit-fx-multiset-1\n");
+    hasher.Update("agni-unit-fx-multiset-3\n");
     HashField(hasher, std::to_string(items.size()));
     for (const auto& item : items)
     {

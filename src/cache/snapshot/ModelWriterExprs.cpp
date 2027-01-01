@@ -75,7 +75,7 @@ void AstWriter::WriteMatchArm(const MatchArm& arm)
     m_W.WriteVarUint(arm.m_Symbols.size());
     for (const int k_Sym : arm.m_Symbols)
     {
-        m_W.WriteVarInt(k_Sym);
+        m_W.LocalSym(k_Sym);
     }
     m_W.WriteVarUint(arm.m_Types.size());
     for (const auto& t : arm.m_Types)
@@ -598,6 +598,14 @@ void AstWriter::WriteStmt(const Stmt& s)
     {
         flags |= (1u << 13u);
     }
+    if (s.m_AsyncLet)
+    {
+        flags |= (1u << 14u);
+    }
+    if (s.m_ConsumeSelf)
+    {
+        flags |= (1u << 15u);
+    }
     m_W.WriteU16(flags);
     m_W.WriteSpan(s.m_Span);
     m_W.LocalSym(s.m_Symbol);
@@ -652,7 +660,7 @@ void AstWriter::WriteStmt(const Stmt& s)
         }
         WriteType(cf.m_TargetType);
         WriteType(cf.m_FieldType);
-        m_W.WriteVarInt(cf.m_ParentVariantSymbol);
+        m_W.LocalSym(cf.m_ParentVariantSymbol);
     }
     if (s.m_Annotation)
     {

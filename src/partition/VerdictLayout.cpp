@@ -25,12 +25,21 @@ namespace Agni
 
 namespace VerdictInternal
 {
-void HashLayoutAndCaps(const Program& program, Hasher& h, const Type& t, std::unordered_set<std::string>& seenNominals,
-                       int depth)
+namespace
+{
+struct LayoutVisitState
+{
+    std::unordered_set<std::string>& m_SeenComplete;
+    std::unordered_set<std::string> m_Active;
+    std::unordered_map<std::string, int> m_MinDepth;
+};
+
+auto HashLayoutAndCapsImpl(const Program& program, Hasher& h, const Type& t, LayoutVisitState& state, int depth) -> bool
 {
     if (depth > 32)
     {
-        return;
+        VerdictField(h, "#depth");
+        return false;
     }
     HashTypeStructural(h, t, depth);
     if (CanQueryStorageLayout(program, t, depth))
@@ -39,11 +48,26 @@ void HashLayoutAndCaps(const Program& program, Hasher& h, const Type& t, std::un
         VerdictU64(h, k_Lay.m_Size);
         VerdictU64(h, k_Lay.m_Align);
     }
+    bool nominalComplete = true;
     if (t.m_Form == Type::Form::Named && !t.m_Name.Empty())
     {
         const std::string k_Key = t.m_Name.Str();
-        if (seenNominals.insert(k_Key).second)
+        const bool k_AlreadyComplete = state.m_SeenComplete.contains(k_Key);
+        const bool k_InCycle = state.m_Active.contains(k_Key);
+        bool shouldExpand = !k_AlreadyComplete && !k_InCycle;
+        if (shouldExpand)
         {
+            const auto k_It = state.m_MinDepth.find(k_Key);
+            if (k_It != state.m_MinDepth.end() && k_It->second <= depth)
+            {
+                shouldExpand = false;
+                nominalComplete = false;
+            }
+        }
+        if (shouldExpand)
+        {
+            state.m_MinDepth[k_Key] = depth;
+            state.m_Active.insert(k_Key);
             if (program.m_NominalLayouts)
             {
                 if (const auto k_Lit = program.m_NominalLayouts->find(t.m_Name);
@@ -80,7 +104,10 @@ void HashLayoutAndCaps(const Program& program, Hasher& h, const Type& t, std::un
                     for (const auto& field : st.m_Fields)
                     {
                         VerdictField(h, field.m_Name);
-                        HashLayoutAndCaps(program, h, field.m_Type, seenNominals, depth + 1);
+                        if (!HashLayoutAndCapsImpl(program, h, field.m_Type, state, depth + 1))
+                        {
+                            nominalComplete = false;
+                        }
                     }
                     VerdictU64(h, st.m_AsyncSlots.size());
                     VerdictU64(h, st.m_AsyncStates);
@@ -99,28 +126,52 @@ void HashLayoutAndCaps(const Program& program, Hasher& h, const Type& t, std::un
                         for (const auto& field : var.m_Fields)
                         {
                             VerdictField(h, field.m_Name);
-                            HashLayoutAndCaps(program, h, field.m_Type, seenNominals, depth + 1);
+                            if (!HashLayoutAndCapsImpl(program, h, field.m_Type, state, depth + 1))
+                            {
+                                nominalComplete = false;
+                            }
                         }
                     }
                 }
             }
+            state.m_Active.erase(k_Key);
+            // Mark complete only when no nested expansion hit the depth cutoff;
+            // m_MinDepth prevents O(2^depth) re-expansion of truncated DAG nodes
+            // while still allowing strictly shallower visits to expand further.
+            if (nominalComplete)
+            {
+                state.m_SeenComplete.insert(k_Key);
+            }
         }
     }
-    if (t.m_Element)
+    bool childrenComplete = true;
+    if (t.m_Element && !HashLayoutAndCapsImpl(program, h, *t.m_Element, state, depth + 1))
     {
-        HashLayoutAndCaps(program, h, *t.m_Element, seenNominals, depth + 1);
+        childrenComplete = false;
     }
-    if (t.m_Error)
+    if (t.m_Error && !HashLayoutAndCapsImpl(program, h, *t.m_Error, state, depth + 1))
     {
-        HashLayoutAndCaps(program, h, *t.m_Error, seenNominals, depth + 1);
+        childrenComplete = false;
     }
     if (t.m_Params)
     {
         for (const auto& p : *t.m_Params)
         {
-            HashLayoutAndCaps(program, h, p, seenNominals, depth + 1);
+            if (!HashLayoutAndCapsImpl(program, h, p, state, depth + 1))
+            {
+                childrenComplete = false;
+            }
         }
     }
+    return nominalComplete && childrenComplete;
+}
+} // namespace
+
+void HashLayoutAndCaps(const Program& program, Hasher& h, const Type& t, std::unordered_set<std::string>& seenNominals,
+                       int depth)
+{
+    LayoutVisitState state{seenNominals, {}, {}};
+    (void)HashLayoutAndCapsImpl(program, h, t, state, depth);
 }
 
 void HashConformanceFor(const Program& program, const Interface& iface, const Type& target,

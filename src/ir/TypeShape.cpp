@@ -333,6 +333,12 @@ auto NamedBody(IrTypes& types, const Program& program, std::string_view name, co
             std::vector<IrType> fields;
             fields.reserve(k_Found->second->m_Fields.size());
             const auto k_Cap = Layout::PackedCap(k_Found->second->m_Annotations);
+            std::vector<IrTypeNode::PackedMember> packedMembers;
+            bool hasPackedStandIn = false;
+            if (k_Cap != 0)
+            {
+                packedMembers.reserve(k_Found->second->m_Fields.size());
+            }
             for (const auto& member : k_Found->second->m_Fields)
             {
                 auto value = field(member.m_Type);
@@ -352,12 +358,17 @@ auto NamedBody(IrTypes& types, const Program& program, std::string_view name, co
                 // H3.2b: the engine's per-target rule (src/ir/record_layout.h
                 // FieldAlignment, L13).
                 const auto k_Want = Layout::FieldAlignment(k_Natural, *k_Found->second, member, *program.m_Target);
+                if (k_Cap != 0)
+                {
+                    packedMembers.push_back({*value, k_Want < k_Natural ? k_Want : 0});
+                }
                 if (k_Cap != 0 && k_Natural > k_Cap)
                 {
                     // H3.2a (D708): a field above the pack cap becomes a `[S x i8]`
                     // stand-in at the engine's alignment (a marker before it when > 1);
                     // LLVM's own layout then equals the engine's and field access uses
                     // the field's shape (IrTypes::set_packed).
+                    hasPackedStandIn = true;
                     if (k_Want > 1)
                     {
                         fields.push_back(types.AlignMarker(k_Want));
@@ -388,6 +399,10 @@ auto NamedBody(IrTypes& types, const Program& program, std::string_view name, co
             if (k_Raise > k_CurrentAlign)
             {
                 fields.push_back(types.AlignMarker(k_Raise));
+            }
+            if (hasPackedStandIn)
+            {
+                return types.PackedLiteral(fields, std::move(packedMembers));
             }
             return types.Literal(fields, false);
         }
@@ -447,7 +462,24 @@ auto FieldOffset(const IrTypes& types, IrType shape, const std::vector<size_t>& 
             }
         }
         offset += at;
-        shape = k_TaggedVariant ? shape->m_VariantPayloads[k_Logical - 1] : (*body)[k_Index];
+        if (k_TaggedVariant)
+        {
+            shape = shape->m_VariantPayloads[k_Logical - 1];
+        }
+        else if (!shape->m_PackedMembers.empty())
+        {
+            if (k_Logical >= shape->m_PackedMembers.size())
+            {
+                types.Fail("internal error: IR type mismatch: no field " + std::to_string(k_Logical) + " in " +
+                           shape.Text());
+                return std::nullopt;
+            }
+            shape = shape->m_PackedMembers[k_Logical].m_Shape;
+        }
+        else
+        {
+            shape = (*body)[k_Index];
+        }
     }
     return offset;
 }

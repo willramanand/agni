@@ -383,11 +383,6 @@ auto DetectPackageLanguageMode(const Fs::path& path, std::map<Fs::path, Detected
         }
         if (const auto k_Manifest = Project::FindManifestFile(directory))
         {
-            const auto k_PathText = DisplayFormatPath(*k_Manifest);
-            if (!k_PathText)
-            {
-                return std::unexpected(k_PathText.error());
-            }
             const auto k_Input = ReadBounded(*k_Manifest, MetadataSizeLimit());
             if (k_Input.m_Status != BoundedRead::Status::Ok)
             {
@@ -395,7 +390,16 @@ auto DetectPackageLanguageMode(const Fs::path& path, std::map<Fs::path, Detected
                 cache.emplace(directory, k_Result);
                 return k_Result;
             }
-            auto parsed = TryParseToml(k_Input.m_Text, *k_PathText);
+            const auto k_ManifestLabel = [&]() -> std::string
+            {
+                if (const auto k_Text = DisplayFormatPath(*k_Manifest))
+                {
+                    return *k_Text;
+                }
+                return "agni.toml";
+            };
+            const std::string k_PathText = k_ManifestLabel();
+            auto parsed = TryParseToml(k_Input.m_Text, k_PathText);
             if (!parsed)
             {
                 const DetectedLanguageMode k_Result{k_DefaultLanguageMode, false};
@@ -410,7 +414,7 @@ auto DetectPackageLanguageMode(const Fs::path& path, std::map<Fs::path, Detected
                 if (!k_Mode)
                 {
                     return std::unexpected(
-                        FormatError("FMT0001", "[package] language must be \"legacy\" or \"2026\" in " + *k_PathText));
+                        FormatError("FMT0001", "[package] language must be \"legacy\" or \"2026\" in " + k_PathText));
                 }
                 result = {*k_Mode, true};
             }
@@ -425,6 +429,14 @@ auto DetectPackageLanguageMode(const Fs::path& path, std::map<Fs::path, Detected
         directory = k_Parent;
     }
     return DetectedLanguageMode{k_DefaultLanguageMode, false};
+}
+auto SafeDisplayPath(const Fs::path& path) -> std::string
+{
+    if (const auto k_Text = DisplayFormatPath(path))
+    {
+        return *k_Text;
+    }
+    return {};
 }
 void Report(int code, bool check, const std::vector<FileEdit>& files, const std::string& diagnostic = {},
             const std::string& message = {}, const std::vector<Diagnostic>& syntaxDiagnostics = {},
@@ -441,10 +453,11 @@ void Report(int code, bool check, const std::vector<FileEdit>& files, const std:
     for (size_t i = 0; i < files.size(); ++i)
     {
         const auto& file = files[i];
-        std::cout << (i ? "," : "") << "{\"path\":" << Agni::Support::JsonString(file.m_Logical.string())
+        std::cout << (i ? "," : "") << "{\"path\":" << Agni::Support::JsonString(SafeDisplayPath(file.m_Logical))
                   << ",\"changed\":" << (file.Changed() ? "true" : "false")
                   << ",\"written\":" << (file.m_Written ? "true" : "false") << ",\"config\":"
-                  << (file.m_Config.empty() ? "null" : Agni::Support::JsonString(file.m_Config.string())) << '}';
+                  << (file.m_Config.empty() ? "null" : Agni::Support::JsonString(SafeDisplayPath(file.m_Config)))
+                  << '}';
     }
     std::cout << ']';
     if (stdinMode && !check && code == 0 && files.size() == 1)
@@ -915,20 +928,7 @@ auto RunFormatter(int argc, char** argv) -> int
         {
             configuration->m_Options.m_LanguageMode = *explicitLanguage;
         }
-        else
-        {
-            auto detected = DetectPackageLanguageMode(edit.m_Logical, languageCache);
-            if (!detected)
-            {
-                return k_Fail(detected.error());
-            }
-            configuration->m_Options.m_LanguageMode = detected->m_Mode;
-        }
         edit.m_Config = configuration->m_Path;
-        if (const auto k_ConfigText = DisplayFormatPath(edit.m_Config); !k_ConfigText)
-        {
-            return k_Fail(k_ConfigText.error());
-        }
         if (stdinMode)
         {
             edit.m_Original = *standardInput;
@@ -942,7 +942,7 @@ auto RunFormatter(int argc, char** argv) -> int
             }
             edit.m_Original = std::move(*original);
         }
-        Source source{edit.m_Logical.string(), edit.m_Original, {}};
+        Source source{*k_LogicalText, edit.m_Original, {}};
         auto formatted = FormatSource(source, configuration->m_Options);
         if (!formatted)
         {

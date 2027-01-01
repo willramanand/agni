@@ -247,9 +247,20 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
             // RF1.j (D1028): a pointer-method chain borrows its root pointer
             // place; the chain's operands (`p.add(n)`'s n) are plain reads.
             const Expr* root = e.m_Args[0]->m_IsPlace ? e.m_Args[0].Get() : RawViewPointerRoot(*e.m_Args[0]);
+            std::vector<const Expr*> links;
             for (const Expr* link = e.m_Args[0].Get(); link != root && link;
                  link = link->m_Args.empty() ? nullptr : link->m_Args[0].Get())
             {
+                links.push_back(link);
+            }
+            const auto k_Paths = Places(root ? *root : *e.m_Args[0], state);
+            if (BorrowAborted())
+            {
+                return result;
+            }
+            for (auto it = links.rbegin(); it != links.rend(); ++it)
+            {
+                const Expr* link = *it;
                 for (size_t i = 1; i < link->m_Args.size(); ++i)
                 {
                     const auto k_Value = Expression(*link->m_Args[i], state);
@@ -259,11 +270,6 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
                     }
                     result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
                 }
-            }
-            const auto k_Paths = Places(root ? *root : *e.m_Args[0], state);
-            if (BorrowAborted())
-            {
-                return result;
             }
             if (state.Reachable())
             {

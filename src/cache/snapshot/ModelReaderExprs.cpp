@@ -717,6 +717,8 @@ void AstReader::ReadStmt(Stmt& s)
     s.m_ForEnumerate = (k_Flags & (1u << 7u)) != 0;
     s.m_DestructurePart = (k_Flags & (1u << 8u)) != 0;
     s.m_DestructureEnd = (k_Flags & (1u << 9u)) != 0;
+    s.m_AsyncLet = (k_Flags & (1u << 14u)) != 0;
+    s.m_ConsumeSelf = (k_Flags & (1u << 15u)) != 0;
     s.m_Span = m_R.ReadSpan();
     s.m_Symbol = static_cast<int>(m_R.ReadVarInt());
     s.m_LoopDepth = static_cast<int>(m_R.ReadVarInt());

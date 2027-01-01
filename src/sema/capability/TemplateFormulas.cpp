@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -374,283 +375,324 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
         return false;
     };
 
-    // Helper: construct a formula for `type` & `prop` inside `enclosing_item` (which has
-    // `generics`).
-    auto buildTypeFormula = [&](auto&& self, const auto& enclosingItem, const Type& type, CapProp prop,
-                                const std::unordered_map<const void*, const CapFormulas*>& sccOverrides) -> uint32_t
+    struct TypePropKey
     {
-        switch (CapLeafRule(type.m_Form))
+        const Type* m_Type = nullptr;
+        CapProp m_Prop = CapProp::Copyable;
+        auto operator==(const TypePropKey&) const -> bool = default;
+    };
+    struct TypePropKeyHash
+    {
+        auto operator()(const TypePropKey& k) const noexcept -> size_t
         {
-        case CapLeafRule::Parameter:
-            if (const auto k_Idx = findParamIndex(enclosingItem.m_Generics, type))
+            uint64_t h = static_cast<uint64_t>(std::hash<const Type*>{}(k.m_Type));
+            h ^= static_cast<uint64_t>(k.m_Prop) * 0x9e3779b97f4a7c15ULL;
+            h ^= h >> 33U;
+            h *= 0xff51afd7ed558ccdULL;
+            h ^= h >> 33U;
+            return static_cast<size_t>(h);
+        }
+    };
+    using TypeFormulaMemo = std::unordered_map<TypePropKey, uint32_t, TypePropKeyHash>;
+
+    // Helper: construct a formula for `type` & `prop` inside `enclosing_item` (which has
+    // `generics`). Memoized within a single evaluation state so nested generics do not
+    // re-expand `k_CapPropCount^depth` times.
+    auto buildTypeFormula = [&](auto&& self, const auto& enclosingItem, const Type& type, CapProp prop,
+                                const std::unordered_map<const void*, const CapFormulas*>& sccOverrides,
+                                TypeFormulaMemo& typeMemo) -> uint32_t
+    {
+        const TypePropKey k_MemoKey{&type, prop};
+        if (const auto k_Hit = typeMemo.find(k_MemoKey); k_Hit != typeMemo.end())
+        {
+            return k_Hit->second;
+        }
+        const auto k_Recurse = [&](const Type& child, CapProp childProp) -> uint32_t
+        {
+            return self(self, enclosingItem, child, childProp, sccOverrides, typeMemo);
+        };
+        const uint32_t k_Result = [&]() -> uint32_t
+        {
+            switch (CapLeafRule(type.m_Form))
+            {
+            case CapLeafRule::Parameter:
+                if (const auto k_Idx = findParamIndex(enclosingItem.m_Generics, type))
+                {
+                    if (prop == CapProp::NullableZeroValid)
+                    {
+                        return graph->MakeParam(*k_Idx, CapProp::NullableZeroValid);
+                    }
+                    return graph->MakeParam(*k_Idx, prop);
+                }
+                return UINT32_MAX;
+            case CapLeafRule::RawPointer:
+                return prop == CapProp::Copyable || prop == CapProp::NullableZeroValid ? CapFormulaGraph::k_True
+                                                                                       : CapFormulaGraph::k_False;
+            case CapLeafRule::FnPointer:
+                if (prop == CapProp::Copyable || prop == CapProp::Share || prop == CapProp::Transfer)
+                {
+                    return CapFormulaGraph::k_True;
+                }
+                if (prop == CapProp::NullableZeroValid)
+                {
+                    return type.CFnPointer() ? CapFormulaGraph::k_True : CapFormulaGraph::k_False;
+                }
+                return CapFormulaGraph::k_False;
+            case CapLeafRule::Interface:
+                return prop == CapProp::Copyable ? CapFormulaGraph::k_True : CapFormulaGraph::k_False;
+            case CapLeafRule::SharedRef:
+                if (type.m_Element && prop == CapProp::MutableBorrows)
+                {
+                    return k_Recurse(*type.m_Element, prop);
+                }
+                if (prop == CapProp::Copyable || prop == CapProp::Borrows)
+                {
+                    return CapFormulaGraph::k_True;
+                }
+                if (prop == CapProp::Share || prop == CapProp::Transfer)
+                {
+                    if (!type.m_Element)
+                    {
+                        return CapFormulaGraph::k_False;
+                    }
+                    if (type.m_Element->m_Form == Type::Form::Interface)
+                    {
+                        return type.InterfaceRefMeetsMarker(prop == CapProp::Share, prop == CapProp::Transfer)
+                                   ? CapFormulaGraph::k_True
+                                   : CapFormulaGraph::k_False;
+                    }
+                    return k_Recurse(*type.m_Element, CapProp::Share);
+                }
+                return CapFormulaGraph::k_False;
+            case CapLeafRule::MutRef:
+                if (prop == CapProp::Borrows || prop == CapProp::MutableBorrows)
+                {
+                    return CapFormulaGraph::k_True;
+                }
+                if (prop == CapProp::Share || prop == CapProp::Transfer)
+                {
+                    if (!type.m_Element)
+                    {
+                        return CapFormulaGraph::k_False;
+                    }
+                    if (type.m_Element->m_Form == Type::Form::Interface)
+                    {
+                        return type.InterfaceRefMeetsMarker(prop == CapProp::Share, prop == CapProp::Transfer)
+                                   ? CapFormulaGraph::k_True
+                                   : CapFormulaGraph::k_False;
+                    }
+                    return k_Recurse(*type.m_Element, prop);
+                }
+                return CapFormulaGraph::k_False;
+            case CapLeafRule::Owner:
+                if (prop == CapProp::Cleanup)
+                {
+                    return CapFormulaGraph::k_True;
+                }
+                if (prop == CapProp::Copyable || prop == CapProp::Plain || prop == CapProp::ZeroValid ||
+                    prop == CapProp::NullableZeroValid)
+                {
+                    return CapFormulaGraph::k_False;
+                }
+                if (prop == CapProp::ReleasedLinear && type.OwnedClosure())
+                {
+                    return CapFormulaGraph::k_True;
+                }
+                if (!type.m_Element)
+                {
+                    return CapFormulaGraph::k_False;
+                }
+                if (type.m_Element->m_Form == Type::Form::Interface &&
+                    (prop == CapProp::Share || prop == CapProp::Transfer || prop == CapProp::ReloadSafe))
+                {
+                    return (prop == CapProp::Transfer && type.m_Element->FnInterfaceTransfer())
+                               ? CapFormulaGraph::k_True
+                               : CapFormulaGraph::k_False;
+                }
+                return k_Recurse(*type.m_Element, prop);
+            case CapLeafRule::Optional:
+                if (prop == CapProp::Plain || prop == CapProp::NullableZeroValid || !type.m_Element)
+                {
+                    return CapFormulaGraph::k_False;
+                }
+                return k_Recurse(*type.m_Element, prop == CapProp::ZeroValid ? CapProp::NullableZeroValid : prop);
+            case CapLeafRule::Array:
+                if (prop == CapProp::NullableZeroValid || !type.m_Element)
+                {
+                    return CapFormulaGraph::k_False;
+                }
+                if ((prop == CapProp::Plain || prop == CapProp::ZeroValid) && type.m_Length == Type::k_Unsized)
+                {
+                    return CapFormulaGraph::k_False;
+                }
+                return k_Recurse(*type.m_Element, prop);
+            case CapLeafRule::Result:
+                if (prop == CapProp::Results)
+                {
+                    return CapFormulaGraph::k_True;
+                }
+                if (prop == CapProp::Plain || prop == CapProp::ZeroValid || prop == CapProp::NullableZeroValid)
+                {
+                    return CapFormulaGraph::k_False;
+                }
+                if (IsUniversalProp(prop))
+                {
+                    const uint32_t k_L = type.m_Element ? k_Recurse(*type.m_Element, prop) : CapFormulaGraph::k_True;
+                    const uint32_t k_R = type.m_Error ? k_Recurse(*type.m_Error, prop) : CapFormulaGraph::k_True;
+                    if (k_L == UINT32_MAX || k_R == UINT32_MAX)
+                    {
+                        return UINT32_MAX;
+                    }
+                    return graph->MakeAnd(k_L, k_R);
+                }
+                else
+                {
+                    const uint32_t k_L = type.m_Element ? k_Recurse(*type.m_Element, prop) : CapFormulaGraph::k_False;
+                    const uint32_t k_R = type.m_Error ? k_Recurse(*type.m_Error, prop) : CapFormulaGraph::k_False;
+                    if (k_L == UINT32_MAX || k_R == UINT32_MAX)
+                    {
+                        return UINT32_MAX;
+                    }
+                    return graph->MakeOr(k_L, k_R);
+                }
+            case CapLeafRule::Tuple:
+                if (prop == CapProp::Plain || prop == CapProp::ZeroValid || prop == CapProp::NullableZeroValid ||
+                    prop == CapProp::LoanDrop || !type.m_Params)
+                {
+                    return CapFormulaGraph::k_False;
+                }
+                if (IsUniversalProp(prop))
+                {
+                    uint32_t acc = CapFormulaGraph::k_True;
+                    for (const auto& p : *type.m_Params)
+                    {
+                        const uint32_t k_Sub = k_Recurse(p, prop);
+                        if (k_Sub == UINT32_MAX)
+                        {
+                            return UINT32_MAX;
+                        }
+                        acc = graph->MakeAnd(acc, k_Sub);
+                    }
+                    return acc;
+                }
+                else
+                {
+                    uint32_t acc = CapFormulaGraph::k_False;
+                    for (const auto& p : *type.m_Params)
+                    {
+                        const uint32_t k_Sub = k_Recurse(p, prop);
+                        if (k_Sub == UINT32_MAX)
+                        {
+                            return UINT32_MAX;
+                        }
+                        acc = graph->MakeOr(acc, k_Sub);
+                    }
+                    return acc;
+                }
+            case CapLeafRule::Nominal:
             {
                 if (prop == CapProp::NullableZeroValid)
                 {
-                    return graph->MakeParam(*k_Idx, CapProp::NullableZeroValid);
-                }
-                return graph->MakeParam(*k_Idx, prop);
-            }
-            return UINT32_MAX;
-        case CapLeafRule::RawPointer:
-            return prop == CapProp::Copyable || prop == CapProp::NullableZeroValid ? CapFormulaGraph::k_True
-                                                                                   : CapFormulaGraph::k_False;
-        case CapLeafRule::FnPointer:
-            if (prop == CapProp::Copyable || prop == CapProp::Share || prop == CapProp::Transfer)
-            {
-                return CapFormulaGraph::k_True;
-            }
-            if (prop == CapProp::NullableZeroValid)
-            {
-                return type.CFnPointer() ? CapFormulaGraph::k_True : CapFormulaGraph::k_False;
-            }
-            return CapFormulaGraph::k_False;
-        case CapLeafRule::Interface:
-            return prop == CapProp::Copyable ? CapFormulaGraph::k_True : CapFormulaGraph::k_False;
-        case CapLeafRule::SharedRef:
-            if (type.m_Element && prop == CapProp::MutableBorrows)
-            {
-                return self(self, enclosingItem, *type.m_Element, prop, sccOverrides);
-            }
-            if (prop == CapProp::Copyable || prop == CapProp::Borrows)
-            {
-                return CapFormulaGraph::k_True;
-            }
-            if (prop == CapProp::Share || prop == CapProp::Transfer)
-            {
-                if (!type.m_Element)
-                {
                     return CapFormulaGraph::k_False;
                 }
-                if (type.m_Element->m_Form == Type::Form::Interface)
+                if (type.m_Traits)
                 {
-                    return type.InterfaceRefMeetsMarker(prop == CapProp::Share, prop == CapProp::Transfer)
-                               ? CapFormulaGraph::k_True
-                               : CapFormulaGraph::k_False;
-                }
-                return self(self, enclosingItem, *type.m_Element, CapProp::Share, sccOverrides);
-            }
-            return CapFormulaGraph::k_False;
-        case CapLeafRule::MutRef:
-            if (prop == CapProp::Borrows || prop == CapProp::MutableBorrows)
-            {
-                return CapFormulaGraph::k_True;
-            }
-            if (prop == CapProp::Share || prop == CapProp::Transfer)
-            {
-                if (!type.m_Element)
-                {
-                    return CapFormulaGraph::k_False;
-                }
-                if (type.m_Element->m_Form == Type::Form::Interface)
-                {
-                    return type.InterfaceRefMeetsMarker(prop == CapProp::Share, prop == CapProp::Transfer)
-                               ? CapFormulaGraph::k_True
-                               : CapFormulaGraph::k_False;
-                }
-                return self(self, enclosingItem, *type.m_Element, prop, sccOverrides);
-            }
-            return CapFormulaGraph::k_False;
-        case CapLeafRule::Owner:
-            if (prop == CapProp::Cleanup)
-            {
-                return CapFormulaGraph::k_True;
-            }
-            if (prop == CapProp::Copyable || prop == CapProp::Plain || prop == CapProp::ZeroValid ||
-                prop == CapProp::NullableZeroValid)
-            {
-                return CapFormulaGraph::k_False;
-            }
-            if (prop == CapProp::ReleasedLinear && type.OwnedClosure())
-            {
-                return CapFormulaGraph::k_True;
-            }
-            if (!type.m_Element)
-            {
-                return CapFormulaGraph::k_False;
-            }
-            if (type.m_Element->m_Form == Type::Form::Interface &&
-                (prop == CapProp::Share || prop == CapProp::Transfer || prop == CapProp::ReloadSafe))
-            {
-                return (prop == CapProp::Transfer && type.m_Element->FnInterfaceTransfer()) ? CapFormulaGraph::k_True
-                                                                                            : CapFormulaGraph::k_False;
-            }
-            return self(self, enclosingItem, *type.m_Element, prop, sccOverrides);
-        case CapLeafRule::Optional:
-            if (prop == CapProp::Plain || prop == CapProp::NullableZeroValid || !type.m_Element)
-            {
-                return CapFormulaGraph::k_False;
-            }
-            return self(self, enclosingItem, *type.m_Element,
-                        prop == CapProp::ZeroValid ? CapProp::NullableZeroValid : prop, sccOverrides);
-        case CapLeafRule::Array:
-            if (prop == CapProp::NullableZeroValid || !type.m_Element)
-            {
-                return CapFormulaGraph::k_False;
-            }
-            if ((prop == CapProp::Plain || prop == CapProp::ZeroValid) && type.m_Length == Type::k_Unsized)
-            {
-                return CapFormulaGraph::k_False;
-            }
-            return self(self, enclosingItem, *type.m_Element, prop, sccOverrides);
-        case CapLeafRule::Result:
-            if (prop == CapProp::Results)
-            {
-                return CapFormulaGraph::k_True;
-            }
-            if (prop == CapProp::Plain || prop == CapProp::ZeroValid || prop == CapProp::NullableZeroValid)
-            {
-                return CapFormulaGraph::k_False;
-            }
-            if (IsUniversalProp(prop))
-            {
-                const uint32_t k_L = type.m_Element ? self(self, enclosingItem, *type.m_Element, prop, sccOverrides)
-                                                    : CapFormulaGraph::k_True;
-                const uint32_t k_R = type.m_Error ? self(self, enclosingItem, *type.m_Error, prop, sccOverrides)
-                                                  : CapFormulaGraph::k_True;
-                if (k_L == UINT32_MAX || k_R == UINT32_MAX)
-                {
-                    return UINT32_MAX;
-                }
-                return graph->MakeAnd(k_L, k_R);
-            }
-            else
-            {
-                const uint32_t k_L = type.m_Element ? self(self, enclosingItem, *type.m_Element, prop, sccOverrides)
-                                                    : CapFormulaGraph::k_False;
-                const uint32_t k_R = type.m_Error ? self(self, enclosingItem, *type.m_Error, prop, sccOverrides)
-                                                  : CapFormulaGraph::k_False;
-                if (k_L == UINT32_MAX || k_R == UINT32_MAX)
-                {
-                    return UINT32_MAX;
-                }
-                return graph->MakeOr(k_L, k_R);
-            }
-        case CapLeafRule::Tuple:
-            if (prop == CapProp::Plain || prop == CapProp::ZeroValid || prop == CapProp::NullableZeroValid ||
-                prop == CapProp::LoanDrop || !type.m_Params)
-            {
-                return CapFormulaGraph::k_False;
-            }
-            if (IsUniversalProp(prop))
-            {
-                uint32_t acc = CapFormulaGraph::k_True;
-                for (const auto& p : *type.m_Params)
-                {
-                    const uint32_t k_Sub = self(self, enclosingItem, p, prop, sccOverrides);
-                    if (k_Sub == UINT32_MAX)
+                    if (const auto k_Wit = writers.find(type.m_Traits.get()); k_Wit != writers.end())
                     {
-                        return UINT32_MAX;
-                    }
-                    acc = graph->MakeAnd(acc, k_Sub);
-                }
-                return acc;
-            }
-            else
-            {
-                uint32_t acc = CapFormulaGraph::k_False;
-                for (const auto& p : *type.m_Params)
-                {
-                    const uint32_t k_Sub = self(self, enclosingItem, p, prop, sccOverrides);
-                    if (k_Sub == UINT32_MAX)
-                    {
-                        return UINT32_MAX;
-                    }
-                    acc = graph->MakeOr(acc, k_Sub);
-                }
-                return acc;
-            }
-        case CapLeafRule::Nominal:
-        {
-            if (prop == CapProp::NullableZeroValid)
-            {
-                return CapFormulaGraph::k_False;
-            }
-            if (type.m_Traits)
-            {
-                if (const auto k_Wit = writers.find(type.m_Traits.get()); k_Wit != writers.end())
-                {
-                    uint32_t out = CapFormulaGraph::k_False;
-                    bool handled = false;
-                    bool aborted = false;
-                    std::visit(
-                        [&](auto* target)
-                        {
-                            if (target->m_InstanceOf)
+                        uint32_t out = CapFormulaGraph::k_False;
+                        bool handled = false;
+                        bool aborted = false;
+                        std::visit(
+                            [&](auto* target)
                             {
-                                const CapFormulas* tf = nullptr;
-                                if (const auto k_Ov = sccOverrides.find(target->m_InstanceOf);
-                                    k_Ov != sccOverrides.end())
+                                if (target->m_InstanceOf)
                                 {
-                                    tf = k_Ov->second;
-                                }
-                                else if (target->m_InstanceOf->m_CapFormulas.m_Valid)
-                                {
-                                    tf = &target->m_InstanceOf->m_CapFormulas;
-                                }
-                                if (tf && tf->m_Valid && tf->m_Graph)
-                                {
-                                    handled = true;
-                                    const size_t k_NArgs = target->m_InstanceArgs.size();
-                                    std::vector<std::array<uint32_t, k_CapPropCount>> argF(k_NArgs);
-                                    std::vector<uint32_t> argIsOpt(k_NArgs, CapFormulaGraph::k_False);
-                                    std::vector<uint32_t> argNotOpt(k_NArgs, CapFormulaGraph::k_True);
-                                    for (size_t i = 0; i < k_NArgs; ++i)
+                                    if (prop == CapProp::Plain && target->m_Type.m_Traits &&
+                                        !target->m_Type.m_Traits->m_Parametric && !typeMentionsParam(type))
                                     {
-                                        const auto& arg = target->m_InstanceArgs[i];
-                                        for (size_t cp = 0; cp < k_CapPropCount; ++cp)
+                                        // Preserve the settled concrete layout predicate (noPadding) instead of
+                                        // substituting a symbolic Plain formula that cannot represent padding.
+                                        handled = true;
+                                        out = target->m_Type.m_Traits->m_Plain ? CapFormulaGraph::k_True
+                                                                               : CapFormulaGraph::k_False;
+                                        return;
+                                    }
+                                    const CapFormulas* tf = nullptr;
+                                    if (const auto k_Ov = sccOverrides.find(target->m_InstanceOf);
+                                        k_Ov != sccOverrides.end())
+                                    {
+                                        tf = k_Ov->second;
+                                    }
+                                    else if (target->m_InstanceOf->m_CapFormulas.m_Valid)
+                                    {
+                                        tf = &target->m_InstanceOf->m_CapFormulas;
+                                    }
+                                    if (tf && tf->m_Valid && tf->m_Graph)
+                                    {
+                                        handled = true;
+                                        const size_t k_NArgs = target->m_InstanceArgs.size();
+                                        std::vector<std::array<uint32_t, k_CapPropCount>> argF(k_NArgs);
+                                        std::vector<uint32_t> argIsOpt(k_NArgs, CapFormulaGraph::k_False);
+                                        std::vector<uint32_t> argNotOpt(k_NArgs, CapFormulaGraph::k_True);
+                                        for (size_t i = 0; i < k_NArgs; ++i)
                                         {
-                                            const uint32_t k_Sub =
-                                                self(self, enclosingItem, arg, static_cast<CapProp>(cp), sccOverrides);
-                                            if (k_Sub == UINT32_MAX)
+                                            const auto& arg = target->m_InstanceArgs[i];
+                                            for (size_t cp = 0; cp < k_CapPropCount; ++cp)
                                             {
-                                                aborted = true;
-                                                return;
+                                                const uint32_t k_Sub = k_Recurse(arg, static_cast<CapProp>(cp));
+                                                if (k_Sub == UINT32_MAX)
+                                                {
+                                                    aborted = true;
+                                                    return;
+                                                }
+                                                argF[i][cp] = k_Sub;
                                             }
-                                            argF[i][cp] = k_Sub;
+                                            if (arg.m_Form == Type::Form::Optional)
+                                            {
+                                                argIsOpt[i] = CapFormulaGraph::k_True;
+                                                argNotOpt[i] = CapFormulaGraph::k_False;
+                                            }
+                                            else if (const auto k_Pidx = findParamIndex(enclosingItem.m_Generics, arg))
+                                            {
+                                                argIsOpt[i] = graph->MakeParamOpt(*k_Pidx, true);
+                                                argNotOpt[i] = graph->MakeParamOpt(*k_Pidx, false);
+                                            }
                                         }
-                                        if (arg.m_Form == Type::Form::Optional)
+                                        std::unordered_map<uint32_t, uint32_t> memo;
+                                        out = graph->Substitute(*tf->m_Graph, tf->m_Props[static_cast<size_t>(prop)],
+                                                                argF, argIsOpt, argNotOpt, memo);
+                                        if (prop == CapProp::LoanDrop && target->m_InstanceOf->m_Destructor != nullptr)
                                         {
-                                            argIsOpt[i] = CapFormulaGraph::k_True;
-                                            argNotOpt[i] = CapFormulaGraph::k_False;
+                                            const uint32_t k_TargetBorrows = graph->Substitute(
+                                                *tf->m_Graph, tf->m_Props[static_cast<size_t>(CapProp::Borrows)], argF,
+                                                argIsOpt, argNotOpt, memo);
+                                            out = graph->MakeOr(out, k_TargetBorrows);
                                         }
-                                        else if (const auto k_Pidx = findParamIndex(enclosingItem.m_Generics, arg))
-                                        {
-                                            argIsOpt[i] = graph->MakeParamOpt(*k_Pidx, true);
-                                            argNotOpt[i] = graph->MakeParamOpt(*k_Pidx, false);
-                                        }
-                                    }
-                                    std::unordered_map<uint32_t, uint32_t> memo;
-                                    out = graph->Substitute(*tf->m_Graph, tf->m_Props[static_cast<size_t>(prop)], argF,
-                                                            argIsOpt, argNotOpt, memo);
-                                    if (prop == CapProp::LoanDrop && target->m_InstanceOf->m_Destructor != nullptr)
-                                    {
-                                        const uint32_t k_TargetBorrows = graph->Substitute(
-                                            *tf->m_Graph, tf->m_Props[static_cast<size_t>(CapProp::Borrows)], argF,
-                                            argIsOpt, argNotOpt, memo);
-                                        out = graph->MakeOr(out, k_TargetBorrows);
                                     }
                                 }
-                            }
-                        },
-                        items[k_Wit->second]);
-                    if (aborted)
-                    {
-                        return UINT32_MAX;
-                    }
-                    if (handled)
-                    {
-                        return out;
+                            },
+                            items[k_Wit->second]);
+                        if (aborted)
+                        {
+                            return UINT32_MAX;
+                        }
+                        if (handled)
+                        {
+                            return out;
+                        }
                     }
                 }
+                if (typeMentionsParam(type))
+                {
+                    return UINT32_MAX;
+                }
+                return Caps::Of(type).Get(prop) ? CapFormulaGraph::k_True : CapFormulaGraph::k_False;
             }
-            if (typeMentionsParam(type))
-            {
-                return UINT32_MAX;
             }
-            return Caps::Of(type).Get(prop) ? CapFormulaGraph::k_True : CapFormulaGraph::k_False;
-        }
-        }
-        return CapFormulaGraph::k_False;
+            return CapFormulaGraph::k_False;
+        }();
+        typeMemo.emplace(k_MemoKey, k_Result);
+        return k_Result;
     };
 
     auto evalTemplateProp = [&](const auto& item, CapProp prop, const std::array<uint32_t, k_CapPropCount>& curProps,
@@ -680,13 +722,14 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
             return out;
         }();
         bool aborted = false;
+        TypeFormulaMemo typeMemo;
         const auto k_Bf = [&](const Type& t, CapProp p) -> uint32_t
         {
             if (aborted)
             {
                 return UINT32_MAX;
             }
-            const uint32_t k_R = buildTypeFormula(buildTypeFormula, item, t, p, sccOverrides);
+            const uint32_t k_R = buildTypeFormula(buildTypeFormula, item, t, p, sccOverrides, typeMemo);
             if (k_R == UINT32_MAX)
             {
                 aborted = true;

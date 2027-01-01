@@ -1,13 +1,10 @@
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <cwchar>
 #include <expected>
 #include <functional>
 #include <memory>
@@ -22,10 +19,7 @@
 #include "platform/ProcessTuning.hpp"
 #include "platform/Subprocess.hpp"
 #ifdef _WIN32
-#include <fcntl.h>
-#include <io.h>    // IWYU pragma: keep
-#include <share.h> // IWYU pragma: keep
-#include <sys/stat.h>
+#include <io.h> // IWYU pragma: keep
 
 #include <bit>
 #ifndef NOMINMAX
@@ -36,18 +30,13 @@
 #endif
 #include <windows.h> // IWYU pragma: keep
 #else
+#include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#endif
-
-#ifndef _WIN32
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- POSIX standard external environ.
-extern char** environ;
 #endif
 
 namespace Agni
@@ -83,42 +72,6 @@ auto Temporary() -> std::expected<File, std::string>
     return file;
 #endif
 }
-// Windows: a watched capture is a named delete-on-close file, so the watch can
-// open its own descriptor (its own read position) on it; a tmpfile stream
-// cannot be reopened. POSIX: the watch reads the tmpfile with pread, so any
-// capture works.
-// NOLINTNEXTLINE(misc-const-correctness) -- Out-parameter populated on Windows; unused on POSIX.
-auto WatchedTemporary(std::wstring& path) -> std::expected<File, std::string>
-{
-#ifdef _WIN32
-    for (int attempt = 0; attempt < 16; ++attempt)
-    {
-        std::array<wchar_t, L_tmpnam_s> name{};
-        if (_wtmpnam_s(name.data(), name.size()))
-        {
-            break;
-        }
-        int fd = -1;
-        if (_wsopen_s(&fd, name.data(), _O_CREAT | _O_EXCL | _O_RDWR | _O_BINARY | _O_TEMPORARY | _O_NOINHERIT,
-                      _SH_DENYNO, _S_IREAD | _S_IWRITE) != 0)
-        {
-            continue; // the name was taken meanwhile
-        }
-        FILE* file = _fdopen(fd, "w+b");
-        if (!file)
-        {
-            _close(fd);
-            break;
-        }
-        path = name.data();
-        return File(file, &std::fclose);
-    }
-    return std::unexpected("cannot create a temporary tool-output stream");
-#else
-    (void)path;
-    return Temporary();
-#endif
-}
 auto Descriptor(FILE* file) -> int
 {
 #ifdef _WIN32
@@ -132,60 +85,149 @@ auto TimeoutText(unsigned timeoutMs) -> std::string
     return timeoutMs >= 1000 && timeoutMs % 1000 == 0 ? std::to_string(timeoutMs / 1000) + " s"
                                                       : std::to_string(timeoutMs) + " ms";
 }
-auto Contents(FILE* file, size_t limit, bool& truncated, bool tail) -> std::expected<std::string, std::string>
+
+// Active bounded capture sink: retains at most `limit` bytes (or `limit + 1`
+// in tail mode to preserve exact line-boundary and UTF-8 cut semantics) while
+// allowing reader threads to drain pipes continuously with zero temp files.
+class BoundedSink
 {
-    bool skipped = false;
-    if (tail)
+    size_t m_Limit;
+    bool m_Tail;
+    bool m_Truncated = false;
+    bool m_Overflowed = false;
+    size_t m_Total = 0;
+    size_t m_WritePos = 0;
+    std::string m_Buffer;
+    std::string m_Error;
+
+    void GrowToFit(size_t targetSize, size_t maxCap)
     {
-        // Start `limit` bytes before the end (the whole stream when it fits).
-        if (std::fseek(file, 0, SEEK_END) != 0)
+        if (targetSize <= m_Buffer.capacity())
         {
-            return std::unexpected("cannot seek captured tool output");
+            return;
         }
-        const long k_Size = std::ftell(file);
-        if (k_Size < 0)
+        const size_t k_Doubled =
+            m_Buffer.capacity() > maxCap / 2U ? maxCap : std::max<size_t>(m_Buffer.capacity() * 2U, 4096U);
+        m_Buffer.reserve(std::min(maxCap, std::max(targetSize, k_Doubled)));
+    }
+
+public:
+    BoundedSink(size_t limit, bool tail) : m_Limit(limit), m_Tail(tail)
+    {
+    }
+    void Append(std::string_view chunk)
+    {
+        if (chunk.empty())
         {
-            return std::unexpected("cannot size captured tool output");
+            return;
         }
-        const auto k_Length = static_cast<size_t>(k_Size);
-        const size_t k_Skip = k_Length > limit ? k_Length - limit : 0;
-        skipped = k_Skip > 0;
-        truncated = truncated || skipped;
-        // H1.6b: one byte before the cut too, so a cut exactly at a line start
-        // keeps that line.
-        if (std::fseek(file, static_cast<long>(skipped ? k_Skip - 1 : 0), SEEK_SET) != 0)
+        if (m_Limit == SIZE_MAX)
         {
-            return std::unexpected("cannot seek captured tool output");
+            m_Buffer.append(chunk);
+            return;
+        }
+        if (m_Limit == 0)
+        {
+            m_Truncated = true;
+            return;
+        }
+        if (!m_Tail)
+        {
+            const size_t k_Available = m_Limit - m_Buffer.size();
+            if (chunk.size() > k_Available)
+            {
+                m_Truncated = true;
+                GrowToFit(m_Limit, m_Limit);
+                m_Buffer.append(chunk.substr(0, k_Available));
+            }
+            else
+            {
+                GrowToFit(m_Buffer.size() + chunk.size(), m_Limit);
+                m_Buffer.append(chunk);
+            }
+            return;
+        }
+        // Tail mode: keep the last `m_Limit + 1` bytes so a cut exactly at a
+        // line start still sees the preceding byte.
+        const size_t k_Cap = m_Limit + 1;
+        m_Total = chunk.size() > SIZE_MAX - m_Total ? SIZE_MAX : m_Total + chunk.size();
+        if (m_Total > m_Limit)
+        {
+            m_Truncated = true;
+        }
+        if (chunk.size() >= k_Cap)
+        {
+            const size_t k_Start = chunk.size() - k_Cap;
+            GrowToFit(k_Cap, k_Cap);
+            m_Buffer.assign(chunk.substr(k_Start, k_Cap));
+            m_WritePos = 0;
+            m_Overflowed = m_Total > k_Cap;
+            return;
+        }
+        if (!m_Overflowed && chunk.size() <= k_Cap - m_Buffer.size())
+        {
+            GrowToFit(m_Buffer.size() + chunk.size(), k_Cap);
+            m_Buffer.append(chunk);
+            if (m_Buffer.size() == k_Cap)
+            {
+                m_WritePos = 0;
+            }
+            return;
+        }
+        if (m_Buffer.size() < k_Cap)
+        {
+            const size_t k_Fill = k_Cap - m_Buffer.size();
+            GrowToFit(k_Cap, k_Cap);
+            m_Buffer.append(chunk.substr(0, k_Fill));
+            chunk.remove_prefix(k_Fill);
+            m_WritePos = 0;
+        }
+        m_Overflowed = true;
+        const size_t k_First = std::min(chunk.size(), k_Cap - m_WritePos);
+        m_Buffer.replace(m_WritePos, k_First, chunk.substr(0, k_First));
+        m_WritePos = (m_WritePos + k_First) % k_Cap;
+        if (k_First < chunk.size())
+        {
+            const size_t k_Rest = chunk.size() - k_First;
+            m_Buffer.replace(0, k_Rest, chunk.substr(k_First, k_Rest));
+            m_WritePos = k_Rest;
         }
     }
-    else if (std::fseek(file, 0, SEEK_SET) != 0)
+    void RecordError(std::string message)
     {
-        return std::unexpected("cannot seek captured tool output");
-    }
-    std::array<char, 4096> buffer{};
-    std::string result;
-    const size_t k_ReadLimit = skipped ? limit + 1 : limit;
-    while (!std::feof(file) && !std::ferror(file))
-    {
-        const auto k_Count = std::fread(buffer.data(), 1, buffer.size(), file);
-        const auto k_Available = k_ReadLimit - result.size();
-        result.append(buffer.data(), std::min(k_Count, k_Available));
-        if (k_Count > k_Available)
+        if (m_Error.empty())
         {
-            truncated = true;
-            break;
-        }
-        if (k_Count == 0)
-        {
-            break;
+            m_Error = std::move(message);
         }
     }
-    if (std::ferror(file))
+    [[nodiscard]]
+    auto Error() const -> const std::string&
     {
-        return std::unexpected("cannot read captured tool output");
+        return m_Error;
     }
-    if (tail && skipped)
+    [[nodiscard]]
+    auto Truncated() const -> bool
     {
+        return m_Truncated;
+    }
+    auto Finish() -> std::string
+    {
+        if (!m_Tail || m_Limit == SIZE_MAX || m_Limit == 0 || m_Total <= m_Limit)
+        {
+            return std::move(m_Buffer);
+        }
+        const size_t k_Cap = m_Limit + 1;
+        std::string result;
+        if (m_Buffer.size() == k_Cap && m_WritePos != 0)
+        {
+            result.reserve(k_Cap);
+            result.append(m_Buffer.data() + m_WritePos, k_Cap - m_WritePos);
+            result.append(m_Buffer.data(), m_WritePos);
+        }
+        else
+        {
+            result = std::move(m_Buffer);
+        }
         // The cut may land mid-line or mid UTF-8 sequence: start at the next line,
         // or, with no line break in the tail, at the next UTF-8 lead byte, so the
         // kept text stays valid. result[0] is the byte before the cut (not part of
@@ -201,121 +243,7 @@ auto Contents(FILE* file, size_t limit, bool& truncated, bool tail) -> std::expe
             }
         }
         result.erase(0, start);
-    }
-    return result;
-}
-// Reads what the child appends to a capture file while it runs, through its own
-// file position (Windows: its own descriptor on the named file; POSIX: pread),
-// so the child's shared write position never moves.
-class CaptureReader
-{
-    int m_Fd = -1;
-#ifdef _WIN32
-    bool m_Owned = false;
-#else
-    off_t m_Offset = 0;
-#endif
-
-public:
-    CaptureReader(int descriptor, const std::wstring& path)
-    {
-#ifdef _WIN32
-        (void)descriptor;
-        // _O_TEMPORARY = the delete share the writer's delete-on-close handle
-        // requires.
-        m_Owned =
-            _wsopen_s(&m_Fd, path.c_str(), _O_RDONLY | _O_BINARY | _O_TEMPORARY | _O_NOINHERIT, _SH_DENYNO, 0) == 0;
-        if (!m_Owned)
-        {
-            m_Fd = -1;
-        }
-#else
-        (void)path;
-        m_Fd = descriptor;
-#endif
-    }
-    CaptureReader(const CaptureReader&) = delete;
-    auto operator=(const CaptureReader&) -> CaptureReader& = delete;
-    CaptureReader(CaptureReader&&) = delete;
-    auto operator=(CaptureReader&&) -> CaptureReader& = delete;
-    ~CaptureReader()
-    {
-#ifdef _WIN32
-        if (m_Owned)
-        {
-            _close(m_Fd);
-        }
-#endif
-    }
-    // Everything appended since the last call, handed to `watch` in chunks.
-    void Drain(const std::function<void(std::string_view)>& watch)
-    {
-        if (m_Fd < 0)
-        {
-            return;
-        }
-        std::array<char, 16384> buffer{};
-        for (;;)
-        {
-#ifdef _WIN32
-            const int k_Count = _read(m_Fd, buffer.data(), static_cast<unsigned>(buffer.size()));
-#else
-            const auto k_Count = ::pread(m_Fd, buffer.data(), buffer.size(), m_Offset);
-#endif
-            if (k_Count <= 0)
-            {
-                return;
-            }
-#ifndef _WIN32
-            m_Offset += k_Count;
-#endif
-            watch(std::string_view(buffer.data(), static_cast<size_t>(k_Count)));
-        }
-    }
-}; // The watch thread of one capture: drains the output file every 50 ms and
-   // once more after
-// the child exits (joined on every exit path, a launch failure included).
-class CaptureWatch
-{
-    std::mutex m_Mutex;
-    std::condition_variable m_Wake;
-    bool m_Finished = false;
-    std::thread m_Thread;
-
-public:
-    CaptureWatch(int descriptor, const std::wstring& path, const std::function<void(std::string_view)>& watch)
-    {
-        m_Thread = std::thread(
-            [this, descriptor, &path, &watch]
-            {
-                CaptureReader reader(descriptor, path);
-                std::unique_lock lock(m_Mutex);
-                for (;;)
-                {
-                    const bool k_Last = m_Finished;
-                    lock.unlock();
-                    reader.Drain(watch);
-                    lock.lock();
-                    if (k_Last)
-                    {
-                        return;
-                    }
-                    m_Wake.wait_for(lock, std::chrono::milliseconds(50));
-                }
-            });
-    }
-    CaptureWatch(const CaptureWatch&) = delete;
-    auto operator=(const CaptureWatch&) -> CaptureWatch& = delete;
-    CaptureWatch(CaptureWatch&&) = delete;
-    auto operator=(CaptureWatch&&) -> CaptureWatch& = delete;
-    ~CaptureWatch()
-    {
-        {
-            const std::lock_guard k_Lock(m_Mutex);
-            m_Finished = true;
-        }
-        m_Wake.notify_all();
-        m_Thread.join();
+        return result;
     }
 };
 #ifdef _WIN32
@@ -374,52 +302,6 @@ struct AttrListGuard
         }
     }
 };
-auto Utf8ToWide(std::string_view text) -> std::expected<std::wstring, std::string>
-{
-    if (text.empty())
-    {
-        return std::wstring{};
-    }
-    const int k_Needed = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    if (k_Needed <= 0)
-    {
-        return std::unexpected("invalid UTF-8 tool argument");
-    }
-    std::wstring out(static_cast<size_t>(k_Needed), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), k_Needed);
-    return out;
-}
-auto QuoteWindowsCommand(const std::vector<std::string>& arguments) -> std::string
-{
-    std::string command;
-    for (size_t i = 0; i < arguments.size(); ++i)
-    {
-        if (i > 0)
-        {
-            command += ' ';
-        }
-        command += '"';
-        size_t slashes = 0;
-        for (const char k_C : arguments[i])
-        {
-            if (k_C == '\\')
-            {
-                ++slashes;
-                continue;
-            }
-            command.append(slashes * (k_C == '"' ? 2U : 1U), '\\');
-            slashes = 0;
-            if (k_C == '"')
-            {
-                command += '\\';
-            }
-            command += k_C;
-        }
-        command.append(slashes * 2U, '\\');
-        command += '"';
-    }
-    return command;
-}
 auto InheritableFileHandle(FILE* file) -> std::expected<HandleGuard, std::string>
 {
     const intptr_t k_Osf = _get_osfhandle(Descriptor(file));
@@ -436,200 +318,81 @@ auto InheritableFileHandle(FILE* file) -> std::expected<HandleGuard, std::string
     }
     return HandleGuard(dup);
 }
-auto WideEnvKey(const std::wstring& entry) -> std::wstring
+auto OpenNulInput() -> std::expected<HandleGuard, std::string>
 {
-    if (entry.empty())
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (nul == INVALID_HANDLE_VALUE)
     {
-        return {};
+        return std::unexpected("cannot open NUL for child input");
     }
-    const size_t k_Eq = entry.find(L'=', entry[0] == L'=' ? 1U : 0U);
-    return k_Eq == std::wstring::npos ? entry : entry.substr(0, k_Eq);
+    return HandleGuard(nul);
 }
-auto WideIeq(const std::wstring& a, const std::wstring& b) -> bool
+auto CreateCapturePipe() -> std::expected<std::pair<HandleGuard, HandleGuard>, std::string>
 {
-    return CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE) ==
-           CSTR_EQUAL;
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE readRaw = nullptr;
+    HANDLE writeRaw = nullptr;
+    if (!CreatePipe(&readRaw, &writeRaw, &sa, 0))
+    {
+        return std::unexpected("cannot create tool output pipe");
+    }
+    HandleGuard readEnd(readRaw);
+    HandleGuard writeEnd(writeRaw);
+    if (!SetHandleInformation(readEnd.Get(), HANDLE_FLAG_INHERIT, 0))
+    {
+        return std::unexpected("cannot configure tool output pipe");
+    }
+    return std::pair<HandleGuard, HandleGuard>{std::move(readEnd), std::move(writeEnd)};
 }
-auto BuildWindowsEnvironment(const std::vector<std::string>* unsetEnvironment,
-                             const std::vector<std::pair<std::string, std::string>>* setEnvironment)
-    -> std::expected<std::wstring, std::string>
+void DrainWindowsPipe(HANDLE handle, BoundedSink& sink, const std::function<void(std::string_view)>* watch,
+                      const std::atomic<bool>& stop, std::atomic<int>& activeReaders)
 {
-    std::vector<std::wstring> dropKeys{L"AGNI_REGISTRY_TOKEN"};
-    if (unsetEnvironment)
+    struct ActiveGuard
     {
-        for (const auto& name : *unsetEnvironment)
+        std::atomic<int>& m_Count;
+        ~ActiveGuard()
         {
-            auto wide = Utf8ToWide(name);
-            if (!wide)
-            {
-                return std::unexpected(wide.error());
-            }
-            dropKeys.push_back(std::move(*wide));
-        }
-    }
-    std::vector<std::pair<std::wstring, std::wstring>> updates;
-    if (setEnvironment)
-    {
-        for (const auto& [k_Name, k_Value] : *setEnvironment)
-        {
-            auto wname = Utf8ToWide(k_Name);
-            if (!wname)
-            {
-                return std::unexpected(wname.error());
-            }
-            auto wvalue = Utf8ToWide(k_Value);
-            if (!wvalue)
-            {
-                return std::unexpected(wvalue.error());
-            }
-            dropKeys.push_back(*wname);
-            const auto k_It = std::find_if(updates.begin(), updates.end(),
-                                           [&](const auto& existing)
-                                           {
-                                               return WideIeq(existing.first, *wname);
-                                           });
-            if (k_It != updates.end())
-            {
-                k_It->second = std::move(*wvalue);
-            }
-            else
-            {
-                updates.emplace_back(std::move(*wname), std::move(*wvalue));
-            }
-        }
-    }
-    struct EnvStringsGuard
-    {
-        LPWCH m_Ptr = nullptr;
-        ~EnvStringsGuard()
-        {
-            if (m_Ptr)
-            {
-                FreeEnvironmentStringsW(m_Ptr);
-            }
+            m_Count.fetch_sub(1, std::memory_order_release);
         }
     };
-    const EnvStringsGuard k_Raw{GetEnvironmentStringsW()};
-    if (!k_Raw.m_Ptr)
+    const ActiveGuard k_Guard{activeReaders};
+    std::array<char, 16384> buffer{};
+    while (!stop.load(std::memory_order_acquire))
     {
-        return std::unexpected("cannot read process environment");
-    }
-    std::vector<std::wstring> entries;
-    for (const wchar_t* cursor = k_Raw.m_Ptr; *cursor != L'\0';)
-    {
-        const size_t k_Len = std::wcslen(cursor);
-        std::wstring entry(cursor, k_Len);
-        cursor += k_Len + 1;
-        const auto k_Key = WideEnvKey(entry);
-        const bool k_Dropped = std::any_of(dropKeys.begin(), dropKeys.end(),
-                                           [&](const std::wstring& k)
-                                           {
-                                               return WideIeq(k_Key, k);
-                                           });
-        if (!k_Dropped)
+        DWORD bytesRead = 0;
+        const BOOL k_Ok = ReadFile(handle, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead, nullptr);
+        if (!k_Ok)
         {
-            entries.push_back(std::move(entry));
-        }
-    }
-    for (const auto& [k_Name, k_Value] : updates)
-    {
-        if (!k_Value.empty())
-        {
-            std::wstring entry;
-            entry.reserve(k_Name.size() + 1 + k_Value.size());
-            entry = k_Name;
-            entry.push_back(L'=');
-            entry += k_Value;
-            entries.push_back(std::move(entry));
-        }
-    }
-    std::sort(entries.begin(), entries.end(),
-              [](const std::wstring& a, const std::wstring& b)
-              {
-                  const auto k_Ka = WideEnvKey(a);
-                  const auto k_Kb = WideEnvKey(b);
-                  return CompareStringOrdinal(k_Ka.data(), static_cast<int>(k_Ka.size()), k_Kb.data(),
-                                              static_cast<int>(k_Kb.size()), TRUE) == CSTR_LESS_THAN;
-              });
-    std::wstring block;
-    for (const auto& entry : entries)
-    {
-        block.append(entry);
-        block.push_back(L'\0');
-    }
-    if (block.empty())
-    {
-        block.push_back(L'\0');
-    }
-    block.push_back(L'\0');
-    return block;
-}
-#else
-auto BuildPosixEnvironment(const std::vector<std::string>* unsetEnvironment,
-                           const std::vector<std::pair<std::string, std::string>>* setEnvironment)
-    -> std::vector<std::string>
-{
-    std::vector<std::string> dropKeys{"AGNI_REGISTRY_TOKEN"};
-    if (unsetEnvironment)
-    {
-        dropKeys.insert(dropKeys.end(), unsetEnvironment->begin(), unsetEnvironment->end());
-    }
-    std::vector<std::pair<std::string, std::string>> updates;
-    if (setEnvironment)
-    {
-        for (const auto& [k_Name, k_Value] : *setEnvironment)
-        {
-            dropKeys.push_back(k_Name);
-            bool replaced = false;
-            for (auto& existing : updates)
+            const DWORD k_Err = GetLastError();
+            if (k_Err == ERROR_BROKEN_PIPE || k_Err == ERROR_HANDLE_EOF)
             {
-                if (existing.first == k_Name)
-                {
-                    existing.second = k_Value;
-                    replaced = true;
-                    break;
-                }
+                return;
             }
-            if (!replaced)
+            if (k_Err == ERROR_OPERATION_ABORTED && stop.load(std::memory_order_acquire))
             {
-                updates.emplace_back(k_Name, k_Value);
+                return;
             }
+            sink.RecordError("cannot read captured tool output");
+            return;
         }
-    }
-    std::vector<std::string> entries;
-    for (const char* const* cursor = environ; cursor && *cursor; ++cursor)
-    {
-        const std::string_view k_Entry(*cursor);
-        const auto k_Eq = k_Entry.find('=');
-        const std::string_view k_Key = k_Eq == std::string_view::npos ? k_Entry : k_Entry.substr(0, k_Eq);
-        const bool k_Dropped = std::any_of(dropKeys.begin(), dropKeys.end(),
-                                           [&](const std::string& k)
-                                           {
-                                               return k == k_Key;
-                                           });
-        if (!k_Dropped)
+        if (bytesRead == 0)
         {
-            entries.emplace_back(k_Entry);
+            return;
+        }
+        const std::string_view k_Chunk(buffer.data(), static_cast<size_t>(bytesRead));
+        sink.Append(k_Chunk);
+        if (watch)
+        {
+            (*watch)(k_Chunk);
         }
     }
-    for (const auto& [k_Name, k_Value] : updates)
-    {
-        std::string entry;
-        entry.reserve(k_Name.size() + 1 + k_Value.size());
-        entry.append(k_Name);
-        entry.push_back('=');
-        entry.append(k_Value);
-        entries.push_back(std::move(entry));
-    }
-    return entries;
 }
-#endif
-auto SpawnMutex() -> std::mutex&
-{
-    static std::mutex mu;
-    return mu;
-}
-#ifdef _WIN32
 auto RestrictLinkerCpus(HANDLE child, size_t budget) -> bool
 {
     DWORD_PTR parentMask = 0;
@@ -647,31 +410,165 @@ auto RestrictLinkerCpus(HANDLE child, size_t budget) -> bool
     }
     return allowed != 0 && (allowed == childMask || SetProcessAffinityMask(child, allowed));
 }
+#else
+struct FdGuard
+{
+    int m_Fd = -1;
+    FdGuard() = default;
+    explicit FdGuard(int value) : m_Fd(value)
+    {
+    }
+    FdGuard(const FdGuard&) = delete;
+    auto operator=(const FdGuard&) -> FdGuard& = delete;
+    FdGuard(FdGuard&& other) noexcept : m_Fd(other.m_Fd)
+    {
+        other.m_Fd = -1;
+    }
+    auto operator=(FdGuard&& other) noexcept -> FdGuard&
+    {
+        if (this != &other)
+        {
+            if (m_Fd >= 0)
+            {
+                ::close(m_Fd);
+            }
+            m_Fd = other.m_Fd;
+            other.m_Fd = -1;
+        }
+        return *this;
+    }
+    ~FdGuard()
+    {
+        if (m_Fd >= 0)
+        {
+            ::close(m_Fd);
+        }
+    }
+    [[nodiscard]]
+    auto Get() const -> int
+    {
+        return m_Fd;
+    }
+    void Reset()
+    {
+        if (m_Fd >= 0)
+        {
+            ::close(m_Fd);
+            m_Fd = -1;
+        }
+    }
+};
+auto SetFdFlag(int fd, int getCmd, int setCmd, unsigned flag) -> bool
+{
+    const int k_Flags = ::fcntl(fd, getCmd);
+    return k_Flags >= 0 && ::fcntl(fd, setCmd, static_cast<int>(static_cast<unsigned>(k_Flags) | flag)) == 0;
+}
+auto CreateCapturePipe() -> std::expected<std::pair<FdGuard, FdGuard>, std::string>
+{
+    std::array<int, 2> raw{-1, -1};
+#if defined(__linux__) && defined(O_CLOEXEC) && defined(_GNU_SOURCE)
+    if (::pipe2(raw.data(), O_CLOEXEC) != 0)
+    {
+        return std::unexpected("cannot create tool output pipe");
+    }
+    FdGuard readEnd(raw[0]);
+    FdGuard writeEnd(raw[1]);
+#else
+    FdGuard readEnd;
+    FdGuard writeEnd;
+    {
+        const std::lock_guard<std::mutex> k_Lock(Detail::SpawnMutex());
+        if (::pipe(raw.data()) != 0)
+        {
+            return std::unexpected("cannot create tool output pipe");
+        }
+        readEnd = FdGuard(raw[0]);
+        writeEnd = FdGuard(raw[1]);
+        if (!SetFdFlag(readEnd.Get(), F_GETFD, F_SETFD, static_cast<unsigned>(FD_CLOEXEC)) ||
+            !SetFdFlag(writeEnd.Get(), F_GETFD, F_SETFD, static_cast<unsigned>(FD_CLOEXEC)))
+        {
+            return std::unexpected("cannot configure tool output pipe");
+        }
+    }
+#endif
+    if (!SetFdFlag(readEnd.Get(), F_GETFL, F_SETFL, static_cast<unsigned>(O_NONBLOCK)))
+    {
+        return std::unexpected("cannot configure tool output pipe");
+    }
+    return std::pair<FdGuard, FdGuard>{std::move(readEnd), std::move(writeEnd)};
+}
+void DrainPosixPipe(int fd, BoundedSink& sink, const std::function<void(std::string_view)>* watch,
+                    const std::atomic<bool>& stop)
+{
+    std::array<char, 16384> buffer{};
+    while (!stop.load(std::memory_order_acquire))
+    {
+        struct pollfd pfd{};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        const int k_Polled = ::poll(&pfd, 1, 50);
+        if (k_Polled < 0)
+        {
+            if (errno == EINTR)
+            {
+                continue;
+            }
+            sink.RecordError("cannot read captured tool output");
+            return;
+        }
+        if (k_Polled == 0)
+        {
+            continue;
+        }
+        const auto k_Events = static_cast<unsigned>(pfd.revents);
+        if ((k_Events &
+             (static_cast<unsigned>(POLLIN) | static_cast<unsigned>(POLLHUP) | static_cast<unsigned>(POLLERR))) == 0U)
+        {
+            continue;
+        }
+        while (!stop.load(std::memory_order_acquire))
+        {
+            const auto k_Count = ::read(fd, buffer.data(), buffer.size());
+            if (k_Count < 0)
+            {
+                if (errno == EINTR)
+                {
+                    continue;
+                }
+                if (errno == EAGAIN || errno == EWOULDBLOCK)
+                {
+                    break;
+                }
+                sink.RecordError("cannot read captured tool output");
+                return;
+            }
+            if (k_Count == 0)
+            {
+                return;
+            }
+            const std::string_view k_Chunk(buffer.data(), static_cast<size_t>(k_Count));
+            sink.Append(k_Chunk);
+            if (watch)
+            {
+                (*watch)(k_Chunk);
+            }
+        }
+    }
+}
 #endif
 auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool tail, unsigned timeoutMs,
                  const std::string* input, const std::vector<std::string>* unsetEnvironment,
                  const std::vector<std::pair<std::string, std::string>>* setEnvironment,
                  const std::function<void(std::string_view)>* watch, bool tunePriority, bool userProgram,
-                 [[maybe_unused]] size_t cpuBudget) -> std::expected<ProcessOutput, std::string>
+                 [[maybe_unused]] bool inheritStdin, [[maybe_unused]] size_t cpuBudget)
+    -> std::expected<ProcessOutput, std::string>
 {
 #if defined(_WIN32)
-    (void)userProgram; // a child's priority class follows the process, not the
-                       // thread
+    (void)userProgram; // a child's priority class follows the process, not the thread
 #endif
     if (arguments.empty())
     {
         return std::unexpected("cannot launch empty command");
-    }
-    std::wstring watchedPath; // Windows: the watched stdout capture's name
-    auto output = watch ? WatchedTemporary(watchedPath) : Temporary();
-    if (!output)
-    {
-        return std::unexpected(output.error());
-    }
-    auto error = Temporary();
-    if (!error)
-    {
-        return std::unexpected(error.error());
     }
     File source(nullptr, &std::fclose);
     if (input)
@@ -688,24 +585,28 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
             return std::unexpected("cannot prepare tool input");
         }
     }
-    const bool k_UseCustomEnv = true;
-    (void)unsetEnvironment;
-    (void)setEnvironment;
+    BoundedSink outSink(limit, tail);
+    BoundedSink errSink(limit, tail);
     int status = 0;
 #ifdef _WIN32
+    auto outPipe = CreateCapturePipe();
+    if (!outPipe)
+    {
+        return std::unexpected(outPipe.error());
+    }
+    auto errPipe = CreateCapturePipe();
+    if (!errPipe)
+    {
+        return std::unexpected(errPipe.error());
+    }
+    const HandleGuard k_OutRead = std::move(outPipe->first);
+    const HandleGuard k_ErrRead = std::move(errPipe->first);
     HandleGuard childProcess;
     {
-        auto hOut = InheritableFileHandle(output->get());
-        if (!hOut)
-        {
-            return std::unexpected(hOut.error());
-        }
-        auto hErr = InheritableFileHandle(error->get());
-        if (!hErr)
-        {
-            return std::unexpected(hErr.error());
-        }
+        const HandleGuard k_OutWrite = std::move(outPipe->second);
+        const HandleGuard k_ErrWrite = std::move(errPipe->second);
         HandleGuard hIn;
+        bool consoleStdin = false;
         if (source)
         {
             auto dupIn = InheritableFileHandle(source.get());
@@ -715,20 +616,41 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
             }
             hIn = std::move(*dupIn);
         }
+        else if (inheritStdin)
+        {
+            HANDLE rawIn = GetStdHandle(STD_INPUT_HANDLE);
+            if (rawIn != nullptr && rawIn != INVALID_HANDLE_VALUE && GetFileType(rawIn) != FILE_TYPE_UNKNOWN)
+            {
+                DWORD mode = 0;
+                consoleStdin = GetFileType(rawIn) == FILE_TYPE_CHAR && GetConsoleMode(rawIn, &mode) != 0;
+                HANDLE dup = nullptr;
+                if (!DuplicateHandle(GetCurrentProcess(), rawIn, GetCurrentProcess(), &dup, 0, TRUE,
+                                     DUPLICATE_SAME_ACCESS))
+                {
+                    return std::unexpected("cannot duplicate inherited standard input handle");
+                }
+                hIn = HandleGuard(dup);
+            }
+            else
+            {
+                auto nul = OpenNulInput();
+                if (!nul)
+                {
+                    return std::unexpected(nul.error());
+                }
+                hIn = std::move(*nul);
+            }
+        }
         else
         {
-            SECURITY_ATTRIBUTES sa{};
-            sa.nLength = sizeof(sa);
-            sa.bInheritHandle = TRUE;
-            HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING,
-                                     FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (nul == INVALID_HANDLE_VALUE)
+            auto nul = OpenNulInput();
+            if (!nul)
             {
-                return std::unexpected("cannot open NUL for child input");
+                return std::unexpected(nul.error());
             }
-            hIn = HandleGuard(nul);
+            hIn = std::move(*nul);
         }
-        std::array<HANDLE, 3> handles{hIn.Get(), hOut->Get(), hErr->Get()};
+        std::array<HANDLE, 3> handles{hIn.Get(), k_OutWrite.Get(), k_ErrWrite.Get()};
         SIZE_T attrSize = 0;
         InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize);
         std::vector<std::uint8_t> attrBuffer(attrSize);
@@ -745,38 +667,32 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
         {
             return std::unexpected("cannot configure inherited handles");
         }
-        auto wideCmd = Utf8ToWide(QuoteWindowsCommand(arguments));
+        auto wideCmd = Detail::Utf8ToWide(Detail::QuoteWindowsCommand(arguments));
         if (!wideCmd)
         {
             return std::unexpected(wideCmd.error());
         }
-        std::wstring envBlock;
-        if (k_UseCustomEnv)
+        auto builtEnv = Detail::BuildWindowsEnvironment(unsetEnvironment, setEnvironment);
+        if (!builtEnv)
         {
-            auto builtEnv = BuildWindowsEnvironment(unsetEnvironment, setEnvironment);
-            if (!builtEnv)
-            {
-                return std::unexpected(builtEnv.error());
-            }
-            envBlock = std::move(*builtEnv);
+            return std::unexpected(builtEnv.error());
         }
+        std::wstring envBlock = std::move(*builtEnv);
         STARTUPINFOEXW si{};
         si.StartupInfo.cb = sizeof(si);
         si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         si.StartupInfo.hStdInput = hIn.Get();
-        si.StartupInfo.hStdOutput = hOut->Get();
-        si.StartupInfo.hStdError = hErr->Get();
+        si.StartupInfo.hStdOutput = k_OutWrite.Get();
+        si.StartupInfo.hStdError = k_ErrWrite.Get();
         si.lpAttributeList = attrList;
         PROCESS_INFORMATION pi{};
         BOOL launched = FALSE;
         {
-            const std::lock_guard<std::mutex> k_Lock(SpawnMutex());
-            const DWORD k_Flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW |
-                                  (k_UseCustomEnv ? CREATE_UNICODE_ENVIRONMENT : 0) |
-                                  (tunePriority ? CREATE_SUSPENDED : 0);
+            const std::lock_guard<std::mutex> k_Lock(Detail::SpawnMutex());
+            const DWORD k_Flags = EXTENDED_STARTUPINFO_PRESENT | (consoleStdin ? 0 : CREATE_NO_WINDOW) |
+                                  CREATE_UNICODE_ENVIRONMENT | (tunePriority ? CREATE_SUSPENDED : 0);
             launched = CreateProcessW(nullptr, wideCmd->data(), nullptr, nullptr, TRUE, k_Flags,
-                                      k_UseCustomEnv ? static_cast<void*>(envBlock.data()) : nullptr, nullptr,
-                                      &si.StartupInfo, &pi);
+                                      static_cast<void*>(envBlock.data()), nullptr, &si.StartupInfo, &pi);
         }
         if (!launched)
         {
@@ -801,25 +717,53 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
             }
         }
     }
+    // Pipe write ends and duplicated stdin are closed now; start draining both
+    // output pipes concurrently while waiting for the child.
+    std::atomic<bool> stopReading{false};
+    std::atomic<int> activeReaders{2};
+    std::thread outThread(
+        [handle = k_OutRead.Get(), &outSink, watch, &stopReading, &activeReaders]
+        {
+            DrainWindowsPipe(handle, outSink, watch, stopReading, activeReaders);
+        });
+    std::thread errThread(
+        [handle = k_ErrRead.Get(), &errSink, &stopReading, &activeReaders]
+        {
+            DrainWindowsPipe(handle, errSink, nullptr, stopReading, activeReaders);
+        });
+    const DWORD k_WaitLimit = timeoutMs == 0 ? INFINITE : static_cast<DWORD>(timeoutMs);
+    const bool k_Late = WaitForSingleObject(childProcess.Get(), k_WaitLimit) != WAIT_OBJECT_0;
+    if (k_Late)
     {
-        std::optional<CaptureWatch> watching;
-        if (watch)
+        TerminateProcess(childProcess.Get(), 1);
+        WaitForSingleObject(childProcess.Get(), INFINITE);
+        stopReading.store(true, std::memory_order_release);
+        while (activeReaders.load(std::memory_order_acquire) > 0)
         {
-            watching.emplace(Descriptor(output->get()), watchedPath, *watch);
+            CancelIoEx(k_OutRead.Get(), nullptr);
+            CancelIoEx(k_ErrRead.Get(), nullptr);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
-        const DWORD k_WaitLimit = timeoutMs == 0 ? INFINITE : static_cast<DWORD>(timeoutMs);
-        const bool k_Late = WaitForSingleObject(childProcess.Get(), k_WaitLimit) != WAIT_OBJECT_0;
-        DWORD code = 0;
-        if (k_Late)
-        {
-            TerminateProcess(childProcess.Get(), 1);
-            WaitForSingleObject(childProcess.Get(), INFINITE);
-            return std::unexpected(arguments[0] + " timed out after " + TimeoutText(timeoutMs));
-        }
-        GetExitCodeProcess(childProcess.Get(), &code);
-        status = static_cast<int>(code);
+        outThread.join();
+        errThread.join();
+        return std::unexpected(arguments[0] + " timed out after " + TimeoutText(timeoutMs));
     }
+    DWORD code = 0;
+    GetExitCodeProcess(childProcess.Get(), &code);
+    status = static_cast<int>(code);
+    outThread.join();
+    errThread.join();
 #else
+    auto outPipe = CreateCapturePipe();
+    if (!outPipe)
+    {
+        return std::unexpected(outPipe.error());
+    }
+    auto errPipe = CreateCapturePipe();
+    if (!errPipe)
+    {
+        return std::unexpected(errPipe.error());
+    }
     std::vector<std::string> mutableArgs(arguments.begin(), arguments.end());
     std::vector<char*> argv;
     argv.reserve(mutableArgs.size() + 1);
@@ -828,23 +772,18 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
         argv.push_back(arg.data());
     }
     argv.push_back(nullptr);
-    std::vector<std::string> envEntries;
+    std::vector<std::string> envEntries = Detail::BuildPosixEnvironment(unsetEnvironment, setEnvironment);
     std::vector<char*> envp;
-    if (k_UseCustomEnv)
+    envp.reserve(envEntries.size() + 1);
+    for (auto& entry : envEntries)
     {
-        envEntries = BuildPosixEnvironment(unsetEnvironment, setEnvironment);
-        envp.reserve(envEntries.size() + 1);
-        for (auto& entry : envEntries)
-        {
-            envp.push_back(entry.data());
-        }
-        envp.push_back(nullptr);
+        envp.push_back(entry.data());
     }
-    const int k_OutFd = Descriptor(output->get());
-    const int k_ErrFd = Descriptor(error->get());
+    envp.push_back(nullptr);
+    const std::string k_Executable = Detail::ResolvePosixExecutable(arguments[0], envEntries);
+    const int k_OutWrite = outPipe->second.Get();
+    const int k_ErrWrite = errPipe->second.Get();
     const int k_InFd = source ? Descriptor(source.get()) : -1;
-    std::fflush(output->get());
-    std::fflush(error->get());
     if (source)
     {
         std::fflush(source.get());
@@ -852,15 +791,22 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
     pid_t pid = -1;
     const auto k_Spawn = [&]
     {
-        const std::lock_guard<std::mutex> k_Lock(SpawnMutex());
+        const std::lock_guard<std::mutex> k_Lock(Detail::SpawnMutex());
         pid = fork();
         if (pid == 0)
         {
-            if (k_InFd >= 0 && dup2(k_InFd, 0) < 0)
+            const int k_SafeIn = (k_InFd >= 0 && k_InFd < 3) ? ::fcntl(k_InFd, F_DUPFD_CLOEXEC, 3) : k_InFd;
+            const int k_SafeOut = k_OutWrite < 3 ? ::fcntl(k_OutWrite, F_DUPFD_CLOEXEC, 3) : k_OutWrite;
+            const int k_SafeErr = k_ErrWrite < 3 ? ::fcntl(k_ErrWrite, F_DUPFD_CLOEXEC, 3) : k_ErrWrite;
+            if ((k_InFd >= 0 && k_SafeIn < 0) || k_SafeOut < 0 || k_SafeErr < 0)
             {
                 _exit(127);
             }
-            if (dup2(k_OutFd, 1) < 0 || dup2(k_ErrFd, 2) < 0)
+            if (k_SafeIn >= 0 && dup2(k_SafeIn, 0) < 0)
+            {
+                _exit(127);
+            }
+            if (dup2(k_SafeOut, 1) < 0 || dup2(k_SafeErr, 2) < 0)
             {
                 _exit(127);
             }
@@ -868,14 +814,7 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
             {
                 TuneChild(nullptr);
             }
-            if (k_UseCustomEnv)
-            {
-                execve(argv[0], argv.data(), envp.data());
-            }
-            else
-            {
-                execv(argv[0], argv.data());
-            }
+            execve(k_Executable.c_str(), argv.data(), envp.data());
             _exit(127);
         }
     };
@@ -891,73 +830,103 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
     {
         return std::unexpected("fork failed");
     }
+    outPipe->second.Reset();
+    errPipe->second.Reset();
+    std::atomic<bool> stopReading{false};
+    std::thread outThread(
+        [fd = outPipe->first.Get(), &outSink, watch, &stopReading]
+        {
+            DrainPosixPipe(fd, outSink, watch, stopReading);
+        });
+    std::thread errThread(
+        [fd = errPipe->first.Get(), &errSink, &stopReading]
+        {
+            DrainPosixPipe(fd, errSink, nullptr, stopReading);
+        });
+    int waitStatus = 0;
+    if (timeoutMs != 0)
     {
-        std::optional<CaptureWatch> watching;
-        if (watch)
+        const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+        for (;;)
         {
-            watching.emplace(k_OutFd, watchedPath, *watch);
-        }
-        int waitStatus = 0;
-        if (timeoutMs != 0)
-        {
-            const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
-            for (;;)
+            const auto k_Done = waitpid(pid, &waitStatus, WNOHANG);
+            if (k_Done < 0)
             {
-                const auto k_Done = waitpid(pid, &waitStatus, WNOHANG);
-                if (k_Done < 0)
+                if (errno == EINTR)
                 {
-                    return std::unexpected("waitpid failed");
+                    continue;
                 }
-                if (k_Done == pid)
+                stopReading.store(true, std::memory_order_release);
+                outThread.join();
+                errThread.join();
+                return std::unexpected("waitpid failed");
+            }
+            if (k_Done == pid)
+            {
+                break;
+            }
+            if (std::chrono::steady_clock::now() >= k_Deadline)
+            {
+                kill(pid, SIGKILL);
+                while (waitpid(pid, &waitStatus, 0) < 0 && errno == EINTR)
                 {
-                    break;
                 }
-                if (std::chrono::steady_clock::now() >= k_Deadline)
-                {
-                    kill(pid, SIGKILL);
-                    waitpid(pid, &waitStatus, 0);
-                    return std::unexpected(arguments[0] + " timed out after " + TimeoutText(timeoutMs));
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                stopReading.store(true, std::memory_order_release);
+                outThread.join();
+                errThread.join();
+                return std::unexpected(arguments[0] + " timed out after " + TimeoutText(timeoutMs));
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+    else
+    {
+        for (;;)
+        {
+            if (waitpid(pid, &waitStatus, 0) >= 0)
+            {
+                break;
+            }
+            if (errno != EINTR)
+            {
+                stopReading.store(true, std::memory_order_release);
+                outThread.join();
+                errThread.join();
+                return std::unexpected("waitpid failed");
             }
         }
-        else if (waitpid(pid, &waitStatus, 0) < 0)
-        {
-            return std::unexpected("waitpid failed");
-        }
-        status = WIFEXITED(waitStatus) ? WEXITSTATUS(waitStatus) : 128 + WTERMSIG(waitStatus);
     }
+    status = WIFEXITED(waitStatus) ? WEXITSTATUS(waitStatus) : 128 + WTERMSIG(waitStatus);
+    outThread.join();
+    errThread.join();
 #endif
-    ProcessOutput result{status, {}, {}};
-    auto out = Contents(output->get(), limit, result.m_Truncated, tail);
-    if (!out)
+    if (!outSink.Error().empty())
     {
-        return std::unexpected(out.error());
+        return std::unexpected(outSink.Error());
     }
-    auto err = Contents(error->get(), limit, result.m_Truncated, tail);
-    if (!err)
+    if (!errSink.Error().empty())
     {
-        return std::unexpected(err.error());
+        return std::unexpected(errSink.Error());
     }
-    result.m_Out = std::move(*out);
-    result.m_Err = std::move(*err);
-    return result;
+    const bool k_Truncated = outSink.Truncated() || errSink.Truncated();
+    return ProcessOutput{status, outSink.Finish(), errSink.Finish(), k_Truncated};
 }
 } // namespace
 
 auto TryCaptureProcess(const std::vector<std::string>& arguments, size_t limit, bool tail, unsigned timeoutMs,
                        const std::string* input, const std::vector<std::string>* unsetEnvironment,
                        const std::vector<std::pair<std::string, std::string>>* setEnvironment,
-                       const std::function<void(std::string_view)>* watch, bool tunePriority, bool userProgram)
-    -> std::expected<ProcessOutput, std::string>
+                       const std::function<void(std::string_view)>* watch, bool tunePriority, bool userProgram,
+                       bool inheritStdin) -> std::expected<ProcessOutput, std::string>
 {
     return CaptureImpl(arguments, limit, tail, timeoutMs, input, unsetEnvironment, setEnvironment, watch, tunePriority,
-                       userProgram, 0);
+                       userProgram, inheritStdin, 0);
 }
 
 auto TryCaptureLinker(const std::vector<std::string>& arguments, size_t cpuBudget)
     -> std::expected<ProcessOutput, std::string>
 {
-    return CaptureImpl(arguments, SIZE_MAX, false, 0, nullptr, nullptr, nullptr, nullptr, true, false, cpuBudget);
+    return CaptureImpl(arguments, SIZE_MAX, false, 0, nullptr, nullptr, nullptr, nullptr, true, false, false,
+                       cpuBudget);
 }
 } // namespace Agni

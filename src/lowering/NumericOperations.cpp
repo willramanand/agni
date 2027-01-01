@@ -72,8 +72,9 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
     }
     if (to.Half())
     {
-        // H7.2 (D900): one rounding. Integers go through f64 (exact up to 2^53; past that f16
-        // is inf anyway, bf16 may round twice: history.md#hardening-debt), floats fptrunc directly.
+        // H7.2 (D900): one rounding. Integers <= 53 bits (and all non-overflowing f16 inputs)
+        // go through f64 exactly; wide integers -> bf16 round-to-odd at 53 bits first so the
+        // single fptrunc matches IntegerToFloating (no double rounding).
         if (from.Integer())
         {
             using UWide = Agni::UnsignedWide;
@@ -90,13 +91,36 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
                 }
                 Guard(high, "P0004", span);
             }
+            if (to.m_Name == "bf16" && from.Bits() > 53)
+            {
+                const bool k_Signed = from.SignedInt();
+                const class IrType k_IntType = v.m_Type;
+                const auto k_Zero = m_Fn.Integer(k_IntType, "0");
+                const auto k_One = m_Fn.Integer(k_IntType, "1");
+                const auto k_Neg = k_Signed ? m_Fn.Icmp(Pred::Slt, v, k_Zero) : Value{};
+                const auto k_Mag = k_Signed ? m_Fn.Select(k_Neg, m_Fn.Binary(BinOp::Sub, k_Zero, v), v) : v;
+                const auto k_Lz =
+                    m_Fn.IntrinsicCall("llvm.ctlz." + k_IntType.Text(), k_IntType, {k_Mag, m_Fn.Boolean(false)});
+                const auto k_Threshold = m_Fn.Integer(k_IntType, std::to_string(from.Bits() - 53));
+                const auto k_Need = m_Fn.Icmp(Pred::Ult, k_Lz, k_Threshold);
+                const auto k_Shift = m_Fn.Select(k_Need, m_Fn.Binary(BinOp::Sub, k_Threshold, k_Lz), k_Zero);
+                const auto k_Bit = m_Fn.Binary(BinOp::Shl, k_One, k_Shift);
+                const auto k_LowMask = m_Fn.Binary(BinOp::Sub, k_Bit, k_One);
+                const auto k_HasLow = m_Fn.Icmp(Pred::Ne, m_Fn.Binary(BinOp::And, k_Mag, k_LowMask), k_Zero);
+                const auto k_Sticky = m_Fn.Select(k_HasLow, k_Bit, k_Zero);
+                const auto k_KeepMask = m_Fn.Binary(BinOp::Xor, k_LowMask, m_Fn.Integer(k_IntType, "-1"));
+                const auto k_ExactMag = m_Fn.Binary(BinOp::Or, m_Fn.Binary(BinOp::And, k_Mag, k_KeepMask), k_Sticky);
+                const auto k_WideMag = m_Fn.Cast(CastOp::UIToFP, k_ExactMag, m_Types.F64());
+                const auto k_Wide = k_Signed ? m_Fn.Select(k_Neg, m_Fn.Fneg(k_WideMag), k_WideMag) : k_WideMag;
+                return m_Fn.Cast(CastOp::FPTrunc, k_Wide, k_Target);
+            }
             const auto k_Wide = m_Fn.Cast(from.SignedInt() ? CastOp::SIToFP : CastOp::UIToFP, v, m_Types.F64());
             return m_Fn.Cast(CastOp::FPTrunc, k_Wide, k_Target);
         }
-        if (const auto k_Max = HalfMax(to))
-        {
-            k_GuardFiniteRange(*k_Max, false);
-        }
+        // IEEE-754 round-to-nearest-even overflow midpoints (exact in both f32 and f64):
+        // f16: 0x1.ffep15 (65520.0); bf16: 0x1.ffp127 (2^128 - 2^119).
+        const double k_Overflow = to.m_Name == "f16" ? 65520.0 : 0x1.ffp127;
+        k_GuardFiniteRange(k_Overflow, true);
         return m_Fn.Cast(CastOp::FPTrunc, v, k_Target);
     }
     if (from.Integer() && to.Floating())

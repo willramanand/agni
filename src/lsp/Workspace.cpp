@@ -15,6 +15,7 @@
 #include <string>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -260,6 +261,11 @@ public:
             dirs.clear();
             for (const auto& part : parts)
             {
+                if (PollCancellationNonThrowing())
+                {
+                    RecordThreadCancelled();
+                    return nullptr;
+                }
                 dirs.insert(dirs.end(), part.m_Children.begin(), part.m_Children.end());
                 manifests.insert(manifests.end(), part.m_Manifests.begin(), part.m_Manifests.end());
                 sources.insert(sources.end(), part.m_Sources.begin(), part.m_Sources.end());
@@ -269,10 +275,90 @@ public:
                 }
             }
         }
+        // CR-267: a workspace folder opened below its owning package manifest
+        // (e.g. `pkg/src` or `pkg/src/sub`) still needs that manifest to resolve
+        // package dependencies, without scanning unrelated sibling roots.
+        for (const auto& folder : m_Job.m_Folders)
+        {
+            if (PollCancellationNonThrowing())
+            {
+                RecordThreadCancelled();
+                return nullptr;
+            }
+            for (auto dir = folder; !dir.empty(); dir = dir.parent_path())
+            {
+                std::error_code error;
+                if (Fs::is_regular_file(dir / "agni.toml", error))
+                {
+                    manifests.push_back(NormalizeProjectPath(dir));
+                    break;
+                }
+                if (dir == dir.parent_path())
+                {
+                    break;
+                }
+            }
+        }
         std::sort(manifests.begin(), manifests.end());
         manifests.erase(std::unique(manifests.begin(), manifests.end()), manifests.end());
         std::sort(sources.begin(), sources.end());
         sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
+        // CR-268: merge open unsaved buffers under the workspace folders so
+        // rename/references see their uses before saving; deduplicate by
+        // normalized path key so saving never produces duplicate edits.
+        if (m_Job.m_Overlays && !m_Job.m_Overlays->m_Texts.empty())
+        {
+            std::unordered_set<std::string> sourceKeys;
+            sourceKeys.reserve(sources.size());
+            for (const auto& source : sources)
+            {
+                sourceKeys.insert(PathKey(source));
+            }
+            std::vector<std::string> folderKeys;
+            folderKeys.reserve(m_Job.m_Folders.size());
+            for (const auto& folder : m_Job.m_Folders)
+            {
+                folderKeys.push_back(PathKey(folder));
+            }
+            const auto k_UnderFolderKey = [&](const std::string& key)
+            {
+                return std::any_of(folderKeys.begin(), folderKeys.end(),
+                                   [&](const std::string& folderKey)
+                                   {
+                                       return key.starts_with(folderKey) &&
+                                              (key.size() == folderKey.size() || key[folderKey.size()] == '/' ||
+                                               folderKey.ends_with('/'));
+                                   });
+            };
+            for (const auto& overlay : m_Job.m_Overlays->m_Texts)
+            {
+                const auto& key = overlay.first;
+                if (sourceKeys.contains(key) || !k_UnderFolderKey(key))
+                {
+                    continue;
+                }
+                Fs::path overlayPath;
+                if (const auto k_Live = m_Job.m_Live.find(key);
+                    k_Live != m_Job.m_Live.end() && k_Live->second && k_Live->second->m_Source)
+                {
+                    overlayPath = NormalizeProjectPath(Fs::path(k_Live->second->m_Source->m_Path));
+                }
+                else
+                {
+                    overlayPath = NormalizeProjectPath(Fs::path(std::u8string(key.begin(), key.end())));
+                }
+                if (overlayPath.extension() != ".agni" || overlayPath.filename() == k_WorkspaceEntryName)
+                {
+                    continue;
+                }
+                if (sourceKeys.insert(key).second)
+                {
+                    sources.push_back(std::move(overlayPath));
+                }
+            }
+            std::sort(sources.begin(), sources.end());
+            sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
+        }
         if (m_Job.m_Rename && m_Job.m_Rename->m_Cursor)
         {
             m_Index->m_Rename = m_Job.m_Rename;
@@ -304,14 +390,20 @@ public:
         }
         for (size_t i = 0; i < manifests.size(); ++i)
         {
+            if (PollCancellationNonThrowing())
+            {
+                RecordThreadCancelled();
+                return nullptr;
+            }
             auto& note = notes[i];
             for (auto& package : packages[i])
             {
-                const bool k_Inside = std::any_of(m_Job.m_Folders.begin(), m_Job.m_Folders.end(),
-                                                  [&](const Fs::path& folder)
-                                                  {
-                                                      return Under(package.m_SourceRoot, folder);
-                                                  });
+                const bool k_Inside =
+                    std::any_of(m_Job.m_Folders.begin(), m_Job.m_Folders.end(),
+                                [&](const Fs::path& folder)
+                                {
+                                    return Under(package.m_SourceRoot, folder) || Under(folder, package.m_SourceRoot);
+                                });
                 const bool k_Seen = std::any_of(roots.begin(), roots.end(),
                                                 [&](const Root& root)
                                                 {
@@ -344,6 +436,11 @@ public:
         std::unordered_map<Fs::path, size_t> standalone;
         for (size_t i = 0; i < sources.size(); ++i)
         {
+            if (PollCancellationNonThrowing())
+            {
+                RecordThreadCancelled();
+                return nullptr;
+            }
             auto& item = placements[i];
             if (!item.m_Note.empty())
             {
@@ -939,6 +1036,11 @@ private:
     void Place(const Fs::path& file, const std::vector<Root>& roots, const std::vector<Fs::path>& manifests,
                Placement& out) const
     {
+        if (PollCancellationNonThrowing())
+        {
+            RecordThreadCancelled();
+            return;
+        }
         for (size_t i = 0; i < roots.size(); ++i)
         {
             if (Under(file, roots[i].m_Path) &&
@@ -962,6 +1064,11 @@ private:
                             return Under(file, manifest);
                         }))
         {
+            return;
+        }
+        if (PollCancellationNonThrowing())
+        {
+            RecordThreadCancelled();
             return;
         }
         const auto* open = m_Job.m_Overlays->Text(file);

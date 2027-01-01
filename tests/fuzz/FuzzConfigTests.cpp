@@ -29,8 +29,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -306,9 +304,14 @@ auto main(int argc, char** argv) -> int
             {
                 continue;
             }
-            std::ifstream in(entry.path(), std::ios::binary);
-            const std::string k_Text{std::istreambuf_iterator<char>(in), {}};
-            Exercise(k_Text);
+            const auto k_Text = Agni::TryReadWholeFile(entry.path());
+            if (!k_Text)
+            {
+                std::fprintf(stderr, "fuzz_config: input %zu failed to read %s: %s\n", files + 1,
+                             entry.path().string().c_str(), k_Text.error().c_str());
+                return 1;
+            }
+            Exercise(*k_Text);
             ++files;
         }
         if (ec)

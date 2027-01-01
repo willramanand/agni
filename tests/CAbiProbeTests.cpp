@@ -19,56 +19,130 @@
 #include "Target.hpp"
 
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
-// NOLINTNEXTLINE(misc-const-correctness) -- mirrors main(int, char**) argv pointer type
-static auto Probe(int argc, char** argv) -> int
+namespace
 {
-    const bool k_Calls = std::strcmp(argv[1], "--calls") == 0;
-    if (k_Calls)
+struct ProbeOptions
+{
+    bool m_Calls = false;
+    bool m_DataLayout = false;
+    bool m_Full = false;
+    std::string m_Source;
+    std::vector<std::string> m_Targets;
+};
+
+void PrintUsage()
+{
+    std::fputs("usage: agni-c-abi-probe [--calls | --datalayout | --full] <source.agni> [target..]\n", stderr);
+}
+
+auto ParseProbeOptions(int argc, const char* const* argv) -> std::optional<ProbeOptions>
+{
+    ProbeOptions options;
+    int i = 1;
+    while (i < argc)
     {
-        --argc;
-        ++argv;
+        const std::string_view k_Arg(argv[i]);
+        if (k_Arg == "--calls")
+        {
+            options.m_Calls = true;
+            ++i;
+        }
+        else if (k_Arg == "--datalayout")
+        {
+            options.m_DataLayout = true;
+            ++i;
+        }
+        else if (k_Arg == "--full")
+        {
+            options.m_Full = true;
+            ++i;
+        }
+        else if (k_Arg.starts_with("--"))
+        {
+            std::fprintf(stderr, "probe failed: unknown option '%s'\n", argv[i]);
+            PrintUsage();
+            return std::nullopt;
+        }
+        else
+        {
+            break;
+        }
     }
-    const bool k_DataLayout = std::strcmp(argv[1], "--datalayout") == 0;
-    if (k_DataLayout)
+    if (i >= argc || argv[i][0] == '\0')
     {
-        --argc;
-        ++argv;
+        std::fputs("probe failed: missing source argument\n", stderr);
+        PrintUsage();
+        return std::nullopt;
     }
-    // R6a.6c: `--full` first prints each target's whole module (bodies too), so a test can
-    // hand it to `clang --target=<triple> -c` (IR verifier + that target's backend).
-    const bool k_Full = std::string(argv[1]) == "--full";
-    if (k_Full)
+    options.m_Source = argv[i++];
+    for (; i < argc; ++i)
     {
-        ++argv;
-        --argc;
+        options.m_Targets.emplace_back(argv[i]);
     }
+    return options;
+}
+
+auto ValidateRequestedTargets(const std::vector<std::string>& requested) -> bool
+{
+    const auto k_AllTargets = Agni::TargetDescriptions();
+    bool ok = true;
+    for (const auto& name : requested)
+    {
+        bool recognized = false;
+        for (const auto& target : k_AllTargets)
+        {
+            if (name == target.m_Name)
+            {
+                recognized = true;
+                break;
+            }
+        }
+        if (!recognized)
+        {
+            std::fprintf(stderr, "probe failed: unknown target '%s'\n", name.c_str());
+            ok = false;
+        }
+    }
+    return ok;
+}
+} // namespace
+
+static auto Probe(const ProbeOptions& options) -> int
+{
     std::error_code ec;
-    const std::filesystem::path k_Path = std::filesystem::absolute(argv[1], ec);
+    const std::filesystem::path k_Path = std::filesystem::absolute(options.m_Source, ec);
     if (ec)
     {
         std::fprintf(stderr, "probe failed: %s\n", ec.message().c_str());
         return 1;
     }
+    size_t executed = 0;
     for (const auto& target : Agni::TargetDescriptions())
     {
         // R6a.6b: optional target names after the source keep only those targets.
-        bool wanted = argc == 2;
-        for (int i = 2; i < argc; ++i)
+        bool wanted = options.m_Targets.empty();
+        for (const auto& requested : options.m_Targets)
         {
-            wanted = wanted || std::string(argv[i]) == target.m_Name;
+            if (requested == target.m_Name)
+            {
+                wanted = true;
+                break;
+            }
         }
         if (!wanted)
         {
             continue;
         }
+        ++executed;
         const auto k_Contents = Agni::TryReadWholeFile(k_Path);
         if (!k_Contents)
         {
@@ -132,7 +206,7 @@ static auto Probe(int argc, char** argv) -> int
         {
             return k_ReportAndFail();
         }
-        if (k_DataLayout)
+        if (options.m_DataLayout)
         {
             std::printf("target %s %s %s\n", target.m_Name, target.m_LlvmTriple, target.m_LlvmDatalayout);
         }
@@ -148,7 +222,7 @@ static auto Probe(int argc, char** argv) -> int
                 std::fprintf(stderr, "probe failed: %s\n", k_Lowered.m_Message.c_str());
                 return 1;
             }
-            if (k_Full)
+            if (options.m_Full)
             {
                 std::printf("cgu %zu\n%s\n", i, k_Lowered.m_Text.c_str());
                 continue;
@@ -158,22 +232,30 @@ static auto Probe(int argc, char** argv) -> int
             {
                 // H9.1b: `--calls` keeps call instructions too (variadic call shapes).
                 if (line.starts_with("define ") || line.starts_with("declare ") ||
-                    (k_Calls && line.find(" call ") != std::string::npos))
+                    (options.m_Calls && line.find(" call ") != std::string::npos))
                 {
                     std::printf("%s\n", line.c_str());
                 }
             }
         }
     }
+    if (executed == 0)
+    {
+        std::fputs("probe failed: no targets executed\n", stderr);
+        return 2;
+    }
     return 0;
 }
 
-auto main(int argc, char** argv) -> int
+auto main(int argc, char** argv) -> int // NOLINT(misc-const-correctness) -- standard main signature.
 {
-    if (argc < 2 || (argc < 3 && (std::strcmp(argv[1], "--calls") == 0 || std::strcmp(argv[1], "--full") == 0 ||
-                                  std::strcmp(argv[1], "--datalayout") == 0)))
+    const auto k_Options = ParseProbeOptions(argc, argv);
+    if (!k_Options)
     {
-        std::fputs("usage: agni-c-abi-probe [--calls | --datalayout | --full] <source.agni> [target..]\n", stderr);
+        return 2;
+    }
+    if (!ValidateRequestedTargets(k_Options->m_Targets))
+    {
         return 2;
     }
     // The frontend's depth guards derive from this thread's stack (src/stack.hpp): the twin
@@ -181,6 +263,6 @@ auto main(int argc, char** argv) -> int
     return Agni::RunOnFrontendStack(
         [&]
         {
-            return Probe(argc, argv);
+            return Probe(*k_Options);
         });
 }

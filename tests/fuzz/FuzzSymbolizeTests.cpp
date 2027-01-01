@@ -13,14 +13,13 @@
 // runs every file of the given directories (ctest fuzz-replay-symbolize over tests/fuzz/h1/).
 
 #include "cli/SymbolizeSupport.hpp"
+#include "platform/Files.hpp"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -70,9 +69,39 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 }
 
 #ifndef AGNI_LIBFUZZER
+namespace
+{
+void CheckIncompleteRecords()
+{
+    namespace Cli = Agni::Cli;
+    constexpr std::string_view k_OneFrame = "panic\nagni-frame 0 0x1044\n";
+    const auto k_OneScan = Cli::ScanTrace(k_OneFrame);
+    for (const std::string_view k_Bad : {"only_fn", "only_fn\n", "only_fn\n\n", "only_fn\n   \r\n"})
+    {
+        bool resolved = true;
+        const auto k_Out = Cli::RewriteTrace(k_OneFrame, k_OneScan, k_Bad, resolved);
+        Require(!resolved && k_Out == k_OneFrame, "incomplete record resolved");
+    }
+    constexpr std::string_view k_TwoFrames = "panic\nagni-frame 0 0x1044\nagni-frame 1 0x1073\n";
+    const auto k_TwoScan = Cli::ScanTrace(k_TwoFrames);
+    bool resolved = false;
+    const auto k_Mixed = Cli::RewriteTrace(k_TwoFrames, k_TwoScan, "missing_loc\n\nbar\nsrc/a.agni:10:1\n", resolved);
+    Require(resolved, "complete second frame not resolved");
+    Require(k_Mixed == "panic\nagni-frame 0 0x1044\n  #0 bar at src/a.agni:10:1\n",
+            "mixed incomplete rewrite mismatch");
+
+    resolved = false;
+    const auto k_Both =
+        Cli::RewriteTrace(k_TwoFrames, k_TwoScan, "foo\nsrc/a.agni:4:1\n\nbar\nsrc/a.agni:10:1\n", resolved);
+    Require(resolved, "complete pair not resolved");
+    Require(k_Both == "panic\n  #0 foo at src/a.agni:4:1\n  #1 bar at src/a.agni:10:1\n", "complete rewrite mismatch");
+}
+} // namespace
+
 // NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
+    CheckIncompleteRecords();
     size_t files = 0;
     for (int i = 1; i < argc; ++i)
     {
@@ -85,12 +114,18 @@ auto main(int argc, char** argv) -> int
             {
                 continue;
             }
-            std::ifstream in(it->path(), std::ios::binary);
-            const std::string k_Text{std::istreambuf_iterator<char>(in), {}};
-            std::vector<uint8_t> bytes(k_Text.size());
+            const auto k_Text = Agni::TryReadWholeFile(it->path());
+            if (!k_Text)
+            {
+                std::fprintf(stderr, "fuzz_symbolize: input %zu failed to read %s: %s\n", files + 1,
+                             it->path().string().c_str(), k_Text.error().c_str());
+                std::printf("fuzz_symbolize: %zu inputs\n", files);
+                return 1;
+            }
+            std::vector<uint8_t> bytes(k_Text->size());
             if (!bytes.empty())
             {
-                std::memcpy(bytes.data(), k_Text.data(), k_Text.size());
+                std::memcpy(bytes.data(), k_Text->data(), k_Text->size());
             }
             LLVMFuzzerTestOneInput(bytes.data(), bytes.size());
             ++files;

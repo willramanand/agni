@@ -6895,6 +6895,745 @@ paper code are listed in each program's header and in docs/history.md#friction-l
     return [("BorrowPaperCorpusTests", _WrappedScriptTests)]
 
 
+def _section_w2a_l2_regressions() -> list[tuple[str, type[unittest.TestCase]]]:
+    """Wave 2A Lane L2 regressions for Packets B1 + B3 (borrow soundness, CFG order, tuples, split returns)."""
+
+    import json
+    import subprocess
+
+    ROOT = _AGNI_REPO_ROOT
+    STD_ROOT = ROOT / "stdlib"
+    COMPILER = get_compiler()
+
+    class W2aL2BorrowTests(unittest.TestCase):
+        def setUp(self):
+            work = tempfile.TemporaryDirectory(prefix="w2a-l2-")
+            self.addCleanup(work.cleanup)
+            self.root = Path(work.name)
+            self.env = dict(
+                os.environ,
+                AGNI_STD_CACHE=str(self.root / "std-cache"),
+                AGNI_INTERNAL_SINK_CHECK="",
+                AGNI_INTERNAL_BORROW_SMALL="",
+            )
+            self.env.pop("AGNI_DAEMON", None)
+
+        def invoke(self, *args, extra_env: dict[str, str] | None = None):
+            env = dict(self.env)
+            if extra_env:
+                env.update(extra_env)
+            return subprocess.run(
+                [str(COMPILER), *args],
+                cwd=self.root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+
+        def check_ok(self, name: str, source: str, extra_env: dict[str, str] | None = None):
+            src = self.root / f"{name}.agni"
+            src.write_text(source, encoding="utf-8")
+            res = self.invoke("check", str(src), "--std-root", str(STD_ROOT), extra_env=extra_env)
+            self.assertEqual(res.returncode, 0, (name, res.stdout, res.stderr))
+
+        def run_ok(self, name: str, source: str, extra_env: dict[str, str] | None = None):
+            src = self.root / f"{name}.agni"
+            src.write_text(source, encoding="utf-8")
+            res = self.invoke("run", str(src), "--std-root", str(STD_ROOT), extra_env=extra_env)
+            self.assertEqual(res.returncode, 0, (name, res.stdout, res.stderr))
+
+        def check_reject(self, name: str, source: str, code: str, extra_env: dict[str, str] | None = None):
+            src = self.root / f"{name}.agni"
+            src.write_text(source, encoding="utf-8")
+            res = self.invoke(
+                "check",
+                str(src),
+                "--std-root",
+                str(STD_ROOT),
+                "--format",
+                "json",
+                "--diagnostics-version",
+                "1.2",
+                extra_env=extra_env,
+            )
+            self.assertNotEqual(res.returncode, 0, (name, res.stdout, res.stderr))
+            report = json.loads(res.stdout)
+            matching = [d for d in report["diagnostics"] if d["severity"] == "error" and d["code"] == code]
+            self.assertTrue(matching, (name, report))
+            return matching
+
+        def test_cr015_aggregate_field_and_element_referents(self):
+            # Writing a borrowed value into a local struct field keeps the loan live through reads of the field.
+            self.check_reject(
+                "cr015_field_write_keeps_loan",
+                """module main;
+ref struct Holder {
+    a: &i32;
+    b: &i32;
+}
+fn main(): i32 {
+    var x: i32 = 1;
+    var y: i32 = 2;
+    var h = Holder { a: &y, b: &y };
+    h.a = &x;
+    x = 3;
+    return *h.a;
+}
+""",
+                "E0202",
+            )
+            # Disjoint local is unaffected.
+            self.run_ok(
+                "cr015_unrelated_local_control",
+                """module main;
+ref struct Holder {
+    a: &i32;
+    b: &i32;
+}
+fn main(): i32 {
+    var x: i32 = 1;
+    var y: i32 = 2;
+    var z: i32 = 9;
+    var h = Holder { a: &y, b: &y };
+    h.a = &x;
+    z = 10;
+    return *h.a + z - 11;
+}
+""",
+            )
+            # Element write keeps referent live through array read.
+            self.check_reject(
+                "cr015_array_element_write_keeps_loan",
+                """module main;
+fn main(): i32 {
+    var x: i32 = 1;
+    var y: i32 = 2;
+    var arr: (&i32)[2] = [&y, &y];
+    arr[0] = &x;
+    x = 5;
+    return *arr[0];
+}
+""",
+                "E0202",
+            )
+
+        def test_cr016_payload_binding_referents(self):
+            # Local `if let` and `match` on a ref enum keep referent live inside arm only.
+            self.run_ok(
+                "cr016_if_let_and_match_payload",
+                """module main;
+ref enum MaybeRef {
+    some { v: &i32 },
+    none,
+}
+fn main(): i32 {
+    let x: i32 = 7;
+    let opt: (&i32)? = &x;
+    var acc: i32 = 0;
+    if let p = opt {
+        acc += *p;
+    }
+    let mv = MaybeRef::some { v: &x };
+    match (&mv) {
+        .some { v } => { acc += *(*v); },
+        .none => {},
+    }
+    if (acc != 14) {
+        return 1;
+    }
+    return 0;
+}
+""",
+            )
+
+        def test_cr017_defer_runs_on_failure_edge_only(self):
+            # Deferred assignment runs on try failure without corrupting the success path.
+            self.run_ok(
+                "cr017_defer_failure_edge",
+                """module main;
+fn maybe(flag: bool): i32 fails i32 {
+    if (flag) { return ok(42); }
+    return err(7);
+}
+fn run_case(flag: bool, out: &mut i32): i32 fails i32 {
+    defer { *out = 99; }
+    let v = try maybe(flag);
+    return ok(v);
+}
+fn main(): i32 {
+    var a: i32 = 0;
+    match run_case(true, &mut a) {
+        ok(v) => { if (v != 42 || a != 99) { return 1; } },
+        err(_) => { return 2; },
+    }
+    var b: i32 = 0;
+    match run_case(false, &mut b) {
+        ok(_) => { return 3; },
+        err(e) => { if (e != 7 || b != 99) { return 4; } },
+    }
+    return 0;
+}
+""",
+            )
+
+        def test_cr018_match_scrutinee_try_cleanup_with_impossible_first_arm(self):
+            # Variant constructor `.b { v: try consume(move b) }` makes arm 0 (`.a`) provably impossible.
+            # Arm 1 (`.b`) reinitializes `b` before returning, so ONLY the dedicated post-scrutinee
+            # failure edge sees `b` moved when `defer` runs (E0201).
+            self.check_reject(
+                "cr018_impossible_first_arm_try_defer_use_after_move",
+                """module main;
+enum Pick {
+    a,
+    b { v: i32 },
+}
+struct Box { v: i32; }
+fn consume(b: own Box): i32 fails i32 {
+    if (b.v > 0) {
+        return ok(b.v);
+    }
+    return err(b.v);
+}
+fn read_box(b: &Box): i32 {
+    return b.v;
+}
+fn check_case(): i32 fails i32 {
+    var b = new Box { v: 1 };
+    defer { discard read_box(&b); }
+    match (Pick::b { v: try consume(move b) }) {
+        .a => { return ok(1); },
+        .b { v } => {
+            b = new Box { v: v };
+            return ok(v);
+        },
+    }
+}
+fn main(): i32 {
+    match check_case() {
+        ok(v) => { return v; },
+        err(e) => { return e; },
+    }
+}
+""",
+                "E0201",
+            )
+            # Clean control: deferred cleanup runs once on both ok and err exits without moving `b`.
+            self.run_ok(
+                "cr018_impossible_first_arm_try_defer_ok",
+                """module main;
+enum Pick {
+    a,
+    b { v: i32 },
+}
+fn fallible(flag: bool): i32 fails i32 {
+    if (flag) {
+        return ok(7);
+    }
+    return err(9);
+}
+fn check_case(flag: bool, out: &mut i32): i32 fails i32 {
+    defer { *out = *out + 1; }
+    match (Pick::b { v: try fallible(flag) }) {
+        .a => { return ok(0); },
+        .b { v } => { return ok(v); },
+    }
+}
+fn main(): i32 {
+    var a: i32 = 0;
+    match check_case(true, &mut a) {
+        ok(v) => { if (v != 7 || a != 1) { return 1; } },
+        err(_) => { return 2; },
+    }
+    var b: i32 = 0;
+    match check_case(false, &mut b) {
+        ok(_) => { return 3; },
+        err(e) => { if (e != 9 || b != 1) { return 4; } },
+    }
+    return 0;
+}
+""",
+            )
+
+        def test_cr020_pointer_chain_operand_order(self):
+            # Chained pointer methods evaluate operands innermost-outward, matching split expressions.
+            self.check_reject(
+                "cr020_read_after_move_in_chain",
+                """module main;
+struct Box { v: i32; }
+fn take(b: own Box): usize { return b.v as usize; }
+fn peek(b: &Box): usize { return b.v as usize; }
+fn main(): i32 {
+    let data: u8[4] = [1, 2, 3, 4];
+    let p = &raw data[0];
+    let b = new Box { v: 1 };
+    unsafe {
+        let s = Slice::from_raw_parts(p.add(take(move b)).add(peek(&b)), 1);
+        return s[0] as i32;
+    }
+}
+""",
+                "E0201",
+            )
+            self.run_ok(
+                "cr020_read_then_move_in_chain",
+                """module main;
+struct Box { v: i32; }
+fn take(b: own Box): usize { return b.v as usize; }
+fn peek(b: &Box): usize { return b.v as usize; }
+fn main(): i32 {
+    let data: u8[4] = [10, 20, 30, 40];
+    let p = &raw data[0];
+    let b = new Box { v: 1 };
+    unsafe {
+        let s = Slice::from_raw_parts(p.add(peek(&b)).add(take(move b)), 1);
+        if (s[0] != 30) { return 1; }
+    }
+    return 0;
+}
+""",
+            )
+
+        def test_cr021_constant_short_circuit_linear_obligation(self):
+            # Constant `true && a.spend()` and `false || b.spend()` consume linear obligations.
+            self.run_ok(
+                "cr021_constant_true_and_false_or",
+                """module main;
+linear struct Token { id: i32; }
+move fn Token.spend(): bool {
+    discard self.id;
+    return true;
+}
+fn main(): i32 {
+    let a = Token { id: 1 };
+    if (!(true && (move a).spend())) { return 1; }
+    let b = Token { id: 2 };
+    if (!(false || (move b).spend())) { return 2; }
+    return 0;
+}
+""",
+            )
+            # Unknown condition still requires consuming the obligation on both paths.
+            self.check_reject(
+                "cr021_unknown_condition_rejects",
+                """module main;
+linear struct Token { id: i32; }
+move fn Token.spend(): bool {
+    discard self.id;
+    return true;
+}
+fn check_it(flag: bool): i32 {
+    let a = Token { id: 1 };
+    if (flag && (move a).spend()) { return 1; }
+    return 0;
+}
+fn main(): i32 { return check_it(false); }
+""",
+                "E0208",
+            )
+
+        def test_cr023_branch_moved_fields_merge(self):
+            self.check_reject(
+                "cr023_partial_moved_field_use_after_merge",
+                """module main;
+struct Pair { a: own Box; b: own Box; }
+struct Box { v: i32; }
+fn drop_box(b: own Box): i32 { return b.v; }
+fn f(flag: bool): i32 {
+    var p = Pair { a: new Box { v: 1 }, b: new Box { v: 2 } };
+    if (flag) {
+        discard drop_box(move p.a);
+    } else {
+        discard drop_box(move p.a);
+        discard drop_box(move p.b);
+    }
+    return drop_box(move p.b);
+}
+fn main(): i32 { return f(true); }
+""",
+                "E0203",
+            )
+
+        def test_cr024_nested_raw_pointer_indices_order(self):
+            self.check_reject(
+                "cr024_raw_nested_index_read_after_move",
+                """module main;
+struct Box { v: i32; }
+fn take(b: own Box): usize { return b.v as usize; }
+fn peek(b: &Box): usize { return b.v as usize; }
+fn main(): i32 {
+    let grid: i32[2][2] = [[1, 2], [3, 4]];
+    let p = &raw grid;
+    let b = new Box { v: 0 };
+    unsafe {
+        let r = &(*p)[take(move b)][peek(&b)];
+        return *r;
+    }
+}
+""",
+                "E0201",
+            )
+            self.run_ok(
+                "cr024_raw_nested_index_read_then_move",
+                """module main;
+struct Box { v: i32; }
+fn take(b: own Box): usize { return b.v as usize; }
+fn peek(b: &Box): usize { return b.v as usize; }
+fn main(): i32 {
+    let grid: i32[2][2] = [[1, 2], [3, 4]];
+    let p = &raw grid;
+    let b = new Box { v: 1 };
+    unsafe {
+        let r = &(*p)[peek(&b)][take(move b)];
+        if (*r != 4) { return 1; }
+    }
+    return 0;
+}
+""",
+            )
+
+        def test_cr025_ambiguous_generic_read_obligation(self):
+            # Borrowing two local generic result-capable values and reading through the
+            # ambiguous reference must be rejected (E0902).
+            self.check_reject(
+                "cr025_ambiguous_generic_result_read",
+                """module main;
+fn id<T: Copy>(x: T): T { return x; }
+fn pick<T: Copy>(flag: bool, seed: T): T {
+    let a = id<T>(seed);
+    let b = id<T>(seed);
+    var r = &a;
+    if (flag) {
+        r = &b;
+    }
+    return *r;
+}
+fn main(): i32 { return pick<i32>(true, 0); }
+""",
+                "E0902",
+            )
+            # Obligation-free concrete substitution stays accepted.
+            self.run_ok(
+                "cr025_ambiguous_i32_ok",
+                """module main;
+fn pick_i32(flag: bool): i32 {
+    let a: i32 = 1;
+    let b: i32 = 2;
+    var r = &a;
+    if (flag) {
+        r = &b;
+    }
+    return *r;
+}
+fn main(): i32 {
+    if (pick_i32(false) != 1 || pick_i32(true) != 2) { return 1; }
+    return 0;
+}
+""",
+            )
+
+        def test_cr026_guarded_optional_wildcard_arm(self):
+            # Optional match arm feasibility is unit-tested in CheckBorrowsTests.CheckOptionalMatchArmPossible;
+            # keep valid Agni end-to-end coverage for guarded enum arms and wildcard obligations.
+            self.check_reject(
+                "cr026_nonconstant_guard_keeps_wildcard_move",
+                """module main;
+enum Opt {
+    some { v: i32 },
+    none,
+}
+struct Box { v: i32; }
+fn take(b: own Box): i32 { return b.v; }
+fn f(pred: bool): i32 {
+    let opt = Opt::some { v: 1 };
+    let b = new Box { v: 7 };
+    match opt {
+        .some { v } if pred => { discard v; },
+        _ => { discard take(move b); },
+    }
+    return take(move b);
+}
+fn main(): i32 { return f(false); }
+""",
+                "E0203",
+            )
+            self.run_ok(
+                "cr026_false_guard_runs_wildcard",
+                """module main;
+enum Opt {
+    some { v: i32 },
+    none,
+}
+linear struct Token { id: i32; }
+move fn Token.spend(): i32 { return self.id; }
+fn main(): i32 {
+    let opt = Opt::some { v: 1 };
+    let tok = Token { id: 5 };
+    match opt {
+        .some { v } if false => { discard v; discard (move tok).spend(); return 1; },
+        _ => {
+            if ((move tok).spend() != 5) { return 2; }
+        },
+    }
+    return 0;
+}
+""",
+            )
+            self.run_ok(
+                "cr026_true_guard_covers_present",
+                """module main;
+enum Opt {
+    some { v: i32 },
+    none,
+}
+linear struct Token { id: i32; }
+move fn Token.spend(): i32 { return self.id; }
+fn main(): i32 {
+    let opt = Opt::some { v: 1 };
+    let tok = Token { id: 9 };
+    match opt {
+        .some { v } if true => {
+            discard v;
+            if ((move tok).spend() != 9) { return 1; }
+        },
+        _ => {
+            discard (move tok).spend();
+            return 2;
+        },
+    }
+    return 0;
+}
+""",
+            )
+
+        def test_cr041_stored_loan_kept_on_subsequent_read(self):
+            self.check_reject(
+                "cr041_store_then_read_keeps_new_loan",
+                """module main;
+import std::memory;
+ref struct Holder<ref T> {
+    r: T;
+}
+fn put<ref T>(dst: &mut T, v: T) {
+    unsafe {
+        let p = &raw mut *dst;
+        memory::copy_nonoverlapping(&raw v, p, 1);
+        memory::forget(move v);
+    }
+}
+fn get(h: &mut Holder<&i32>): &i32 from h.r {
+    return h.r;
+}
+fn main(): i32 {
+    let a: i32 = 1;
+    var h = Holder<&i32> { r: &a };
+    var b: i32 = 2;
+    put(&mut h, Holder<&i32> { r: &b });
+    let out = get(&mut h);
+    b = 9;
+    return *out;
+}
+""",
+                "E0202",
+            )
+
+        def test_cr042_parameter_container_same_loan_store(self):
+            # Re-storing an existing loan into a parameter container holding that exact loan is allowed,
+            # while storing a distinct source or into a sibling destination is rejected (E0204).
+            self.check_ok(
+                "cr042_restore_existing_loan_ok",
+                """module main;
+import std::memory;
+ref struct Box<ref T> {
+    v: T;
+}
+ref struct Wrap<ref T> {
+    inner: Box<T>;
+}
+fn put_box<ref T>(dst: &mut Box<T>, val: T) {
+    unsafe {
+        let p = &raw mut (*dst).v;
+        memory::copy_nonoverlapping(&raw val, p, 1);
+        memory::forget(move val);
+    }
+}
+fn restore(dst: &mut Wrap<&i32>) {
+    let cur = dst.inner.v;
+    put_box(&mut dst.inner, cur);
+}
+fn main(): i32 {
+    let a: i32 = 1;
+    var w = Wrap<&i32> { inner: Box<&i32> { v: &a } };
+    restore(&mut w);
+    return *w.inner.v - 1;
+}
+""",
+            )
+            self.check_reject(
+                "cr042_distinct_source_rejected",
+                """module main;
+import std::memory;
+ref struct Box<ref T> {
+    v: T;
+}
+fn put_box<ref T>(dst: &mut Box<T>, val: T) {
+    unsafe {
+        let p = &raw mut (*dst).v;
+        memory::copy_nonoverlapping(&raw val, p, 1);
+        memory::forget(move val);
+    }
+}
+fn bad_distinct(dst: &mut Box<&i32>, other: &i32) {
+    put_box(dst, other);
+}
+fn main(): i32 { return 0; }
+""",
+                "E0204",
+            )
+            self.check_reject(
+                "cr042_sibling_destination_rejected",
+                """module main;
+import std::memory;
+ref struct Box<ref T> {
+    v: T;
+}
+ref struct Pair<ref T> {
+    a: Box<T>;
+    b: Box<T>;
+}
+fn put_box<ref T>(dst: &mut Box<T>, val: T) {
+    unsafe {
+        let p = &raw mut (*dst).v;
+        memory::copy_nonoverlapping(&raw val, p, 1);
+        memory::forget(move val);
+    }
+}
+fn bad_sibling(dst: &mut Pair<&i32>) {
+    let cur = dst.a.v;
+    put_box(&mut dst.b, cur);
+}
+fn main(): i32 { return 0; }
+""",
+                "E0204",
+            )
+
+        def test_u004_multiple_returned_origins(self):
+            self.run_ok(
+                "u004_second_returned_origin",
+                """module main;
+ref struct Pair {
+    a: &i32;
+    b: &i32;
+}
+fn first(x: &i32): &i32 from x { return x; }
+fn second(y: &i32): &i32 from y { return y; }
+fn main(): i32 {
+    let x: i32 = 3;
+    let y: i32 = 4;
+    let p = Pair { a: first(&x), b: second(&y) };
+    if (*p.a + *p.b != 7) { return 1; }
+    return 0;
+}
+""",
+            )
+
+        def test_u006_tuple_containing_ref_to_ref_struct_rejected(self):
+            self.check_reject(
+                "u006_tuple_result_nested_ref_struct",
+                """module main;
+ref struct R {
+    v: &i32;
+}
+fn bad(r: &R): (&R, i32) {
+    return (r, 1);
+}
+fn main(): i32 { return 0; }
+""",
+                "E0902",
+            )
+            self.check_reject(
+                "u006_generic_tuple_result_nested_ref_struct",
+                """module main;
+ref struct R {
+    v: &i32;
+}
+fn pair<ref T>(x: T): (T, i32) {
+    return (x, 1);
+}
+fn main(): i32 {
+    let n: i32 = 1;
+    let r = R { v: &n };
+    let _p = pair(&r);
+    return 0;
+}
+""",
+                "E0902",
+            )
+
+        def test_u007_generic_split_return_exclusivity(self):
+            # Generic ref struct field with `<ref T>` must enforce split-return exclusivity just like concrete `&mut`.
+            self.check_reject(
+                "u007_generic_split_return_rejects",
+                """module main;
+interface Split {
+    mut fn next(): Self;
+}
+ref struct Holder<ref T: Split> {
+    field: T;
+}
+mut fn Holder.take(): T from self.field {
+    return self.field.next();
+}
+fn main(): i32 { return 0; }
+""",
+                "E0204",
+            )
+
+        def test_u008_loop_exit_with_drop_use_before_stmt(self):
+            self.run_ok(
+                "u008_loop_exit_drop_use",
+                """module main;
+ref struct Guard { r: &i32; }
+drop fn Guard(self: &mut Guard) {}
+fn main(): i32 {
+    var x: i32 = 1;
+    var i: i32 = 0;
+    while (i < 2) {
+        let g = Guard { r: &x };
+        discard move g;
+        i += 1;
+    }
+    x = 2;
+    return x - 2;
+}
+""",
+                extra_env={"AGNI_INTERNAL_CLOSE_CHECK": "1"},
+            )
+
+        def test_u009_reborrowed_param_field_call_and_sibling(self):
+            # Negative control: mutable field reborrow call on a parameter leaves sibling and parameter consistent.
+            self.run_ok(
+                "u009_param_field_reborrow_control",
+                """module main;
+struct Pair { a: i32; b: i32; }
+fn bump(p: &mut i32) { *p += 1; }
+fn touch(s: &mut Pair) {
+    let c = &mut s.a;
+    bump(c);
+}
+fn main(): i32 {
+    var p = Pair { a: 1, b: 10 };
+    touch(&mut p);
+    if (p.a != 2 || p.b != 10) { return 1; }
+    return 0;
+}
+""",
+                extra_env={"AGNI_INTERNAL_SPARSE_CROSSCHECK": "1", "AGNI_INTERNAL_CLOSE_CHECK": "1"},
+            )
+
+    return [("W2aL2BorrowTests", W2aL2BorrowTests)]
+
+
 for _factory in (
     _section_borrowedness,
     _section_borrowed_generics,
@@ -6913,6 +7652,7 @@ for _factory in (
     _section_late_capabilities,
     _section_aggregate_lifetimes,
     _section_borrow_paper_corpus,
+    _section_w2a_l2_regressions,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

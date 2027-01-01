@@ -113,8 +113,20 @@ def overlay_refusals(crux, work):
         "bad contract": 'schema = 1\n[[param]]\nfunction = "f"\nparam = "p"\ncontract = "maybe"\n',
         "reads without len": 'schema = 1\n[[param]]\nfunction = "f"\nparam = "p"\n'
                              'contract = "reads"\n',
+        "reads blank len": 'schema = 1\n[[param]]\nfunction = "f"\nparam = "p"\n'
+                           'contract = "reads"\nlen = ""\n',
+        "reads numeric len": 'schema = 1\n[[param]]\nfunction = "f"\nparam = "p"\n'
+                             'contract = "reads"\nlen = 4\n',
+        "writes bool len": 'schema = 1\n[[param]]\nfunction = "f"\nparam = "p"\n'
+                           'contract = "writes"\nlen = true\n',
         "len on nonnull": 'schema = 1\n[[param]]\nfunction = "f"\nparam = "p"\n'
                           'contract = "nonnull"\nlen = "n"\n',
+        "blank len on nonnull": 'schema = 1\n[[param]]\nfunction = "f"\nparam = "p"\n'
+                                'contract = "nonnull"\nlen = ""\n',
+        "numeric len on nonnull": 'schema = 1\n[[param]]\nfunction = "f"\nparam = "p"\n'
+                                  'contract = "nonnull"\nlen = 1\n',
+        "bool len on optional": 'schema = 1\n[[param]]\nfunction = "f"\nparam = "p"\n'
+                                'contract = "optional"\nlen = false\n',
         "bad len": 'schema = 1\n[[param]]\nfunction = "f"\nparam = "p"\ncontract = "reads"\n'
                    'len = "n + 1"\n',
         "non-identifier": 'schema = 1\n[[param]]\nfunction = "f;rm"\nparam = "p"\n'
@@ -216,6 +228,55 @@ def vk_cases(crux, work):
     big.unlink()
 
 
+def overlay_cache_digest_case(crux, work):
+    """CR-004: overlay is read once, parsed and digested from the same buffer."""
+    cache_dir = work / "ov_cache"
+    header = work / "ov_single.h"
+    header.write_text("int ov_fn(int *p);\n", encoding="utf-8")
+    overlay = work / "ov_single.toml"
+    overlay.write_text(
+        'schema = 1\n[[param]]\nfunction = "ov_fn"\nparam = "p"\ncontract = "nonnull"\n',
+        encoding="utf-8",
+    )
+    def run_cached():
+        return subprocess.run(
+            [str(crux), "bind-c", "--header", str(header), "--module", "ovmod",
+             "--target", TARGET, "--overlay", str(overlay), "--cache-dir", str(cache_dir)],
+            capture_output=True, text=True, timeout=120,
+        )
+    r1 = run_cached()
+    manifests1 = sorted(cache_dir.glob("*.manifest.toml"))
+    m1_doc = tomllib.loads(manifests1[0].read_text(encoding="utf-8")) if len(manifests1) == 1 else {}
+    c1 = contracts(manifests1[0]) if len(manifests1) == 1 else {}
+    expect("CR-004: cached overlay binds nonnull contract",
+           r1.returncode == 0 and len(manifests1) == 1
+           and c1.get(("ov_fn", "p")) == ("nonnull", ""), r1.stdout + r1.stderr + str(c1))
+    r1_hit = run_cached()
+    expect("CR-004: unchanged overlay hits cache",
+           r1_hit.returncode == 0 and "is up to date" in r1_hit.stdout, r1_hit.stdout + r1_hit.stderr)
+    overlay.write_text(
+        'schema = 1\n[[param]]\nfunction = "ov_fn"\nparam = "p"\ncontract = "optional"\n',
+        encoding="utf-8",
+    )
+    r2 = run_cached()
+    new_manifests = sorted(set(cache_dir.glob("*.manifest.toml")) - set(manifests1))
+    m2_doc = tomllib.loads(new_manifests[0].read_text(encoding="utf-8")) if len(new_manifests) == 1 else {}
+    c2 = contracts(new_manifests[0]) if len(new_manifests) == 1 else {}
+    expect("CR-004: changed overlay records distinct options digest and contract",
+           r2.returncode == 0 and len(new_manifests) == 1
+           and m2_doc.get("options") != m1_doc.get("options")
+           and c2.get(("ov_fn", "p")) == ("optional", ""),
+           r2.stdout + r2.stderr + str(c2))
+    missing = work / "ov_missing.toml"
+    r_miss = subprocess.run(
+        [str(crux), "bind-c", "--header", str(header), "--module", "ovmod",
+         "--target", TARGET, "--overlay", str(missing), "--cache-dir", str(cache_dir)],
+        capture_output=True, text=True, timeout=120,
+    )
+    expect("CR-004: missing overlay refused cleanly",
+           r_miss.returncode == 1 and "cannot read overlay" in r_miss.stderr, r_miss.stderr)
+
+
 def main():
     crux = Path(sys.argv[1]).resolve()
     work = Path(sys.argv[2]).resolve()
@@ -223,6 +284,7 @@ def main():
     work.mkdir(parents=True)
     sal_cases(crux, work)
     overlay_refusals(crux, work)
+    overlay_cache_digest_case(crux, work)
     vk_cases(crux, work)
     if failures:
         print(f"{len(failures)} failure(s): {', '.join(failures)}")

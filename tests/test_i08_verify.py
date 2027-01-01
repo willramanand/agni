@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -455,6 +457,235 @@ fn main(): i32 {
             (exp, act) for exp, act in zip(expected_lines, actual_lines) if exp != act
         ]
         self.assertEqual(mismatches, [], f"Mismatches vs independent Python BFS enumerator (first 5): {mismatches[:5]}")
+
+
+def _decode_v2_record_field(encoded: str) -> str:
+    out: list[str] = []
+    i = 0
+    while i < len(encoded):
+        ch = encoded[i]
+        if ch in ("\t", "\n", "\r", "|") or ord(ch) < 0x20 or ord(ch) == 0x7F:
+            raise ValueError(f"unescaped delimiter/control byte in record field: {encoded!r}")
+        if ch != "\\":
+            out.append(ch)
+            i += 1
+            continue
+        if i + 1 >= len(encoded):
+            raise ValueError(f"truncated escape in record field: {encoded!r}")
+        esc = encoded[i + 1]
+        if esc == "\\":
+            out.append("\\")
+            i += 2
+        elif esc == "t":
+            out.append("\t")
+            i += 2
+        elif esc == "n":
+            out.append("\n")
+            i += 2
+        elif esc == "r":
+            out.append("\r")
+            i += 2
+        elif esc == "|":
+            out.append("|")
+            i += 2
+        elif esc == "x":
+            if i + 3 >= len(encoded):
+                raise ValueError(f"truncated hex escape in record field: {encoded!r}")
+            out.append(chr(int(encoded[i + 2 : i + 4], 16)))
+            i += 4
+        else:
+            raise ValueError(f"unknown escape \\{esc} in record field: {encoded!r}")
+    return "".join(out)
+
+
+class DaemonAndVerifyIncrementalRegressionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="agni-w1-d1-test-"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _run_agni_env(self, cwd: Path, args: list[str], extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        env["AGNI_NO_DAEMON"] = "1"
+        if extra_env:
+            env.update(extra_env)
+        return subprocess.run(
+            [str(CAND_AGNI), *args],
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=180,
+        )
+
+    def _write_two_module_fixture(self, root: Path) -> Path:
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "lib.agni").write_text("module lib;\npub fn twice(x: i32): i32 { return x * 2; }\n", encoding="utf-8")
+        main = root / "main.agni"
+        main.write_text("module main;\nimport lib;\nfn main(): i32 { return lib::twice(3); }\n", encoding="utf-8")
+        return main
+
+    def test_cr192_daemon_current_rss_semantics_and_live_status(self) -> None:
+        daemon_hpp = (REPO_ROOT / "src" / "Daemon.hpp").read_text(encoding="utf-8")
+        daemon_cpp = (REPO_ROOT / "src" / "Daemon.cpp").read_text(encoding="utf-8")
+        self.assertIn("DaemonRssMetricKind", daemon_hpp)
+        self.assertIn("DaemonSampleRss", daemon_hpp)
+        self.assertIn("WorkingSetSize", daemon_cpp)
+        self.assertIn("/proc/self/statm", daemon_cpp)
+        self.assertIn("MACH_TASK_BASIC_INFO", daemon_cpp)
+        self.assertIn("info.resident_size", daemon_cpp)
+        # Ensure DaemonCurrentRssMib delegates strictly to QueryCurrentRssMib and never peak ru_maxrss.
+        cur_fn = re.search(r"auto DaemonCurrentRssMib\(\)\s*->\s*uint64_t\s*\{([^}]*)\}", daemon_cpp)
+        self.assertIsNotNone(cur_fn)
+        self.assertNotIn("ru_maxrss", cur_fn.group(1))
+        self.assertIn("QueryCurrentRssMib", cur_fn.group(1))
+        # Ensure QueryCurrentRssMib itself never reads ru_maxrss.
+        qcur_fn = re.search(r"auto QueryCurrentRssMib\(\)[\s\S]*?auto QueryPeakRssMib\(\)", daemon_cpp)
+        self.assertIsNotNone(qcur_fn)
+        self.assertNotIn("ru_maxrss", qcur_fn.group(0))
+
+        if not CAND_AGNI.is_file():
+            self.skipTest(f"candidate compiler missing: {CAND_AGNI}")
+
+        env = dict(os.environ)
+        env["AGNI_DAEMON"] = "1"
+        env["AGNI_DAEMON_ID"] = f"cr192-{os.getpid()}"
+        if sys.platform == "win32":
+            env["AGNI_DAEMON_SOCKET"] = rf"\\.\pipe\agni-cr192-{os.getpid()}"
+        else:
+            env["AGNI_DAEMON_SOCKET"] = str(self.tmp / "daemon.sock")
+
+        src = self._write_two_module_fixture(self.tmp / "daemon_proj")
+        exe = self.tmp / ("app.exe" if sys.platform == "win32" else "app")
+        try:
+            b = subprocess.run(
+                [str(CAND_AGNI), "build", str(src), "-o", str(exe), "--cache-root", str(self.tmp / "cache")],
+                capture_output=True, text=True, env=env, timeout=180,
+            )
+            self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+            st = subprocess.run(
+                [str(CAND_AGNI), "--daemon-status", "--json"],
+                capture_output=True, text=True, env=env, timeout=30,
+            )
+            self.assertEqual(st.returncode, 0, st.stdout + st.stderr)
+            payload = json.loads(st.stdout)
+            rss_mib = payload.get("rss_mib")
+            if rss_mib is None and payload.get("workers"):
+                rss_mib = payload["workers"][0].get("rss_mib")
+            self.assertIsInstance(rss_mib, int, payload)
+            self.assertGreaterEqual(rss_mib, 0, payload)
+        finally:
+            subprocess.run(
+                [str(CAND_AGNI), "--daemon-stop"],
+                capture_output=True, text=True, env=env, timeout=30,
+            )
+
+    def test_cr193_verify_incremental_dump_records_per_leg_allowlisted_env(self) -> None:
+        if not CAND_AGNI.is_file():
+            self.skipTest(f"candidate compiler missing: {CAND_AGNI}")
+
+        proj = self.tmp / "proj_env"
+        src = self._write_two_module_fixture(proj)
+        exe = proj / ("ver.exe" if sys.platform == "win32" else "ver")
+        cache = proj / "cache"
+        iso_tmp = proj / "tmp"
+        iso_tmp.mkdir(parents=True, exist_ok=True)
+        base_env = {"TMP": str(iso_tmp), "TEMP": str(iso_tmp), "TMPDIR": str(iso_tmp)}
+
+        first = self._run_agni_env(proj, ["build", str(src), "-o", str(exe), "--cache-root", str(cache), "--verify-incremental"], base_env)
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertIn("matches a clean build", first.stderr)
+
+        (proj / "lib.agni").write_text("module lib;\npub fn twice(x: i32): i32 { return x * 7; }\n", encoding="utf-8")
+        mismatch_env = {
+            **base_env,
+            "AGNI_INTERNAL_CACHE_FAULT": "stale-object",
+            "AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES": "1",
+            "AGNI_GIT_TOKEN": "super_secret_token_do_not_dump",
+            "AGNI_UNRELATED_AMBIENT": "unrelated_value_do_not_dump",
+        }
+        res = self._run_agni_env(
+            proj,
+            ["build", str(src), "-o", str(exe), "--cache-root", str(cache), "--verify-incremental"],
+            mismatch_env,
+        )
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        dumps = [p for p in iso_tmp.iterdir() if p.is_dir() and p.name.startswith("agni-verify-")]
+        self.assertEqual(len(dumps), 1, dumps)
+        inputs_txt = (dumps[0] / "inputs.txt").read_text(encoding="utf-8")
+        self.assertIn("[incremental environment]", inputs_txt)
+        self.assertIn("[clean environment]", inputs_txt)
+        self.assertIn("[environment differences]", inputs_txt)
+
+        diff_section = inputs_txt.split("[environment differences]", 1)[1]
+        self.assertIn("AGNI_INTERNAL_VERIFY_INCREMENTAL", diff_section)
+        self.assertIn("AGNI_INTERNAL_BUILD_RECORD", diff_section)
+        self.assertIn("incremental=<unset> | clean=1", diff_section)
+
+        for forbidden in (
+            "AGNI_GIT_TOKEN",
+            "super_secret_token_do_not_dump",
+            "AGNI_UNRELATED_AMBIENT",
+            "unrelated_value_do_not_dump",
+            "AGNI_INTERNAL_CACHE_FAULT",
+        ):
+            self.assertNotIn(forbidden, inputs_txt)
+
+        inc_rec = (dumps[0] / "incremental.record").read_text(encoding="utf-8")
+        clean_rec = (dumps[0] / "clean.record").read_text(encoding="utf-8")
+        self.assertTrue(inc_rec.startswith("agni-build-record-2\n"))
+        self.assertTrue(clean_rec.startswith("agni-build-record-2\n"))
+
+    def test_cr194_build_record_v2_escape_codec_unicode_and_truncation(self) -> None:
+        if not CAND_AGNI.is_file():
+            self.skipTest(f"candidate compiler missing: {CAND_AGNI}")
+
+        proj = self.tmp / "proj_unicode"
+        src = self._write_two_module_fixture(proj)
+        out_dir = proj / "dir with spaces café"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        exe = out_dir / ("app.exe" if sys.platform == "win32" else "app")
+        cache = proj / "cache"
+        iso_tmp = proj / "tmp"
+        iso_tmp.mkdir(parents=True, exist_ok=True)
+        rec_file = proj / "direct.record"
+
+        env = {
+            "TMP": str(iso_tmp),
+            "TEMP": str(iso_tmp),
+            "TMPDIR": str(iso_tmp),
+            "AGNI_INTERNAL_BUILD_RECORD": str(rec_file),
+        }
+        direct = self._run_agni_env(proj, ["build", str(src), "-o", str(exe), "--cache-root", str(cache)], env)
+        self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
+        raw = rec_file.read_text(encoding="utf-8")
+        self.assertTrue(raw.startswith("agni-build-record-2\n"), raw)
+        self.assertTrue(raw.endswith("\n"), raw)
+        lines = raw[:-1].split("\n")
+        self.assertEqual(lines[0], "agni-build-record-2")
+        output_line = next(ln for ln in lines[1:] if ln.startswith("output\t"))
+        decoded_output = _decode_v2_record_field(output_line.split("\t", 1)[1])
+        self.assertEqual(Path(decoded_output).resolve(), exe.resolve())
+        for ln in lines[1:]:
+            for field in ln.split("\t")[1:]:
+                _decode_v2_record_field(field)
+
+        verify_res = self._run_agni_env(
+            proj,
+            ["build", str(src), "-o", str(exe), "--cache-root", str(cache), "--verify-incremental"],
+            {"TMP": str(iso_tmp), "TEMP": str(iso_tmp), "TMPDIR": str(iso_tmp)},
+        )
+        self.assertEqual(verify_res.returncode, 0, verify_res.stdout + verify_res.stderr)
+        self.assertIn("matches a clean build", verify_res.stderr)
+        self.assertEqual(list(iso_tmp.iterdir()), [])
+
+        # Confirm truncated escapes and raw delimiters are rejected by the v2 contract.
+        for bad_encoded in ("trailing\\", "short\\x", "short\\x4", "bad\\q", "raw|pipe", "raw\ttab"):
+            with self.assertRaises(ValueError, msg=bad_encoded):
+                _decode_v2_record_field(bad_encoded)
 
 
 if __name__ == "__main__":

@@ -152,6 +152,7 @@ struct ProjectOptions
     std::vector<std::string> m_Positional, m_ProgramArguments;
     std::string m_ColorFlag, m_DiagnosticStyleFlag, m_ProgressFlag, m_PriorityFlag;
     std::optional<DiagnosticVersion> m_Diagnostics;
+    bool m_ManifestExplicit = false;
     bool m_Library = false;
     bool m_Agents = false;
     bool m_OpenSite = false;

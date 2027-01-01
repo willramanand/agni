@@ -10042,6 +10042,350 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.diagnostics(main,2)['diagnostics'],[])
         self.assertEqual(client.stop(),0)
 
+    def test_cr255_mark_dependents_stale_pending_analysis(self):
+        dep=self.write('cr255/dep.agni','module dep;\npub fn value(): i32 { return 1; }\n')
+        main=self.write('cr255/main.agni','module main;\nfn main(): i32 { return 0; }\n')
+        client=self.client(env={'AGNI_INTERNAL_ANALYSIS_STALL':'main.agni:600'})
+        client.open(dep,dep.read_text())
+        client.open(main,main.read_text())
+        self.assertEqual(errors(client.diagnostics(dep,1)),[])
+        self.assertEqual(errors(client.diagnostics(main,1)),[])
+        # Gen 2 adds `import dep;`, and while it is stalled, `dep` changes return type.
+        main_v2='module main;\nimport dep;\nfn main(): i32 { return dep::value(); }\n'
+        dep_v2='module dep;\npub fn value(): bool { return true; }\n'
+        self.change(client,main,2,main_v2)
+        self.change(client,dep,2,dep_v2)
+        diags=client.diagnostics(main,2)
+        self.assertTrue(errors(diags),f'expected type error from newest dep generation, got {diags}')
+        self.assertEqual(client.stop(),0)
+
+    def test_cr257_line_index_long_mixed_unicode_line(self):
+        prefix='// '+'aé中😀'*400+' '
+        text='module main;\n'+prefix+'\nfn main(): i32 { return 0; }\n'
+        main=self.write('cr257/main.agni',text)
+        client=self.client()
+        client.open(main,text)
+        self.assertEqual(errors(client.diagnostics(main,1)),[])
+        # Hover/tokens on line 2 after the long Unicode line, plus a real long-line UTF-16 token.
+        long_line='module main; '+'/* '+'aé中😀'*350+' */ '+'pub fn target_sym(): i32 { return 1; } '+'fn main(): i32 { return target_sym(); }\n'
+        long_file=self.write('cr257/long.agni',long_line)
+        client.open(long_file,long_line)
+        self.assertEqual(errors(client.diagnostics(long_file,1)),[])
+        call_at=long_line.index('target_sym()')
+        decl_at=long_line.index('target_sym():')
+        got=client.result('textDocument/definition',{
+            'textDocument':{'uri':uri(long_file)},
+            'position':position(long_line,call_at+2,False),
+        })
+        self.assertTrue(got,got)
+        self.assertEqual(got['range']['start'],position(long_line,decl_at,False))
+        # Reverse position lookup (end before start) hits checkpoints cleanly too.
+        tokens=client.result('textDocument/semanticTokens/full',{'textDocument':{'uri':uri(long_file)}})
+        self.assertTrue(tokens['data'])
+        self.assertEqual(client.stop(),0)
+
+    def test_cr258_cr259_rename_visibility_and_comments_shorthand(self):
+        self.write('cr258/agni.toml','[package]\nname = "cr258"\nversion = "0.1.0"\n')
+        self.write('cr258/src/lib.agni','module lib;\nimport defs;\nimport other;\n')
+        defs=self.write('cr258/src/defs.agni',
+            'module defs;\n'
+            'pub struct Point { pub K: i32; }\n'
+            'pub fn make_k(): i32 { return 1; }\n')
+        self.write('cr258/src/other.agni',
+            'module other;\n'
+            'import defs;\n'
+            'pub(pkg) fn via_pkg(K: i32): i32 { return K; }\n'
+            'pub fn make_pt(K: i32): defs::Point {\n'
+            '    let p = defs::Point { /* a */ K /* b */ };\n'
+            '    return p;\n'
+            '}\n')
+        # Rename struct field `K` in a workspace-only file with comments on both sides.
+        client=self.client(folders=[self.root/'cr258'])
+        defs_text=defs.read_text()
+        client.open(defs,defs_text)
+        self.assertEqual(errors(client.diagnostics(defs,1)),[])
+        field_at=defs_text.index('pub K:')+4
+        edit=client.result('textDocument/rename',{
+            'textDocument':{'uri':uri(defs)},
+            'position':position(defs_text,field_at,False),
+            'newName':'NEW_K',
+        })
+        other_path=self.root/'cr258/src/other.agni'
+        other_text=other_path.read_text()
+        doc_edits={uri_key(c['textDocument']['uri']):c for c in edit['documentChanges']}
+        self.assertIn(uri_key(uri(other_path)),doc_edits,doc_edits)
+        patched=self.applied(other_text,doc_edits[uri_key(uri(other_path))])
+        self.assertIn('/* a */ NEW_K: K /* b */',patched)
+        self.assertIn('pub(pkg) fn via_pkg(K: i32): i32 { return K; }',patched)
+        self.assertEqual(client.stop(),0)
+
+    def test_cr258_rename_local_inside_pub_pkg_and_commented_shorthand(self):
+        self.write('cr258l/agni.toml','[package]\nname = "cr258l"\nversion = "0.1.0"\n')
+        self.write('cr258l/src/types.agni',
+            'module types;\n'
+            'pub struct Point { pub K: i32; }\n')
+        defs=self.write('cr258l/src/defs.agni',
+            'module defs;\n'
+            'pub const K: i32 = 7;\n')
+        other=self.write('cr258l/src/other.agni',
+            'module other;\n'
+            'import types;\n'
+            'import defs;\n'
+            'import defs::K;\n'
+            'pub(pkg) fn get_k(): i32 { return K; }\n'
+            'pub fn make_pt(): types::Point {\n'
+            '    return types::Point { /* lead */ K /* trail */ };\n'
+            '}\n')
+        # Keep `other` closed (workspace-only file) to exercise k_IsShorthand directly.
+        self.write('cr258l/src/main.agni',
+            'module main;\n'
+            'import defs;\n'
+            'fn main(): i32 { return defs::K; }\n')
+        other_text=other.read_text()
+        defs_text=defs.read_text()
+        client=self.client(folders=[self.root/'cr258l'])
+        client.open(defs,defs_text)
+        self.assertEqual(errors(client.diagnostics(defs,1)),[])
+        const_at=defs_text.index('pub const K:')+10
+        edit=client.result('textDocument/rename',{
+            'textDocument':{'uri':uri(defs)},
+            'position':position(defs_text,const_at,False),
+            'newName':'NEW_K',
+        })
+        doc_edits={uri_key(c['textDocument']['uri']):c for c in edit['documentChanges']}
+        self.assertIn(uri_key(uri(other)),doc_edits,doc_edits)
+        patched=self.applied(other_text,doc_edits[uri_key(uri(other))])
+        self.assertIn('pub(pkg) fn get_k(): i32 { return NEW_K; }',patched)
+        self.assertIn('/* lead */ K: NEW_K /* trail */',patched)
+        self.assertEqual(client.stop(),0)
+
+    def test_cr261_header_limit_split_terminator(self):
+        # Exact 8192-byte header content with `\r\n\r\n` split at every byte boundary succeeds.
+        for split in (1,2,3):
+            with self.subTest(split=split):
+                client=self.client()
+                body=b'{"jsonrpc":"2.0","id":77,"method":"workspace/symbol","params":{"query":""}}'
+                base=f'Content-Length: {len(body)}\r\nX-Pad: '.encode()
+                headers=base+b'a'*(8192-len(base))
+                self.assertEqual(len(headers),8192)
+                delim=b'\r\n\r\n'
+                client.write(headers+delim[:split])
+                time.sleep(0.02)
+                client.write(delim[split:]+body)
+                resp=client.response(77)
+                self.assertNotIn('error',resp)
+                self.assertEqual(client.stop(),0)
+        # 8193-byte header content is rejected consistently for every partial terminator.
+        for tail in (b'',b'\r',b'\r\n',b'\r\n\r',b'\r\n\r\n'):
+            with self.subTest(tail=tail):
+                client=self.client()
+                base=b'Content-Length: 2\r\nX-Pad: '
+                headers=base+b'a'*(8193-len(base))
+                self.assertEqual(len(headers),8193)
+                client.write(headers+tail)
+                self.assertEqual(client.process.wait(timeout=TIMEOUT),2)
+
+    def test_cr262_cr263_cr270_text_scan_char_and_comments(self):
+        # CR-262: escaped CR, CRLF, and LF inside unclosed char literals preserve brace folding.
+        for idx,eol in enumerate(('\r','\r\n','\n')):
+            with self.subTest(eol=repr(eol)):
+                src=(
+                    "module main;"+eol+
+                    "fn a(): i32 {"+eol+
+                    "    let c = '\\"+eol+
+                    "    return 1;"+eol+
+                    "}"+eol+
+                    "fn b(): i32 {"+eol+
+                    "    let x = 2;"+eol+
+                    "    return x;"+eol+
+                    "}"+eol
+                )
+                path=self.write(f'cr262_{idx}/main.agni',src)
+                client=self.client()
+                client.open(path,src)
+                ranges=client.result('textDocument/foldingRange',{'textDocument':{'uri':uri(path)}})
+                self.assertTrue(any(r['startLine']==1 for r in ranges),ranges)
+                self.assertTrue(any(r['startLine']==5 for r in ranges),ranges)
+                self.assertEqual(client.stop(),0)
+        # CR-263: line comments with trailing spaces/tabs before `{` on LF and CRLF.
+        for idx,eol in enumerate(('\n','\r\n')):
+            with self.subTest(comment_eol=repr(eol)):
+                src=(
+                    'module main;'+eol+
+                    'fn f(): i32 // comment with trailing space \t '+eol+
+                    '{'+eol+
+                    '    return 1;'+eol+
+                    '}'+eol
+                )
+                path=self.write(f'cr263_{idx}/main.agni',src)
+                client=self.client()
+                client.open(path,src)
+                ranges=client.result('textDocument/foldingRange',{'textDocument':{'uri':uri(path)}})
+                self.assertTrue(ranges,ranges)
+                self.assertEqual(client.stop(),0)
+        # CR-270: doubling a long line of unclosed `\'` scales linearly and keeps valid char folding.
+        client=self.client()
+        timings=[]
+        for count in (2000,4000):
+            line="let s = '"+("\\'"*count)+"\nfn f(): i32 {\n    let q = '\\'';\n    let b = '{';\n    return 1;\n}\n"
+            path=self.write(f'cr270/case_{count}.agni',line)
+            client.open(path,line)
+            start=time.monotonic()
+            ranges=client.result('textDocument/foldingRange',{'textDocument':{'uri':uri(path)}})
+            timings.append(time.monotonic()-start)
+            self.assertTrue(any(r['startLine']==1 for r in ranges),ranges)
+        # Guard against severe quadratic blowup while allowing normal host jitter.
+        self.assertLess(timings[1],max(2.0*SCALE,timings[0]*3.5),timings)
+        self.assertEqual(client.stop(),0)
+
+    def test_cr267_workspace_folder_below_package_src(self):
+        dep=self.root/'cr267/dep'
+        app=self.root/'cr267/app'
+        self.write('cr267/dep/agni.toml','[package]\nname = "dep"\nversion = "0.1.0"\n')
+        dep_lib=self.write('cr267/dep/src/lib.agni','module lib;\npub fn answer(): i32 { return 42; }\n')
+        self.write('cr267/app/agni.toml',
+            '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\ndep = { path = "../dep" }\n')
+        app_main=self.write('cr267/app/src/main.agni',
+            'module main;\nimport dep;\nfn main(): i32 { return dep::answer(); }\n')
+        subprocess.run([str(TOOL),'fetch','--manifest-path',str(app/'agni.toml'),'--offline'],
+                       check=True,capture_output=True,timeout=60*SCALE)
+        # Also write an unrelated sibling file outside `app/src`.
+        self.write('cr267/app/sibling/extra.agni','module extra;\npub fn hidden_sibling(): i32 { return 9; }\n')
+        def refs_for(folder):
+            client=self.client(folders=[folder])
+            text=app_main.read_text()
+            client.open(app_main,text)
+            self.assertEqual(errors(client.diagnostics(app_main,1)),[])
+            at=text.index('answer')
+            refs=client.result('textDocument/references',{
+                'textDocument':{'uri':uri(app_main)},
+                'position':position(text,at,False),
+                'context':{'includeDeclaration':True},
+            })
+            syms=client.result('workspace/symbol',{'query':'hidden_sibling'})
+            self.assertEqual(syms,[])
+            self.assertEqual(client.stop(),0)
+            return sorted((uri_key(r['uri']),r['range']['start']['line']) for r in refs)
+        from_root=refs_for(app)
+        from_src=refs_for(app/'src')
+        self.assertEqual(from_src,from_root)
+        self.assertIn((uri_key(uri(dep_lib)),1),from_src)
+
+    def test_cr268_rename_unsaved_buffer_and_after_save(self):
+        self.write('cr268/agni.toml','[package]\nname = "cr268"\nversion = "0.1.0"\n')
+        lib=self.write('cr268/src/lib.agni','module lib;\npub fn helper(): i32 { return 1; }\n')
+        unsaved=self.root/'cr268/src/unsaved.agni'
+        self.assertFalse(unsaved.exists())
+        unsaved_text='module unsaved;\nimport lib;\npub fn run(): i32 { return lib::helper(); }\n'
+        client=self.client(folders=[self.root/'cr268'])
+        lib_text=lib.read_text()
+        client.open(lib,lib_text)
+        client.open(unsaved,unsaved_text)
+        self.assertEqual(errors(client.diagnostics(lib,1)),[])
+        at=lib_text.index('helper')
+        edit=client.result('textDocument/rename',{
+            'textDocument':{'uri':uri(lib)},
+            'position':position(lib_text,at,False),
+            'newName':'assist',
+        })
+        by_key={uri_key(c['textDocument']['uri']):c['edits'] for c in edit['documentChanges']}
+        self.assertEqual(len(by_key.get(uri_key(uri(unsaved)),[])),1,edit)
+        # Save the buffer to disk and verify still exactly one edit (no duplicate).
+        unsaved.write_text(unsaved_text)
+        client.notify('textDocument/didSave',{'textDocument':{'uri':uri(unsaved)}})
+        client.notify('workspace/didChangeWatchedFiles',{'changes':[{'uri':uri(unsaved),'type':1}]})
+        edit2=client.result('textDocument/rename',{
+            'textDocument':{'uri':uri(lib)},
+            'position':position(lib_text,at,False),
+            'newName':'assist',
+        })
+        by_key2={uri_key(c['textDocument']['uri']):c['edits'] for c in edit2['documentChanges']}
+        self.assertEqual(len(by_key2.get(uri_key(uri(unsaved)),[])),1,edit2)
+        self.assertEqual(client.stop(),0)
+
+    def test_cr271_cancelled_workspace_build_healthy_next(self):
+        self.write('cr271/agni.toml','[package]\nname = "cr271"\nversion = "0.1.0"\n')
+        self.write('cr271/src/lib.agni','module lib;\n')
+        for i in range(6):
+            self.write(f'cr271/src/m{i}.agni',f'module m{i};\npub fn fn_{i}(): i32 {{ return {i}; }}\n')
+        client=self.client(folders=[self.root/'cr271'],
+                           env={'AGNI_INTERNAL_ANALYSIS_STALL':'__agni_workspace__.agni:800'})
+        req_id,msg=client.request_message('workspace/symbol',{'query':'fn_3'})
+        client.send(msg)
+        time.sleep(0.05)
+        client.notify('$/cancelRequest',{'id':req_id})
+        cancelled=client.response(req_id)
+        self.assertEqual(cancelled.get('error',{}).get('code'),-32800,cancelled)
+        # Next request must succeed cleanly with the expected symbol.
+        syms=client.result('workspace/symbol',{'query':'fn_3'})
+        self.assertTrue(any(s['name']=='fn_3' for s in syms),syms)
+        self.assertEqual(client.stop(),0)
+
+    def test_cr272_workspace_member_lock_invalidation(self):
+        self.write('cr272/agni.toml','[workspace]\nmembers = ["member"]\n')
+        self.write('cr272/member/agni.toml','[package]\nname = "member"\nversion = "0.1.0"\n')
+        lib=self.write('cr272/member/src/lib.agni','module lib;\npub fn value(): i32 { return 1; }\n')
+        ws_lock=self.root/'cr272/agni.lock'
+        self.assertFalse((self.root/'cr272/member/agni.lock').exists())
+        text=lib.read_text()
+        client=self.client(options={'agni':{'testing':True}})
+        client.open(lib,text)
+        self.assertEqual(errors(client.diagnostics(lib,1)),[])
+        resolutions=lambda: client.result('agni/stats',{})['project_resolutions']
+        self.assertEqual(resolutions(),1)
+        self.change(client,lib,2,text+'\n')
+        client.diagnostics(lib,2)
+        self.assertEqual(resolutions(),1)
+        # Editing only the workspace lock must invalidate the member's cached graph.
+        ws_lock.write_text('# workspace lock updated\n')
+        self.change(client,lib,3,text+'\n\n')
+        client.diagnostics(lib,3)
+        self.assertEqual(resolutions(),2)
+        self.assertEqual(client.stop(),0)
+
+    def test_cr264_truncated_scan_annotation_completion(self):
+        pad=','*(2*1024*1024+64)
+        for kind,body in (('struct','struct S {\n    @layout::\n}\n'),
+                          ('enum','enum E {\n    @layout::\n}\n')):
+            with self.subTest(kind=kind):
+                text=f'module main;\nfn pad() {{ let x = f({pad}); }}\n{body}'
+                path=self.write(f'cr264_{kind}/main.agni',text)
+                client=self.client()
+                client.open(path,text)
+                pos=position(text,text.index('@layout::')+len('@layout::'),False)
+                got=client.result('textDocument/completion',{
+                    'textDocument':{'uri':uri(path)},
+                    'position':pos,
+                })
+                items=got['items'] if isinstance(got,dict) else got
+                labels={item['label'] for item in items}
+                # Budget exhausted before struct/enum body: never widen to
+                # document-only annotations.
+                self.assertEqual(labels,set(),labels)
+                self.assertEqual(client.stop(),0)
+
+    def test_cr265_dependency_manifest_stamp_binding(self):
+        examples=Path(__file__).resolve().parent.parent/'examples'/'packages'
+        for name in ('vortex-common','vortex-packer'):
+            shutil.copytree(examples/name,self.root/'cr265'/name,ignore=shutil.ignore_patterns('.agni'))
+        main=self.root/'cr265/vortex-packer/src/main.agni'
+        dep_manifest=self.root/'cr265/vortex-common/agni.toml'
+        text=main.read_text()
+        client=self.client(options={'agni':{'testing':True}})
+        client.open(main,text)
+        self.assertEqual(errors(client.diagnostics(main,1)),[])
+        resolutions=lambda: client.result('agni/stats',{})['project_resolutions']
+        self.assertEqual(resolutions(),1,'cold open resolves once with pre-read dep stamps')
+        self.change(client,main,2,text+'\n')
+        self.assertEqual(errors(client.diagnostics(main,2)),[])
+        self.assertEqual(resolutions(),1,'unchanged dep manifest reuses cached graph')
+        with open(dep_manifest,'a') as stream:
+            stream.write('\n# dep edited\n')
+        self.change(client,main,3,text+'\n\n')
+        self.assertEqual(errors(client.diagnostics(main,3)),[])
+        self.assertEqual(resolutions(),2,'dep manifest edit invalidates bound stamp')
+        self.assertEqual(client.stop(),0)
+
 if __name__=='__main__':
     TOOL=Path(sys.argv[1]).resolve()
     WORK=work_dir(sys.argv[2])

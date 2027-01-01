@@ -181,12 +181,27 @@ auto CheckDocumentation(FileSession& session, Program& program) -> bool
     return true;
 }
 
+auto HasDeniedWarnings(const FileRequest& fileRequest, const Source& source) -> bool
+{
+    return fileRequest.m_DenyWarnings && std::any_of(source.m_Warnings.begin(), source.m_Warnings.end(),
+                                                     [](const auto& d)
+                                                     {
+                                                         return d.m_LintLevel != LintLevel::Info;
+                                                     });
+}
+
 auto WriteDocumentation(FileSession& session, const FilePlan& filePlan, const Program& program,
                         OutputGuard& outputGuard) -> int
 {
     auto& fileRequest = session.m_FileRequest;
     auto& source = session.m_Source;
     const auto& checks = session.m_Checks;
+    if (HasDeniedWarnings(fileRequest, source))
+    {
+        Progress::Stop();
+        source.Report(false, checks, "check", fileRequest.m_Target, std::cout, std::cerr, true, fileRequest.m_Version);
+        return 1;
+    }
     Doc::SourceTexts sources;
     const auto k_Text =
         Doc::DocJson(program, filePlan.m_SourcePlan.get(), fileRequest.m_HtmlFormat ? &sources : nullptr);
@@ -324,12 +339,7 @@ auto FinishCheck(FileSession& session, const FilePlan& filePlan, const BuildIden
     auto& timings = session.m_Timings;
     // Parametric check only: generic function bodies are instantiated on demand
     // during `build` for reachable instances (matching Rust monomorphization).
-    const bool k_DeniedWarnings =
-        fileRequest.m_DenyWarnings && std::any_of(source.m_Warnings.begin(), source.m_Warnings.end(),
-                                                  [](const auto& d)
-                                                  {
-                                                      return d.m_LintLevel != LintLevel::Info;
-                                                  });
+    const bool k_DeniedWarnings = HasDeniedWarnings(fileRequest, source);
     if (models && !k_DeniedWarnings)
     {
         if (!PublishModels(session, program, outputGuard))
@@ -337,9 +347,6 @@ auto FinishCheck(FileSession& session, const FilePlan& filePlan, const BuildIden
             return 1;
         }
     }
-    Progress::Stop();
-    source.Report(fileRequest.m_Json, checks, "check", fileRequest.m_Target, std::cout, std::cerr,
-                  fileRequest.m_DenyWarnings, fileRequest.m_Version);
     const bool k_CleanSuccess = source.m_Diagnostics.empty() && source.m_Warnings.empty() && !k_DeniedWarnings;
     if (k_CleanSuccess && IrFaultPlan{}.Mode() == IrFault::None)
     {
@@ -386,6 +393,9 @@ auto FinishCheck(FileSession& session, const FilePlan& filePlan, const BuildIden
         }
     }
     StoreWarmProgram(warm, source, program);
+    Progress::Stop();
+    source.Report(fileRequest.m_Json, checks, "check", fileRequest.m_Target, std::cout, std::cerr,
+                  fileRequest.m_DenyWarnings, fileRequest.m_Version);
     return k_DeniedWarnings ? 1 : 0;
 }
 } // namespace

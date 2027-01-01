@@ -5,12 +5,16 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+CAND_AGNI = Path(os.environ.get("AGNI_BIN", ROOT / "build-release" / ("agni.exe" if sys.platform == "win32" else "agni")))
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
@@ -217,6 +221,197 @@ class BenchmarkCompareTests(unittest.TestCase):
         cand_bad = _record(benchmarks={"B07": {"samples": [37.0] * 10, "unit": "ms", "budget_id": "B07"}})
         rep_bad = bc.compare_records(base, cand_bad, resamples=1000, seed=11)
         self.assertEqual(rep_bad["overall_verdict"], "fail")
+
+    def test_13_hand_computed_positive_ratio_control(self) -> None:
+        base = _record(benchmarks={"B01": {"samples": [50.0, 50.0, 50.0, 50.0, 50.0], "unit": "ms", "budget_id": "B01"}})
+        cand = _record(benchmarks={"B01": {"samples": [100.0, 100.0, 100.0, 100.0, 100.0], "unit": "ms", "budget_id": "B01"}})
+        report = bc.compare_records(base, cand, resamples=1000, seed=42)
+        row = report["results"][0]
+        self.assertEqual(report["overall_verdict"], "fail")
+        self.assertAlmostEqual(row["paired_slowdown_median"], 2.0, places=9)
+        self.assertAlmostEqual(row["ci95_low"], 2.0, places=9)
+        self.assertAlmostEqual(row["ci95_high"], 2.0, places=9)
+        self.assertAlmostEqual(row["median_delta"], 50.0, places=9)
+
+
+class BenchRunnerAbRegressionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        if not CAND_AGNI.is_file():
+            self.skipTest(f"candidate compiler missing: {CAND_AGNI}")
+        self.tmp = Path(tempfile.mkdtemp(prefix="agni-w1-d2-bench-"))
+        self.exe_suffix = ".exe" if sys.platform == "win32" else ""
+        self.proj = self.tmp / "bench_proj"
+        (self.proj / "src").mkdir(parents=True, exist_ok=True)
+        (self.proj / "agni.toml").write_text('[package]\nname = "bench_proj"\nversion = "0.1.0"\n', encoding="utf-8")
+        (self.proj / "src" / "main.agni").write_text(
+            "module main;\n"
+            "import std::hint;\n"
+            "import std::test;\n"
+            "fn main(): i32 { return 0; }\n"
+            'bench "work" (b: &mut test::Bencher) {\n'
+            "    var acc: u64 = 1;\n"
+            "    while (b.next()) {\n"
+            "        for (i in 0..16) {\n"
+            "            acc = acc +% hint::black_box((i as u64) + 3);\n"
+            "        }\n"
+            "        acc = hint::black_box(acc);\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _run_agni(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        env["AGNI_NO_DAEMON"] = "1"
+        return subprocess.run([str(CAND_AGNI), *args], capture_output=True, text=True, env=env, timeout=180)
+
+    def _build_ab_helper(self, name: str, entries: list[tuple[str, str, str]]) -> Path:
+        """Build a tiny real Agni executable implementing --agni-bench-list / --agni-bench-run."""
+        src = self.tmp / f"{name}.agni"
+        out = self.tmp / f"{name}{self.exe_suffix}"
+        list_lines = "\n".join(f'        discard io::println("{mod}\\t{bname}");' for mod, bname, _ in entries)
+        run_branches = []
+        for idx, (_, _, body) in enumerate(entries):
+            prefix = "if" if idx == 0 else "else if"
+            run_branches.append(
+                f'        {prefix} (args[2].as_bytes().eq("{idx}".bytes())) {{\n{body}\n        }}'
+            )
+        src.write_text(
+            "module main;\n"
+            "import std::env;\n"
+            "import std::fs;\n"
+            "import std::fs::File;\n"
+            "import std::io::stdio as io;\n"
+            "fn emit_samples(idx: i32, wall: i32) {\n"
+            '    discard io::println($"agni-bench-sample {idx} 100 {wall}");\n'
+            '    discard io::println($"agni-bench-end {idx} {wall} 0");\n'
+            "}\n"
+            "fn main(): i32 {\n"
+            "    let args = env::args();\n"
+            '    if (args.len() >= 2 && args[1].as_bytes().eq("--agni-bench-list".bytes())) {\n'
+            f"{list_lines}\n"
+            "        return 0;\n"
+            "    }\n"
+            '    if (args.len() >= 3 && args[1].as_bytes().eq("--agni-bench-run".bytes())) {\n'
+            + "\n".join(run_branches)
+            + "\n        return 0;\n"
+            "    }\n"
+            "    return 1;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        res = self._run_agni(["build", str(src), "-o", str(out), "--cache-root", str(self.tmp / f"cache_{name}")])
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        return out
+
+    def _run_bench_json(self, *extra: str) -> tuple[int, dict]:
+        res = self._run_agni(["bench", "--manifest-path", str(self.proj / "agni.toml"), "--offline", "--json", *extra])
+        payload = json.loads(res.stdout) if res.stdout.strip() else {}
+        return res.returncode, payload
+
+    def test_cr052_ab_all_zero_medians_returns_error(self) -> None:
+        ab_zero = self._build_ab_helper("ab_zero", [("main", "work", "            emit_samples(0, 0);")])
+        rc, payload = self._run_bench_json("--ab", str(ab_zero))
+        self.assertNotEqual(rc, 0, payload)
+        self.assertEqual(payload.get("status"), "error", payload)
+        row = payload["bench_cases"][0]
+        self.assertIsNone(row["ratio_median"], row)
+        self.assertIsNone(row["ratio_min"], row)
+        self.assertIsNone(row["ratio_max"], row)
+        err_msg = json.dumps(payload).lower()
+        self.assertIn("unavailable", err_msg)
+
+    def test_cr052_ab_mixed_valid_rounds_computes_ratio(self) -> None:
+        state_file = (self.tmp / "round_toggle.txt").as_posix()
+        body = (
+            f'            let state_path = "{state_file}";\n'
+            "            var wall: i32 = 0;\n"
+            "            match fs::read_to_string(state_path) {\n"
+            "                ok(txt) => {\n"
+            '                    if (txt.as_bytes().eq("1".bytes())) {\n'
+            "                        wall = 1000;\n"
+            "                    }\n"
+            "                },\n"
+            "                err(_) => {},\n"
+            "            }\n"
+            '            var next_state = "1";\n'
+            "            if (wall != 0) {\n"
+            '                next_state = "0";\n'
+            "            }\n"
+            "            match File::create(state_path) {\n"
+            "                ok(f) => {\n"
+            "                    var handle = move f;\n"
+            "                    discard handle.write(next_state.bytes());\n"
+            "                },\n"
+            "                err(_) => {},\n"
+            "            }\n"
+            "            emit_samples(0, wall);"
+        )
+        ab_mixed = self._build_ab_helper("ab_mixed", [("main", "work", body)])
+        rc, payload = self._run_bench_json("--ab", str(ab_mixed))
+        self.assertEqual(rc, 0, payload)
+        self.assertEqual(payload.get("status"), "success", payload)
+        row = payload["bench_cases"][0]
+        self.assertIsNotNone(row["ratio_median"], row)
+        self.assertGreater(row["ratio_median"], 0.0, row)
+        self.assertLessEqual(row["ratio_min"], row["ratio_median"], row)
+        self.assertGreaterEqual(row["ratio_max"], row["ratio_median"], row)
+
+    def test_cr052_ab_disjoint_and_empty_matched_sets_fail_listing_unmatched(self) -> None:
+        ab_disjoint = self._build_ab_helper("ab_disjoint", [("other_mod", "only_right", "            emit_samples(0, 1000);")])
+        rc, payload = self._run_bench_json("--ab", str(ab_disjoint))
+        self.assertNotEqual(rc, 0, payload)
+        err_text = json.dumps(payload)
+        self.assertIn("main::work", err_text)
+        self.assertIn("other_mod::only_right", err_text)
+
+        rc_empty, payload_empty = self._run_bench_json("nonexistent_filter", "--ab", str(ab_disjoint))
+        self.assertNotEqual(rc_empty, 0, payload_empty)
+        empty_text = json.dumps(payload_empty)
+        self.assertIn("main::work", empty_text)
+        self.assertIn("other_mod::only_right", empty_text)
+
+    def test_cr053_ab_ambiguous_short_name_fails_in_both_orders(self) -> None:
+        ab_fwd = self._build_ab_helper(
+            "ab_ambig_fwd",
+            [
+                ("mod_a", "work", "            emit_samples(0, 1000);"),
+                ("mod_b", "work", "            emit_samples(1, 5000);"),
+            ],
+        )
+        ab_rev = self._build_ab_helper(
+            "ab_ambig_rev",
+            [
+                ("mod_b", "work", "            emit_samples(0, 5000);"),
+                ("mod_a", "work", "            emit_samples(1, 1000);"),
+            ],
+        )
+        for label, binary in (("forward", ab_fwd), ("reversed", ab_rev)):
+            with self.subTest(order=label):
+                rc, payload = self._run_bench_json("--ab", str(binary))
+                self.assertNotEqual(rc, 0, payload)
+                err_text = json.dumps(payload).lower()
+                self.assertIn("ambiguous", err_text)
+                self.assertIn("mod_a::work", err_text)
+                self.assertIn("mod_b::work", err_text)
+
+    def test_cr053_ab_exact_qualification_wins_over_colliding_short_names(self) -> None:
+        # Place huge decoy first (10_000_000 ns/iter) and exact match second (10 ns/iter).
+        ab_exact = self._build_ab_helper(
+            "ab_exact",
+            [
+                ("aaa", "work", "            emit_samples(0, 1000000000);"),
+                ("main", "work", "            emit_samples(1, 1000);"),
+            ],
+        )
+        rc, payload = self._run_bench_json("--ab", str(ab_exact))
+        self.assertEqual(rc, 0, payload)
+        row = payload["bench_cases"][0]
+        # Against decoy (1e7 ns/iter), ratio would be ~1e-6; exact match (10 ns/iter) gives >> 1e-3.
+        self.assertGreater(row["ratio_median"], 0.001, row)
 
 
 if __name__ == "__main__":

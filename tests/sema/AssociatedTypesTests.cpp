@@ -2,9 +2,11 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 #include "CheckedModule.hpp"
 #include "model/Declarations.hpp"
+#include "model/Function.hpp"
 #include "model/GenericParam.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
@@ -13,6 +15,8 @@
 #include "sema/generics/Parameters.hpp"
 #include "sema/InstanceTypes.hpp"
 #include "sema/passes/CapabilityPromises.hpp"
+#include "sema/Substitution.hpp"
+#include "sema/types/Construction.hpp"
 #include "sema/types/PromisePadding.hpp"
 #include "source/SourceFile.hpp"
 
@@ -112,6 +116,71 @@ void TestPromises()
                 !GenericPlainPaddingReason(generic, records.at(1)).empty(),
             "parameter layout probes missed conditional padding");
 }
+void TestSubstituteTupleTypes()
+{
+    // CR-159: SubstituteTypeParams rebuilds flat and nested tuples without dereferencing null m_Element.
+    auto program = Testing::CheckModule("");
+    const auto& unit = *program.m_Units.front();
+    GenericParam gpT;
+    gpT.m_Name = "T";
+    gpT.m_Type = ScopedParameter(unit, {0, 1}, "T");
+    GenericParam gpU;
+    gpU.m_Name = "U";
+    gpU.m_Type = ScopedParameter(unit, {2, 3}, "U");
+    const std::vector<GenericParam> k_Generics{gpT, gpU};
+    const std::vector<Type> k_Args{Type{"i32"}, Type{"bool"}};
+
+    const Type k_Pair = Type::Tuple({gpT.m_Type, gpU.m_Type});
+    const Type k_SubPair = SubstituteTypeParams(program, k_Generics, k_Args, k_Pair);
+    Require(k_SubPair.IsTupleType() && k_SubPair.m_Params->size() == 2 && (*k_SubPair.m_Params)[0] == Type{"i32"} &&
+                (*k_SubPair.m_Params)[1] == Type{"bool"},
+            "flat tuple substitution failed");
+
+    const Type k_Nested = Type::Tuple({Type::Tuple({gpT.m_Type, Type{"u8"}}), gpU.m_Type});
+    const Type k_SubNested = SubstituteTypeParams(program, k_Generics, k_Args, k_Nested);
+    Require(k_SubNested.IsTupleType() && k_SubNested.m_Params->size() == 2 &&
+                (*k_SubNested.m_Params)[0].IsTupleType() && (*(*k_SubNested.m_Params)[0].m_Params)[0] == Type{"i32"} &&
+                (*(*k_SubNested.m_Params)[0].m_Params)[1] == Type{"u8"} && (*k_SubNested.m_Params)[1] == Type{"bool"},
+            "nested tuple substitution failed");
+
+    const Type k_Concrete = Type::Tuple({Type{"u32"}, Type{"f64"}});
+    const Type k_Unchanged = SubstituteTypeParams(program, k_Generics, k_Args, k_Concrete);
+    Require(k_Unchanged == k_Concrete && k_Unchanged.m_Params == k_Concrete.m_Params,
+            "no-substitution tuple control rebuilt unexpectedly");
+}
+void TestSyntheticAsyncFieldProjection()
+{
+    // CR-178: generic async op / closure synthetic fields resolve associated-type projections.
+    auto program = Testing::CheckModule(R"(
+interface Backend { type Device; }
+struct Device { x: u32; }
+struct Null: Backend {}
+type Null::Device = Device;
+)");
+    auto& unit = *program.m_Units.front();
+    const Interface* backend = &unit.m_Module.m_Interfaces.at(0);
+    const Structure* device = program.m_Structures->at("test.Device");
+    const Structure* nullStruct = program.m_Structures->at("test.Null");
+    const Function k_DummyFn;
+    Structure opTemplate;
+    opTemplate.m_Name = "test.produce$op";
+    opTemplate.m_Type = Type{"test.produce$op"};
+    opTemplate.m_ModuleName = "test";
+    opTemplate.m_AsyncFn = &k_DummyFn;
+    opTemplate.m_GenericUnit = &unit;
+    GenericParam gpT;
+    gpT.m_Name = "T";
+    gpT.m_Span = {0, 1};
+    gpT.m_Type = ScopedParameter(unit, gpT.m_Span, "T");
+    gpT.m_Interfaces.emplace_back(&unit, backend);
+    gpT.m_InterfaceArgs.emplace_back();
+    opTemplate.m_Generics.push_back(gpT);
+    opTemplate.m_Fields.push_back(Field{"item", ProjectionType(gpT.m_Type, "Device"), {0, 1}, true});
+    const Type k_InstType = InstantiateType(program, &opTemplate, nullptr, {nullStruct->m_Type}, &unit, {0, 1});
+    const auto* inst = program.m_Structures->at(k_InstType.m_Name);
+    Require(inst != nullptr && inst->m_Fields.size() == 1 && inst->m_Fields[0].m_Type == device->m_Type,
+            "synthetic async field kept unresolved associated projection");
+}
 } // namespace
 } // namespace Agni
 auto main() -> int
@@ -119,5 +188,7 @@ auto main() -> int
     Agni::TestProjection();
     Agni::TestEarlyInstance();
     Agni::TestPromises();
+    Agni::TestSubstituteTupleTypes();
+    Agni::TestSyntheticAsyncFieldProjection();
     return 0;
 }

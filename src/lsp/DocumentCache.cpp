@@ -111,8 +111,14 @@ void Server::MarkDependentsStale(const std::string& key, bool disk)
         {
             continue;
         }
-        if (!document.m_Analysis || document.m_Analysis->m_DependsOnEverything ||
-            document.m_Analysis->m_Inputs.contains(key))
+        const bool k_CurrentAnalysis =
+            document.m_Analysis && !document.m_Stale && document.m_Analysis->m_Version == document.m_Version &&
+            document.m_Analysis->m_Generation == document.m_Generation && !RunningFor(document);
+        const bool k_RecordedDep = document.m_Analysis && (document.m_Analysis->m_DependsOnEverything ||
+                                                           document.m_Analysis->m_Inputs.contains(key));
+        const bool k_MayHaveNewImport =
+            !document.m_Analysis || (!k_CurrentAnalysis && document.m_Text.find("import") != std::string::npos);
+        if (k_RecordedDep || k_MayHaveNewImport)
         {
             Invalidate(document, false);
             if (disk)

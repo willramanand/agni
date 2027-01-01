@@ -161,6 +161,13 @@ auto AnnotationTargetMask(const std::string& text, size_t start, size_t end, con
     {
         const auto k_Ts = ScanText(text, {start});
         int32_t frame = k_Ts.m_Innermost[0];
+        if (frame == TextScan::k_Unseen)
+        {
+            // Budget exhausted before `start`: scope is unknown (never treat
+            // as top-level scope and never suggest document-only annotations,
+            // CR-264).
+            return 0;
+        }
         while (frame >= 0 && k_Ts.m_Frames[static_cast<size_t>(frame)].m_Open != '{')
         {
             frame = k_Ts.m_Frames[static_cast<size_t>(frame)].m_Parent;

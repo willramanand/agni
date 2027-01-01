@@ -300,7 +300,9 @@ void Transform::Collect(const Stmt& st, bool armScope)
         if (st.m_Body)
         {
             ++m_DeferDepth;
+            ++m_GuardBranchDepth;
             Collect(*st.m_Body);
+            m_GuardBranchDepth = k_OuterBranch;
             --m_DeferDepth;
         }
         if (!armScope)

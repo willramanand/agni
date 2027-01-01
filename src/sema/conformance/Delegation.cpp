@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "model/Arena.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
@@ -28,6 +29,7 @@
 #include "sema/conformance/InterfaceGraph.hpp"
 #include "sema/conformance/Requirements.hpp"
 #include "sema/generics/Bindings.hpp"
+#include "sema/generics/Bounds.hpp"
 #include "sema/generics/InterfaceBounds.hpp"
 #include "sema/generics/ParameterLookup.hpp"
 #include "sema/generics/Parameters.hpp"
@@ -238,6 +240,135 @@ auto CheckDelegationCycleDfs(Program& program, const Structure* current, const I
     return std::nullopt;
 }
 
+auto RemapDelegatedType(Program& program, const Type& t, const Type& target,
+                        const std::map<std::string, Type>& namedInterfaceArgs,
+                        const std::map<std::string, Type>& associatedTypes,
+                        const std::map<std::string, Type>& methodParams) -> Type
+{
+    if (t.m_Form == Type::Form::Parameter)
+    {
+        if (const auto k_Parts = ProjectionParts(t); k_Parts && k_Parts->first == "Self")
+        {
+            if (const auto k_At = associatedTypes.find(k_Parts->second); k_At != associatedTypes.end())
+            {
+                return k_At->second;
+            }
+            return t;
+        }
+        if (t.m_Name == "Self")
+        {
+            return target;
+        }
+        if (const auto k_Mp = methodParams.find(t.m_Name.Str()); k_Mp != methodParams.end())
+        {
+            return k_Mp->second;
+        }
+        if (const auto k_Arg = namedInterfaceArgs.find(t.m_Name.Str()); k_Arg != namedInterfaceArgs.end())
+        {
+            return k_Arg->second;
+        }
+        return t;
+    }
+    if (t.m_Form == Type::Form::Named)
+    {
+        if (!t.m_Args)
+        {
+            if (const auto k_Parts = ProjectionParts(t); k_Parts && k_Parts->first == "Self")
+            {
+                if (const auto k_At = associatedTypes.find(k_Parts->second); k_At != associatedTypes.end())
+                {
+                    return k_At->second;
+                }
+                return t;
+            }
+            if (t.m_Name == "Self")
+            {
+                return target;
+            }
+            if (const auto k_Mp = methodParams.find(t.m_Name.Str()); k_Mp != methodParams.end())
+            {
+                return k_Mp->second;
+            }
+            if (const auto k_Arg = namedInterfaceArgs.find(t.m_Name.Str()); k_Arg != namedInterfaceArgs.end())
+            {
+                return k_Arg->second;
+            }
+        }
+        if (t.m_Args && !t.m_Args->empty())
+        {
+            std::vector<TypeArgument> newArgs;
+            newArgs.reserve(t.m_Args->size());
+            bool changed = false;
+            for (const auto& a : *t.m_Args)
+            {
+                Type mapped =
+                    RemapDelegatedType(program, a.m_Type, target, namedInterfaceArgs, associatedTypes, methodParams);
+                if (mapped != a.m_Type)
+                {
+                    changed = true;
+                }
+                newArgs.push_back(TypeArgument{std::move(mapped), a.m_Value, a.m_Span, a.m_Resolved});
+            }
+            if (!changed)
+            {
+                return t;
+            }
+            Type copy = t;
+            copy.m_Args = std::make_shared<TypeArguments>(std::move(newArgs));
+            return copy;
+        }
+        if (NeedsSubstitution(t))
+        {
+            return SubstituteInstanceType(program, t,
+                                          [&](const Type& arg)
+                                          {
+                                              return RemapDelegatedType(program, arg, target, namedInterfaceArgs,
+                                                                        associatedTypes, methodParams);
+                                          });
+        }
+        return t;
+    }
+    if (t.m_Form == Type::Form::Tuple && t.m_Params)
+    {
+        std::vector<Type> elems;
+        elems.reserve(t.m_Params->size());
+        bool changed = false;
+        for (const auto& elem : *t.m_Params)
+        {
+            Type mapped = RemapDelegatedType(program, elem, target, namedInterfaceArgs, associatedTypes, methodParams);
+            if (mapped != elem)
+            {
+                changed = true;
+            }
+            elems.push_back(std::move(mapped));
+        }
+        return changed ? Type::Tuple(std::move(elems)) : t;
+    }
+    if (t.SignatureLeaf())
+    {
+        return t.MapSignature(
+            [&](const Type& p)
+            {
+                return RemapDelegatedType(program, p, target, namedInterfaceArgs, associatedTypes, methodParams);
+            });
+    }
+    if (!t.m_Element)
+    {
+        return t;
+    }
+    auto elem = RemapDelegatedType(program, *t.m_Element, target, namedInterfaceArgs, associatedTypes, methodParams);
+    if (t.m_Form == Type::Form::Result && t.m_Error)
+    {
+        return Type::Result(std::move(elem), RemapDelegatedType(program, *t.m_Error, target, namedInterfaceArgs,
+                                                                associatedTypes, methodParams));
+    }
+    if (t.m_Form == Type::Form::Array)
+    {
+        return RebuildArrayType(std::move(elem), t);
+    }
+    return Type::Compose(t.m_Form, std::move(elem));
+}
+
 auto ResolveRequirementType(Program& program, Unit& unit, Unit* interfaceUnit, const Interface& interface,
                             const RequirementMatcher& requirements, const Type& want, const Type& target,
                             const std::map<std::string, Type>& namedInterfaceArgs,
@@ -255,6 +386,29 @@ auto ResolveRequirementType(Program& program, Unit& unit, Unit* interfaceUnit, c
     if (want.m_Form == Type::Form::Named && want.m_Args)
     {
         Unit* resolveUnit = interfaceUnit ? interfaceUnit : &unit;
+        std::vector<GenericParam> scope;
+        if (const auto* active = ActiveTypeParameters(program))
+        {
+            scope = *active;
+        }
+        for (const auto& g : interface.m_Generics)
+        {
+            if (std::ranges::any_of(scope,
+                                    [&](const GenericParam& existing)
+                                    {
+                                        return existing.m_Name == g.m_Name;
+                                    }))
+            {
+                continue;
+            }
+            GenericParam gp = g;
+            if (gp.m_Type.m_Form != Type::Form::Parameter)
+            {
+                gp.m_Type = ScopedParameter(*resolveUnit, interface.m_Span, gp.m_Name);
+            }
+            scope.push_back(std::move(gp));
+        }
+        const TypeParameters k_Scope(program, scope);
         const Type k_Parametric = ResolveSelfArgs(program, *resolveUnit, &interface, want,
                                                   ScopedParameter(*resolveUnit, interface.m_Span, "Self"), span);
         const auto k_Map = [&](const auto& self, const Type& t) -> Type
@@ -343,7 +497,7 @@ auto ResolveRequirementType(Program& program, Unit& unit, Unit* interfaceUnit, c
         return interfaceUnit ? ResolveType(program, *interfaceUnit, want, span)
                              : ResolveType(program, unit, want, span);
     }
-    if (want.m_Form == Type::Form::Tuple && want.m_Params)
+    if (want.IsTupleType())
     {
         std::vector<Type> elems;
         elems.reserve(want.m_Params->size());
@@ -353,6 +507,15 @@ auto ResolveRequirementType(Program& program, Unit& unit, Unit* interfaceUnit, c
                                                    namedInterfaceArgs, associatedTypes, span));
         }
         return Type::Tuple(std::move(elems));
+    }
+    if (want.SignatureLeaf())
+    {
+        return want.MapSignature(
+            [&](const Type& p)
+            {
+                return ResolveRequirementType(program, unit, interfaceUnit, interface, requirements, p, target,
+                                              namedInterfaceArgs, associatedTypes, span);
+            });
     }
     if (want.m_Form == Type::Form::Array && want.m_Element)
     {
@@ -544,11 +707,105 @@ auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMa
         made->m_OwnerGenerics = ownerGenerics->size();
     }
     const size_t k_MemberBegin = made->m_Generics.size();
+    std::map<std::string, Type> methodParams;
+    std::map<std::string, Type> effectiveInterfaceArgs = namedInterfaceArgs;
     for (const auto& g : r.m_Generics)
     {
         GenericParam gp = g;
         gp.m_Type = ScopedParameter(unit, conformanceSpan, gp.m_Name);
+        methodParams.emplace(gp.m_Name, gp.m_Type);
+        effectiveInterfaceArgs.erase(gp.m_Name);
         made->m_Generics.push_back(std::move(gp));
+    }
+    // Remap delegated generic method bounds from interface declaration scope into the
+    // forwarding method's scope, resolving written bounds in the interface's module first
+    // so interface parameters become Form::Parameter and substitute cleanly even across modules.
+    if (k_MemberBegin < made->m_Generics.size())
+    {
+        Unit* resolveUnit = interfaceUnit ? interfaceUnit : &unit;
+        std::vector<GenericParam> memberSlice(made->m_Generics.begin() + static_cast<ptrdiff_t>(k_MemberBegin),
+                                              made->m_Generics.end());
+        const bool k_NeedsResolve = std::ranges::any_of(memberSlice,
+                                                        [](const GenericParam& gp)
+                                                        {
+                                                            return !gp.m_Bounds.empty() && gp.m_Interfaces.empty();
+                                                        });
+        if (k_NeedsResolve)
+        {
+            std::vector<GenericParam> resolveScope;
+            resolveScope.reserve(interface.m_Generics.size() + 1 + memberSlice.size());
+            for (const auto& ig : interface.m_Generics)
+            {
+                if (methodParams.contains(ig.m_Name))
+                {
+                    continue;
+                }
+                GenericParam gp = ig;
+                if (gp.m_Type.m_Form != Type::Form::Parameter)
+                {
+                    gp.m_Type = ScopedParameter(*resolveUnit, interface.m_Span, gp.m_Name);
+                }
+                resolveScope.push_back(std::move(gp));
+            }
+            GenericParam selfParam;
+            selfParam.m_Name = "Self";
+            selfParam.m_Span = interface.m_Span;
+            selfParam.m_Type = ScopedParameter(*resolveUnit, interface.m_Span, "Self");
+            resolveScope.push_back(std::move(selfParam));
+            for (const auto& mg : memberSlice)
+            {
+                resolveScope.push_back(mg);
+            }
+            const TypeParameters k_ResolveScope(program, resolveScope);
+            ResolveBounds(program, *resolveUnit, memberSlice, BoundSite::Function);
+            if (HasThreadBail())
+            {
+                return nullptr;
+            }
+        }
+        for (size_t i = 0; i < memberSlice.size(); ++i)
+        {
+            auto& gp = memberSlice[i];
+            for (auto& argList : gp.m_InterfaceArgs)
+            {
+                for (auto& arg : argList)
+                {
+                    arg = RemapDelegatedType(program, arg, target, namedInterfaceArgs, associatedTypes, methodParams);
+                }
+            }
+            if (gp.m_FnSignature)
+            {
+                gp.m_FnSignature = RemapDelegatedType(program, *gp.m_FnSignature, target, namedInterfaceArgs,
+                                                      associatedTypes, methodParams);
+            }
+            if (gp.m_FnBound)
+            {
+                gp.m_FnBound = RemapDelegatedType(program, *gp.m_FnBound, target, namedInterfaceArgs, associatedTypes,
+                                                  methodParams);
+            }
+            for (auto& argList : gp.m_BoundArgs)
+            {
+                if (!argList)
+                {
+                    continue;
+                }
+                auto updated = std::make_shared<TypeArguments>();
+                updated->reserve(argList->size());
+                for (const auto& a : *argList)
+                {
+                    updated->push_back(TypeArgument{RemapDelegatedType(program, a.m_Type, target, namedInterfaceArgs,
+                                                                       associatedTypes, methodParams),
+                                                    a.m_Value, a.m_Span, a.m_Resolved});
+                }
+                argList = std::move(updated);
+            }
+            if (!gp.m_Interfaces.empty())
+            {
+                gp.m_Bounds.clear();
+                gp.m_BoundArgs.clear();
+            }
+            made->m_Generics[k_MemberBegin + i] = std::move(gp);
+        }
     }
 
     // Substitute requirement parameters & return type with Self = outer target.
@@ -562,12 +819,12 @@ auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMa
     {
         Parameter p = r.m_Parameters[i];
         p.m_Type = ResolveRequirementType(program, unit, interfaceUnit, interface, requirements, p.m_Type, target,
-                                          namedInterfaceArgs, associatedTypes, p.m_Span);
+                                          effectiveInterfaceArgs, associatedTypes, p.m_Span);
         p.m_Symbol = static_cast<int>(i);
         made->m_Parameters.push_back(std::move(p));
     }
     made->m_Result = ResolveRequirementType(program, unit, interfaceUnit, interface, requirements, r.m_Result, target,
-                                            namedInterfaceArgs, associatedTypes, r.m_Span);
+                                            effectiveInterfaceArgs, associatedTypes, r.m_Span);
     made->m_NeverResult = r.m_NeverResult;
     if (made->m_Result.m_Form == Type::Form::Result && !program.m_Enumerations->contains(made->m_Result.m_Name))
     {
@@ -648,12 +905,28 @@ auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMa
         call->m_BoundArguments = std::make_shared<std::vector<Type>>(interfaceArgs);
     }
 
+    const auto k_AttachDeferredMethodArgs = [&]
+    {
+        if (r.m_Generics.empty())
+        {
+            return;
+        }
+        auto methodArgs = std::make_shared<TypeArguments>();
+        methodArgs->reserve(r.m_Generics.size());
+        for (size_t mi = k_MemberBegin; mi < made->m_Generics.size(); ++mi)
+        {
+            methodArgs->push_back(TypeArgument{made->m_Generics[mi].m_Type, nullptr, conformanceSpan});
+        }
+        call->m_TypeArgs = std::move(methodArgs);
+    };
     const Type k_FieldType = targetField.m_FieldType;
     const std::string k_FieldArgsText = CanonicalInterfaceArgs(interfaceArgs);
     if (k_FieldType.m_Form == Type::Form::Parameter || NeedsSubstitution(k_FieldType))
     {
-        // Generic field: defer exact method resolution to Instantiator with interface provenance.
+        // Generic field: defer exact method resolution to Instantiator with interface provenance
+        // and explicit method generic arguments in declaration order.
         call->m_LinkName = "agni_bound$" + interface.m_ModuleName + '.' + interface.m_Name + '.' + r.m_Name;
+        k_AttachDeferredMethodArgs();
     }
     else
     {
@@ -821,6 +1094,7 @@ auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMa
         else
         {
             call->m_LinkName = "agni_bound$" + interface.m_ModuleName + '.' + interface.m_Name + '.' + r.m_Name;
+            k_AttachDeferredMethodArgs();
         }
     }
 
