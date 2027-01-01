@@ -17,6 +17,18 @@
 #include "platform/Files.hpp"
 #include "protocol/Json.hpp"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace
 {
 namespace Fs = std::filesystem;
@@ -335,6 +347,81 @@ void TestDoctorLegacyJsonParityAndVerifyDiscipline()
             "text formatter must report verify failure");
 }
 
+void TestReviewer8Regressions()
+{
+    TempDir tmp("rev8");
+    const Fs::path k_Home = tmp.m_Path / "home";
+    const Fs::path k_Bundled = tmp.m_Path / "bundled";
+    const std::string k_DummyCid(64, 'a');
+
+    // Empty agniHome must be rejected (never operate on CWD).
+    const auto k_EmptyAct = Agni::Cli::ActivateTargetSdk({}, "linux-arm64", k_DummyCid);
+    Require(!k_EmptyAct.has_value() && k_EmptyAct.error().m_Reason == "unsupported_mode",
+            "ActivateTargetSdk must reject empty agniHome");
+    const auto k_EmptyRm = Agni::Cli::RemoveTargetSdk({}, k_Bundled, "linux-arm64", k_DummyCid, false);
+    Require(!k_EmptyRm.has_value() && k_EmptyRm.error().m_Reason == "unsupported_mode",
+            "RemoveTargetSdk must reject empty agniHome");
+
+    // CleanupInterruptedStaging must preserve live PID staging dirs and remove dead PID ones.
+#ifdef _WIN32
+    const auto k_SelfPid = static_cast<std::uint64_t>(GetCurrentProcessId());
+#else
+    const auto k_SelfPid = static_cast<std::uint64_t>(::getpid());
+#endif
+    const Fs::path k_StageRoot = k_Home / "sdks" / ".staging";
+    const Fs::path k_LiveStage = k_StageRoot / ("import-" + std::to_string(k_SelfPid) + "-1-0");
+    const Fs::path k_DeadStage = k_StageRoot / "import-999999999-1-0";
+    WriteFile(k_LiveStage / "keep.bin", "active");
+    WriteFile(k_DeadStage / "drop.bin", "stale");
+    const std::size_t k_Cleaned = Agni::Cli::CleanupInterruptedStaging(k_Home);
+    Require(k_Cleaned == 1, "CleanupInterruptedStaging must delete exactly dead-pid dir");
+    std::error_code ec;
+    Require(Fs::exists(k_LiveStage, ec), "live-pid staging dir must NOT be deleted");
+    Require(!Fs::exists(k_DeadStage, ec), "dead-pid staging dir must be deleted");
+
+    // Host target discovers bundled host SDK when target-sdk.json exists.
+    const auto& host = Agni::HostTarget();
+    const std::string k_HostName = host.m_Name;
+    const Fs::path k_HostBundled = k_Bundled / k_HostName;
+    BuildSdkFixture(k_HostBundled, "host-bundled", "1", "h");
+    const auto k_Sel = Agni::Cli::ResolveSdkSelection(host, {}, k_Home, k_Bundled);
+    Require(k_Sel.m_Source == Agni::Cli::SdkSource::Conventional && k_Sel.m_Path == k_HostBundled,
+            "host target must discover bundled host SDK with target-sdk.json");
+
+    // Windows SDK with empty interpreter is accepted by target-sdk.json validation (not rejected for ELF interp).
+    const auto* winTarget = Agni::FindTarget("windows-x64");
+    if (winTarget)
+    {
+        const Fs::path k_WinSdk = tmp.m_Path / "win-sdk";
+        const std::string k_RtO0 = "WIN_RT_O0";
+        const std::string k_RtO2 = "WIN_RT_O2";
+        const std::string k_Builtins = "WIN_BUILTINS";
+        WriteFile(k_WinSdk / "rt/libagni_rt_o0.o", k_RtO0);
+        WriteFile(k_WinSdk / "rt/libagni_rt_o2.o", k_RtO2);
+        WriteFile(k_WinSdk / "rt/libagni_builtins.a", k_Builtins);
+        WriteFile(k_WinSdk / "sysroot/include/dummy.h", "\n");
+        WriteFile(k_WinSdk / "sysroot/lib/dummy.lib", "\n");
+        std::string manifest = "{\"schema\":1,\"id\":\"win-v1\",\"profile\":\"windows-x64\",\"triple\":\"";
+        manifest += winTarget->m_LlvmTriple;
+        manifest += "\",\"abi\":\"";
+        manifest += winTarget->m_Abi;
+        manifest += "\",\"libc\":\"msvc\",\"cpu\":\"generic\",\"sysroot\":\"sysroot\",\"interpreter\":\"\",";
+        manifest += "\"includeRoots\":[\"sysroot/include\"],\"libraryRoots\":[\"sysroot/lib\"],\"runtimeAbi\":1,";
+        manifest += "\"runtimeVariants\":{\"O0\":{\"path\":\"rt/libagni_rt_o0.o\",\"sha256\":\"" +
+                    Agni::Sha256Hex(k_RtO0) + "\",\"pic\":false},\"O2\":{\"path\":\"rt/libagni_rt_o2.o\",\"sha256\":\"" +
+                    Agni::Sha256Hex(k_RtO2) + "\",\"pic\":false}},";
+        manifest += "\"builtins\":{\"path\":\"rt/libagni_builtins.a\",\"sha256\":\"" +
+                    Agni::Sha256Hex(k_Builtins) + "\",\"pic\":false},\"inventory\":\"files.json\"}";
+        WriteFile(k_WinSdk / "target-sdk.json", manifest);
+        Agni::Cli::DoctorVerifyOptions winOpts;
+        winOpts.m_Verify = false;
+        winOpts.m_ProbeVersions = false;
+        const auto k_WinRep = Agni::Cli::InspectTarget(*winTarget, k_WinSdk.string(), winOpts);
+        Require(k_WinRep.m_Provider == Agni::Cli::TargetProvider::ExternalSdk,
+                "Windows SDK with empty interpreter must not be rejected as sysroot_incomplete");
+    }
+}
+
 } // namespace
 
 auto main() -> int
@@ -344,6 +431,7 @@ auto main() -> int
     TestTamperedBundleAndStagingRecovery();
     TestReadOnlyAndAbsentHomeResilience();
     TestDoctorLegacyJsonParityAndVerifyDiscipline();
+    TestReviewer8Regressions();
     std::puts("TargetLifecycleTests: OK");
     return 0;
 }

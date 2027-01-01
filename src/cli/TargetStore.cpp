@@ -460,6 +460,99 @@ auto EndsWithIgnoreCase(std::string_view text, std::string_view suffix) -> bool
     return ToLowerAscii(k_Tail) == ToLowerAscii(suffix);
 }
 
+auto TryParseTarVerboseSize(std::string_view line, std::uint64_t& outSize) -> bool
+{
+    // GNU tar:   "-rw-r--r-- owner/group 12345 2027-01-01 00:00 path"  -> token[2]
+    // bsdtar:    "-rw-rw-r--  0 0      0        12345 Jan  1  2027 path" -> token[4]
+    auto nextToken = [](std::string_view s, std::size_t& pos) -> std::string_view
+    {
+        while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t'))
+        {
+            ++pos;
+        }
+        const std::size_t k_Start = pos;
+        while (pos < s.size() && s[pos] != ' ' && s[pos] != '\t' && s[pos] != '\r' && s[pos] != '\n')
+        {
+            ++pos;
+        }
+        return s.substr(k_Start, pos - k_Start);
+    };
+    auto parseU64 = [](std::string_view tok, std::uint64_t& val) -> bool
+    {
+        if (tok.empty())
+        {
+            return false;
+        }
+        std::uint64_t acc = 0;
+        for (const char k_Ch : tok)
+        {
+            if (k_Ch < '0' || k_Ch > '9')
+            {
+                return false;
+            }
+            const auto k_Digit = static_cast<std::uint64_t>(k_Ch - '0');
+            if (acc > (UINT64_MAX - k_Digit) / 10U)
+            {
+                return false;
+            }
+            acc = acc * 10U + k_Digit;
+        }
+        val = acc;
+        return true;
+    };
+    std::size_t pos = 0;
+    const auto k_Tok0 = nextToken(line, pos); // mode
+    const auto k_Tok1 = nextToken(line, pos); // GNU owner/group OR bsdtar nlink
+    const auto k_Tok2 = nextToken(line, pos); // GNU size OR bsdtar owner
+    if (k_Tok0.empty() || k_Tok1.empty() || k_Tok2.empty())
+    {
+        return false;
+    }
+    if (k_Tok1.find('/') != std::string_view::npos)
+    {
+        return parseU64(k_Tok2, outSize);
+    }
+    const auto k_Tok3 = nextToken(line, pos); // bsdtar group
+    const auto k_Tok4 = nextToken(line, pos); // bsdtar size
+    if (k_Tok3.empty() || k_Tok4.empty())
+    {
+        return false;
+    }
+    return parseU64(k_Tok4, outSize);
+}
+
+auto TryParseStagingPid(std::string_view name, std::uint64_t& outPid) -> bool
+{
+    constexpr std::string_view k_Prefix = "import-";
+    if (!name.starts_with(k_Prefix))
+    {
+        return false;
+    }
+    name.remove_prefix(k_Prefix.size());
+    const std::size_t k_Dash = name.find('-');
+    if (k_Dash == std::string_view::npos || k_Dash == 0)
+    {
+        return false;
+    }
+    const std::string_view k_PidStr = name.substr(0, k_Dash);
+    std::uint64_t acc = 0;
+    for (const char k_Ch : k_PidStr)
+    {
+        if (k_Ch < '0' || k_Ch > '9')
+        {
+            return false;
+        }
+        const auto k_Digit = static_cast<std::uint64_t>(k_Ch - '0');
+        if (acc > (UINT64_MAX - k_Digit) / 10U)
+        {
+            return false;
+        }
+        acc = acc * 10U + k_Digit;
+    }
+    outPid = acc;
+    return acc > 0;
+}
+
 auto ExtractArchiveToStaging(const Fs::path& archivePath, const Fs::path& extractDir, const SdkImportLimits& limits)
     -> std::expected<void, TargetStoreError>
 {
@@ -541,7 +634,7 @@ auto ExtractArchiveToStaging(const Fs::path& archivePath, const Fs::path& extrac
         }
     }
 
-    // 2. Reject symlinks, hardlinks, FIFOs, devices.
+    // 2. Reject symlinks, hardlinks, FIFOs, devices AND bound uncompressed size BEFORE extracting.
     const auto k_VlistRes = TryCaptureProcess({k_TarExe, verboseFlag, archivePath.string()}, k_MaxArchiveListBytes,
                                               false, k_ArchiveToolTimeoutMs);
     if (!k_VlistRes || k_VlistRes->m_ExitCode != 0)
@@ -556,6 +649,7 @@ auto ExtractArchiveToStaging(const Fs::path& archivePath, const Fs::path& extrac
     {
         std::istringstream iss(k_VlistRes->m_Out);
         std::string line;
+        std::uint64_t preflightTotalBytes = 0;
         while (std::getline(iss, line))
         {
             if (line.empty() || line == "\r")
@@ -566,6 +660,27 @@ auto ExtractArchiveToStaging(const Fs::path& archivePath, const Fs::path& extrac
             {
                 return MakeError(k_ReasonSysrootIncomplete,
                                  "SDK bundle contains forbidden non-regular entry (symlink/hardlink/device)");
+            }
+            if (line.front() == '-')
+            {
+                std::uint64_t memberSize = 0;
+                if (!TryParseTarVerboseSize(line, memberSize))
+                {
+                    return MakeError(k_ReasonUnsupportedMode,
+                                     "cannot parse uncompressed size for archive entry before extraction");
+                }
+                if (memberSize > limits.m_MaxFileBytes)
+                {
+                    return MakeError(k_ReasonUnsupportedMode,
+                                     "archive entry exceeds max file size before extraction");
+                }
+                if (preflightTotalBytes > limits.m_MaxExpandedBytes ||
+                    memberSize > limits.m_MaxExpandedBytes - preflightTotalBytes)
+                {
+                    return MakeError(k_ReasonUnsupportedMode,
+                                     "archive exceeds max expanded size limit before extraction");
+                }
+                preflightTotalBytes += memberSize;
             }
         }
     }
@@ -1178,12 +1293,22 @@ auto VerifyAndHashSdkTree(const Fs::path& sdkDir, std::string_view profile, std:
         }
         if (Fs::is_regular_file(k_St))
         {
+            std::error_code linkEc;
+            const auto k_Links = Fs::hard_link_count(it->path(), linkEc);
+            if (linkEc || k_Links > 1)
+            {
+                return MakeError(k_ReasonSysrootIncomplete, "SDK tree contains forbidden hardlink");
+            }
             const std::string k_Rel = it->path().lexically_relative(k_RootCanon).generic_string();
             const std::string k_Folded = FoldPathForWindowsCollision(k_Rel);
             if (k_Folded != k_ManifestFolded && k_Folded != k_InvFolded && !expectedFiles.contains(k_Folded))
             {
                 return MakeError(k_ReasonSdkChanged, "SDK tree contains unlisted extra file: " + k_Rel);
             }
+        }
+        else if (!Fs::is_directory(k_St))
+        {
+            return MakeError(k_ReasonSysrootIncomplete, "SDK tree contains forbidden non-regular entry");
         }
     }
     if (ec)
@@ -1349,6 +1474,11 @@ auto ImportOfflineSdkBundle(const Fs::path& agniHome, std::string_view profile, 
         newRef.m_Triple = triple;
         if (const auto k_Wr = WriteActiveAtomically(agniHome, newRef); !k_Wr)
         {
+            if (!coalesced)
+            {
+                std::error_code rmEc;
+                Fs::remove_all(k_DestDir, rmEc);
+            }
             return std::unexpected(k_Wr.error());
         }
     }
@@ -1371,6 +1501,10 @@ auto ImportOfflineSdkBundle(const Fs::path& agniHome, std::string_view profile, 
 auto ActivateTargetSdk(const Fs::path& agniHome, std::string_view profile, std::string_view contentId,
                        std::string_view activeToolchainId) -> std::expected<InstalledSdkEntry, TargetStoreError>
 {
+    if (agniHome.empty())
+    {
+        return MakeError(k_ReasonUnsupportedMode, "AGNI_HOME is empty; cannot activate target SDK");
+    }
     if (!ValidateSdkProfileName(profile) || !FindTarget(profile))
     {
         return MakeError(k_ReasonTargetUnknown, "unknown target profile: " + std::string(profile));
@@ -1493,6 +1627,10 @@ auto RemoveTargetSdk(const Fs::path& agniHome, const Fs::path& bundledTargetsDir
                      std::string_view contentIdOrEmpty, bool force) -> std::expected<std::string, TargetStoreError>
 {
     (void)force; // Live reader leases always protect active builds from deletion.
+    if (agniHome.empty())
+    {
+        return MakeError(k_ReasonUnsupportedMode, "AGNI_HOME is empty; cannot remove target SDK");
+    }
     if (!ValidateSdkProfileName(profile))
     {
         return MakeError(k_ReasonTargetUnknown, "invalid target profile name: " + std::string(profile));
@@ -1689,6 +1827,12 @@ auto CleanupInterruptedStaging(const Fs::path& agniHome) -> std::size_t
     std::size_t removed = 0;
     for (Fs::directory_iterator it(k_StageRoot, ec), end; !ec && it != end; it.increment(ec))
     {
+        const std::string k_Name = it->path().filename().string();
+        std::uint64_t ownerPid = 0;
+        if (TryParseStagingPid(k_Name, ownerPid) && IsProcessAlive(ownerPid))
+        {
+            continue;
+        }
         std::error_code rmEc;
         Fs::remove_all(it->path(), rmEc);
         if (!rmEc)

@@ -35,7 +35,7 @@ using SteadyClock = std::chrono::steady_clock;
 
 constexpr unsigned k_ToolProbeTimeoutMs = 10000U;
 constexpr std::size_t k_MaxManifestBytes = std::size_t{8} * 1024 * 1024;
-constexpr std::size_t k_MaxProbeObjectBytes = std::size_t{64} * 1024 * 1024;
+constexpr std::size_t k_MaxProbeObjectBytes = std::size_t{256} * 1024 * 1024;
 constexpr std::size_t k_MaxProbeStderrBytes = 65536U;
 constexpr std::string_view k_DoctorProbeGuardEnv = "AGNI_DOCTOR_PROBE";
 constexpr int k_ExpectedProbeExitCode = 42;
@@ -615,6 +615,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
     {
         if (verifyInventory)
         {
+            AddReason(report, "verify", k_ReasonSdkChanged, "cannot read toolchain.json");
             AddOrReplaceStage(report.m_Verify,
                               {"inventory", ProbeStatus::Failed, 0, std::string(k_ReasonSdkChanged),
                                "cannot read toolchain.json", "re-extract portable archive"});
@@ -627,6 +628,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
     {
         if (verifyInventory)
         {
+            AddReason(report, "verify", k_ReasonSdkChanged, "invalid toolchain.json");
             AddOrReplaceStage(report.m_Verify,
                               {"inventory", ProbeStatus::Failed, 0, std::string(k_ReasonSdkChanged),
                                "invalid toolchain.json", "re-extract portable archive"});
@@ -663,6 +665,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
     const auto k_Start = SteadyClock::now();
     if (!IsSafeSdkRelativePath(invRel))
     {
+        AddReason(report, "verify", k_ReasonSysrootIncomplete, "unsafe host inventory path: " + invRel);
         AddOrReplaceStage(report.m_Verify,
                           {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
                            std::string(k_ReasonSysrootIncomplete), "unsafe host inventory path: " + invRel,
@@ -674,6 +677,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
     const Fs::path k_InvPath = k_RootCanon / Fs::path(invRel);
     if (ec || !IsConfinedUnderRoot(k_RootCanon, k_InvPath, false))
     {
+        AddReason(report, "verify", k_ReasonSdkChanged, invRel + " missing or escapes host root");
         AddOrReplaceStage(report.m_Verify,
                           {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start), std::string(k_ReasonSdkChanged),
                            invRel + " missing or escapes host root", "re-extract portable archive"});
@@ -683,6 +687,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
     const auto k_InvRead = ReadBounded(k_InvPath, k_MaxManifestBytes);
     if (k_InvRead.m_Status != BoundedRead::Status::Ok)
     {
+        AddReason(report, "verify", k_ReasonSdkChanged, "cannot read " + invRel);
         AddOrReplaceStage(report.m_Verify,
                           {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start), std::string(k_ReasonSdkChanged),
                            "cannot read " + invRel, "re-extract portable archive"});
@@ -693,6 +698,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
     report.m_InventoryId = k_ActualInvSha;
     if (!expectedInvSha.empty() && k_ActualInvSha != expectedInvSha)
     {
+        AddReason(report, "verify", k_ReasonSdkChanged, invRel + " SHA-256 mismatch against toolchain.json");
         AddOrReplaceStage(report.m_Verify,
                           {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start), std::string(k_ReasonSdkChanged),
                            invRel + " SHA-256 mismatch against toolchain.json", "re-extract portable archive"});
@@ -702,6 +708,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
     const auto k_InvJson = Agni::Protocol::TryParseJson(k_InvRead.m_Text);
     if (!k_InvJson.m_Value || !k_InvJson.m_Value->IsObject())
     {
+        AddReason(report, "verify", k_ReasonSdkChanged, invRel + " is not a valid JSON object");
         AddOrReplaceStage(report.m_Verify,
                           {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start), std::string(k_ReasonSdkChanged),
                            invRel + " is not a valid JSON object", "re-extract portable archive"});
@@ -711,6 +718,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
     const auto* files = k_InvJson.m_Value->Get("files");
     if (!files || !files->IsArray())
     {
+        AddReason(report, "verify", k_ReasonSdkChanged, invRel + " missing 'files' array");
         AddOrReplaceStage(report.m_Verify,
                           {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start), std::string(k_ReasonSdkChanged),
                            invRel + " missing 'files' array", "re-extract portable archive"});
@@ -728,6 +736,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
         const auto* sha = entry.StringAt("sha256");
         if (!rel || !sha || !IsSafeSdkRelativePath(*rel))
         {
+            AddReason(report, "verify", k_ReasonSdkChanged, "malformed entry in " + invRel);
             AddOrReplaceStage(report.m_Verify,
                               {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
                                std::string(k_ReasonSdkChanged), "malformed entry in " + invRel,
@@ -738,6 +747,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
         const Fs::path k_File = k_RootCanon / Fs::path(*rel);
         if (!IsConfinedUnderRoot(k_RootCanon, k_File, false))
         {
+            AddReason(report, "verify", k_ReasonSdkChanged, "missing or escaped host file: " + *rel);
             AddOrReplaceStage(report.m_Verify,
                               {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
                                std::string(k_ReasonSdkChanged), "missing or escaped host file: " + *rel,
@@ -745,9 +755,10 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
             report.m_Verify.m_FilesVerified = false;
             return;
         }
-        const auto k_Bytes = ReadBounded(k_File, std::size_t{256} * 1024 * 1024);
+        const auto k_Bytes = ReadBounded(k_File, k_MaxProbeObjectBytes);
         if (k_Bytes.m_Status != BoundedRead::Status::Ok)
         {
+            AddReason(report, "verify", k_ReasonSdkChanged, "cannot read host file: " + *rel);
             AddOrReplaceStage(report.m_Verify,
                               {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
                                std::string(k_ReasonSdkChanged), "cannot read host file: " + *rel,
@@ -758,6 +769,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
         if (const auto k_Sz = entry.IntegerAt("size");
             k_Sz && static_cast<std::uint64_t>(*k_Sz) != k_Bytes.m_Text.size())
         {
+            AddReason(report, "verify", k_ReasonSdkChanged, "size mismatch for host file: " + *rel);
             AddOrReplaceStage(report.m_Verify,
                               {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
                                std::string(k_ReasonSdkChanged), "size mismatch for host file: " + *rel,
@@ -767,6 +779,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
         }
         if (Sha256Hex(k_Bytes.m_Text) != ToLowerAscii(*sha))
         {
+            AddReason(report, "verify", k_ReasonSdkChanged, "SHA-256 mismatch for host file: " + *rel);
             AddOrReplaceStage(report.m_Verify,
                               {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
                                std::string(k_ReasonSdkChanged), "SHA-256 mismatch for host file: " + *rel,
@@ -1092,7 +1105,9 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
     // 1. Compile stage (real LLVM-backed release object emission).
     const auto k_CompileStart = SteadyClock::now();
     std::vector<std::string> compileArgs = {
-        agniExe.string(), "build", k_Src.string(), "--release", "--backend=llvm", "--emit-obj", "-o", k_ObjDir.string(),
+        agniExe.string(), "build",        k_Src.string(),          "--release",
+        "--backend=llvm", "--emit-obj",   "--cache-root",          k_PartCacheDir.string(),
+        "-o",             k_ObjDir.string(),
     };
     k_AppendTargetArgs(compileArgs);
     const auto k_CompileRes =
@@ -1131,7 +1146,8 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
     // 2. Link stage (real LLVM-backed release executable build + link).
     const auto k_LinkStart = SteadyClock::now();
     std::vector<std::string> linkArgs = {
-        agniExe.string(), "build", k_Src.string(), "--release", "--backend=llvm", "-o", k_Exe.string(),
+        agniExe.string(), "build",        k_Src.string(), "--release",
+        "--backend=llvm", "--cache-root", k_PartCacheDir.string(), "-o", k_Exe.string(),
     };
     k_AppendTargetArgs(linkArgs);
     const auto k_LinkRes = TryCaptureProcess(linkArgs, k_MaxProbeStderrBytes, false, options.m_BuildTimeoutMs, nullptr,
@@ -1771,17 +1787,15 @@ auto ResolveSdkSelection(const TargetDescription& target, std::string_view expli
         info.m_Path = Fs::path(explicitSdkPath);
         return info;
     }
-    if (Agni::IsHostTarget(target))
+    if (!Agni::IsHostTarget(target))
     {
-        // Never let AGNI_TARGET_SDK implicitly switch or override a host native target.
-        info.m_Source = SdkSource::None;
-        return info;
-    }
-    if (const auto k_Env = TryEnvironmentValue("AGNI_TARGET_SDK"); k_Env && *k_Env && !(*k_Env)->empty())
-    {
-        info.m_Source = SdkSource::Env;
-        info.m_Path = Fs::path(**k_Env);
-        return info;
+        // Only foreign targets honor AGNI_TARGET_SDK env.
+        if (const auto k_Env = TryEnvironmentValue("AGNI_TARGET_SDK"); k_Env && *k_Env && !(*k_Env)->empty())
+        {
+            info.m_Source = SdkSource::Env;
+            info.m_Path = Fs::path(**k_Env);
+            return info;
+        }
     }
     const Fs::path k_Home = agniHome.empty() ? ResolveDefaultAgniHome() : agniHome;
     if (const auto k_User = ResolveActiveUserSdk(k_Home, target.m_Name))
@@ -1796,7 +1810,16 @@ auto ResolveSdkSelection(const TargetDescription& target, std::string_view expli
     if (!k_Conv.empty())
     {
         std::error_code ec;
-        if (Fs::exists(k_Conv, ec) && !ec)
+        if (Agni::IsHostTarget(target))
+        {
+            if (Fs::is_regular_file(k_Conv / "target-sdk.json", ec) && !ec)
+            {
+                info.m_Source = SdkSource::Conventional;
+                info.m_Path = k_Conv;
+                return info;
+            }
+        }
+        else if (Fs::exists(k_Conv, ec) && !ec)
         {
             info.m_Source = SdkSource::Conventional;
             info.m_Path = k_Conv;
@@ -1854,9 +1877,10 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     report.m_Verify.m_Requested = options.m_Verify;
     report.m_Sdk = ResolveSdkSelection(target, explicitSdkPath, options.m_AgniHome, options.m_BundledTargetsDir);
 
+    const bool k_IsHost = Agni::IsHostTarget(target);
     const Fs::path k_HostPrefix =
         options.m_HostPrefixDir.empty() ? DefaultHostPrefixDir() : options.m_HostPrefixDir;
-    InspectPortableHostManifest(report, k_HostPrefix, options.m_Verify);
+    InspectPortableHostManifest(report, k_HostPrefix, options.m_Verify && k_IsHost);
 
     // Host native path when no explicit --target-sdk overrides it.
     if (Agni::IsHostTarget(target) && report.m_Sdk.m_Source == SdkSource::None)
@@ -2015,10 +2039,21 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     (void)k_GetStr("cpu", report.m_Sdk.m_Cpu);
     (void)k_GetStr("inventory", report.m_Sdk.m_Inventory);
     const auto k_RuntimeAbi = doc.IntegerAt("runtimeAbi");
+    const bool k_IsElfTarget = std::string_view(target.m_Os) == "linux";
+    const auto* interpNode = doc.Get("interpreter");
+    bool hasInterp = false;
+    if (interpNode && interpNode->IsString())
+    {
+        report.m_Sdk.m_Interpreter = interpNode->Text();
+        hasInterp = !k_IsElfTarget || !report.m_Sdk.m_Interpreter.empty();
+    }
+    else if (!k_IsElfTarget && !interpNode)
+    {
+        hasInterp = true;
+    }
     const bool k_HasCore = k_GetStr("profile", report.m_Sdk.m_Profile) && k_GetStr("triple", report.m_Sdk.m_Triple) &&
                            k_GetStr("abi", report.m_Sdk.m_Abi) && k_GetStr("libc", report.m_Sdk.m_Libc) &&
-                           k_GetStr("sysroot", report.m_Sdk.m_Sysroot) &&
-                           k_GetStr("interpreter", report.m_Sdk.m_Interpreter) && k_RuntimeAbi.has_value() &&
+                           k_GetStr("sysroot", report.m_Sdk.m_Sysroot) && hasInterp && k_RuntimeAbi.has_value() &&
                            *k_RuntimeAbi >= 1;
     if (!k_HasCore)
     {
@@ -2230,10 +2265,14 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
         AddReason(report, "link.shared", k_ReasonSysrootIncomplete, sysrootDetail);
     }
 
-    // Execution: foreign targets never execute directly; explicit runner or Linux qemu-user only.
+    // Execution: host targets execute directly; foreign targets require explicit runner or Linux qemu-user.
     if (!options.m_RunnerPath.empty())
     {
         report.m_Execution = {false, options.m_RunnerPath};
+    }
+    else if (k_IsHost)
+    {
+        report.m_Execution = {true, "none"};
     }
     else
     {
@@ -2258,22 +2297,39 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
 
     if (options.m_Verify)
     {
-        VerifyFilesInventory(report, k_SdkRootCanon);
-        if (k_HasClang && sysrootOk)
+        std::optional<SdkReaderLease> verifyLease;
+        if (report.m_Sdk.m_Source == SdkSource::UserStore && !report.m_Sdk.m_Id.empty())
         {
-            RunVerifyLinkProbe(report, target, k_SdkRootCanon);
+            const Fs::path k_Home = options.m_AgniHome.empty() ? ResolveDefaultAgniHome() : options.m_AgniHome;
+            if (auto lease = AcquireSdkReaderLease(k_Home, target.m_Name, report.m_Sdk.m_Id); lease)
+            {
+                verifyLease = std::move(*lease);
+            }
         }
-        else
+        VerifyFilesInventory(report, k_SdkRootCanon);
+        if (k_IsElfTarget)
         {
-            report.m_Verify.m_LinkProbe = "skipped";
-            report.m_Verify.m_Detail = "missing clang or incomplete sysroot";
+            if (k_HasClang && sysrootOk)
+            {
+                RunVerifyLinkProbe(report, target, k_SdkRootCanon);
+            }
+            else
+            {
+                report.m_Verify.m_LinkProbe = "skipped";
+                report.m_Verify.m_Detail = "missing clang or incomplete sysroot";
+            }
         }
         if (options.m_ProbeAgniExecutable && report.m_Verify.m_FilesVerified)
         {
-            RunAgniPipelineProbe(report, target, options, false);
+            RunAgniPipelineProbe(report, target, options, k_IsHost);
+        }
+        else if (!k_IsElfTarget && !options.m_ProbeAgniExecutable)
+        {
+            report.m_Verify.m_LinkProbe = "skipped";
+            report.m_Verify.m_Detail = "Agni executable probe disabled by caller";
         }
         report.m_Verify.m_Passed =
-            ComputeVerifyPassed(report, false, options.m_RunRequested);
+            ComputeVerifyPassed(report, k_IsHost, options.m_RunRequested || k_IsHost);
         report.m_Verify.m_ElapsedMs = ElapsedMsSince(k_TotalStart);
     }
     return report;
