@@ -673,11 +673,11 @@ class NegativeSuite:
         out1 = proj / "bind1.agni"
         out2 = proj / "bind2.agni"
         env = _clean_env(home)
-        r1 = _run_cmd([str(self.agni), "bind-c", "--header", str(hdr), "--module", "abi_ffi", "--out", str(out1)], cwd=proj, env=env)
+        r1 = _run_cmd([str(self.agni), "bind-c", "--header", str(hdr), "--module", "abi_ffi", "--target", self.target, "--out", str(out1)], cwd=proj, env=env)
         if r1.returncode != 0 or not out1.is_file():
             return _make_result("V10", "FAIL", f"initial bind-c failed rc={r1.returncode}", r1.stderr[:160], ctx=self.ctx)
         hdr.write_text("struct Pair { long long a; long long b; int tag; };\nint abi_sum_v2(struct Pair p);\n", encoding="utf-8")
-        r2 = _run_cmd([str(self.agni), "bind-c", "--header", str(hdr), "--module", "abi_ffi", "--out", str(out2)], cwd=proj, env=env)
+        r2 = _run_cmd([str(self.agni), "bind-c", "--header", str(hdr), "--module", "abi_ffi", "--target", self.target, "--out", str(out2)], cwd=proj, env=env)
         if r2.returncode != 0 or not out2.is_file():
             return _make_result("V10", "FAIL", f"post-change bind-c failed rc={r2.returncode}", r2.stderr[:160], ctx=self.ctx)
         b1 = out1.read_text(encoding="utf-8", errors="replace")
@@ -733,16 +733,22 @@ class NegativeSuite:
         for d, label in ((store_sdk, "store-sdk"), (env_sdk, "env-sdk"), (cli_sdk, "cli-sdk")):
             d.mkdir(parents=True, exist_ok=True)
             (d / "sdk.json").write_text(json.dumps({"schema": 2, "id": label, "profile": self.target}), encoding="utf-8")
+        foreign_target = "linux-arm64" if self.target != "linux-arm64" else "linux-x64"
         env = _clean_env(home, {"AGNI_TARGET_SDK": str(env_sdk)})
-        r_cli = _run_cmd([str(self.agni), "doctor", "--format", "json", "--target-sdk", str(cli_sdk)], cwd=tmp, env=env)
-        if r_cli.returncode != 0 and ("unknown" in r_cli.stderr.lower() or "unrecognized" in r_cli.stderr.lower()):
-            return _make_result("V12", "BLOCKED", "", "CLI lacks `doctor --target-sdk` support", ctx=self.ctx)
-        r_env = _run_cmd([str(self.agni), "doctor", "--format", "json"], cwd=tmp, env=env)
-        if r_cli.returncode != 0 or r_env.returncode != 0:
-            return _make_result("V12", "FAIL", f"doctor rc cli={r_cli.returncode} env={r_env.returncode}", r_cli.stderr[:160], ctx=self.ctx)
-        if str(cli_sdk) not in r_cli.stdout or str(env_sdk) not in r_env.stdout:
+        r_cli = _run_cmd([str(self.agni), "target", "doctor", "--target", foreign_target, "--format", "json", "--target-sdk", str(cli_sdk)], cwd=tmp, env=env)
+        r_env = _run_cmd([str(self.agni), "target", "doctor", "--target", foreign_target, "--format", "json"], cwd=tmp, env=env)
+        try:
+            j_cli = json.loads(r_cli.stdout)
+            j_env = json.loads(r_env.stdout)
+        except json.JSONDecodeError as exc:
+            return _make_result("V12", "FAIL", f"invalid doctor JSON: {exc}", r_cli.stderr[:160], ctx=self.ctx)
+        cli_sel = j_cli.get("sdk", {})
+        env_sel = j_env.get("sdk", {})
+        if cli_sel.get("source") != "cli" or env_sel.get("source") != "env":
+            return _make_result("V12", "FAIL", f"unexpected sdk sources cli={cli_sel.get('source')} env={env_sel.get('source')}", ctx=self.ctx)
+        if Path(cli_sel.get("path", "")).name != cli_sdk.name or Path(env_sel.get("path", "")).name != env_sdk.name:
             return _make_result("V12", "FAIL", "doctor JSON did not honor CLI > env SDK precedence", ctx=self.ctx)
-        return _make_result("V12", "PASS", "CLI --target-sdk overrode AGNI_TARGET_SDK in doctor JSON", ctx=self.ctx)
+        return _make_result("V12", "PASS", "CLI --target-sdk overrode AGNI_TARGET_SDK in target doctor JSON", ctx=self.ctx)
 
     def v13_interrupted_staging(self, tmp: Path) -> dict:
         if blk := self._require_root("V13"):
