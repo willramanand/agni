@@ -548,46 +548,66 @@ class TestBinaryParsersAndClassification(unittest.TestCase):
 
 
 class TestBaselineProbe(unittest.TestCase):
-    def _make_fake_subprocess_run(self, *, run_exit_code: int = 42, build_exit_code: int = 0):
-        def fake_run(cmd, cwd=None, env=None, stdin=None, capture_output=True, text=True,
-                     encoding="utf-8", errors="replace", timeout=120):
+    def _make_fake_run_cmd(self, *, run_exit_code: int = 42, build_exit_code: int = 0):
+        def fake_run_cmd(cmd, *, cwd, env, timeout, trace_llvm=False):
             args = [str(c) for c in cmd]
             exe = Path(args[0])
+            llvm_info = {"observed": False, "mapped": None, "method": "test-fake", "evidence": []}
             # Executing a built probe binary
             if exe.name.startswith(("math_dev", "math_release", "runtime_input", "math_llvm_o0", "math_auto_o0")):
-                return subprocess.CompletedProcess(args, run_exit_code, stdout="", stderr="")
+                return subprocess.CompletedProcess(args, run_exit_code, stdout="", stderr=""), 1.0, llvm_info, None
             if "--version" in args:
-                return subprocess.CompletedProcess(args, 0, stdout="agni 0.20.0\n", stderr="")
+                return subprocess.CompletedProcess(args, 0, stdout="agni 0.20.0\n", stderr=""), 1.0, llvm_info, None
             if "capabilities" in args:
-                return subprocess.CompletedProcess(
-                    args, 0, stdout=json.dumps({"component": "agni", "compiler": "agni"}), stderr=""
+                return (
+                    subprocess.CompletedProcess(
+                        args, 0, stdout=json.dumps({"component": "agni", "compiler": "agni"}), stderr=""
+                    ),
+                    1.0,
+                    llvm_info,
+                    None,
                 )
             if "check" in args:
-                return subprocess.CompletedProcess(args, 0, stdout=json.dumps({"diagnostics": []}), stderr="")
+                return (
+                    subprocess.CompletedProcess(args, 0, stdout=json.dumps({"diagnostics": []}), stderr=""),
+                    1.0,
+                    llvm_info,
+                    None,
+                )
             if "new" in args:
                 proj = Path(args[-1])
                 (proj / "src").mkdir(parents=True, exist_ok=True)
                 (proj / "agni.toml").write_text('[package]\nname = "c_interop"\n', encoding="utf-8")
-                return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                return subprocess.CompletedProcess(args, 0, stdout="", stderr=""), 1.0, llvm_info, None
             if "bind-c" in args:
                 out_idx = args.index("--out") + 1
                 Path(args[out_idx]).write_text("pub fn native_add(a: i32, b: i32): i32;\n", encoding="utf-8")
-                return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                return subprocess.CompletedProcess(args, 0, stdout="", stderr=""), 1.0, llvm_info, None
             if "run" in args:
-                return subprocess.CompletedProcess(args, run_exit_code, stdout="", stderr="")
+                return subprocess.CompletedProcess(args, run_exit_code, stdout="", stderr=""), 1.0, llvm_info, None
             if "build" in args:
                 for env_name in baseline_probe.OVERRIDE_ENV_VARS:
                     if env and env_name in env and env[env_name] != os_environ_placeholder:
                         msg = json.dumps({"diagnostics": [{"code": "E9000", "message": f"invalid {env_name}"}]})
-                        return subprocess.CompletedProcess(args, 1, stdout=msg, stderr=f"E9000: {env_name}\n")
+                        return (
+                            subprocess.CompletedProcess(args, 1, stdout=msg, stderr=f"E9000: {env_name}\n"),
+                            1.0,
+                            llvm_info,
+                            None,
+                        )
                 out_idx = args.index("-o") + 1
                 if build_exit_code == 0:
                     Path(args[out_idx]).write_bytes(b"FAKE-BIN-" + Path(args[out_idx]).name.encode("ascii"))
-                return subprocess.CompletedProcess(args, build_exit_code, stdout=json.dumps({"diagnostics": []}), stderr="")
-            return subprocess.CompletedProcess(args, 1, stdout="", stderr=f"unexpected cmd: {args}")
+                return (
+                    subprocess.CompletedProcess(args, build_exit_code, stdout=json.dumps({"diagnostics": []}), stderr=""),
+                    1.0,
+                    llvm_info,
+                    None,
+                )
+            return subprocess.CompletedProcess(args, 1, stdout="", stderr=f"unexpected cmd: {args}"), 1.0, llvm_info, None
 
         os_environ_placeholder = "__never__"
-        return fake_run
+        return fake_run_cmd
 
     def test_probes_schema_and_exit42_separation(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -596,7 +616,7 @@ class TestBaselineProbe(unittest.TestCase):
             fake_agni.write_bytes(b"MZ" + b"\x00" * 64)
             out_dir = work / "out"
 
-            with mock.patch.object(baseline_probe.subprocess, "run", side_effect=self._make_fake_subprocess_run(run_exit_code=42)):
+            with mock.patch.object(baseline_probe, "_run_cmd", side_effect=self._make_fake_run_cmd(run_exit_code=42)):
                 report = baseline_probe.run_baseline_probes(
                     agni_path=fake_agni,
                     out_dir=out_dir,
@@ -638,7 +658,7 @@ class TestBaselineProbe(unittest.TestCase):
             fake_agni.write_bytes(b"MZ" + b"\x00" * 64)
             out_dir = work / "out"
 
-            with mock.patch.object(baseline_probe.subprocess, "run", side_effect=self._make_fake_subprocess_run(run_exit_code=1)):
+            with mock.patch.object(baseline_probe, "_run_cmd", side_effect=self._make_fake_run_cmd(run_exit_code=1)):
                 report = baseline_probe.run_baseline_probes(
                     agni_path=fake_agni,
                     out_dir=out_dir,
@@ -651,6 +671,25 @@ class TestBaselineProbe(unittest.TestCase):
             self.assertEqual(math_dev["buildExitCode"], 0)
             self.assertEqual(math_dev["runExitCode"], 1)
             self.assertEqual(math_dev["status"], "failed")
+
+    def test_clean_linux_env_strips_loader_and_include_vars(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(baseline_probe.sys, "platform", "linux"):
+                with mock.patch.dict(
+                    baseline_probe.os.environ,
+                    {
+                        "LD_LIBRARY_PATH": "/bad/lib",
+                        "C_INCLUDE_PATH": "/bad/include",
+                        "CPLUS_INCLUDE_PATH": "/bad/cxx-include",
+                        "CPATH": "/bad/cpath",
+                        "LIBRARY_PATH": "/bad/libpath",
+                    },
+                    clear=False,
+                ):
+                    env = baseline_probe._build_probe_env(Path(td), "clean", "linux-x64")
+            for key in ("LD_LIBRARY_PATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "CPATH", "LIBRARY_PATH"):
+                self.assertNotIn(key, env)
+            self.assertEqual(env["PATH"], "/usr/bin:/bin")
 
     def test_ntstatus_dll_not_found_recorded_as_not_mapped(self) -> None:
         info = baseline_probe._observe_llvm_mapping(None, 0xC0000135)

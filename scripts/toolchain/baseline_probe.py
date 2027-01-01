@@ -115,7 +115,15 @@ def _build_probe_env(work: Path, mode: str, target: str) -> dict[str, str]:
             sys_root = os.environ.get("SystemRoot", r"C:\Windows")
             env["PATH"] = str(Path(sys_root) / "System32")
         else:
-            for name in ("CPATH", "CPLUS_INCLUDE_PATH", "LIBRARY_PATH", "COMPILER_PATH", "GCC_EXEC_PREFIX"):
+            for name in (
+                "CPATH",
+                "C_INCLUDE_PATH",
+                "CPLUS_INCLUDE_PATH",
+                "LIBRARY_PATH",
+                "LD_LIBRARY_PATH",
+                "COMPILER_PATH",
+                "GCC_EXEC_PREFIX",
+            ):
                 env.pop(name, None)
             env["PATH"] = "/usr/bin:/bin"
     env.update(
