@@ -462,7 +462,7 @@ add_library(agni_llvm STATIC
   src/backend/llvm/TargetPool.cpp
   src/backend/llvm/Targets.cpp
   src/backend/llvm/Warmup.cpp)
-target_link_libraries(agni_llvm PUBLIC agni_frontend agni_lowering agni_toolchain)
+target_link_libraries(agni_llvm PUBLIC agni_frontend agni_lowering)
 target_include_directories(agni_llvm SYSTEM PRIVATE third_party/llvm/include)
 agni_host_core(agni_llvm)
 
