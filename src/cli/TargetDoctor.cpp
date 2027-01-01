@@ -2035,6 +2035,8 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
         }
         return false;
     };
+    const std::string k_UserStoreContentId =
+        (report.m_Sdk.m_Source == SdkSource::UserStore) ? report.m_Sdk.m_Id : std::string{};
     (void)k_GetStr("id", report.m_Sdk.m_Id);
     (void)k_GetStr("cpu", report.m_Sdk.m_Cpu);
     (void)k_GetStr("inventory", report.m_Sdk.m_Inventory);
@@ -2298,10 +2300,10 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     if (options.m_Verify)
     {
         std::optional<SdkReaderLease> verifyLease;
-        if (report.m_Sdk.m_Source == SdkSource::UserStore && !report.m_Sdk.m_Id.empty())
+        if (report.m_Sdk.m_Source == SdkSource::UserStore && !k_UserStoreContentId.empty())
         {
             const Fs::path k_Home = options.m_AgniHome.empty() ? ResolveDefaultAgniHome() : options.m_AgniHome;
-            if (auto lease = AcquireSdkReaderLease(k_Home, target.m_Name, report.m_Sdk.m_Id); lease)
+            if (auto lease = AcquireSdkReaderLease(k_Home, target.m_Name, k_UserStoreContentId); lease)
             {
                 verifyLease = std::move(*lease);
             }
