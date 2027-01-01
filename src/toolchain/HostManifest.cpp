@@ -900,9 +900,46 @@ auto VerifyHostInventory(const std::filesystem::path& root, const HostManifest& 
                          Utf8PathToString(root));
     }
 
+    // Verify metadata files exist, stay confined to root, and are not hardlinked/symlinked.
+    const std::filesystem::path k_RootManifestPath = k_CanonRoot / "toolchain.json";
+    const auto k_RootManifestRead = ReadBoundedConfined(k_RootManifestPath, k_MaxHostManifestBytes, k_CanonRoot);
+    if (k_RootManifestRead.m_Status != BoundedRead::Status::Ok)
+    {
+        return MakeError(ToolchainErrorReason::InventoryMismatch,
+                         "toolchain.json missing, hardlinked, symlinked, or unreadable at root",
+                         "toolchain.json");
+    }
+    const std::filesystem::path k_InvFilePath = k_CanonRoot / StringToUtf8Path(manifest.m_Inventory.m_Path);
     if (!rawInventoryBytes.empty())
     {
+        const auto k_InvMetaRead = ReadBoundedConfined(k_InvFilePath, k_MaxHostInventoryBytes, k_CanonRoot);
+        if (k_InvMetaRead.m_Status != BoundedRead::Status::Ok)
+        {
+            return MakeError(ToolchainErrorReason::InventoryMismatch,
+                             "host inventory metadata file missing, hardlinked, symlinked, or unreadable: '" +
+                                 manifest.m_Inventory.m_Path + "'",
+                             manifest.m_Inventory.m_Path);
+        }
         const std::string k_ActualInvSha = ComputeSha256Hex(rawInventoryBytes);
+        if (k_ActualInvSha != manifest.m_Inventory.m_Sha256)
+        {
+            return MakeError(ToolchainErrorReason::InventoryMismatch,
+                             "host inventory sha256 mismatch: expected " + manifest.m_Inventory.m_Sha256 + ", got " +
+                                 k_ActualInvSha,
+                             manifest.m_Inventory.m_Path, {}, k_ActualInvSha);
+        }
+    }
+    else
+    {
+        const auto k_InvMetaRead = ReadBoundedConfined(k_InvFilePath, k_MaxHostInventoryBytes, k_CanonRoot);
+        if (k_InvMetaRead.m_Status != BoundedRead::Status::Ok)
+        {
+            return MakeError(ToolchainErrorReason::InventoryMismatch,
+                             "host inventory metadata file missing, hardlinked, symlinked, or unreadable: '" +
+                                 manifest.m_Inventory.m_Path + "'",
+                             manifest.m_Inventory.m_Path);
+        }
+        const std::string k_ActualInvSha = ComputeSha256Hex(k_InvMetaRead.m_Text);
         if (k_ActualInvSha != manifest.m_Inventory.m_Sha256)
         {
             return MakeError(ToolchainErrorReason::InventoryMismatch,
@@ -978,8 +1015,7 @@ auto VerifyHostInventory(const std::filesystem::path& root, const HostManifest& 
     }
 
     const std::string k_FoldedInvPath = FoldPathForWindowsCollision(manifest.m_Inventory.m_Path);
-    std::filesystem::recursive_directory_iterator it(
-        k_CanonRoot, std::filesystem::directory_options::skip_permission_denied, ec);
+    std::filesystem::recursive_directory_iterator it(k_CanonRoot, ec);
     const std::filesystem::recursive_directory_iterator k_End;
     if (ec)
     {

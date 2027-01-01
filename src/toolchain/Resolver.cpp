@@ -1,5 +1,7 @@
 #include "toolchain/Resolver.hpp"
 
+#include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
@@ -256,6 +258,40 @@ auto LoadSdkFromDirectory(const std::filesystem::path& rawRoot, SdkOrigin origin
         parsedInventory = std::move(*inv);
     }
 
+    if (origin == SdkOrigin::ActivatedUserStore && !inputs.m_ActivatedUserSdkId.empty() &&
+        parsedManifest->m_Id != inputs.m_ActivatedUserSdkId)
+    {
+        return MakeResolveError(ToolchainErrorReason::SdkMismatch,
+                                "activated user SDK id '" + parsedManifest->m_Id +
+                                    "' does not match expected '" + inputs.m_ActivatedUserSdkId + "'",
+                                sourceLabel, "sdk", parsedManifest->m_Id);
+    }
+
+    if (layout.m_Manifest)
+    {
+        const auto& k_HostSchemas = layout.m_Manifest->m_SdkSchemas;
+        if (std::find(k_HostSchemas.begin(), k_HostSchemas.end(), parsedManifest->m_Schema) == k_HostSchemas.end())
+        {
+            return MakeResolveError(ToolchainErrorReason::SdkMismatch,
+                                    "target SDK schema " + std::to_string(parsedManifest->m_Schema) +
+                                        " is incompatible with host toolchain.json sdkSchemas",
+                                    sourceLabel, "sdk", std::to_string(parsedManifest->m_Schema));
+        }
+        int64_t rtAbiInt = 0;
+        const auto [k_Ptr, k_Ec] =
+            std::from_chars(parsedManifest->m_RuntimeAbi.data(),
+                            parsedManifest->m_RuntimeAbi.data() + parsedManifest->m_RuntimeAbi.size(), rtAbiInt);
+        const auto& k_HostAbis = layout.m_Manifest->m_RuntimeAbis;
+        if (k_Ec != std::errc{} || k_Ptr != parsedManifest->m_RuntimeAbi.data() + parsedManifest->m_RuntimeAbi.size() ||
+            std::find(k_HostAbis.begin(), k_HostAbis.end(), rtAbiInt) == k_HostAbis.end())
+        {
+            return MakeResolveError(ToolchainErrorReason::SdkMismatch,
+                                    "target SDK runtimeAbi '" + parsedManifest->m_RuntimeAbi +
+                                        "' is incompatible with host toolchain.json runtimeAbis",
+                                    sourceLabel, "sdk", parsedManifest->m_RuntimeAbi);
+        }
+    }
+
     const auto k_Valid = ValidateManifestForTarget(
         *parsedManifest, target, requiredVariant, inputs.m_ExpectedRuntimeAbi,
         parsedInventory ? &*parsedInventory : nullptr);
@@ -314,13 +350,14 @@ auto LinkFlavorName(LinkFlavor flavor) noexcept -> std::string_view
 auto DeriveLinkFlavor(const TargetDescription& target) noexcept -> LinkFlavor
 {
     const std::string_view k_Os = SafeStr(target.m_Os);
+    const std::string_view k_Abi = SafeStr(target.m_Abi);
     const std::string_view k_Env = SafeStr(target.m_Environment);
     const std::string_view k_Triple = SafeStr(target.m_LlvmTriple);
     const ObjectFormat k_Fmt = ObjectFormatForTriple(k_Triple);
 
     if (k_Os == "windows" || k_Fmt == ObjectFormat::Coff)
     {
-        if (k_Env == "gnu")
+        if (k_Abi == "gnu" || k_Env == "gnu" || k_Env == "ucrt")
         {
             return LinkFlavor::CoffGnu;
         }
@@ -401,11 +438,15 @@ auto LibraryIdentity::FormatKey() const -> std::string
 
 auto LookupTargetProfile(std::string_view profile) noexcept -> const TargetDescription*
 {
+    if (const TargetDescription* k_Canonical = FindTarget(profile))
+    {
+        return k_Canonical;
+    }
     if (profile == "windows-x64-gnu")
     {
         return &k_WindowsX64GnuTarget;
     }
-    return FindTarget(profile);
+    return nullptr;
 }
 
 auto DeriveToolRequirements(const ToolchainRequest& request, LinkFlavor linkFlavor) noexcept
@@ -660,6 +701,12 @@ auto ComputeToolchainIdentity(const ResolvedHostToolchain& plan, const Toolchain
     AppendStringOrAbsent(id.m_CHeaderKey, "resdir", Utf8PathToString(plan.m_Tools.m_ResourceDir),
                          !plan.m_Tools.m_ResourceDir.empty());
     AppendTag(id.m_CHeaderKey, "resprov", ToolProvenanceName(plan.m_Tools.m_ResourceDirProvenance));
+    AppendTag(id.m_CHeaderKey, "sdk_origin", SdkOriginName(plan.m_Sdk.m_Origin));
+    AppendStringOrAbsent(id.m_CHeaderKey, "sdk_root", Utf8PathToString(plan.m_Sdk.m_Root),
+                         !plan.m_Sdk.m_Root.empty());
+    AppendStringOrAbsent(id.m_CHeaderKey, "sdk_id", plan.m_Sdk.m_SdkId, !plan.m_Sdk.m_SdkId.empty());
+    AppendStringOrAbsent(id.m_CHeaderKey, "sdk_sha", plan.m_Sdk.m_ManifestSha256, !plan.m_Sdk.m_ManifestSha256.empty());
+    AppendStringOrAbsent(id.m_CHeaderKey, "sdk_inv", plan.m_Sdk.m_InventorySha256, !plan.m_Sdk.m_InventorySha256.empty());
     AppendU64Tag(id.m_CHeaderKey, "inc_count", plan.m_Sdk.m_IncludeRoots.size());
     for (const auto& k_Inc : plan.m_Sdk.m_IncludeRoots)
     {
@@ -676,10 +723,13 @@ auto ComputeToolchainIdentity(const ResolvedHostToolchain& plan, const Toolchain
     AppendTag(id.m_LinkKey, "rt_variant", RuntimeVariantName(plan.m_Required.m_RuntimeVariant));
     AppendStringOrAbsent(id.m_LinkKey, "rt_abi", plan.m_Sdk.m_RuntimeAbi, !plan.m_Sdk.m_RuntimeAbi.empty());
     AppendTag(id.m_LinkKey, "sdk_origin", SdkOriginName(plan.m_Sdk.m_Origin));
+    AppendStringOrAbsent(id.m_LinkKey, "sdk_root", Utf8PathToString(plan.m_Sdk.m_Root),
+                         !plan.m_Sdk.m_Root.empty());
     AppendStringOrAbsent(id.m_LinkKey, "sdk_id", plan.m_Sdk.m_SdkId, !plan.m_Sdk.m_SdkId.empty());
     AppendStringOrAbsent(id.m_LinkKey, "sdk_sha", plan.m_Sdk.m_ManifestSha256, !plan.m_Sdk.m_ManifestSha256.empty());
     AppendStringOrAbsent(id.m_LinkKey, "sdk_inv", plan.m_Sdk.m_InventorySha256, !plan.m_Sdk.m_InventorySha256.empty());
     AppendStringOrAbsent(id.m_LinkKey, "interp", plan.m_Sdk.m_Interpreter, !plan.m_Sdk.m_Interpreter.empty());
+    AppendToolIdentity(id.m_LinkKey, "clang", plan.m_Tools.m_Clang);
     if (const auto k_LinkRole = LinkerRoleForFlavor(plan.m_LinkFlavor))
     {
         AppendToolIdentity(id.m_LinkKey, "linker", plan.m_Tools.Find(*k_LinkRole));
@@ -840,7 +890,8 @@ auto ResolveToolchainPlan(const ToolchainRequest& request, const HostLayout& lay
 
     if (plan.m_Required.m_NeedsResourceDir)
     {
-        auto resDir = ResolveResourceDir(layout, plan.m_Tools.m_Clang, inputs.m_DevResourceDir);
+        auto resDir =
+            ResolveResourceDir(layout, plan.m_Tools.m_Clang, inputs.m_DevResourceDir, plan.m_Tools.m_Libclang);
         if (!resDir)
         {
             return std::unexpected(resDir.error());

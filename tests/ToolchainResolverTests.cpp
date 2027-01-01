@@ -498,6 +498,108 @@ void TestP02_04_05_06_IdentityWorkerOverridesAndEnv()
           "ambient compiler dir removed from PATH in bundled mode");
 }
 
+void TestReviewRegressions()
+{
+    TempDir tmp("review_reg");
+    const std::string k_ManifestText = MakeBundleFixture(tmp.m_Path);
+    const auto k_Parsed = ParseHostManifest(k_ManifestText);
+    Check(k_Parsed.has_value(), "regression manifest parses");
+    if (k_Parsed)
+    {
+        const auto k_InvRead = Agni::TryReadWholeFile(tmp.m_Path / "host-files.json");
+        Check(k_InvRead.has_value(), "read host-files.json");
+        if (k_InvRead)
+        {
+            const auto k_ParsedInv = ParseHostInventory(*k_InvRead);
+            Check(k_ParsedInv.has_value(), "parse host-files.json");
+            if (k_ParsedInv)
+            {
+                // Direct VerifyHostInventory with empty rawInventoryBytes must still verify metadata files.
+                const auto k_Ok = VerifyHostInventory(tmp.m_Path, *k_Parsed, *k_ParsedInv);
+                Check(k_Ok.has_value(), "direct VerifyHostInventory verifies metadata");
+            }
+        }
+    }
+
+    // Numeric major version selection in ResolveResourceDir ("23" > "9") + custom libclang fallback.
+    const Fs::path k_CustomPrefix = tmp.m_Path / "custom_llvm";
+    const Fs::path k_CustomLibclang = k_CustomPrefix / "bin" / "libclang.so";
+    WriteFile(k_CustomLibclang, "custom-libclang");
+    Fs::create_directories(k_CustomPrefix / "lib" / "clang" / "9" / "include");
+    Fs::create_directories(k_CustomPrefix / "lib" / "clang" / "23" / "include");
+
+    const EnvMap k_EmptyEnv;
+    const auto k_Layout = DetectHostLayout(tmp.m_Path / "bin" / "agni", true, {}, &k_EmptyEnv);
+    Check(k_Layout.has_value(), "regression layout loaded");
+    if (k_Layout)
+    {
+        ResolvedTool customLibclang;
+        customLibclang.m_Role = ToolRole::Libclang;
+        customLibclang.m_Path = Fs::canonical(k_CustomLibclang);
+        customLibclang.m_Provenance = ToolProvenance::Custom;
+        const auto k_Res = ResolveResourceDir(*k_Layout, {}, {}, customLibclang);
+        Check(k_Res.has_value() && k_Res->second == ToolProvenance::Custom &&
+                  k_Res->first.filename() == "23",
+              "ResolveResourceDir falls back to custom libclang and picks numeric max 23 > 9");
+
+        // Activated user SDK id enforcement.
+        const Fs::path k_UserSdk = tmp.m_Path / "user-sdk";
+        const std::string k_EmptyInv = "{\"schema\": 1, \"entries\": []}\n";
+        const std::string k_SdkJson = MakeValidTargetSdkJson("linux-x64", "x86_64-unknown-linux-gnu", "sysv", "glibc",
+                                                             "x86_64", ComputeSha256Hex(k_EmptyInv));
+        WriteFile(k_UserSdk / "files.json", k_EmptyInv);
+        WriteFile(k_UserSdk / "target-sdk.json", k_SdkJson);
+
+        const auto* k_Target = LookupTargetProfile("linux-x64");
+        ResolutionInputs badIdIn;
+        badIdIn.m_ActivatedUserSdkPath = k_UserSdk;
+        badIdIn.m_ActivatedUserSdkId = "wrong-sdk-id";
+        const auto k_BadId = SelectTargetSdk(*k_Target, *k_Layout, badIdIn, {}, std::nullopt);
+        Check(!k_BadId.has_value() && k_BadId.error().m_Reason == ToolchainErrorReason::SdkMismatch,
+              "mismatched m_ActivatedUserSdkId rejected");
+
+        // Host manifest sdkSchemas compatibility check.
+        HostLayout incompatLayout = *k_Layout;
+        incompatLayout.m_Manifest->m_SdkSchemas = {99};
+        const auto k_BadSchema = SelectTargetSdk(*k_Target, incompatLayout, {}, {}, std::nullopt);
+        Check(!k_BadSchema.has_value() && k_BadSchema.error().m_Reason == ToolchainErrorReason::SdkMismatch,
+              "incompatible SDK schema against host manifest rejected");
+
+        // DeriveLinkFlavor handles abi="gnu" + env="ucrt".
+        const Agni::TargetDescription k_WinUcrt{"windows-x64-gnu", "windows", "x86_64", "gnu",
+                                                "ucrt",            "x86_64-w64-windows-gnu", 64U, ""};
+        Check(DeriveLinkFlavor(k_WinUcrt) == LinkFlavor::CoffGnu,
+              "DeriveLinkFlavor recognizes abi=gnu/env=ucrt as CoffGnu");
+
+        // m_CHeaderKey includes SDK identity/root; m_LinkKey includes Clang and SDK root.
+        ToolchainRequest cReq;
+        cReq.m_Operation = OperationKind::Build;
+        cReq.m_TargetProfile = "linux-x64";
+        cReq.m_HasCImports = true;
+        ResolutionInputs bundledIn;
+        const auto k_BundledPlan = ResolveToolchainPlan(cReq, *k_Layout, bundledIn);
+        ResolutionInputs userIn;
+        userIn.m_ActivatedUserSdkPath = k_UserSdk;
+        const auto k_UserPlan = ResolveToolchainPlan(cReq, *k_Layout, userIn);
+        Check(k_BundledPlan.has_value() && k_UserPlan.has_value(), "both SDK plans resolve");
+        if (k_BundledPlan && k_UserPlan)
+        {
+            Check(k_BundledPlan->m_Identity.m_CHeaderKey != k_UserPlan->m_Identity.m_CHeaderKey,
+                  "m_CHeaderKey distinguishes SDK origin/root");
+            Check(k_BundledPlan->m_Identity.m_LinkKey != k_UserPlan->m_Identity.m_LinkKey,
+                  "m_LinkKey distinguishes SDK origin/root");
+        }
+        if (k_BundledPlan)
+        {
+            ResolvedHostToolchain altClangPlan = *k_BundledPlan;
+            altClangPlan.m_Tools.m_Clang.m_SizeBytes += 123;
+            const auto k_AltId = ComputeToolchainIdentity(altClangPlan, cReq);
+            Check(k_BundledPlan->m_Identity.m_LinkKey != k_AltId.m_LinkKey,
+                  "m_LinkKey distinguishes Clang driver identity");
+        }
+    }
+}
+
 } // namespace
 
 int main()
@@ -507,6 +609,7 @@ int main()
     TestP02_02_LazyCapabilities();
     TestP02_01_SdkPrecedenceAndRelocation();
     TestP02_04_05_06_IdentityWorkerOverridesAndEnv();
+    TestReviewRegressions();
     if (g_Failures != 0)
     {
         std::cerr << "ToolchainResolverTests FAILED (" << g_Failures << " failure(s))\n";

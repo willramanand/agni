@@ -1,5 +1,6 @@
 #include "toolchain/HostLayout.hpp"
 
+#include <charconv>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
@@ -582,6 +583,38 @@ auto ResolveHostTool(const HostLayout& layout, ToolRole role, const EnvMap& env,
                                    "toolchain.json", k_RoleName);
         }
         const std::filesystem::path k_Candidate = layout.m_Root / StringToUtf8Path(k_Rel);
+        if (const auto k_NoLinks = TryRequireNoLinks(layout.m_Root, StringToUtf8Path(k_Rel), "bundled tool");
+            !k_NoLinks)
+        {
+            return MakeLayoutError(ToolchainErrorReason::PathInvalid,
+                                   "bundled tool for role '" + std::string(k_RoleName) +
+                                       "' uses forbidden link: " + k_NoLinks.error(),
+                                   "toolchain.json", k_RoleName, k_Rel);
+        }
+        std::error_code symEc;
+        const auto k_SymStatus = std::filesystem::symlink_status(k_Candidate, symEc);
+        if (symEc || !std::filesystem::exists(k_SymStatus))
+        {
+            return MakeLayoutError(ToolchainErrorReason::ToolMissing,
+                                   "bundled tool for role '" + std::string(k_RoleName) + "' missing at '" +
+                                       std::string(k_Rel) + "'",
+                                   "toolchain.json", k_RoleName, k_Rel);
+        }
+        if (std::filesystem::is_symlink(k_SymStatus) || !std::filesystem::is_regular_file(k_SymStatus))
+        {
+            return MakeLayoutError(ToolchainErrorReason::PathInvalid,
+                                   "bundled tool for role '" + std::string(k_RoleName) +
+                                       "' is not a regular file (symlink forbidden): '" + std::string(k_Rel) + "'",
+                                   "toolchain.json", k_RoleName, k_Rel);
+        }
+        const auto k_TargetCanon = std::filesystem::canonical(k_Candidate, symEc);
+        if (symEc || !IsPathInsideRoot(k_TargetCanon, layout.m_Root))
+        {
+            return MakeLayoutError(ToolchainErrorReason::PathInvalid,
+                                   "bundled tool for role '" + std::string(k_RoleName) +
+                                       "' escapes toolchain root: '" + Utf8PathToString(k_TargetCanon) + "'",
+                                   "toolchain.json", k_RoleName, k_Rel);
+        }
         const auto k_Canon = CanonicalizePreservingLeaf(k_Candidate);
         if (!k_Canon)
         {
@@ -653,11 +686,13 @@ auto ResolveHostTool(const HostLayout& layout, ToolRole role, const EnvMap& env,
 }
 
 auto ResolveResourceDir(const HostLayout& layout, const ResolvedTool& clangTool,
-                        const std::filesystem::path& devResourceDir)
+                        const std::filesystem::path& devResourceDir, const ResolvedTool& libclangTool)
     -> std::expected<std::pair<std::filesystem::path, ToolProvenance>, ToolchainError>
 {
     std::error_code ec;
-    if (layout.m_Mode == ToolchainMode::Bundled && clangTool.m_Provenance != ToolProvenance::Custom)
+    const bool k_HasCustomOverride = (clangTool.m_Provenance == ToolProvenance::Custom) ||
+                                     (libclangTool.m_Provenance == ToolProvenance::Custom);
+    if (layout.m_Mode == ToolchainMode::Bundled && !k_HasCustomOverride)
     {
         if (layout.m_DefaultResourceDir.empty() || !std::filesystem::is_directory(layout.m_DefaultResourceDir, ec) ||
             ec)
@@ -677,7 +712,7 @@ auto ResolveResourceDir(const HostLayout& layout, const ResolvedTool& clangTool,
         return std::pair{k_Canon, ToolProvenance::Bundled};
     }
 
-    if (layout.m_Mode == ToolchainMode::Development && !devResourceDir.empty())
+    if (layout.m_Mode == ToolchainMode::Development && !k_HasCustomOverride && !devResourceDir.empty())
     {
         if (std::filesystem::is_directory(devResourceDir, ec) && !ec)
         {
@@ -689,28 +724,80 @@ auto ResolveResourceDir(const HostLayout& layout, const ResolvedTool& clangTool,
         }
     }
 
-    if (!clangTool.Empty())
+    const auto k_ProbeNearTool = [](const ResolvedTool& tool)
+        -> std::optional<std::pair<std::filesystem::path, ToolProvenance>>
     {
-        const std::filesystem::path k_Prefix = clangTool.m_Path.parent_path().parent_path() / "lib" / "clang";
-        if (std::filesystem::is_directory(k_Prefix, ec) && !ec)
+        if (tool.Empty())
         {
-            // Prefer exact major version directory under lib/clang/<major>.
-            std::filesystem::path best;
-            for (const auto& k_Entry : std::filesystem::directory_iterator(k_Prefix, ec))
+            return std::nullopt;
+        }
+        std::error_code localEc;
+        const std::filesystem::path k_Prefix = tool.m_Path.parent_path().parent_path() / "lib" / "clang";
+        if (!std::filesystem::is_directory(k_Prefix, localEc) || localEc)
+        {
+            return std::nullopt;
+        }
+        std::filesystem::path best;
+        uint64_t bestMajor = 0;
+        bool found = false;
+        for (const auto& k_Entry : std::filesystem::directory_iterator(k_Prefix, localEc))
+        {
+            if (localEc)
             {
-                if (ec)
-                {
-                    break;
-                }
-                if (k_Entry.is_directory(ec) && !ec && k_Entry.path().filename() > best.filename())
-                {
-                    best = k_Entry.path();
-                }
+                return std::nullopt;
             }
-            if (!best.empty())
+            std::error_code dirEc;
+            if (!k_Entry.is_directory(dirEc) || dirEc)
             {
-                return std::pair{std::filesystem::canonical(best, ec), clangTool.m_Provenance};
+                continue;
             }
+            const std::string k_Name = Utf8PathToString(k_Entry.path().filename());
+            uint64_t major = 0;
+            const auto [k_Ptr, k_ParseEc] =
+                std::from_chars(k_Name.data(), k_Name.data() + k_Name.size(), major);
+            if (k_ParseEc != std::errc{} || k_Ptr != k_Name.data() + k_Name.size())
+            {
+                continue;
+            }
+            if (!found || major > bestMajor)
+            {
+                found = true;
+                bestMajor = major;
+                best = k_Entry.path();
+            }
+        }
+        if (!found)
+        {
+            return std::nullopt;
+        }
+        const std::filesystem::path k_Canon = std::filesystem::canonical(best, localEc);
+        if (localEc || k_Canon.empty())
+        {
+            return std::nullopt;
+        }
+        return std::pair{k_Canon, tool.m_Provenance};
+    };
+
+    if (libclangTool.m_Provenance == ToolProvenance::Custom && clangTool.m_Provenance != ToolProvenance::Custom)
+    {
+        if (auto found = k_ProbeNearTool(libclangTool))
+        {
+            return *found;
+        }
+        if (auto found = k_ProbeNearTool(clangTool))
+        {
+            return *found;
+        }
+    }
+    else
+    {
+        if (auto found = k_ProbeNearTool(clangTool))
+        {
+            return *found;
+        }
+        if (auto found = k_ProbeNearTool(libclangTool))
+        {
+            return *found;
         }
     }
 

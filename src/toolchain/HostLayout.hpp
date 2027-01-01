@@ -154,7 +154,8 @@ auto ResolveHostTool(const HostLayout& layout, ToolRole role, const EnvMap& env,
 // Resolves Clang resource directory under the active provider (without falling back across providers).
 [[nodiscard]]
 auto ResolveResourceDir(const HostLayout& layout, const ResolvedTool& clangTool,
-                        const std::filesystem::path& devResourceDir = {})
+                        const std::filesystem::path& devResourceDir = {},
+                        const ResolvedTool& libclangTool = {})
     -> std::expected<std::pair<std::filesystem::path, ToolProvenance>, ToolchainError>;
 
 } // namespace Agni::Toolchain
