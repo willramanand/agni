@@ -402,8 +402,8 @@ struct CachedBundledState
 
 inline auto LoadBundledState() -> CachedBundledState
 {
-    static std::mutex s_Mu;
-    static CachedBundledState s_Cache;
+    static std::mutex mu;
+    static CachedBundledState cache;
 
     const auto k_ExeRes = TryExecutablePath();
     Fs::path canonExe;
@@ -451,12 +451,12 @@ inline auto LoadBundledState() -> CachedBundledState
         }
     }
 
-    const std::lock_guard<std::mutex> k_Lock(s_Mu);
-    if (s_Cache.m_Populated && s_Cache.m_ExePath == canonExe && s_Cache.m_ModeEnv == k_ModeEnv &&
-        s_Cache.m_ManifestExists == manifestExists && s_Cache.m_ManifestSize == manifestSize &&
-        s_Cache.m_ManifestMtime == manifestMtime)
+    const std::lock_guard<std::mutex> k_Lock(mu);
+    if (cache.m_Populated && cache.m_ExePath == canonExe && cache.m_ModeEnv == k_ModeEnv &&
+        cache.m_ManifestExists == manifestExists && cache.m_ManifestSize == manifestSize &&
+        cache.m_ManifestMtime == manifestMtime)
     {
-        return s_Cache;
+        return cache;
     }
 
     CachedBundledState next;
@@ -571,8 +571,8 @@ inline auto LoadBundledState() -> CachedBundledState
         }
     }
 
-    s_Cache = next;
-    return s_Cache;
+    cache = std::move(next);
+    return cache;
 }
 
 inline auto BundledRoleForEnvKey(std::string_view key) noexcept -> const char*
