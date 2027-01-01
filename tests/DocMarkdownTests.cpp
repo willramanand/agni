@@ -13,9 +13,71 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace
 {
+
+auto IsSafeSiteSegment(std::string_view segment) -> bool
+{
+    if (segment.empty() || segment == "." || segment == ".." || segment.front() == '.')
+    {
+        return false;
+    }
+    return std::all_of(segment.begin(), segment.end(),
+                       [](char ch)
+                       {
+                           const auto k_Byte = static_cast<unsigned char>(ch);
+                           return std::isalnum(k_Byte) != 0 || ch == '.' || ch == '-' || ch == '_';
+                       });
+}
+
+auto IsSafeSitePagePath(std::string_view path) -> bool
+{
+    if (path.empty() || path.front() == '/' || path.back() == '/' ||
+        path.find_first_of("\\:") != std::string_view::npos)
+    {
+        return false;
+    }
+    std::vector<std::string_view> parts;
+    size_t start = 0;
+    while (start < path.size())
+    {
+        const size_t k_Slash = path.find('/', start);
+        const std::string_view k_Part =
+            k_Slash == std::string_view::npos ? path.substr(start) : path.substr(start, k_Slash - start);
+        if (!IsSafeSiteSegment(k_Part))
+        {
+            return false;
+        }
+        parts.push_back(k_Part);
+        if (k_Slash == std::string_view::npos)
+        {
+            break;
+        }
+        start = k_Slash + 1;
+    }
+    if (parts.empty())
+    {
+        return false;
+    }
+    if (parts.size() == 1)
+    {
+        const std::string_view k_File = parts[0];
+        return k_File == "index.html" || k_File == "all.html" || k_File == "search-index.js" || k_File == "search.js";
+    }
+    const std::string_view k_Dir = parts[0];
+    if (k_Dir == "m" || k_Dir == "t")
+    {
+        return parts.size() == 2;
+    }
+    if (k_Dir == "src")
+    {
+        return parts.size() >= 2;
+    }
+    return false;
+}
 
 // NOLINTNEXTLINE(misc-const-correctness) -- mirrors main(int, char**) argv pointer type
 auto Run(int argc, char** argv) -> int
@@ -125,20 +187,63 @@ auto Run(int argc, char** argv) -> int
             std::fprintf(stderr, "unclosed link '%s': wrong result or %.1f s\n", unit, k_Seconds);
         }
     }
+    // Pure path-unit checks for full emitted relative site paths (directory + file).
+    for (const char* validPath : {"index.html", "all.html", "search-index.js", "search.js", "m/foo.html", "t/m.P.html",
+                                  "src/main.agni.html", "src/nested/dir/mod.agni.html"})
+    {
+        if (!IsSafeSitePagePath(validPath))
+        {
+            ++failures;
+            std::fprintf(stderr, "page path check rejected valid path '%s'\n", validPath);
+        }
+    }
+    for (const char* invalidPath : {"",
+                                    "/index.html",
+                                    "/m/foo.html",
+                                    "C:/evil.html",
+                                    "..\\x.html",
+                                    "../x.html",
+                                    "m/../evil.html",
+                                    "m/./evil.html",
+                                    "m/.hidden.html",
+                                    ".hidden/page.html",
+                                    "../m/foo.html",
+                                    "evil/page.html",
+                                    "m/sub/page.html",
+                                    "m//page.html",
+                                    "m/",
+                                    "src/a/../../b.html",
+                                    "src/./a.html",
+                                    "m/a\\b.html",
+                                    "m/a:b.html",
+                                    "other.html"})
+    {
+        if (IsSafeSitePagePath(invalidPath))
+        {
+            ++failures;
+            std::fprintf(stderr, "page path check accepted unsafe path '%s'\n", invalidPath);
+        }
+    }
     // Crafted names in doc JSON never make a page path that leaves the site directory.
     const std::string k_Crafted =
         R"({"modules":[{"path":"..\\..\\x","items":[{"id":"..\\..\\x::P/Q:R","kind":"struct",)"
         R"("name":"P/Q:R"}]},{"path":"C:/evil","items":[]},{"path":"..","items":[]}]})";
     const auto k_Hostile = Agni::Doc::RenderSite(k_Crafted, {});
     bool escaped = static_cast<bool>(k_Hostile.m_Error);
+    size_t moduleOrTypePages = 0;
     for (const auto& page : k_Hostile.m_Pages)
     {
-        // At most `dir/file`, the file not a dot name, no separator or drive bytes in it.
-        const auto k_Slash = page.m_Path.find('/');
-        auto file = k_Slash == std::string::npos ? page.m_Path : page.m_Path.substr(k_Slash + 1);
-        escaped = escaped || file.empty() || file.front() == '.' || file.find_first_of("/\\:") != std::string::npos;
+        if (!IsSafeSitePagePath(page.m_Path))
+        {
+            escaped = true;
+            std::fprintf(stderr, "crafted page stems: unsafe path '%s'\n", page.m_Path.c_str());
+        }
+        if (page.m_Path.starts_with("m/") || page.m_Path.starts_with("t/"))
+        {
+            ++moduleOrTypePages;
+        }
     }
-    if (escaped || k_Hostile.m_Pages.empty())
+    if (escaped || k_Hostile.m_Pages.empty() || moduleOrTypePages < 4)
     {
         ++failures;
         std::fprintf(stderr, "crafted page stems: a page path leaves the site\n");

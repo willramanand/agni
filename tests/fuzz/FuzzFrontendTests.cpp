@@ -14,6 +14,7 @@
 #include "syntax/Parser.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -21,10 +22,19 @@
 #include <cstring>
 #include <filesystem>
 #include <optional>
+#include <random>
 #include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#include <process.h>
+#define AGNI_FUZZ_PID _getpid
+#else
+#include <unistd.h>
+#define AGNI_FUZZ_PID getpid
+#endif
 
 #ifndef AGNI_FUZZ_STAGE
 #error "define AGNI_FUZZ_STAGE"
@@ -44,10 +54,10 @@ void Crash()
     std::_Exit(3);
 #endif
 }
-auto EmptyModuleRoot() -> const std::filesystem::path&
+struct EmptyModuleRootDir
 {
-    // Imports must resolve nowhere: the harness never reads files named by fuzz input.
-    static const std::filesystem::path k_Root = []
+    std::filesystem::path m_Path;
+    EmptyModuleRootDir()
     {
         std::error_code ec;
         const auto k_Temp = std::filesystem::temp_directory_path(ec);
@@ -56,16 +66,44 @@ auto EmptyModuleRoot() -> const std::filesystem::path&
             std::fprintf(stderr, "fuzz_frontend: %s\n", ec.message().c_str());
             Crash();
         }
-        auto path = k_Temp / "agni-fuzz-empty-root";
-        std::filesystem::create_directories(path, ec);
-        if (ec)
+        std::random_device rd;
+        const auto k_Tick = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+        for (uint32_t attempt = 0; attempt < 64; ++attempt)
         {
-            std::fprintf(stderr, "fuzz_frontend: %s\n", ec.message().c_str());
-            Crash();
+            const uint64_t k_Noise = (static_cast<uint64_t>(rd()) << 32U) ^ static_cast<uint64_t>(rd()) ^ k_Tick;
+            const auto k_Candidate = k_Temp / ("agni-fuzz-empty-root-" + std::to_string(AGNI_FUZZ_PID()) + "-" +
+                                               std::to_string(k_Noise) + "-" + std::to_string(attempt));
+            if (std::filesystem::create_directory(k_Candidate, ec))
+            {
+                m_Path = k_Candidate;
+                return;
+            }
+            if (ec && ec != std::errc::file_exists)
+            {
+                std::fprintf(stderr, "fuzz_frontend: %s\n", ec.message().c_str());
+                Crash();
+            }
+            ec.clear();
         }
-        return path;
-    }();
-    return k_Root;
+        std::fprintf(stderr, "fuzz_frontend: failed to create private empty module root\n");
+        Crash();
+    }
+    EmptyModuleRootDir(const EmptyModuleRootDir&) = delete;
+    auto operator=(const EmptyModuleRootDir&) -> EmptyModuleRootDir& = delete;
+    ~EmptyModuleRootDir()
+    {
+        if (!m_Path.empty())
+        {
+            std::error_code ec;
+            std::filesystem::remove_all(m_Path, ec);
+        }
+    }
+};
+auto EmptyModuleRoot() -> const std::filesystem::path&
+{
+    // Imports must resolve nowhere: the harness never reads files named by fuzz input.
+    static const EmptyModuleRootDir k_Root;
+    return k_Root.m_Path;
 }
 // Stage 5 (history.md#borrow-sparse sp6j, D424): one input through the borrow pass with one engine.
 // The borrow diagnostics (code, primary span start), or nothing when an earlier stage diagnosed it.
@@ -251,8 +289,29 @@ auto RunStage(Agni::Source& source) -> bool
     }
     if constexpr (AGNI_FUZZ_STAGE == 3)
     {
+        const size_t k_First = source.m_Diagnostics.size();
         uint64_t work = 0;
-        if (!TryCheckBorrows(program, work))
+        const bool k_Borrowed = TryCheckBorrows(program, work);
+        const bool k_HasInternalError =
+            std::any_of(source.m_Diagnostics.begin() + static_cast<std::ptrdiff_t>(k_First), source.m_Diagnostics.end(),
+                        [](const Diagnostic& diagnostic)
+                        {
+                            return diagnostic.m_Code == "E9000";
+                        });
+        if (k_HasInternalError)
+        {
+            for (size_t i = k_First; i < source.m_Diagnostics.size(); ++i)
+            {
+                if (source.m_Diagnostics[i].m_Code == "E9000")
+                {
+                    std::fprintf(stderr, "borrow internal error (E9000): %s\n",
+                                 source.m_Diagnostics[i].m_Message.c_str());
+                }
+            }
+            ClearThreadBail();
+            Crash();
+        }
+        if (!k_Borrowed)
         {
             ClearThreadBail();
             return false;

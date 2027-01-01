@@ -203,27 +203,61 @@ void TestBorrowRollback()
 void TestBorrowCancellation()
 {
     auto program = Checked(k_Plain);
-    std::atomic<bool> cancel = false;
+    auto& dependency = *program.m_Units[1];
+    const auto* oldSource = dependency.m_Source;
+    const auto* oldBody = dependency.m_Module.m_Functions.front().m_Body.Get();
+    const auto k_OldDiagCount = program.m_Units.front()->m_Source->m_Diagnostics.size();
+    const auto k_OldBorrowRun = program.m_BorrowRun;
+    constexpr std::string_view k_NextEdit = "module util; pub fn value():i32{return 3;}";
+
     bool endedChecking = false;
     bool cancelled = false;
-    const CancellationScope k_Scope(&cancel);
-    const PollObserver k_Observer(
-        [&]
-        {
-            if (program.m_BorrowRun)
+    uint64_t observedBorrowRun = 0;
+    UnitBodyRecheckOutcome cancelOutcome;
+    {
+        std::atomic<bool> cancel = false;
+        const CancellationScope k_Scope(&cancel);
+        const PollObserver k_Observer(
+            [&]
             {
-                endedChecking = program.m_CheckingPhase == Program::k_PhaseOther && !program.m_CheckingUnit &&
-                                !program.m_RootRechecking;
-                cancel.store(true);
-            }
-        });
-    ClearThreadBail();
-    (void)Recheck(program, "module util; pub fn value():i32{return 3;}");
-    cancelled = CurrentThreadBail() == ThreadBailKind::Cancelled;
-    ClearThreadBail();
-    Require(cancelled && endedChecking && program.m_BorrowRun == 0 &&
-                program.m_Units.front()->m_Source->m_Diagnostics.empty(),
-            "borrow cancellation crossed a live semantic scope or became a diagnostic");
+                if (program.m_BorrowRun)
+                {
+                    observedBorrowRun = program.m_BorrowRun;
+                    endedChecking = program.m_CheckingPhase == Program::k_PhaseOther && !program.m_CheckingUnit &&
+                                    !program.m_RootRechecking;
+                    cancel.store(true);
+                }
+            });
+        ClearThreadBail();
+        cancelOutcome = Recheck(program, k_NextEdit);
+        cancelled = CurrentThreadBail() == ThreadBailKind::Cancelled;
+        ClearThreadBail();
+    }
+    Require(cancelled && endedChecking && observedBorrowRun != 0 && program.m_BorrowRun == k_OldBorrowRun &&
+                !cancelOutcome.m_Applied && !cancelOutcome.m_FallbackFull && cancelOutcome.m_SyntaxOrCheckError &&
+                cancelOutcome.m_FailedInBorrow && cancelOutcome.m_CheckedUnits.empty() &&
+                dependency.m_Source == oldSource && dependency.m_Source->m_Text == k_Plain &&
+                dependency.m_Module.m_Functions.front().m_Body.Get() == oldBody &&
+                program.m_Units.front()->m_Source->m_Diagnostics.size() == k_OldDiagCount && program.m_PhasesComplete &&
+                program.m_BorrowsChecked,
+            "borrow cancellation crossed a live semantic scope, became a diagnostic, or left replacement body "
+            "installed");
+
+    const auto k_Next = Recheck(program, k_NextEdit);
+    const auto& returned = dependency.m_Module.m_Functions.front().m_Body->m_Statements.at(0)->m_Expr;
+    Require(k_Next.m_Applied && !k_Next.m_FallbackFull && !k_Next.m_SyntaxOrCheckError && !k_Next.m_FailedInBorrow &&
+                k_Next.m_CheckedUnits == std::vector<size_t>{1} && dependency.m_Source != oldSource &&
+                dependency.m_Module.m_Functions.front().m_Body.Get() != oldBody &&
+                dependency.m_Source->m_Text == k_NextEdit && returned && returned->m_Constant &&
+                *returned->m_Constant == 3 && program.m_Units.front()->m_Source->m_Diagnostics.empty() &&
+                program.m_BorrowRun == 0 && program.m_PhasesComplete && program.m_BorrowsChecked,
+            "next valid edit after borrow cancellation did not match a fresh check");
+    const auto k_Clean = Checked(k_NextEdit);
+    const auto k_ProgHash = InterfaceSurfaceHash(program, 1);
+    const auto k_CleanHash = InterfaceSurfaceHash(k_Clean, 1);
+    Require(InterfaceText(dependency.m_Module) == InterfaceText(k_Clean.m_Units[1]->m_Module) &&
+                k_ProgHash.has_value() && k_CleanHash.has_value() && k_ProgHash->get() == k_CleanHash->get(),
+            "post-cancellation edit has a different interface from a fresh check");
 }
 
 void TestItemPaths()

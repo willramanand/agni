@@ -720,23 +720,37 @@ pub fn main(): i32 {
     };
     (void)k_MakeBaseStdProg;
 
-    // Standalone hydrate with live std units cloned via empty+std load:
+    struct LiveStdBase
     {
-        const auto k_StdOnlySrc = std::make_unique<Source>(Source{
-            (work / "stub.agni").string(), "module stub;\nimport std::task;\nfn main(): i32 { return 0; }\n", {}});
-        WriteText(work / "stub.agni", k_StdOnlySrc->m_Text);
+        std::unique_ptr<Source> m_Entry;
+        Program m_Program;
+    };
+    const auto k_MakeBaseWithLiveStd = [&](const std::string& stubName) -> LiveStdBase
+    {
+        LiveStdBase out;
+        const Fs::path k_StubPath = work / (stubName + ".agni");
+        const std::string k_StubText = "module " + stubName + ";\nimport std::task;\nfn main(): i32 { return 0; }\n";
+        out.m_Entry = std::make_unique<Source>(Source{k_StubPath.string(), k_StubText, {}});
+        WriteText(k_StubPath, k_StubText);
         std::vector<Token> toks;
         Module m;
-        Require(TryLex(*k_StdOnlySrc, toks) && TryParse(*k_StdOnlySrc, toks, m), "stub parse failed");
+        Require(TryLex(*out.m_Entry, toks) && TryParse(*out.m_Entry, toks, m), stubName + " parse failed");
         ClearThreadBail();
-        Program base = LoadProgram(*k_StdOnlySrc, std::move(m), work, nullptr, k_Target);
-        Require(!HasThreadBail(), "stub load bailed");
-        Check(base, true);
-        Require(!HasThreadBail(), "stub check bailed");
+        out.m_Program = LoadProgram(*out.m_Entry, std::move(m), work, nullptr, k_Target);
+        Require(!HasThreadBail(), stubName + " load bailed");
+        Check(out.m_Program, true);
+        Require(!HasThreadBail(), stubName + " check bailed");
         uint64_t bw = 0;
-        Require(TryCheckBorrows(base, bw) && !HasThreadBail(), "stub borrow check failed");
-        AsyncTransform(base);
-        Require(!HasThreadBail(), "stub async_transform bailed");
+        Require(TryCheckBorrows(out.m_Program, bw) && !HasThreadBail(), stubName + " borrow check failed");
+        AsyncTransform(out.m_Program);
+        Require(!HasThreadBail(), stubName + " async_transform bailed");
+        return out;
+    };
+
+    // Standalone hydrate with live std units cloned via empty+std load:
+    {
+        LiveStdBase baseHolder = k_MakeBaseWithLiveStd("stub");
+        Program& base = baseHolder.m_Program;
 
         const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>> k_LiveUpOk{
             {"upstream_dep", {ComputeSplitSurfaceHash("up decl", "up layout", "up borrow V9", "up inline V9"), false}},
@@ -755,22 +769,33 @@ pub fn main(): i32 {
         AssertSummaryEq(k_Expected, k_Actual);
 
         // Consumed upstream facet or replace_bit change -> surface_deps reject
-        // cleanly!
+        // cleanly on a reused destination holding live std units (`base` above
+        // already passed positive hydration on an identically prepared target).
+        LiveStdBase badHolder = k_MakeBaseWithLiveStd("stub_bad");
+        Program& badP = badHolder.m_Program;
+        const size_t k_BaseUnits = badP.m_Units.size();
+        const size_t k_BaseOrder = badP.m_Order.size();
+        const size_t k_BaseStdRes = badP.m_StdResultPositions;
+        const size_t k_BaseAliasRes = badP.m_AliasResultPositions;
         for (const auto& [k_Label, k_BadSurf, k_BadRep] : std::vector<std::tuple<std::string, SplitSurfaceHash, bool>>{
                  {"decl", ComputeSplitSurfaceHash("up decl V2", "up layout", "up borrow", "up inline"), false},
                  {"layout", ComputeSplitSurfaceHash("up decl", "up layout V2", "up borrow", "up inline"), false},
                  {"replace_bit", k_UpBase, true},
              })
         {
-            Program badP;
             const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>> k_LiveBad{
                 {"upstream_dep", {k_BadSurf, k_BadRep}},
             };
             Require(!HydratePackageSnapshotUnits(parsed, k_PkgCanon, badP, k_LiveBad, true, k_FutureNs),
                     "consumed upstream edit must reject hydration: " + k_Label);
-            Require(badP.m_Units.empty() && !badP.m_HasSnapshotHydrated,
+            Require(badP.m_Units.size() == k_BaseUnits && badP.m_Order.size() == k_BaseOrder &&
+                        badP.m_StdResultPositions == k_BaseStdRes && badP.m_AliasResultPositions == k_BaseAliasRes &&
+                        !badP.m_HasSnapshotHydrated,
                     "rejected hydration must leave Program clean: " + k_Label);
         }
+        Require(HydratePackageSnapshotUnits(parsed, k_PkgCanon, badP, k_LiveUpOk, true, k_FutureNs),
+                "reused live-std destination must still hydrate cleanly with valid upstream state");
+        AssertSummaryEq(k_Expected, ExtractPackageSummary(badP, k_PkgId));
     }
 
     // Security & binary corruption checks on ParsePackageSnapshot /
@@ -1257,21 +1282,36 @@ pub fn main(): i32 {
         }
 
         // Regression #3: Reject .. / absolute / backslash / empty-segment rel_path
-        // before joining package_root.
-        WriteText(work / "escape.agni", "module escape;\n");
+        // before joining package_root. Populate escape.agni with exact fresh
+        // unit bytes and confirm freshness + permitted-path hydration succeed
+        // so only the path policy decides rejection.
+        Require(!parsed.m_Bundle.m_Units.empty(), "expected units in parsed snapshot");
+        const int64_t k_RelNowNs = StdSnapshotNowNs() + 10000000000LL;
+        const std::string k_OrigRel = parsed.m_Bundle.m_Units[0].m_RelPath;
+        const std::string k_OrigBytes = ReadBytes(k_PkgCanon / k_OrigRel);
+        const Fs::path k_EscapePath = work / "escape.agni";
+        WriteText(k_EscapePath, k_OrigBytes);
+        FileStatMeta escapeStat{};
+        Require(VerifyStdSnapshotUnitFresh(parsed.m_Bundle.m_Units[0], k_EscapePath, k_RelNowNs, escapeStat),
+                "escape fixture must pass source freshness positive control");
+
+        LiveStdBase relHolder = k_MakeBaseWithLiveStd("stub_rel");
+        Program& pRel = relHolder.m_Program;
+        const size_t k_RelBaseUnits = pRel.m_Units.size();
+        const size_t k_RelBaseOrder = pRel.m_Order.size();
         for (const std::string& badRel : {"../escape.agni", "/abs/types.agni", "C:/abs/types.agni", "sub\\types.agni",
                                           "a//types.agni", "./types.agni"})
         {
             PackageSnapshot badRelSnap = parsed;
-            Require(!badRelSnap.m_Bundle.m_Units.empty(), "expected units in parsed snapshot");
             badRelSnap.m_Bundle.m_Units[0].m_RelPath = badRel;
-            Program pBadRel;
-            Require(!HydratePackageSnapshotUnits(badRelSnap, k_PkgCanon, pBadRel, {}, false,
-                                                 StdSnapshotNowNs() + 10000000000LL),
+            Require(!HydratePackageSnapshotUnits(badRelSnap, k_PkgCanon, pRel, {}, false, k_RelNowNs),
                     "unsafe rel_path must reject hydration: " + badRel);
-            Require(pBadRel.m_Units.empty() && !pBadRel.m_HasSnapshotHydrated,
+            Require(pRel.m_Units.size() == k_RelBaseUnits && pRel.m_Order.size() == k_RelBaseOrder &&
+                        !pRel.m_HasSnapshotHydrated,
                     "unsafe rel_path rejection must leave Program clean: " + badRel);
         }
+        Require(HydratePackageSnapshotUnits(parsed, k_PkgCanon, pRel, {}, false, k_RelNowNs),
+                "permitted rel_path must hydrate cleanly on reused live-std destination");
     }
 
     // Junction/symlink test target path written for caller-side link check.

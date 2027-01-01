@@ -21,6 +21,16 @@ namespace
 {
 using Testing::Require;
 template <typename Check>
+void Accept(Source& source, Check check)
+{
+    const auto k_Before = source.m_Diagnostics.size();
+    ClearThreadBail();
+    check();
+    const bool k_Failed = CurrentThreadBail() != ThreadBailKind::None;
+    ClearThreadBail();
+    Require(!k_Failed && source.m_Diagnostics.size() == k_Before, "unexpected pattern error");
+}
+template <typename Check>
 auto Reject(Source& source, std::string_view code, Check check) -> const Diagnostic&
 {
     const auto k_Before = source.m_Diagnostics.size();
@@ -68,13 +78,29 @@ void TestDomains()
     matches.Add(source, pattern, 0, 127, 1, false);
     matches.Add(source, pattern, 127, 128, 2, true);
     matches.Add(source, pattern, 128, 256, 3, false);
+    Source wildcardSource;
+    Accept(wildcardSource,
+           [&]
+           {
+               matches.Check(program, wildcardSource, Type{"u8"}, true, {});
+           });
+    MatchIntervals letters;
+    Source charSource;
+    pattern.m_Exclusive = false;
+    letters.Add(charSource, pattern, 0, 0xd7ff, 1, false);
+    letters.Add(charSource, pattern, 0xe000, 0x10ffff, 2, false);
+    Accept(charSource,
+           [&]
+           {
+               letters.Check(program, charSource, Type{"char"}, false, {});
+           });
     const auto& diagnostic = Reject(source, "E0310",
                                     [&]
                                     {
                                         matches.Check(program, source, Type{"u8"}, false, {});
                                     });
     Require(diagnostic.m_Message.ends_with("(first uncovered value 127)"), "guard contributed to coverage");
-    matches.Check(program, source, Type{"u8"}, true, {});
+    pattern.m_Exclusive = true;
     const auto k_Range = SubpatternRange(source, pattern, 1, 5);
     Require(k_Range.m_Low == 1 && k_Range.m_High == 4, "half-open nested range changed");
     const auto& nested = Reject(source, "E0312",
@@ -89,11 +115,6 @@ void TestDomains()
                                  matches.Add(source, pattern, 3, 3, 4, true);
                              });
     Require(top.m_Message == "empty range pattern: 3..3 matches no value", "guarded range was not checked");
-    MatchIntervals letters;
-    pattern.m_Exclusive = false;
-    letters.Add(source, pattern, 0, 0xd7ff, 1, false);
-    letters.Add(source, pattern, 0xe000, 0x10ffff, 2, false);
-    letters.Check(program, source, Type{"char"}, false, {});
 }
 void TestPatterns()
 {
@@ -122,13 +143,19 @@ void TestPatterns()
     TargetPredicate test;
     test.m_Predicate = "build::test";
     variant.m_TargetConditions = {os, test};
+    Source allowedGateSource;
     arm.m_TargetConditions = {test, os, test};
-    CheckVariantGate(source, arm, variant);
+    Accept(allowedGateSource,
+           [&]
+           {
+               CheckVariantGate(allowedGateSource, arm, variant);
+           });
+    Source rejectedGateSource;
     arm.m_TargetConditions = {os};
-    const auto& diagnostic = Reject(source, "E0122",
+    const auto& diagnostic = Reject(rejectedGateSource, "E0122",
                                     [&]
                                     {
-                                        CheckVariantGate(source, arm, variant);
+                                        CheckVariantGate(rejectedGateSource, arm, variant);
                                     });
     Require(diagnostic.m_Message.ends_with("@build::test @target::os(\"linux\")"), "gated conditions changed order");
 }

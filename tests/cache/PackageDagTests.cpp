@@ -1,6 +1,8 @@
 #include "cache/snapshot/PackageDag.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -14,6 +16,15 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 #include "base/Digest.hpp"
 #include "base/FileMetadata.hpp"
@@ -31,6 +42,72 @@
 
 namespace
 {
+
+auto CurrentProcessId() -> uint64_t
+{
+#ifdef _WIN32
+    return static_cast<uint64_t>(_getpid());
+#else
+    return static_cast<uint64_t>(getpid());
+#endif
+}
+
+class ScopedTempDir
+{
+public:
+    explicit ScopedTempDir(std::string_view prefix)
+    {
+        namespace Fs = std::filesystem;
+        static std::atomic<uint64_t> counter{0};
+        std::error_code ec;
+        const Fs::path k_Base = Fs::temp_directory_path(ec);
+        if (ec)
+        {
+            return;
+        }
+        const uint64_t k_Pid = CurrentProcessId();
+        for (int attempt = 0; attempt < 128; ++attempt)
+        {
+            const uint64_t k_Seq = counter.fetch_add(1, std::memory_order_relaxed);
+            const auto k_Stamp = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+            const Fs::path k_Candidate = k_Base / (std::string(prefix) + "-" + std::to_string(k_Pid) + "-" +
+                                                   std::to_string(k_Stamp) + "-" + std::to_string(k_Seq));
+            ec.clear();
+            if (Fs::create_directory(k_Candidate, ec) && !ec)
+            {
+                m_Path = k_Candidate;
+                return;
+            }
+        }
+    }
+
+    ~ScopedTempDir()
+    {
+        if (!m_Path.empty())
+        {
+            std::error_code ec;
+            std::filesystem::remove_all(m_Path, ec);
+        }
+    }
+
+    ScopedTempDir(const ScopedTempDir&) = delete;
+    auto operator=(const ScopedTempDir&) -> ScopedTempDir& = delete;
+
+    [[nodiscard]]
+    auto Valid() const noexcept -> bool
+    {
+        return !m_Path.empty();
+    }
+
+    [[nodiscard]]
+    auto Path() const noexcept -> const std::filesystem::path&
+    {
+        return m_Path;
+    }
+
+private:
+    std::filesystem::path m_Path;
+};
 
 auto Require(bool ok, const char* message) -> bool
 {
@@ -420,7 +497,12 @@ auto TestReplaceBitAndDetailedRead() -> bool
         return false;
     }
 
-    const auto k_MissingPath = std::filesystem::temp_directory_path() / "agni-p06-nonexistent-snapshot.agnipkgmod";
+    const ScopedTempDir k_MissingRoot("agni-p06-missing");
+    if (!Require(k_MissingRoot.Valid(), "create unique temp dir for missing snapshot"))
+    {
+        return false;
+    }
+    const auto k_MissingPath = k_MissingRoot.Path() / "nonexistent-snapshot.agnipkgmod";
     const auto k_AbsentRes = Agni::ReadPackageSnapshotDetailed(k_Secret, "demo", k_Context, k_MissingPath);
     return Require(k_AbsentRes.m_Status == Agni::PackageSnapshotReadStatus::Absent &&
                        !k_AbsentRes.m_Snapshot.has_value(),
@@ -431,10 +513,14 @@ auto TestSharedPhysicalValidationReuse() -> bool
 {
     namespace Fs = std::filesystem;
     std::error_code ec;
-    const Fs::path k_TempDir = Fs::temp_directory_path(ec) / "agni-p06-physical-reuse-test";
-    Fs::remove_all(k_TempDir, ec);
-    const Fs::path k_StdDir = k_TempDir / "std";
-    const Fs::path k_PkgDir = k_TempDir / "pkg";
+    const ScopedTempDir k_TempRoot("agni-p06-physical-reuse");
+    if (!Require(k_TempRoot.Valid(), "create unique temp dir for PackageInputsFresh"))
+    {
+        return false;
+    }
+    const Fs::path& tempDir = k_TempRoot.Path();
+    const Fs::path k_StdDir = tempDir / "std";
+    const Fs::path k_PkgDir = tempDir / "pkg";
     Fs::create_directories(k_StdDir, ec);
     Fs::create_directories(k_PkgDir, ec);
     if (!Require(!ec, "create temp dirs for PackageInputsFresh"))
@@ -448,14 +534,12 @@ auto TestSharedPhysicalValidationReuse() -> bool
         std::ofstream out(k_SharedFile, std::ios::binary);
         if (!Require(out.good(), "write shared file"))
         {
-            Fs::remove_all(k_TempDir, ec);
             return false;
         }
         out.write(k_OrigText.data(), static_cast<std::streamsize>(k_OrigText.size()));
         out.flush();
         if (!Require(out.good(), "fwrite shared file"))
         {
-            Fs::remove_all(k_TempDir, ec);
             return false;
         }
     }
@@ -463,9 +547,7 @@ auto TestSharedPhysicalValidationReuse() -> bool
     const auto k_Stat = Agni::QueryFileStat(k_SharedFile);
     if (!k_Stat.has_value())
     {
-        (void)Require(false, "stat shared file");
-        Fs::remove_all(k_TempDir, ec);
-        return false;
+        return Require(false, "stat shared file");
     }
 
     Agni::PackageSnapshot snap;
@@ -476,14 +558,12 @@ auto TestSharedPhysicalValidationReuse() -> bool
     const bool k_First = Agni::PackageInputsFresh(snap, k_StdDir, k_PkgDir, 0, verified, &reused);
     if (!Require(k_First && reused == 0 && verified.size() == 1, "first physical validation populates cache"))
     {
-        Fs::remove_all(k_TempDir, ec);
         return false;
     }
 
     const bool k_Second = Agni::PackageInputsFresh(snap, k_StdDir, k_PkgDir, 0, verified, &reused);
     if (!Require(k_Second && reused == 1, "second physical validation reuses cached result"))
     {
-        Fs::remove_all(k_TempDir, ec);
         return false;
     }
 
@@ -494,7 +574,6 @@ auto TestSharedPhysicalValidationReuse() -> bool
     if (!Require(!Agni::PackageInputsFresh(wrongDigestSnap, k_StdDir, k_PkgDir, 0, verified, &reused),
                  "shared cache rejects mismatched expected digest"))
     {
-        Fs::remove_all(k_TempDir, ec);
         return false;
     }
 
@@ -504,21 +583,18 @@ auto TestSharedPhysicalValidationReuse() -> bool
         std::ofstream out(k_SharedFile, std::ios::binary);
         if (!Require(out.good(), "overwrite shared file"))
         {
-            Fs::remove_all(k_TempDir, ec);
             return false;
         }
         out.write(k_ModifiedText.data(), static_cast<std::streamsize>(k_ModifiedText.size()));
         out.flush();
         if (!Require(out.good(), "fwrite modified shared file"))
         {
-            Fs::remove_all(k_TempDir, ec);
             return false;
         }
     }
     std::unordered_map<std::string, Agni::Digest> freshVerified;
     uint64_t freshReused = 0;
     const bool k_AfterEdit = Agni::PackageInputsFresh(snap, k_StdDir, k_PkgDir, 0, freshVerified, &freshReused);
-    Fs::remove_all(k_TempDir, ec);
     return Require(!k_AfterEdit && freshReused == 0, "modified file invalidates PackageInputsFresh");
 }
 

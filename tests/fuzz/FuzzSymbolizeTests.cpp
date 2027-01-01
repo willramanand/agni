@@ -13,14 +13,13 @@
 // runs every file of the given directories (ctest fuzz-replay-symbolize over tests/fuzz/h1/).
 
 #include "cli/SymbolizeSupport.hpp"
+#include "platform/Files.hpp"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -85,12 +84,18 @@ auto main(int argc, char** argv) -> int
             {
                 continue;
             }
-            std::ifstream in(it->path(), std::ios::binary);
-            const std::string k_Text{std::istreambuf_iterator<char>(in), {}};
-            std::vector<uint8_t> bytes(k_Text.size());
+            const auto k_Text = Agni::TryReadWholeFile(it->path());
+            if (!k_Text)
+            {
+                std::fprintf(stderr, "fuzz_symbolize: input %zu failed to read %s: %s\n", files + 1,
+                             it->path().string().c_str(), k_Text.error().c_str());
+                std::printf("fuzz_symbolize: %zu inputs\n", files);
+                return 1;
+            }
+            std::vector<uint8_t> bytes(k_Text->size());
             if (!bytes.empty())
             {
-                std::memcpy(bytes.data(), k_Text.data(), k_Text.size());
+                std::memcpy(bytes.data(), k_Text->data(), k_Text->size());
             }
             LLVMFuzzerTestOneInput(bytes.data(), bytes.size());
             ++files;

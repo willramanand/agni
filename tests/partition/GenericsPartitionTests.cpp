@@ -5,10 +5,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -176,10 +178,20 @@ auto TestSpecializationDedup() -> bool
     }
 
     // (c) FinishFailure wakes concurrent waiters with Failed, never ReusedReady.
+    // Repeat for single-waiter and multi-waiter cases using a bounded condition
+    // variable handshake instead of sleeping.
+    for (const size_t k_WaiterCount : {size_t{1}, size_t{4}})
     {
         Agni::SpecializationDedup dedup;
-        constexpr size_t k_Waiters = 4;
-        std::atomic<bool> ownerClaimed{false};
+        constexpr auto k_Timeout = std::chrono::seconds(5);
+        std::mutex syncMu;
+        std::condition_variable syncCv;
+        bool ownerClaimed = false;
+        bool ownerFailed = false;
+        bool waitersTimedOut = false;
+        bool ownerTimedOut = false;
+        size_t waitersEntered = 0;
+
         std::atomic<size_t> failedWaiters{0};
         std::atomic<size_t> reusedWaiters{0};
         std::atomic<size_t> otherWaiters{0};
@@ -190,25 +202,69 @@ auto TestSpecializationDedup() -> bool
                 const Agni::SpecClaimResult k_Res = dedup.Claim("inst::bad<i32>");
                 if (k_Res.m_Status != Agni::SpecClaimStatus::ComputeOwner)
                 {
+                    {
+                        const std::scoped_lock k_Lock(syncMu);
+                        ownerFailed = true;
+                    }
+                    syncCv.notify_all();
                     return;
                 }
-                ownerClaimed.store(true, std::memory_order_release);
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                {
+                    std::unique_lock<std::mutex> lock(syncMu);
+                    ownerClaimed = true;
+                    syncCv.notify_all();
+                    // SpecializationDedup exposes no internal waiter-count hook;
+                    // synchronize waiter arrival at the claim boundary before
+                    // publishing failure (bounded wait prevents hangs).
+                    if (!syncCv.wait_for(lock, k_Timeout,
+                                         [&]()
+                                         {
+                                             return waitersEntered == k_WaiterCount;
+                                         }))
+                    {
+                        waitersTimedOut = true;
+                    }
+                }
                 dedup.FinishFailure("inst::bad<i32>");
             });
 
-        while (!ownerClaimed.load(std::memory_order_acquire))
         {
-            std::this_thread::yield();
+            std::unique_lock<std::mutex> lock(syncMu);
+            if (!syncCv.wait_for(lock, k_Timeout,
+                                 [&]()
+                                 {
+                                     return ownerClaimed || ownerFailed;
+                                 }))
+            {
+                ownerTimedOut = true;
+            }
         }
 
         std::vector<std::thread> waiters;
-        waiters.reserve(k_Waiters);
-        for (size_t i = 0; i < k_Waiters; ++i)
+        waiters.reserve(k_WaiterCount);
+        for (size_t i = 0; i < k_WaiterCount; ++i)
         {
             waiters.emplace_back(
                 [&]()
                 {
+                    {
+                        std::unique_lock<std::mutex> lock(syncMu);
+                        if (!syncCv.wait_for(lock, k_Timeout,
+                                             [&]()
+                                             {
+                                                 return ownerClaimed || ownerFailed || ownerTimedOut;
+                                             }) ||
+                            !ownerClaimed)
+                        {
+                            otherWaiters.fetch_add(1, std::memory_order_relaxed);
+                            return;
+                        }
+                        ++waitersEntered;
+                        if (waitersEntered == k_WaiterCount)
+                        {
+                            syncCv.notify_all();
+                        }
+                    }
                     const Agni::SpecClaimResult k_Res = dedup.Claim("inst::bad<i32>");
                     if (k_Res.m_Status == Agni::SpecClaimStatus::Failed)
                     {
@@ -231,7 +287,11 @@ auto TestSpecializationDedup() -> bool
             w.join();
         }
 
-        if (!Require(failedWaiters.load() == k_Waiters, "dedup failure: not all waiters received Failed") ||
+        if (!Require(!ownerFailed, "dedup failure: owner did not obtain ComputeOwner") ||
+            !Require(!ownerTimedOut, "dedup failure: timed out waiting for owner claim") ||
+            !Require(!waitersTimedOut, "dedup failure: timed out waiting for waiters to enter claim") ||
+            !Require(waitersEntered == k_WaiterCount, "dedup failure: not all waiters entered claim") ||
+            !Require(failedWaiters.load() == k_WaiterCount, "dedup failure: not all waiters received Failed") ||
             !Require(reusedWaiters.load() == 0, "dedup failure: waiter received ReusedReady") ||
             !Require(otherWaiters.load() == 0, "dedup failure: waiter received unexpected status") ||
             !Require(dedup.FailureCount() >= 1, "dedup failure: FailureCount < 1"))

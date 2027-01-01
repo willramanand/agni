@@ -63,21 +63,54 @@ void Run()
     Require(TargetPredicateValue("feature", "sse4.2") && !TargetPredicateValue("feature", "AVX2") &&
                 !TargetPredicateValue("feature", ""),
             "feature names are checked by spelling only");
-    Source source{"target-layout.agni",
-                  R"(module targets;
+    const char* const k_SelectionSource = R"(module targets;
         @target::os("\u{77}indows") fn selected(){}
         @target::os("linux") fn selected(x:Missing){unknown(x);}
-        )",
-                  {}};
-    auto module = Parse(source, Lex(source));
-    Require(source.m_Diagnostics.empty() && module.m_Functions.size() == 2,
-            "conditional declarations must parse before filtering");
-    Require(module.m_Functions[0].m_TargetConditions[0].m_Value == "windows",
-            "target strings must decode compile-time escapes");
-    std::vector<Span> inactive;
-    SelectTarget(source, module, *FindTarget("windows-x64"), inactive);
-    Require(module.m_Functions.size() == 1 && inactive.size() == 1,
-            "inactive declarations must leave a reusable source range");
+        )";
+    const auto k_SpanText = [](const Source& src, const Span& span) -> std::string_view
+    {
+        Require(span.m_Start <= span.m_End && span.m_End <= src.m_Text.size(), "inactive span must lie within source");
+        return std::string_view(src.m_Text).substr(span.m_Start, span.m_End - span.m_Start);
+    };
+    {
+        Source source{"target-layout.agni", k_SelectionSource, {}};
+        auto module = Parse(source, Lex(source));
+        Require(source.m_Diagnostics.empty() && module.m_Functions.size() == 2,
+                "conditional declarations must parse before filtering");
+        Require(module.m_Functions[0].m_TargetConditions[0].m_Value == "windows",
+                "target strings must decode compile-time escapes");
+        std::vector<Span> inactive;
+        SelectTarget(source, module, *FindTarget("windows-x64"), inactive);
+        Require(module.m_Functions.size() == 1 && inactive.size() == 1,
+                "inactive declarations must leave a reusable source range");
+        const auto& kept = module.m_Functions[0];
+        Require(kept.m_Name == "selected" && kept.m_Parameters.empty() && kept.m_TargetConditions.size() == 1 &&
+                    kept.m_TargetConditions[0].m_Value == "windows",
+                "windows-x64 selection must retain the windows zero-parameter declaration");
+        const std::string_view k_InactiveText = k_SpanText(source, inactive[0]);
+        Require(k_InactiveText.find("linux") != std::string_view::npos &&
+                    k_InactiveText.find("unknown(x)") != std::string_view::npos &&
+                    k_InactiveText.find("\\u{77}indows") == std::string_view::npos,
+                "windows-x64 inactive span must identify the excluded linux declaration");
+    }
+    {
+        Source source{"target-layout.agni", k_SelectionSource, {}};
+        auto module = Parse(source, Lex(source));
+        Require(source.m_Diagnostics.empty() && module.m_Functions.size() == 2,
+                "conditional declarations must parse before filtering on reversed target");
+        std::vector<Span> inactive;
+        SelectTarget(source, module, *FindTarget("linux-x64"), inactive);
+        Require(module.m_Functions.size() == 1 && inactive.size() == 1,
+                "reversed target selection must leave one active function and one inactive range");
+        const auto& kept = module.m_Functions[0];
+        Require(kept.m_Name == "selected" && kept.m_Parameters.size() == 1 && kept.m_Parameters[0].m_Name == "x" &&
+                    kept.m_TargetConditions.size() == 1 && kept.m_TargetConditions[0].m_Value == "linux",
+                "linux-x64 selection must retain the linux declaration with parameter x");
+        const std::string_view k_InactiveText = k_SpanText(source, inactive[0]);
+        Require(k_InactiveText.find("\\u{77}indows") != std::string_view::npos &&
+                    k_InactiveText.find("unknown(x)") == std::string_view::npos,
+                "linux-x64 inactive span must identify the excluded windows declaration");
+    }
     // HX1.7 (L312): only the key's own sanitizer set asks for the ASan DLL copy. A library or a
     // fuzz target named *address* made every Windows no-op check miss (the DLL never exists).
     const auto& windows = *FindTarget("windows-x64");

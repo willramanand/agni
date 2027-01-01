@@ -21,9 +21,14 @@
 #include "daemon/ModuleCache.hpp"
 #include "model/Annotation.hpp"
 #include "model/Arena.hpp"
+#include "model/Ast.hpp"
 #include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Module.hpp"
+#include "model/Type.hpp"
 #include "ParsedModuleEquivalence.hpp"
+#include "platform/Environment.hpp"
 #include "platform/FileStat.hpp"
 #include "source/ModuleLookup.hpp"
 #include "source/SourceFile.hpp"
@@ -33,6 +38,57 @@
 
 namespace
 {
+
+class EnvOverrideGuard
+{
+public:
+    explicit EnvOverrideGuard(std::string key) : m_Key(std::move(key))
+    {
+        auto prev = Agni::TryEnvironmentValue(m_Key.c_str());
+        if (prev.has_value())
+        {
+            m_Previous = std::move(*prev);
+        }
+        (void)Agni::ProcessVariable(m_Key).Apply();
+    }
+
+    ~EnvOverrideGuard()
+    {
+        if (m_Previous.has_value())
+        {
+            (void)Agni::ProcessVariable(m_Key, *m_Previous).Apply();
+        }
+        else
+        {
+            (void)Agni::ProcessVariable(m_Key).Apply();
+        }
+    }
+
+    EnvOverrideGuard(const EnvOverrideGuard&) = delete;
+    auto operator=(const EnvOverrideGuard&) -> EnvOverrideGuard& = delete;
+
+private:
+    std::string m_Key;
+    std::optional<std::string> m_Previous;
+};
+
+class ServerProcessGuard
+{
+public:
+    explicit ServerProcessGuard(bool enabled)
+    {
+        Agni::DaemonSetServerProcess(enabled);
+    }
+
+    ~ServerProcessGuard()
+    {
+        Agni::DaemonCacheEvictAll();
+        Agni::DaemonSetServerProcess(false);
+    }
+
+    ServerProcessGuard(const ServerProcessGuard&) = delete;
+    auto operator=(const ServerProcessGuard&) -> ServerProcessGuard& = delete;
+};
 
 auto BuildSignedRecord(std::string_view payload) -> std::string
 {
@@ -451,6 +507,310 @@ auto TestRejectMalformedAndBounds() -> bool
     return true;
 }
 
+auto RoundtripCheck(const Agni::Module& orig, const char* label) -> bool
+{
+    const auto k_Enc = Agni::EncodeModuleAst(orig);
+    if (!k_Enc)
+    {
+        std::cerr << "FAIL: encode failed for " << label << "\n";
+        return false;
+    }
+    Agni::Module dec;
+    if (!Agni::DecodeModuleAst(k_Enc->m_Bytes, SIZE_MAX, dec))
+    {
+        std::cerr << "FAIL: decode failed for " << label << "\n";
+        return false;
+    }
+    std::string mismatch;
+    if (!Agni::ParsedModulesEquivalent(orig, dec, &mismatch))
+    {
+        std::cerr << "FAIL: roundtrip mismatch for " << label << ": " << mismatch << "\n";
+        return false;
+    }
+    return true;
+}
+
+auto RequireNotEquiv(const Agni::Module& a, const Agni::Module& b, const char* label) -> bool
+{
+    if (Agni::ParsedModulesEquivalent(a, b))
+    {
+        std::cerr << "FAIL: expected inequality for " << label << "\n";
+        return false;
+    }
+    return true;
+}
+
+auto TestEquivalenceMutations() -> bool
+{
+    // CR-327: parameter default presence, span, and expression.
+    {
+        const auto k_MakeParamDefaultMod = [](bool hasDefault, Agni::Span defSpan, const char* litText) -> Agni::Module
+        {
+            Agni::Module m;
+            m.m_Name = "param_defaults";
+            Agni::EnsureArena(m);
+            Agni::Function fn;
+            fn.m_Name = "connect";
+            fn.m_Result = Agni::Type{"void"};
+            Agni::Parameter p;
+            p.m_Name = "port";
+            p.m_Type = Agni::Type{"u16"};
+            p.m_Span = {10, 19};
+            p.m_HasDefault = hasDefault;
+            if (hasDefault)
+            {
+                p.m_DefaultSpan = defSpan;
+                auto expr = std::make_shared<Agni::Expr>();
+                expr->m_Kind = Agni::Expr::Kind::Integer;
+                expr->m_Text = litText;
+                expr->m_Span = defSpan;
+                p.m_DefaultExpr = std::move(expr);
+            }
+            fn.m_Parameters.push_back(std::move(p));
+            m.m_Functions.push_back(std::move(fn));
+            return m;
+        };
+
+        const Agni::Module k_Base = k_MakeParamDefaultMod(true, {22, 25}, "443");
+        const Agni::Module k_NoDefault = k_MakeParamDefaultMod(false, {}, "");
+        const Agni::Module k_DiffSpan = k_MakeParamDefaultMod(true, {23, 26}, "443");
+        const Agni::Module k_DiffExpr = k_MakeParamDefaultMod(true, {22, 25}, "8443");
+        if (!RoundtripCheck(k_Base, "CR-327 base") || !RoundtripCheck(k_NoDefault, "CR-327 no default") ||
+            !RequireNotEquiv(k_Base, k_NoDefault, "CR-327 default presence") ||
+            !RequireNotEquiv(k_Base, k_DiffSpan, "CR-327 default span") ||
+            !RequireNotEquiv(k_Base, k_DiffExpr, "CR-327 default expr"))
+        {
+            return false;
+        }
+    }
+
+    // CR-328: module language mode round-trips and participates in equivalence.
+    {
+        Agni::Module legacy;
+        legacy.m_Name = "lang_mode";
+        legacy.m_LanguageMode = Agni::LanguageMode::Legacy;
+        Agni::Module beta;
+        beta.m_Name = "lang_mode";
+        beta.m_LanguageMode = Agni::LanguageMode::Beta2026;
+        if (!RoundtripCheck(legacy, "CR-328 legacy") || !RoundtripCheck(beta, "CR-328 beta2026") ||
+            !RequireNotEquiv(legacy, beta, "CR-328 language mode"))
+        {
+            return false;
+        }
+    }
+
+    // CR-329: enum backing-type metadata (m_ReprSpan, m_ColonSingleTarget, m_ColonSingleSpan).
+    {
+        const auto k_MakeEnumMod = [](Agni::Span reprSpan, const char* colonTarget,
+                                      Agni::Span colonSpan) -> Agni::Module
+        {
+            Agni::Module m;
+            m.m_Name = "enum_meta";
+            Agni::Enumeration en;
+            en.m_Name = "Status";
+            en.m_ModuleName = "enum_meta";
+            en.m_Type = Agni::Type{"Status"};
+            en.m_Span = {0, 30};
+            en.m_ReprType = Agni::Type{"u8"};
+            en.m_ReprSpan = reprSpan;
+            if (colonTarget != nullptr)
+            {
+                en.m_ColonSingleTarget = Agni::Type{colonTarget};
+                en.m_ColonSingleSpan = colonSpan;
+            }
+            m.m_Enumerations.push_back(std::move(en));
+            return m;
+        };
+
+        const Agni::Module k_Base = k_MakeEnumMod({14, 16}, "Tag", {14, 17});
+        const Agni::Module k_DiffReprSpan = k_MakeEnumMod({15, 17}, "Tag", {14, 17});
+        const Agni::Module k_DiffColonTarget = k_MakeEnumMod({14, 16}, "Other", {14, 17});
+        const Agni::Module k_NoColonTarget = k_MakeEnumMod({14, 16}, nullptr, {0, 0});
+        const Agni::Module k_DiffColonSpan = k_MakeEnumMod({14, 16}, "Tag", {15, 18});
+        if (!RoundtripCheck(k_Base, "CR-329 base") || !RequireNotEquiv(k_Base, k_DiffReprSpan, "CR-329 repr span") ||
+            !RequireNotEquiv(k_Base, k_DiffColonTarget, "CR-329 colon single target") ||
+            !RequireNotEquiv(k_Base, k_NoColonTarget, "CR-329 colon single presence") ||
+            !RequireNotEquiv(k_Base, k_DiffColonSpan, "CR-329 colon single span"))
+        {
+            return false;
+        }
+    }
+
+    // CR-330: Type::m_ShareQualified.
+    {
+        const auto k_MakeShareMod = [](bool shareQualified) -> Agni::Module
+        {
+            Agni::Module m;
+            m.m_Name = "share_qual";
+            Agni::Type t;
+            t.m_Form = Agni::Type::Form::Interface;
+            t.m_Name = "Reader";
+            t.m_ShareQualified = shareQualified;
+            Agni::TypeAlias alias;
+            alias.m_Name = "SharedReader";
+            alias.m_Target = std::move(t);
+            m.m_Aliases.push_back(std::move(alias));
+            return m;
+        };
+
+        const Agni::Module k_Plain = k_MakeShareMod(false);
+        const Agni::Module k_Shared = k_MakeShareMod(true);
+        if (!RoundtripCheck(k_Plain, "CR-330 plain") || !RoundtripCheck(k_Shared, "CR-330 shared") ||
+            !RequireNotEquiv(k_Plain, k_Shared, "CR-330 m_ShareQualified"))
+        {
+            return false;
+        }
+    }
+
+    // CR-331: interface parent declarations (count, target/type arg, order, span).
+    {
+        const auto k_MakeParent = [](const char* name, const char* argName, Agni::Span span)
+        {
+            Agni::Interface::ParentInterface p;
+            p.m_Type.m_Form = Agni::Type::Form::Named;
+            p.m_Type.m_Name = name;
+            if (argName != nullptr)
+            {
+                auto args = std::make_shared<Agni::TypeArguments>();
+                Agni::TypeArgument a;
+                a.m_Type = Agni::Type{argName};
+                a.m_Span = span;
+                args->push_back(std::move(a));
+                p.m_Type.m_Args = std::move(args);
+            }
+            p.m_Span = span;
+            return p;
+        };
+        const auto k_MakeIfaceMod = [&](std::vector<Agni::Interface::ParentInterface> parents) -> Agni::Module
+        {
+            Agni::Module m;
+            m.m_Name = "iface_parents";
+            Agni::Interface iface;
+            iface.m_Name = "Child";
+            iface.m_ModuleName = "iface_parents";
+            iface.m_Parents = std::move(parents);
+            m.m_Interfaces.push_back(std::move(iface));
+            return m;
+        };
+
+        const Agni::Module k_Base =
+            k_MakeIfaceMod({k_MakeParent("Alpha", "i32", {18, 28}), k_MakeParent("Beta", nullptr, {30, 34})});
+        const Agni::Module k_Removed = k_MakeIfaceMod({k_MakeParent("Alpha", "i32", {18, 28})});
+        const Agni::Module k_Replaced =
+            k_MakeIfaceMod({k_MakeParent("Gamma", "i32", {18, 28}), k_MakeParent("Beta", nullptr, {30, 34})});
+        const Agni::Module k_DiffArg =
+            k_MakeIfaceMod({k_MakeParent("Alpha", "u64", {18, 28}), k_MakeParent("Beta", nullptr, {30, 34})});
+        const Agni::Module k_Reordered =
+            k_MakeIfaceMod({k_MakeParent("Beta", nullptr, {30, 34}), k_MakeParent("Alpha", "i32", {18, 28})});
+        const Agni::Module k_DiffSpan =
+            k_MakeIfaceMod({k_MakeParent("Alpha", "i32", {19, 29}), k_MakeParent("Beta", nullptr, {30, 34})});
+        if (!RoundtripCheck(k_Base, "CR-331 base") || !RequireNotEquiv(k_Base, k_Removed, "CR-331 removed parent") ||
+            !RequireNotEquiv(k_Base, k_Replaced, "CR-331 replaced parent") ||
+            !RequireNotEquiv(k_Base, k_DiffArg, "CR-331 parent type arg") ||
+            !RequireNotEquiv(k_Base, k_Reordered, "CR-331 reordered parents") ||
+            !RequireNotEquiv(k_Base, k_DiffSpan, "CR-331 parent span"))
+        {
+            return false;
+        }
+    }
+
+    // CR-332: vector contents (m_StdOnly, m_PkgOnly, m_ExplicitOwnerArgs) with fixed counts.
+    {
+        const auto k_MakeModMeta = [](std::string stdName, Agni::Span stdSpan, std::string pkgName, Agni::Span pkgSpan,
+                                      std::string owner, std::string suggestion, Agni::Span eoSpan,
+                                      std::string respell) -> Agni::Module
+        {
+            Agni::Module m;
+            m.m_Name = "mod_meta";
+            m.m_StdOnly.emplace_back(std::move(stdName), stdSpan);
+            m.m_PkgOnly.emplace_back(std::move(pkgName), pkgSpan);
+            Agni::Module::ExplicitOwnerArgs eo;
+            eo.m_Owner = std::move(owner);
+            eo.m_Suggestion = std::move(suggestion);
+            eo.m_Span = eoSpan;
+            eo.m_Respell.push_back(std::move(respell));
+            m.m_ExplicitOwnerArgs.push_back(std::move(eo));
+            return m;
+        };
+
+        const Agni::Module k_Base =
+            k_MakeModMeta("s_item", {1, 5}, "p_item", {6, 10}, "Holder", "fn Holder.m", {11, 14}, "T");
+        if (!RoundtripCheck(k_Base, "CR-332 base") ||
+            !RequireNotEquiv(
+                k_Base, k_MakeModMeta("s_other", {1, 5}, "p_item", {6, 10}, "Holder", "fn Holder.m", {11, 14}, "T"),
+                "CR-332 std_only name") ||
+            !RequireNotEquiv(k_Base,
+                             k_MakeModMeta("s_item", {2, 5}, "p_item", {6, 10}, "Holder", "fn Holder.m", {11, 14}, "T"),
+                             "CR-332 std_only span") ||
+            !RequireNotEquiv(
+                k_Base, k_MakeModMeta("s_item", {1, 5}, "p_other", {6, 10}, "Holder", "fn Holder.m", {11, 14}, "T"),
+                "CR-332 pkg_only name") ||
+            !RequireNotEquiv(k_Base,
+                             k_MakeModMeta("s_item", {1, 5}, "p_item", {7, 10}, "Holder", "fn Holder.m", {11, 14}, "T"),
+                             "CR-332 pkg_only span") ||
+            !RequireNotEquiv(k_Base,
+                             k_MakeModMeta("s_item", {1, 5}, "p_item", {6, 10}, "Other", "fn Holder.m", {11, 14}, "T"),
+                             "CR-332 explicit owner") ||
+            !RequireNotEquiv(k_Base,
+                             k_MakeModMeta("s_item", {1, 5}, "p_item", {6, 10}, "Holder", "fn Other.m", {11, 14}, "T"),
+                             "CR-332 explicit suggestion") ||
+            !RequireNotEquiv(k_Base,
+                             k_MakeModMeta("s_item", {1, 5}, "p_item", {6, 10}, "Holder", "fn Holder.m", {12, 15}, "T"),
+                             "CR-332 explicit span") ||
+            !RequireNotEquiv(k_Base,
+                             k_MakeModMeta("s_item", {1, 5}, "p_item", {6, 10}, "Holder", "fn Holder.m", {11, 14}, "U"),
+                             "CR-332 explicit respell"))
+        {
+            return false;
+        }
+    }
+
+    // CR-333: expression m_UpdateBase, m_UpdateBaseSpan, and m_OwnerTypeArgs.
+    {
+        const auto k_MakeExprMod = [](const char* baseName, Agni::Span baseSpan,
+                                      const char* ownerArgName) -> Agni::Module
+        {
+            Agni::Module m;
+            m.m_Name = "expr_extra";
+            Agni::EnsureArena(m);
+            const Agni::AstArenaScope k_Scope(m.m_Arena.get());
+            auto init = Agni::MakeExpr<Agni::Expr>();
+            init->m_Kind = Agni::Expr::Kind::Initializer;
+            init->m_Type = Agni::Type{"Settings"};
+            auto base = Agni::MakeExpr<Agni::Expr>();
+            base->m_Kind = Agni::Expr::Kind::Name;
+            base->m_Text = baseName;
+            base->m_Span = baseSpan;
+            init->m_UpdateBase = std::move(base);
+            init->m_UpdateBaseSpan = baseSpan;
+            auto ownerArgs = std::make_shared<Agni::TypeArguments>();
+            Agni::TypeArgument oa;
+            oa.m_Type = Agni::Type{ownerArgName};
+            oa.m_Span = {1, 4};
+            ownerArgs->push_back(std::move(oa));
+            init->m_OwnerTypeArgs = std::move(ownerArgs);
+            Agni::Constant c;
+            c.m_Name = "CFG";
+            c.m_Expr = std::move(init);
+            m.m_Constants.push_back(std::move(c));
+            return m;
+        };
+
+        const Agni::Module k_Base = k_MakeExprMod("base_a", {10, 16}, "User");
+        const Agni::Module k_DiffBase = k_MakeExprMod("base_b", {10, 16}, "User");
+        const Agni::Module k_DiffBaseSpan = k_MakeExprMod("base_a", {11, 17}, "User");
+        const Agni::Module k_DiffOwnerArg = k_MakeExprMod("base_a", {10, 16}, "Admin");
+        if (!RoundtripCheck(k_Base, "CR-333 base") || !RequireNotEquiv(k_Base, k_DiffBase, "CR-333 update base expr") ||
+            !RequireNotEquiv(k_Base, k_DiffBaseSpan, "CR-333 update base span") ||
+            !RequireNotEquiv(k_Base, k_DiffOwnerArg, "CR-333 owner type arg"))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 auto TestDaemonAstCacheLifecycle() -> bool
 {
     namespace Fs = std::filesystem;
@@ -481,7 +841,14 @@ auto TestDaemonAstCacheLifecycle() -> bool
         f << k_V1;
     }
 
-    Agni::DaemonSetServerProcess(true);
+    const EnvOverrideGuard k_ClearAstFault("AGNI_DAEMON_AST_FAULT");
+    const ServerProcessGuard k_Server(true);
+    if (Agni::DaemonAstFaultInjectionActive())
+    {
+        std::cerr << "FAIL: ambient AST fault injection remained active after clear\n";
+        Fs::remove_all(k_Work, ec);
+        return false;
+    }
     Agni::DaemonCacheEvictAll();
     Agni::DaemonResetAstReuseCount();
 
@@ -567,8 +934,6 @@ auto TestDaemonAstCacheLifecycle() -> bool
         return false;
     }
 
-    Agni::DaemonCacheEvictAll();
-    Agni::DaemonSetServerProcess(false);
     Fs::remove_all(k_Work, ec);
     return true;
 }
@@ -582,6 +947,10 @@ auto main() -> int
         return 1;
     }
     if (!TestRejectMalformedAndBounds())
+    {
+        return 1;
+    }
+    if (!TestEquivalenceMutations())
     {
         return 1;
     }

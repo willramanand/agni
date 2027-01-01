@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -14,6 +16,15 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 #include "base/Digest.hpp"
 #include "Daemon.hpp"
@@ -148,16 +159,31 @@ class TempSummaryFiles
 public:
     TempSummaryFiles()
     {
+        static std::atomic<uint64_t> counter{0};
         std::error_code ec;
-        m_Dir = Fs::temp_directory_path(ec) / "agni_daemon_budget_tests";
+        const Fs::path k_Base = Fs::temp_directory_path(ec);
         if (ec)
         {
-            m_Dir.clear();
             return;
         }
-        Fs::remove_all(m_Dir, ec);
-        ec.clear();
-        Fs::create_directories(m_Dir, ec);
+#ifdef _WIN32
+        const uint64_t k_Pid = static_cast<uint64_t>(_getpid());
+#else
+        const uint64_t k_Pid = static_cast<uint64_t>(getpid());
+#endif
+        for (int attempt = 0; attempt < 128; ++attempt)
+        {
+            const uint64_t k_Seq = counter.fetch_add(1, std::memory_order_relaxed);
+            const auto k_Stamp = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+            const Fs::path k_Candidate = k_Base / ("agni_daemon_budget_tests-" + std::to_string(k_Pid) + "-" +
+                                                   std::to_string(k_Stamp) + "-" + std::to_string(k_Seq));
+            ec.clear();
+            if (Fs::create_directory(k_Candidate, ec) && !ec)
+            {
+                m_Dir = k_Candidate;
+                return;
+            }
+        }
     }
 
     ~TempSummaryFiles()

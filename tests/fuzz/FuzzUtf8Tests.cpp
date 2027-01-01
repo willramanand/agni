@@ -7,6 +7,7 @@
 // With AGNI_LIBFUZZER libFuzzer supplies main(); otherwise a replay main runs the corpus files
 // given as arguments (ctest fuzz-replay-utf8).
 #include "Utf8.h"
+#include "platform/Files.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -14,8 +15,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <system_error>
 #include <vector>
 
@@ -171,9 +170,19 @@ auto main(int argc, char** argv) -> int
         }
         for (const auto& path : paths)
         {
-            std::ifstream in(path, std::ios::binary);
-            const std::vector<unsigned char> k_Bytes{std::istreambuf_iterator<char>(in), {}};
-            Check(k_Bytes.data(), k_Bytes.size());
+            const auto k_Text = Agni::TryReadWholeFile(path);
+            if (!k_Text)
+            {
+                std::fprintf(stderr, "fuzz_utf8: input %zu failed to read %s: %s\n", files + 1, path.string().c_str(),
+                             k_Text.error().c_str());
+                return 1;
+            }
+            std::vector<unsigned char> bytes(k_Text->size());
+            if (!bytes.empty())
+            {
+                std::memcpy(bytes.data(), k_Text->data(), k_Text->size());
+            }
+            Check(bytes.data(), bytes.size());
             ++files;
         }
     }

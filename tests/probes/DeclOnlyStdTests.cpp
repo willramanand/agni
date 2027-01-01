@@ -7,18 +7,24 @@
 #include <vector>
 
 #include "base/Digest.hpp"
+#include "borrow/Check.hpp"
+#include "cache/snapshot/PointerLookup.hpp"
 #include "cache/snapshot/SnapshotStore.hpp"
+#include "cache/snapshot/SnapshotWriter.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/ModuleSession.hpp"
 #include "model/Arena.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "modules/Load.hpp"
+#include "sema/CheckProgram.hpp"
 #include "source/ShippedStd.hpp"
 #include "source/SourceFile.hpp"
 #include "syntax/Lexer.hpp"
 #include "syntax/Parser.hpp"
 #include "Target.hpp"
+#include "transform/AsyncTransform.hpp"
 
 using namespace Agni;
 namespace Fs = std::filesystem;
@@ -240,15 +246,59 @@ drop fn Foo(self: &mut Foo) {}
         CheckOrDie(stdSkipped > 100 && stdSkipped == stdReparsed,
                    "expected >100 skipped std bodies with 100% lazy reparse");
 
-        // Reload decl-only (since we reparsed above) and verify snapshot refusal.
-        Source eDecl2{"app2.agni", k_EntryText, {}};
-        CheckOrDie(eDecl2.TryValidate(), "decl2 entry validate clean");
-        Module mDecl2 = Parse(eDecl2, Lex(eDecl2));
-        const Program k_PDecl2 = LoadProgramDeclOnlyStd(eDecl2, std::move(mDecl2), k_AppRoot, nullptr, k_Cfg);
+        // Prove snapshot refusal specifically targets lazy_body: start from a
+        // fully checked, proven-serializable program, mutate only one std
+        // function's m_LazyBody, verify the exact refusal reason, then restore.
+        ClearThreadBail();
+        Check(pFull, true);
+        CheckOrDie(!HasThreadBail() && pFull.m_PhasesComplete, "full uuid check must complete cleanly");
+        uint64_t borrowWork = 0;
+        CheckOrDie(TryCheckBorrows(pFull, borrowWork) && !HasThreadBail() && pFull.m_BorrowsChecked,
+                   "full uuid borrow check must complete cleanly");
+        AsyncTransform(pFull);
+        CheckOrDie(!HasThreadBail(), "full uuid async transform must complete cleanly");
+
         const Digest k_Secret{};
         const Digest k_Ctx{};
-        CheckOrDie(!SerializeStdSnapshot(k_Secret, k_Ctx, k_PDecl2, stdRoot).has_value(),
+        CheckOrDie(SerializeStdSnapshot(k_Secret, k_Ctx, pFull, stdRoot).has_value(),
+                   "checked full std program must serialize before lazy mutation");
+
+        const SnapshotInternal::PtrLookup k_Ptrs = SnapshotInternal::PtrLookup::Build(pFull);
+        std::vector<size_t> stdUnitIndices;
+        Function* targetFn = nullptr;
+        for (size_t i = 1; i < pFull.m_Units.size(); ++i)
+        {
+            if (pFull.m_Units[i]->m_ShippedStd)
+            {
+                stdUnitIndices.push_back(i);
+                if (!targetFn)
+                {
+                    for (auto& f : pFull.m_Units[i]->m_Module.m_Functions)
+                    {
+                        if (!f.m_SummarySkipped && f.m_LazyBody.m_End == 0)
+                        {
+                            targetFn = &f;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        CheckOrDie(!stdUnitIndices.empty() && targetFn != nullptr,
+                   "expected at least one non-lazy std function to mutate");
+
+        const Span k_SavedLazy = targetFn->m_LazyBody;
+        targetFn->m_LazyBody = Span{1, 2};
+        std::string failReason;
+        const auto k_Refused = SnapshotInternal::SerializeSnapshotImpl(k_Secret, k_Ctx, pFull, stdRoot, k_Ptrs,
+                                                                       stdUnitIndices, nullptr, false, &failReason);
+        CheckOrDie(!k_Refused.has_value() && failReason == "lazy_or_skipped_fn",
+                   "serialize_std_snapshot must refuse lazy_body with lazy_or_skipped_fn");
+        CheckOrDie(!SerializeStdSnapshot(k_Secret, k_Ctx, pFull, stdRoot).has_value(),
                    "serialize_std_snapshot must refuse unit with lazy_body");
+        targetFn->m_LazyBody = k_SavedLazy;
+        CheckOrDie(SerializeStdSnapshot(k_Secret, k_Ctx, pFull, stdRoot).has_value(),
+                   "restoring lazy_body must restore serialization");
     }
 
     std::cout << "L53_REGR_OK\n";

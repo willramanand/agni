@@ -23,11 +23,13 @@ struct UnitTestSelectionContext
 {
     const std::set<std::string>* m_AllowedUnitIds = nullptr;
     std::vector<std::string>* m_AllDiscoveredIds = nullptr;
+    bool* m_DiscoveryComplete = nullptr;
     std::vector<UnitTestResult>* m_ListedUnits = nullptr;
     const ExecutionPlan* m_ExecutionPlan = nullptr;
     bool m_NoRun = false;
     std::filesystem::path* m_BuiltBinary = nullptr;
     std::vector<uint64_t>* m_UnitDurationsMs = nullptr;
+    std::vector<std::string>* m_BatchFailures = nullptr;
     std::optional<std::string> m_ProfileFilePattern;
 };
 

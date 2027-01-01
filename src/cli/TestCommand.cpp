@@ -31,6 +31,7 @@
 #include "cli/ProgramRun.hpp"
 #include "cli/ProjectBuild.hpp"
 #include "cli/ProjectOptions.hpp"
+#include "cli/ProjectPlan.hpp"
 #include "cli/ProjectReport.hpp"
 #include "cli/Relay.hpp"
 #include "cli/Runner.hpp"
@@ -520,11 +521,112 @@ void OnWatchSignal(int /*sig*/)
     WatchInterruptedFlag().store(true);
 }
 
-auto ConfigKeyForLedger(const ProjectBuild& projectBuild) -> std::string
+auto ConfigKeyForLedger(const ProjectBuild& projectBuild, const Project::FeatureSets& featureSets) -> std::string
 {
     const std::string k_Target =
         projectBuild.m_Selected.m_Name != nullptr ? std::string(projectBuild.m_Selected.m_Name) : std::string("host");
-    return k_Target + "|" + (projectBuild.m_Options.m_Build.m_Release ? "release" : "dev");
+    std::string key = k_Target + "|" + (projectBuild.m_Options.m_Build.m_Release ? "release" : "dev") + "|features=";
+    bool firstPkg = true;
+    for (const auto& entry : featureSets)
+    {
+        const auto& pkgId = entry.first;
+        const auto& feats = entry.second;
+        const std::set<std::string> k_Sorted(feats.begin(), feats.end());
+        if (k_Sorted.empty())
+        {
+            continue;
+        }
+        if (!firstPkg)
+        {
+            key += ';';
+        }
+        firstPkg = false;
+        key += pkgId;
+        key += '=';
+        bool firstFeat = true;
+        for (const auto& f : k_Sorted)
+        {
+            if (!firstFeat)
+            {
+                key += ',';
+            }
+            firstFeat = false;
+            key += f;
+        }
+    }
+    return key;
+}
+
+auto IsTopLevelTestProgramRel(std::string_view rel) -> bool
+{
+    return rel.starts_with("tests/") && rel.ends_with(".agni") && rel.find('/', 6) == std::string_view::npos;
+}
+
+struct SnapshotExclusions
+{
+    std::set<Fs::path> m_Files;
+    std::set<Fs::path> m_Dirs;
+};
+
+auto NormalizeSnapshotPath(const Fs::path& root, const Fs::path& candidate, bool resolveFromCwd) -> Fs::path
+{
+    std::error_code ec;
+    const Fs::path k_Abs = candidate.is_absolute() ? candidate
+                           : resolveFromCwd        ? Fs::absolute(candidate, ec)
+                                                   : (root / candidate);
+    const Fs::path k_Norm = Fs::weakly_canonical(k_Abs, ec);
+    return (ec ? k_Abs : k_Norm).lexically_normal();
+}
+
+auto BuildSnapshotExclusions(const ProjectBuild& projectBuild) -> SnapshotExclusions
+{
+    SnapshotExclusions exclusions;
+    const auto& opts = projectBuild.m_Options;
+    const auto& root = projectBuild.m_Root;
+    if (!opts.m_Build.m_Timings.empty())
+    {
+        exclusions.m_Files.insert(NormalizeSnapshotPath(root, opts.m_Build.m_Timings, true));
+    }
+    if (!opts.m_Test.m_ImpactReport.empty())
+    {
+        exclusions.m_Files.insert(NormalizeSnapshotPath(root, opts.m_Test.m_ImpactReport, true));
+    }
+    if (!opts.m_Test.m_CoverageOut.empty())
+    {
+        exclusions.m_Files.insert(NormalizeSnapshotPath(root, opts.m_Test.m_CoverageOut, true));
+    }
+    if (!projectBuild.m_EffectiveBuildRoot.empty())
+    {
+        const Fs::path k_RootNorm = NormalizeSnapshotPath(root, root, false);
+        const Fs::path k_BuildNorm = NormalizeSnapshotPath(root, projectBuild.m_EffectiveBuildRoot, false);
+        if (k_BuildNorm != k_RootNorm)
+        {
+            exclusions.m_Dirs.insert(k_BuildNorm);
+        }
+    }
+    return exclusions;
+}
+
+auto HasWatchConfigChange(const std::map<std::string, std::string>& prevSnap,
+                          const std::map<std::string, std::string>& nextSnap) -> bool
+{
+    for (const auto& [k_Path, k_Hash] : nextSnap)
+    {
+        const auto k_It = prevSnap.find(k_Path);
+        if ((k_It == prevSnap.end() || k_It->second != k_Hash) && IsGlobalImpactTrigger(k_Path))
+        {
+            return true;
+        }
+    }
+    for (const auto& [k_Path, k_Hash] : prevSnap)
+    {
+        (void)k_Hash;
+        if (!nextSnap.contains(k_Path) && IsGlobalImpactTrigger(k_Path))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 struct FailureLedger
@@ -556,7 +658,7 @@ auto LoadFailureLedger(const Fs::path& path, const std::string& expectedConfig) 
     {
         cfgLine.pop_back();
     }
-    if (header != "agni-test-failures-v1" || cfgLine != "config=" + expectedConfig)
+    if (header != "agni-test-failures-v2" || cfgLine != "config=" + expectedConfig)
     {
         return ledger;
     }
@@ -579,7 +681,7 @@ void SaveFailureLedger(const Fs::path& path, const std::string& configKey, const
 {
     std::error_code ec;
     Fs::create_directories(path.parent_path(), ec);
-    std::string out = "agni-test-failures-v1\nconfig=" + configKey + "\n";
+    std::string out = "agni-test-failures-v2\nconfig=" + configKey + "\n";
     for (const auto& id : ids)
     {
         out += id;
@@ -591,12 +693,29 @@ void SaveFailureLedger(const Fs::path& path, const std::string& configKey, const
     }
 }
 
-auto SnapshotAffectedInputs(const Fs::path& root, const Cp::Graph* graph)
+auto SnapshotAffectedInputs(const Fs::path& root, const Cp::Graph* graph,
+                            const SnapshotExclusions* exclusions = nullptr)
     -> std::optional<std::map<std::string, std::string>>
 {
     constexpr size_t k_MaxTrackedFiles = 50000;
     constexpr uintmax_t k_MaxHashBytes = uintmax_t{8} << 20u; // 8 MiB; larger assets tracked by size+mtime
     std::map<std::string, std::string> snap;
+
+    const auto k_IsExcluded = [&](const Fs::path& candidate, bool isDir) -> bool
+    {
+        if (exclusions == nullptr)
+        {
+            return false;
+        }
+        const auto& set = isDir ? exclusions->m_Dirs : exclusions->m_Files;
+        if (set.empty())
+        {
+            return false;
+        }
+        std::error_code normEc;
+        const Fs::path k_Norm = Fs::weakly_canonical(candidate, normEc);
+        return set.contains((normEc ? candidate : k_Norm).lexically_normal());
+    };
 
     const auto k_WalkTree = [&](const Fs::path& dir, const std::string& prefix) -> bool
     {
@@ -613,13 +732,17 @@ auto SnapshotAffectedInputs(const Fs::path& root, const Cp::Graph* graph)
             if (it->is_directory(ec))
             {
                 if (k_Name == ".agni" || k_Name == ".git" || k_Name == "target" || k_Name == "node_modules" ||
-                    k_Name.starts_with("build"))
+                    k_Name.starts_with("build") || k_IsExcluded(k_Cur, true))
                 {
                     it.disable_recursion_pending();
                 }
                 continue;
             }
             if (!it->is_regular_file(ec))
+            {
+                continue;
+            }
+            if (k_IsExcluded(k_Cur, false))
             {
                 continue;
             }
@@ -720,7 +843,7 @@ auto LoadAffectedBaseline(const Fs::path& path, const std::string& expectedConfi
     {
         cfgLine.pop_back();
     }
-    if (header != "agni-test-baseline-v2" || cfgLine != "config=" + expectedConfig)
+    if (header != "agni-test-baseline-v3" || cfgLine != "config=" + expectedConfig)
     {
         return false;
     }
@@ -745,7 +868,7 @@ void SaveAffectedBaseline(const Fs::path& path, const std::string& configKey,
 {
     std::error_code ec;
     Fs::create_directories(path.parent_path(), ec);
-    std::string out = "agni-test-baseline-v2\nconfig=" + configKey + "\n";
+    std::string out = "agni-test-baseline-v3\nconfig=" + configKey + "\n";
     for (const auto& [k_Rel, k_Hash] : snap)
     {
         out += k_Rel;
@@ -908,7 +1031,8 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     const auto k_CmdStart = std::chrono::steady_clock::now();
     const auto& options = projectBuild.m_Options;
     const auto& root = projectBuild.m_Root;
-    const std::string k_ConfigKey = ConfigKeyForLedger(projectBuild);
+    const std::string k_ConfigKey = ConfigKeyForLedger(projectBuild, featureSets);
+    const SnapshotExclusions k_SnapExclusions = BuildSnapshotExclusions(projectBuild);
     const Fs::path k_LedgerPath = root / ".agni" / "test-failures.v1";
     const Fs::path k_BaselinePath = root / ".agni" / "test-affected-baseline.v1";
     const Fs::path k_ImpactGraphPath = root / ".agni" / "test-impact-graph.v1";
@@ -940,7 +1064,8 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     }
     const std::string k_PackageName =
         report.m_Graph ? report.m_Graph->m_Packages.at(report.m_Graph->m_Entry).m_Name : std::string{};
-    const auto k_StartSnapOpt = SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr);
+    const auto k_StartSnapOpt =
+        SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr, &k_SnapExclusions);
     const bool k_CoverageActive = options.m_Test.m_Coverage && !options.m_Test.m_List && !options.m_Test.m_NoRun;
     std::error_code covAbsEc;
     const Fs::path k_CoverageDirRaw = projectBuild.m_EffectiveBuildRoot / "coverage";
@@ -1140,6 +1265,26 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
             selectionReason = impactSelection->m_SelectionReason;
             if (!impactSelection->m_FallbackFull)
             {
+                std::string nestedFixture;
+                for (const auto& rel : impactSelection->m_DeltaNodes)
+                {
+                    if (rel.starts_with("tests/") && rel.ends_with(".agni") && !IsTopLevelTestProgramRel(rel))
+                    {
+                        nestedFixture = rel;
+                        break;
+                    }
+                }
+                if (!nestedFixture.empty())
+                {
+                    impactSelection->m_FallbackFull = true;
+                    impactSelection->m_FallbackReason = "nested_fixture:" + nestedFixture;
+                    impactSelection->m_SelectionReason = "affected_fallback_nested_fixture";
+                    impactSelection->m_ScopeStatus = "fallback_full";
+                    selectionReason = impactSelection->m_SelectionReason;
+                }
+            }
+            if (!impactSelection->m_FallbackFull)
+            {
                 allowedUnitIds.emplace();
                 allowedProgramRels.emplace();
                 for (const auto& id : impactSelection->m_Selected)
@@ -1183,7 +1328,7 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
             std::set<std::string> changedIntegrationRels;
             for (const auto& rel : changed)
             {
-                if (rel.starts_with("tests/") && rel.ends_with(".agni"))
+                if (IsTopLevelTestProgramRel(rel))
                 {
                     changedIntegrationRels.insert(rel);
                 }
@@ -1265,21 +1410,89 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     }
 
     std::vector<std::string> allDiscoveredUnits;
+    bool unitDiscoveryComplete = false;
+    std::vector<std::string> unitBatchFailures;
     std::vector<UnitTestResult> listedUnits;
     Fs::path builtUnitBinary;
     UnitTestSelectionContext unitSel;
     unitSel.m_AllowedUnitIds = allowedUnitIds ? &*allowedUnitIds : nullptr;
     unitSel.m_AllDiscoveredIds = &allDiscoveredUnits;
+    unitSel.m_DiscoveryComplete = &unitDiscoveryComplete;
     unitSel.m_ListedUnits = options.m_Test.m_List ? &listedUnits : nullptr;
     unitSel.m_ExecutionPlan = executionPlan ? &*executionPlan : nullptr;
     unitSel.m_NoRun = options.m_Test.m_NoRun;
     unitSel.m_BuiltBinary = (options.m_Test.m_NoRun || k_CoverageActive) ? &builtUnitBinary : nullptr;
     unitSel.m_UnitDurationsMs = report.m_Json ? &unitDurationsMs : nullptr;
+    unitSel.m_BatchFailures = &unitBatchFailures;
     unitSel.m_ProfileFilePattern = profileFilePattern;
+
+    const auto k_PersistFailureLedger =
+        [&](bool unitComplete, bool programComplete, const std::set<std::string>& knownProgramRels)
+    {
+        // Update failure ledger preserving any prior failures that were filtered/skipped/cancelled (V20).
+        const auto k_Prior = LoadFailureLedger(k_LedgerPath, k_ConfigKey);
+        std::set<std::string> nextFailed = k_Prior.m_Valid ? k_Prior.m_FailedIds : std::set<std::string>{};
+        if (unitComplete)
+        {
+            const std::set<std::string> k_LiveUnits(allDiscoveredUnits.begin(), allDiscoveredUnits.end());
+            std::erase_if(nextFailed,
+                          [&](const std::string& id)
+                          {
+                              return id.starts_with("unit::") && !k_LiveUnits.contains(id);
+                          });
+        }
+        if (programComplete)
+        {
+            std::erase_if(nextFailed,
+                          [&](const std::string& id)
+                          {
+                              return id.starts_with("program::") && !knownProgramRels.contains(id.substr(9));
+                          });
+        }
+        for (const auto& u : report.m_UnitTests)
+        {
+            const std::string k_Id = "unit::" + u.m_Module + "::" + u.m_Name;
+            if (u.m_Status == "fail")
+            {
+                nextFailed.insert(k_Id);
+            }
+            else if (u.m_Status == "pass")
+            {
+                nextFailed.erase(k_Id);
+            }
+            // Skipped/cancelled tests deliberately retain prior failure status (V20).
+        }
+        for (const auto& t : report.m_Tests)
+        {
+            const std::string k_Id = "program::" + t.m_Path;
+            if (t.m_ExitCode != 0)
+            {
+                nextFailed.insert(k_Id);
+            }
+            else
+            {
+                nextFailed.erase(k_Id);
+            }
+        }
+        SaveFailureLedger(k_LedgerPath, k_ConfigKey, nextFailed);
+    };
+
+    const auto k_AppendBatchFailures = [&](std::string& message)
+    {
+        for (const auto& bf : unitBatchFailures)
+        {
+            if (!message.empty())
+            {
+                message += "; ";
+            }
+            message += bf;
+        }
+    };
 
     // A build failure stops the command. Failed unit tests allow the other
     // programs to run unless --fail-fast was requested.
     size_t unitFailed = 0;
+    bool unitBatchFailed = false;
     const bool k_SkipUnitBinary =
         options.m_Test.m_Affected && allowedUnitIds.has_value() && allowedUnitIds->empty() && !options.m_Test.m_List;
     if (!k_SkipUnitBinary)
@@ -1295,8 +1508,19 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
         }
         if (*k_UnitCode)
         {
+            const size_t k_FailedCount =
+                static_cast<size_t>(std::count_if(report.m_UnitTests.begin(), report.m_UnitTests.end(),
+                                                  [](const auto& test)
+                                                  {
+                                                      return test.m_Status == "fail";
+                                                  }));
+            const bool k_BatchFailed = !unitBatchFailures.empty() || k_FailedCount == 0;
             if (options.m_Test.m_FailFast || !report.m_UnitRan)
             {
+                if (report.m_UnitRan)
+                {
+                    k_PersistFailureLedger(unitDiscoveryComplete, false, {});
+                }
                 if (!options.m_Build.m_Timings.empty())
                 {
                     WriteTestTimingsReport(options.m_Build.m_Timings, report, options.m_Test.m_ProfileTests,
@@ -1304,34 +1528,39 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                 }
                 if (report.m_Json && report.m_UnitRan)
                 {
-                    return k_EmitCoverageAndReport(
-                        *k_UnitCode, "PKG0010",
-                        std::to_string(std::count_if(report.m_UnitTests.begin(), report.m_UnitTests.end(),
-                                                     [](const auto& t)
-                                                     {
-                                                         return t.m_Status == "fail";
-                                                     })) +
-                            " test(s) failed");
+                    std::string diagMsg;
+                    if (k_FailedCount > 0)
+                    {
+                        diagMsg = std::to_string(k_FailedCount) + " test(s) failed";
+                    }
+                    k_AppendBatchFailures(diagMsg);
+                    if (diagMsg.empty() && k_BatchFailed)
+                    {
+                        diagMsg = "unit test batch exited with code " + std::to_string(*k_UnitCode);
+                    }
+                    return k_EmitCoverageAndReport(*k_UnitCode, "PKG0010", diagMsg);
                 }
                 return *k_UnitCode;
             }
-            unitFailed = static_cast<size_t>(std::count_if(report.m_UnitTests.begin(), report.m_UnitTests.end(),
-                                                           [](const auto& test)
-                                                           {
-                                                               return test.m_Status == "fail";
-                                                           }));
+            unitFailed = k_FailedCount;
+            unitBatchFailed = k_BatchFailed;
         }
     }
 
-    const std::vector<Fs::path> k_AllPrograms = CollectTestPrograms(root);
+    const auto k_AllProgramsRes = TryCollectTestPrograms(root);
+    if (!k_AllProgramsRes)
+    {
+        return std::unexpected(k_AllProgramsRes.error());
+    }
+    const std::vector<Fs::path>& allPrograms = *k_AllProgramsRes;
     std::set<std::string> allProgramRelSet;
-    for (const auto& p : k_AllPrograms)
+    for (const auto& p : allPrograms)
     {
         std::error_code relEc;
         const auto k_Rel = Fs::relative(p, root, relEc);
         allProgramRelSet.insert((relEc || k_Rel.empty() ? p : k_Rel).generic_string());
     }
-    std::vector<Fs::path> files = k_AllPrograms;
+    std::vector<Fs::path> files = allPrograms;
     // A program's test name is its file stem (`tests/smoke.agni` -> `smoke`):
     // FILTER and `--exclude` match it by substring like a unit test's `module::name`,
     // and as it has no tags, `--tag` leaves it out. Filtered programs are not built.
@@ -1383,49 +1612,7 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
 
     const auto k_PersistLedgers = [&](int finalCode)
     {
-        // Update failure ledger preserving any prior failures that were filtered/skipped/cancelled (V20).
-        const auto k_Prior = LoadFailureLedger(k_LedgerPath, k_ConfigKey);
-        std::set<std::string> nextFailed = k_Prior.m_Valid ? k_Prior.m_FailedIds : std::set<std::string>{};
-        if (!allDiscoveredUnits.empty())
-        {
-            const std::set<std::string> k_LiveUnits(allDiscoveredUnits.begin(), allDiscoveredUnits.end());
-            std::erase_if(nextFailed,
-                          [&](const std::string& id)
-                          {
-                              return id.starts_with("unit::") && !k_LiveUnits.contains(id);
-                          });
-        }
-        std::erase_if(nextFailed,
-                      [&](const std::string& id)
-                      {
-                          return id.starts_with("program::") && !allProgramRelSet.contains(id.substr(9));
-                      });
-        for (const auto& u : report.m_UnitTests)
-        {
-            const std::string k_Id = "unit::" + u.m_Module + "::" + u.m_Name;
-            if (u.m_Status == "fail")
-            {
-                nextFailed.insert(k_Id);
-            }
-            else if (u.m_Status == "pass")
-            {
-                nextFailed.erase(k_Id);
-            }
-            // Skipped/cancelled tests deliberately retain prior failure status (V20).
-        }
-        for (const auto& t : report.m_Tests)
-        {
-            const std::string k_Id = "program::" + t.m_Path;
-            if (t.m_ExitCode != 0)
-            {
-                nextFailed.insert(k_Id);
-            }
-            else
-            {
-                nextFailed.erase(k_Id);
-            }
-        }
-        SaveFailureLedger(k_LedgerPath, k_ConfigKey, nextFailed);
+        k_PersistFailureLedger(unitDiscoveryComplete, true, allProgramRelSet);
 
         if (!options.m_Build.m_Timings.empty())
         {
@@ -1442,21 +1629,12 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                                       !options.m_Test.m_Affected;
         if (finalCode == 0 && k_FullUnfiltered && k_StartSnapOpt)
         {
-            if (const auto k_EndSnap = SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr))
+            if (const auto k_EndSnap =
+                    SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr, &k_SnapExclusions))
             {
-                // I03.2: verify start vs end workspace inputs match (no mid-run edit drift)
-                // ignoring timings/report files if written inside the workspace.
-                bool drifted = false;
-                for (const auto& [k_P, k_H] : *k_StartSnapOpt)
-                {
-                    const auto k_It = k_EndSnap->find(k_P);
-                    if (k_It == k_EndSnap->end() || k_It->second != k_H)
-                    {
-                        drifted = true;
-                        break;
-                    }
-                }
-                if (!drifted)
+                // I03.2: verify full start vs end workspace inputs match (additions, edits, removals),
+                // excluding generated test/timings/coverage/impact report outputs consistently.
+                if (*k_StartSnapOpt == *k_EndSnap)
                 {
                     SaveAffectedBaseline(k_BaselinePath, k_ConfigKey, *k_EndSnap);
                     const auto k_Graph = BuildPackageImpactGraph(root, k_ConfigKey, *k_EndSnap, k_PackageName);
@@ -1477,6 +1655,12 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                   << "' is not an import alias, so tests/*.agni cannot import the "
                      "package "
                      "by name\n";
+    }
+    else if (k_Tests.IsAliasShadowedByDependency() && !files.empty() && !report.m_Json)
+    {
+        std::cerr << Agni::k_ToolName << ": warning: package name '" << packageName
+                  << "' is shadowed by dependency alias '" << k_Tests.Alias() << "', so tests/*.agni resolve '"
+                  << k_Tests.Alias() << "' to that dependency instead of the package under test\n";
     }
     if (options.m_Test.m_NoRun)
     {
@@ -1816,15 +2000,23 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                 std::cout << "  failed: " << outcomes[k_Idx].m_RelPath << " (exit " << k_Code << ")\n";
             }
         }
-        if (!failures.empty() || unitFailed)
+        if (!failures.empty() || unitFailed || unitBatchFailed)
         {
             // Exit code: 1 for failed unit tests (as before), else the first failed
             // program's own nonzero exit code.
-            const int k_Code = unitFailed ? 1 : failures.front().second;
+            const int k_Code = (unitFailed || unitBatchFailed) ? 1 : failures.front().second;
             std::string message;
             if (unitFailed)
             {
                 message = std::to_string(unitFailed) + " test(s) failed";
+            }
+            if (unitBatchFailed)
+            {
+                k_AppendBatchFailures(message);
+                if (message.empty())
+                {
+                    message = "unit test batch failed";
+                }
             }
             if (failures.size() == 1)
             {
@@ -1847,10 +2039,23 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     {
         std::cout << "program result: ok. 0 passed; 0 failed; " << k_ProgramsFiltered << " filtered out\n";
     }
-    if (unitFailed)
+    if (unitFailed || unitBatchFailed)
     {
+        std::string message;
+        if (unitFailed)
+        {
+            message = std::to_string(unitFailed) + " test(s) failed";
+        }
+        if (unitBatchFailed)
+        {
+            k_AppendBatchFailures(message);
+            if (message.empty())
+            {
+                message = "unit test batch failed";
+            }
+        }
         k_PersistLedgers(1);
-        return k_EmitCoverageAndReport(1, "PKG0010", std::to_string(unitFailed) + " test(s) failed");
+        return k_EmitCoverageAndReport(1, "PKG0010", message);
     }
     if (!testFilter.empty() && !options.m_Test.m_Failed && report.m_UnitTests.empty() && files.empty() &&
         (report.m_UnitFiltered > 0 || k_ProgramsFiltered > 0))
@@ -1885,8 +2090,45 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
 
     uint64_t generation = 0;
     int lastCode = 0;
-    auto prevSnap = SnapshotAffectedInputs(projectBuild.m_Root, &projectBuild.m_PackageGraph)
+    std::optional<ProjectOptions> activeOptions;
+    std::optional<ProjectPlan> activePlan;
+    std::optional<ProjectReport> activeTemplateReport;
+    bool needsReload = false;
+    bool reloadFailed = false;
+    auto activeExclusions = BuildSnapshotExclusions(projectBuild);
+    auto prevSnap = SnapshotAffectedInputs(projectBuild.m_Root, &projectBuild.m_PackageGraph, &activeExclusions)
                         .value_or(std::map<std::string, std::string>{});
+
+    const auto k_MakeCycleBuild = [&](const ProjectBuild& fallbackBuild) -> ProjectBuild
+    {
+        if (!activeOptions || !activePlan || !activeTemplateReport || !activeTemplateReport->m_Graph ||
+            !activeTemplateReport->m_Target)
+        {
+            return fallbackBuild;
+        }
+        return ProjectBuild{
+            .m_Options = *activeOptions,
+            .m_PackageGraph = *activeTemplateReport->m_Graph,
+            .m_Command = activeTemplateReport->m_Command,
+            .m_Json = activeTemplateReport->m_Json,
+            .m_Checking = activePlan->m_LibraryBuild,
+            .m_StrictBuild = activePlan->m_StrictBuild,
+            .m_Root = activePlan->m_Root,
+            .m_CustomCacheRoot = fallbackBuild.m_CustomCacheRoot,
+            .m_EffectiveBuildRoot = activePlan->m_EffectiveBuildRoot,
+            .m_EffectiveCopyTo = activePlan->m_EffectiveCopyTo,
+            .m_ProfileChain = activePlan->m_ProfileChain,
+            .m_Selected = *activeTemplateReport->m_Target,
+            .m_ProjectLinks = activePlan->m_ProjectLinks,
+            .m_CsBuild = activePlan->m_CsBuild,
+            .m_InteropLibraries = activePlan->m_InteropLibraries,
+            .m_InteropArchives = activePlan->m_InteropArchives,
+            .m_Integration = activePlan->m_Integration ? &*activePlan->m_Integration : nullptr,
+            .m_FuzzDirectory = fallbackBuild.m_FuzzDirectory,
+            .m_FuzzTarget = fallbackBuild.m_FuzzTarget,
+            .m_Transport = fallbackBuild.m_Transport,
+        };
+    };
 
     while (!WatchInterruptedFlag().load())
     {
@@ -1896,59 +2138,91 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
             std::cerr << "[watch gen=" << generation << "] running tests\n";
             std::cerr.flush();
         }
-        ProjectReport cycleReport = report;
-        cycleReport.m_Phases.clear();
-        cycleReport.m_Tests.clear();
-        cycleReport.m_UnitTests.clear();
-        cycleReport.m_UnitFiltered = 0;
-        cycleReport.m_UnitRan = false;
-        cycleReport.m_Compiler.reset();
-        cycleReport.m_Program.reset();
-        auto res = RunTestOnce(cycleReport, projectBuild, featureSets, testFilter);
-        if (!res)
+        if (needsReload)
         {
-            std::signal(SIGINT, k_PrevInt);
-            std::signal(SIGTERM, k_PrevTerm);
-            return std::unexpected(res.error());
+            ProjectOptions reloadOpts = projectBuild.m_Options;
+            ProjectReport reloadReport = report;
+            reloadReport.m_Graph.reset();
+            reloadReport.m_Phases.clear();
+            reloadReport.m_Tests.clear();
+            reloadReport.m_UnitTests.clear();
+            reloadReport.m_UnitFiltered = 0;
+            reloadReport.m_UnitRan = false;
+            reloadReport.m_Compiler.reset();
+            reloadReport.m_Program.reset();
+            auto planRes = ProjectPlan::Create(reloadOpts, reloadReport, projectBuild.m_CustomCacheRoot, false);
+            if (!planRes)
+            {
+                reloadFailed = true;
+                lastCode = 1;
+                reloadReport.Emit(1, planRes.error().m_Code.empty() ? std::string("PKG0002") : planRes.error().m_Code,
+                                  planRes.error().what());
+            }
+            else
+            {
+                activeOptions = std::move(reloadOpts);
+                activePlan = std::move(*planRes);
+                activeTemplateReport = std::move(reloadReport);
+                needsReload = false;
+                reloadFailed = false;
+                const ProjectBuild k_ReloadedBuild = k_MakeCycleBuild(projectBuild);
+                activeExclusions = BuildSnapshotExclusions(k_ReloadedBuild);
+                prevSnap =
+                    SnapshotAffectedInputs(k_ReloadedBuild.m_Root, &k_ReloadedBuild.m_PackageGraph, &activeExclusions)
+                        .value_or(std::map<std::string, std::string>{});
+            }
         }
-        lastCode = *res;
+        if (!reloadFailed)
+        {
+            const ProjectBuild k_CycleBuild = k_MakeCycleBuild(projectBuild);
+            const Project::FeatureSets& cycleFeatures = activePlan ? activePlan->m_FeatureSets : featureSets;
+            ProjectReport cycleReport = activeTemplateReport ? *activeTemplateReport : report;
+            cycleReport.m_Phases.clear();
+            cycleReport.m_Tests.clear();
+            cycleReport.m_UnitTests.clear();
+            cycleReport.m_UnitFiltered = 0;
+            cycleReport.m_UnitRan = false;
+            cycleReport.m_Compiler.reset();
+            cycleReport.m_Program.reset();
+            auto res = RunTestOnce(cycleReport, k_CycleBuild, cycleFeatures, testFilter);
+            if (!res)
+            {
+                std::signal(SIGINT, k_PrevInt);
+                std::signal(SIGTERM, k_PrevTerm);
+                return std::unexpected(res.error());
+            }
+            lastCode = *res;
+            std::cout.flush();
+            std::cerr.flush();
+        }
         if (maxCycles > 0 && generation >= maxCycles)
         {
             break;
         }
 
         // Wait for content change with 75 ms debounce and 500 ms max burst hold.
-        bool changed = false;
-        auto burstStart = std::chrono::steady_clock::time_point{};
-        auto lastChange = std::chrono::steady_clock::time_point{};
+        WatchDebouncer debouncer;
+        const ProjectBuild k_WatchBuild = k_MakeCycleBuild(projectBuild);
         auto pendingSnap = prevSnap;
         while (!WatchInterruptedFlag().load())
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            auto curSnap = SnapshotAffectedInputs(projectBuild.m_Root, &projectBuild.m_PackageGraph)
+            auto curSnap = SnapshotAffectedInputs(k_WatchBuild.m_Root, &k_WatchBuild.m_PackageGraph, &activeExclusions)
                                .value_or(std::map<std::string, std::string>{});
             const auto k_Now = std::chrono::steady_clock::now();
-            if (curSnap != pendingSnap)
+            const bool k_HasChange = (curSnap != pendingSnap);
+            if (k_HasChange)
             {
                 pendingSnap = std::move(curSnap);
-                if (!changed)
-                {
-                    changed = true;
-                    burstStart = k_Now;
-                }
-                lastChange = k_Now;
             }
-            else if (changed)
+            if (debouncer.Update(k_HasChange, k_Now))
             {
-                const auto k_QuietMs =
-                    std::chrono::duration_cast<std::chrono::milliseconds>(k_Now - lastChange).count();
-                const auto k_BurstMs =
-                    std::chrono::duration_cast<std::chrono::milliseconds>(k_Now - burstStart).count();
-                if (k_QuietMs >= 75 || k_BurstMs >= 500)
+                if (reloadFailed || HasWatchConfigChange(prevSnap, pendingSnap))
                 {
-                    prevSnap = std::move(pendingSnap);
-                    break;
+                    needsReload = true;
                 }
+                prevSnap = std::move(pendingSnap);
+                break;
             }
         }
     }

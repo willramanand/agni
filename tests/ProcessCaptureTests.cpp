@@ -288,6 +288,65 @@ auto main(int argc, char** argv) -> int
     }
     // Child-only environment block: underscore vs letter keys (Windows CompareStringOrdinal
     // uppercase ordinal sort) are all visible to the child without mutating the parent.
+    struct EnvSnapshot
+    {
+        std::string m_Key;
+        std::optional<std::string> m_Value;
+    };
+    struct ScopedEnvRestore
+    {
+        std::vector<EnvSnapshot> m_Saved;
+        bool m_Active = true;
+        ~ScopedEnvRestore()
+        {
+            Restore();
+        }
+        void Restore() noexcept
+        {
+            if (!m_Active)
+            {
+                return;
+            }
+            m_Active = false;
+            for (const auto& entry : m_Saved)
+            {
+                if (entry.m_Value.has_value())
+                {
+                    if (auto var = Agni::ProcessVariable::TryCreate(entry.m_Key, *entry.m_Value))
+                    {
+                        (void)var->Apply();
+                    }
+                }
+                else
+                {
+                    if (auto var = Agni::ProcessVariable::TryCreate(entry.m_Key))
+                    {
+                        (void)var->Apply();
+                    }
+                }
+            }
+        }
+    };
+    const auto k_SnapshotEnv = [](const std::vector<std::string>& keys) -> std::vector<EnvSnapshot>
+    {
+        std::vector<EnvSnapshot> snapshot;
+        snapshot.reserve(keys.size());
+        for (const auto& key : keys)
+        {
+            const auto k_Val = Agni::TryEnvironmentValue(key.c_str());
+            Require(k_Val.has_value(), k_Val ? "" : k_Val.error());
+            snapshot.push_back({key, *k_Val});
+        }
+        return snapshot;
+    };
+    const auto k_SetEnv = [](const std::string& key, const std::optional<std::string>& value)
+    {
+        const auto k_Var =
+            value.has_value() ? Agni::ProcessVariable::TryCreate(key, *value) : Agni::ProcessVariable::TryCreate(key);
+        Require(k_Var.has_value() && k_Var->Apply(), "failed to update parent env variable " + key);
+    };
+    const std::vector<std::string> k_EnvKeys{"CRUX_CAP_A_B", "CRUX_CAP_AA", "CRUX_CAP__UNDER", "CRUX_CAP_Z"};
+    ScopedEnvRestore initialEnv{k_SnapshotEnv(k_EnvKeys)};
     const std::vector<std::pair<std::string, std::string>> k_ChildEnv{
         {"CRUX_CAP_Z", "z"},
         {"CRUX_CAP_A_B", "a_b"},
@@ -295,19 +354,64 @@ auto main(int argc, char** argv) -> int
         {"CRUX_CAP__UNDER", "under"},
     };
     const std::vector<std::string> k_UnsetEnv{"CRUX_CAP_Z"};
-    const auto k_EnvRes = capture(
-        std::vector<std::string>{k_Self, "--dump-env", "CRUX_CAP_A_B", "CRUX_CAP_AA", "CRUX_CAP__UNDER", "CRUX_CAP_Z"},
-        size_t{10000}, false, 0u, static_cast<const std::string*>(nullptr), &k_UnsetEnv, &k_ChildEnv);
-    Require(k_EnvRes.m_ExitCode == 0, "dump-env child exited nonzero");
-    std::string normalized = k_EnvRes.m_Out;
-    normalized.erase(std::remove(normalized.begin(), normalized.end(), '\r'), normalized.end());
-    Require(normalized == "CRUX_CAP_A_B=a_b\nCRUX_CAP_AA=aa\nCRUX_CAP__UNDER=under\n"
-                          "CRUX_CAP_Z=z\n",
-            "unexpected child environment output: " + normalized);
-    const auto k_CapAb = Agni::TryEnvironmentValue("CRUX_CAP_A_B");
-    const auto k_CapAa = Agni::TryEnvironmentValue("CRUX_CAP_AA");
-    Require(k_CapAb && !k_CapAb->has_value() && k_CapAa && !k_CapAa->has_value(),
-            "capture_process must not mutate parent environment");
+    const auto k_VerifyChildEnvIsolation = [&](const char* label)
+    {
+        const auto k_Before = k_SnapshotEnv(k_EnvKeys);
+        const auto k_EnvRes =
+            capture(std::vector<std::string>{k_Self, "--dump-env", "CRUX_CAP_A_B", "CRUX_CAP_AA", "CRUX_CAP__UNDER",
+                                             "CRUX_CAP_Z"},
+                    size_t{10000}, false, 0u, static_cast<const std::string*>(nullptr), &k_UnsetEnv, &k_ChildEnv);
+        const auto k_After = k_SnapshotEnv(k_EnvKeys);
+        std::string mismatch;
+        if (k_EnvRes.m_ExitCode != 0)
+        {
+            mismatch = std::string(label) + ": dump-env child exited nonzero";
+        }
+        else
+        {
+            std::string normalized = k_EnvRes.m_Out;
+            normalized.erase(std::remove(normalized.begin(), normalized.end(), '\r'), normalized.end());
+            if (normalized != "CRUX_CAP_A_B=a_b\nCRUX_CAP_AA=aa\nCRUX_CAP__UNDER=under\n"
+                              "CRUX_CAP_Z=z\n")
+            {
+                mismatch = std::string(label) + ": unexpected child environment output: " + normalized;
+            }
+        }
+        for (size_t i = 0; mismatch.empty() && i < k_EnvKeys.size(); ++i)
+        {
+            if (k_After[i].m_Value != k_Before[i].m_Value)
+            {
+                mismatch = std::string(label) + ": capture_process mutated parent environment for " + k_EnvKeys[i];
+            }
+        }
+        if (!mismatch.empty())
+        {
+            initialEnv.Restore();
+            Fail(mismatch);
+        }
+    };
+    // First verify against whatever inherited environment the parent started with.
+    k_VerifyChildEnvIsolation("inherited");
+    // Verify with all fixture variables explicitly absent.
+    for (const auto& key : k_EnvKeys)
+    {
+        k_SetEnv(key, std::nullopt);
+    }
+    k_VerifyChildEnvIsolation("absent");
+    // Verify with all fixture variables explicitly present in the parent.
+    k_SetEnv("CRUX_CAP_A_B", std::string("parent_a_b"));
+    k_SetEnv("CRUX_CAP_AA", std::string("parent_aa"));
+    k_SetEnv("CRUX_CAP__UNDER", std::string("parent_under"));
+    k_SetEnv("CRUX_CAP_Z", std::string("parent_z"));
+    k_VerifyChildEnvIsolation("present");
+    // Restore original inherited environment and verify it matches the initial snapshot.
+    initialEnv.Restore();
+    const auto k_Restored = k_SnapshotEnv(k_EnvKeys);
+    for (size_t i = 0; i < k_EnvKeys.size(); ++i)
+    {
+        Require(k_Restored[i].m_Value == initialEnv.m_Saved[i].m_Value,
+                "failed to restore initial parent environment for " + k_EnvKeys[i]);
+    }
 #if defined(__linux__)
     // --priority=below-normal: from a pool worker lowered to nice 10 (tune_worker_thread), a
     // toolchain child inherits the lowered nice, while a `user_program` child (the user's

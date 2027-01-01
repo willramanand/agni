@@ -8,10 +8,12 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -34,33 +36,449 @@ auto Byte(std::string_view bytes, size_t at) -> unsigned
 {
     return static_cast<unsigned char>(bytes[at]);
 }
-void RequireHostObject(std::string_view object, const std::string& name)
+auto ReadLe16(std::string_view bytes, size_t at) -> uint16_t
+{
+    return static_cast<uint16_t>(Byte(bytes, at) | (Byte(bytes, at + 1) << 8U));
+}
+auto ReadLe32(std::string_view bytes, size_t at) -> uint32_t
+{
+    return static_cast<uint32_t>(Byte(bytes, at) | (Byte(bytes, at + 1) << 8U) | (Byte(bytes, at + 2) << 16U) |
+                                 (Byte(bytes, at + 3) << 24U));
+}
+auto ReadLe64(std::string_view bytes, size_t at) -> uint64_t
+{
+    return static_cast<uint64_t>(ReadLe32(bytes, at)) | (static_cast<uint64_t>(ReadLe32(bytes, at + 4)) << 32U);
+}
+void AppendLe16(std::string& out, uint16_t value)
+{
+    const unsigned k_Val = static_cast<unsigned>(value);
+    out.push_back(static_cast<char>(k_Val & 0xFFU));
+    out.push_back(static_cast<char>((k_Val >> 8U) & 0xFFU));
+}
+void AppendLe32(std::string& out, uint32_t value)
+{
+    for (unsigned shift = 0; shift < 32U; shift += 8U)
+    {
+        out.push_back(static_cast<char>((value >> shift) & 0xFFU));
+    }
+}
+void AppendLe64(std::string& out, uint64_t value)
+{
+    for (unsigned shift = 0; shift < 64U; shift += 8U)
+    {
+        out.push_back(static_cast<char>((value >> shift) & 0xFFU));
+    }
+}
+struct ObjectSymbols
+{
+    std::vector<std::string> m_DefinedCode;
+    std::vector<std::string> m_DefinedData;
+    std::vector<std::string> m_Undefined;
+};
+auto ContainsSymbol(const std::vector<std::string>& symbols, std::string_view target) -> bool
+{
+    return std::find(symbols.begin(), symbols.end(), target) != symbols.end();
+}
+// Parses a regular COFF object file's symbol table (matches src/link/CoffInspection.cpp rules)
+// so tests check real external symbol definitions instead of raw byte substrings.
+auto ParseCoffObjectSymbols(std::string_view bytes, uint16_t expectedMachine, ObjectSymbols& out) -> bool
+{
+    out = {};
+    if (bytes.size() < 20U)
+    {
+        return false;
+    }
+    const uint16_t k_Machine = ReadLe16(bytes, 0);
+    const uint16_t k_NumSections = ReadLe16(bytes, 2);
+    const uint32_t k_SymOffset = ReadLe32(bytes, 8);
+    const uint32_t k_NumSymbols = ReadLe32(bytes, 12);
+    const uint16_t k_OptHeaderSize = ReadLe16(bytes, 16);
+    if (k_Machine != expectedMachine)
+    {
+        return false;
+    }
+    const size_t k_SecTable = 20U + static_cast<size_t>(k_OptHeaderSize);
+    const size_t k_SecBytes = static_cast<size_t>(k_NumSections) * 40U;
+    if (k_SecTable > bytes.size() || k_SecBytes > bytes.size() - k_SecTable)
+    {
+        return false;
+    }
+    std::vector<bool> secIsCode(k_NumSections, false);
+    for (uint16_t s = 0; s < k_NumSections; ++s)
+    {
+        const size_t k_Sh = k_SecTable + static_cast<size_t>(s) * 40U;
+        const uint32_t k_Chars = ReadLe32(bytes, k_Sh + 36U);
+        // IMAGE_SCN_CNT_CODE (0x20) | IMAGE_SCN_MEM_EXECUTE (0x20000000)
+        secIsCode[s] = (k_Chars & 0x20000020U) != 0U;
+    }
+    if (k_SymOffset == 0 || k_NumSymbols == 0)
+    {
+        return true;
+    }
+    const uint64_t k_SymTableBytes = static_cast<uint64_t>(k_NumSymbols) * 18U;
+    if (k_SymOffset > bytes.size() || k_SymTableBytes > bytes.size() - k_SymOffset)
+    {
+        return false;
+    }
+    const size_t k_StrOffset = static_cast<size_t>(k_SymOffset) + static_cast<size_t>(k_SymTableBytes);
+    if (k_StrOffset + 4U > bytes.size())
+    {
+        return false;
+    }
+    const uint32_t k_StrSize = ReadLe32(bytes, k_StrOffset);
+    if (k_StrSize < 4U || k_StrSize > bytes.size() - k_StrOffset)
+    {
+        return false;
+    }
+    const auto k_LookupStr = [&](uint32_t offset) -> std::optional<std::string_view>
+    {
+        if (offset < 4U || offset >= k_StrSize)
+        {
+            return std::nullopt;
+        }
+        const size_t k_Start = k_StrOffset + static_cast<size_t>(offset);
+        const size_t k_End = k_StrOffset + static_cast<size_t>(k_StrSize);
+        const size_t k_Nul = bytes.find('\0', k_Start);
+        if (k_Nul == std::string_view::npos || k_Nul >= k_End)
+        {
+            return std::nullopt;
+        }
+        return bytes.substr(k_Start, k_Nul - k_Start);
+    };
+    const auto k_ResolveName = [&](size_t symOff) -> std::optional<std::string_view>
+    {
+        if (ReadLe32(bytes, symOff) == 0)
+        {
+            return k_LookupStr(ReadLe32(bytes, symOff + 4U));
+        }
+        const std::string_view k_ShortName = bytes.substr(symOff, 8U);
+        const size_t k_Nul = k_ShortName.find('\0');
+        return k_Nul == std::string_view::npos ? k_ShortName : k_ShortName.substr(0, k_Nul);
+    };
+    for (uint32_t i = 0; i < k_NumSymbols;)
+    {
+        const size_t k_Off = static_cast<size_t>(k_SymOffset) + static_cast<size_t>(i) * 18U;
+        const uint32_t k_Value = ReadLe32(bytes, k_Off + 8U);
+        const auto k_SecNum = static_cast<int16_t>(ReadLe16(bytes, k_Off + 12U));
+        const uint8_t k_Sclass = static_cast<uint8_t>(bytes[k_Off + 16U]);
+        const uint8_t k_Naux = static_cast<uint8_t>(bytes[k_Off + 17U]);
+        if (k_Sclass == 2U) // IMAGE_SYM_CLASS_EXTERNAL
+        {
+            const auto k_Name = k_ResolveName(k_Off);
+            if (!k_Name)
+            {
+                return false;
+            }
+            if (!k_Name->empty())
+            {
+                if (k_SecNum == 0 && k_Value == 0)
+                {
+                    out.m_Undefined.emplace_back(*k_Name);
+                }
+                else if (k_SecNum > 0)
+                {
+                    if (static_cast<size_t>(k_SecNum) > k_NumSections)
+                    {
+                        return false;
+                    }
+                    if (secIsCode[static_cast<size_t>(k_SecNum - 1)])
+                    {
+                        out.m_DefinedCode.emplace_back(*k_Name);
+                    }
+                    else
+                    {
+                        out.m_DefinedData.emplace_back(*k_Name);
+                    }
+                }
+                else if (k_SecNum == -1 || (k_SecNum == 0 && k_Value > 0))
+                {
+                    out.m_DefinedData.emplace_back(*k_Name);
+                }
+            }
+        }
+        const uint32_t k_Step = 1U + static_cast<uint32_t>(k_Naux);
+        if (k_Step > k_NumSymbols - i)
+        {
+            return false;
+        }
+        i += k_Step;
+    }
+    return true;
+}
+// Parses a little-endian ELF64 ET_REL object's SHT_SYMTAB section into code/data definitions
+// and undefined external references.
+auto ParseElf64ObjectSymbols(std::string_view bytes, uint16_t expectedMachine, ObjectSymbols& out) -> bool
+{
+    out = {};
+    if (bytes.size() < 64U ||
+        !bytes.starts_with("\x7f"
+                           "ELF") ||
+        Byte(bytes, 4) != 2U || Byte(bytes, 5) != 1U)
+    {
+        return false;
+    }
+    if (ReadLe16(bytes, 16) != 1U /*ET_REL*/ || ReadLe16(bytes, 18) != expectedMachine)
+    {
+        return false;
+    }
+    const uint64_t k_ShOff = ReadLe64(bytes, 40);
+    const uint16_t k_ShEntSize = ReadLe16(bytes, 58);
+    const uint16_t k_ShNum = ReadLe16(bytes, 60);
+    if (k_ShNum == 0 || k_ShEntSize < 64U)
+    {
+        return false;
+    }
+    const uint64_t k_ShTableBytes = static_cast<uint64_t>(k_ShNum) * static_cast<uint64_t>(k_ShEntSize);
+    if (k_ShOff > bytes.size() || k_ShTableBytes > bytes.size() - k_ShOff)
+    {
+        return false;
+    }
+    const auto k_SecHeader = [&](uint16_t idx) -> size_t
+    {
+        return static_cast<size_t>(k_ShOff + static_cast<uint64_t>(idx) * static_cast<uint64_t>(k_ShEntSize));
+    };
+    bool foundSymtab = false;
+    for (uint16_t s = 0; s < k_ShNum; ++s)
+    {
+        const size_t k_Sh = k_SecHeader(s);
+        const uint32_t k_ShType = ReadLe32(bytes, k_Sh + 4U);
+        if (k_ShType != 2U /*SHT_SYMTAB*/)
+        {
+            continue;
+        }
+        foundSymtab = true;
+        const uint64_t k_SymOff = ReadLe64(bytes, k_Sh + 24U);
+        const uint64_t k_SymSize = ReadLe64(bytes, k_Sh + 32U);
+        const uint32_t k_StrIdx = ReadLe32(bytes, k_Sh + 40U);
+        const uint64_t k_SymEntSize = ReadLe64(bytes, k_Sh + 56U);
+        if (k_SymEntSize < 24U || k_SymOff > bytes.size() || k_SymSize > bytes.size() - k_SymOff ||
+            k_SymSize % k_SymEntSize != 0 || k_StrIdx >= k_ShNum)
+        {
+            return false;
+        }
+        const size_t k_StrSh = k_SecHeader(static_cast<uint16_t>(k_StrIdx));
+        if (ReadLe32(bytes, k_StrSh + 4U) != 3U /*SHT_STRTAB*/)
+        {
+            return false;
+        }
+        const uint64_t k_StrOff = ReadLe64(bytes, k_StrSh + 24U);
+        const uint64_t k_StrSize = ReadLe64(bytes, k_StrSh + 32U);
+        if (k_StrOff > bytes.size() || k_StrSize > bytes.size() - k_StrOff)
+        {
+            return false;
+        }
+        const uint64_t k_Count = k_SymSize / k_SymEntSize;
+        for (uint64_t i = 1; i < k_Count; ++i)
+        {
+            const size_t k_Off = static_cast<size_t>(k_SymOff + i * k_SymEntSize);
+            const uint32_t k_NameOff = ReadLe32(bytes, k_Off);
+            const uint8_t k_Info = static_cast<uint8_t>(bytes[k_Off + 4U]);
+            const uint16_t k_Shndx = ReadLe16(bytes, k_Off + 6U);
+            const uint8_t k_Bind = static_cast<uint8_t>(k_Info >> 4U);
+            const uint8_t k_Type = static_cast<uint8_t>(k_Info & 0x0FU);
+            if (k_Bind != 1U /*STB_GLOBAL*/ && k_Bind != 2U /*STB_WEAK*/)
+            {
+                continue;
+            }
+            if (k_NameOff >= k_StrSize)
+            {
+                return false;
+            }
+            const size_t k_NameStart = static_cast<size_t>(k_StrOff) + static_cast<size_t>(k_NameOff);
+            const size_t k_StrEnd = static_cast<size_t>(k_StrOff + k_StrSize);
+            const size_t k_Nul = bytes.find('\0', k_NameStart);
+            if (k_Nul == std::string_view::npos || k_Nul >= k_StrEnd)
+            {
+                return false;
+            }
+            const std::string_view k_Name = bytes.substr(k_NameStart, k_Nul - k_NameStart);
+            if (k_Name.empty())
+            {
+                continue;
+            }
+            if (k_Shndx == 0U /*SHN_UNDEF*/)
+            {
+                out.m_Undefined.emplace_back(k_Name);
+            }
+            else if (k_Shndx < k_ShNum)
+            {
+                const size_t k_TargetSh = k_SecHeader(k_Shndx);
+                const uint64_t k_Flags = ReadLe64(bytes, k_TargetSh + 8U);
+                if ((k_Flags & 0x4U /*SHF_EXECINSTR*/) != 0U || k_Type == 2U /*STT_FUNC*/)
+                {
+                    out.m_DefinedCode.emplace_back(k_Name);
+                }
+                else
+                {
+                    out.m_DefinedData.emplace_back(k_Name);
+                }
+            }
+            else if (k_Shndx == 0xFFF1U /*SHN_ABS*/ || k_Shndx == 0xFFF2U /*SHN_COMMON*/)
+            {
+                out.m_DefinedData.emplace_back(k_Name);
+            }
+        }
+    }
+    return foundSymtab;
+}
+auto ParseHostObjectSymbols(std::string_view object, const std::string& name) -> ObjectSymbols
 {
     const auto& host = Agni::HostTarget();
     const std::string_view k_Os(host.m_Os);
     const std::string_view k_Arch(host.m_Arch);
+    ObjectSymbols symbols;
     if (k_Os == "windows")
     {
-        // COFF header: Machine = IMAGE_FILE_MACHINE_AMD64 (0x8664), little-endian.
-        Require(object.size() > 20 && Byte(object, 0) == 0x64 && Byte(object, 1) == 0x86,
-                name + ": expected an x86-64 COFF object");
+        const uint16_t k_ExpectedMachine = static_cast<uint16_t>(k_Arch == "aarch64" ? 0xAA64U : 0x8664U);
+        const std::string k_Label = k_Arch == "aarch64" ? "aarch64" : "x86-64";
+        Require(ParseCoffObjectSymbols(object, k_ExpectedMachine, symbols),
+                name + ": expected a valid " + k_Label + " COFF object with symbol table");
     }
     else
     {
-        // ELF64, little-endian, relocatable (ET_REL = 1), e_machine = EM_X86_64 (62) or EM_AARCH64 (183).
-        const unsigned k_ExpectedMachine = k_Arch == "aarch64" ? 183U : 62U;
+        const uint16_t k_ExpectedMachine = static_cast<uint16_t>(k_Arch == "aarch64" ? 183U : 62U);
         const std::string k_Label = k_Arch == "aarch64" ? "aarch64" : "x86-64";
-        Require(object.size() > 64 &&
-                    object.starts_with("\x7f"
-                                       "ELF") &&
-                    Byte(object, 4) == 2 && Byte(object, 5) == 1 && Byte(object, 16) == 1 &&
-                    Byte(object, 18) == k_ExpectedMachine && Byte(object, 19) == 0,
-                name + ": expected an " + k_Label + " ELF relocatable object");
+        Require(ParseElf64ObjectSymbols(object, k_ExpectedMachine, symbols),
+                name + ": expected a valid " + k_Label + " ELF relocatable object with symbol table");
     }
+    return symbols;
+}
+auto RequireHostObject(std::string_view object, const std::string& name) -> ObjectSymbols
+{
+    const ObjectSymbols k_Symbols = ParseHostObjectSymbols(object, name);
     for (const char* symbol : {"agni_panic", "agni_allocate", "agni_deallocate", "agni_note_drop"})
     {
-        Require(object.find(symbol) != std::string_view::npos, name + ": missing runtime symbol " + symbol);
+        Require(ContainsSymbol(k_Symbols.m_DefinedCode, symbol),
+                name + ": missing defined code runtime symbol " + symbol);
     }
+    return k_Symbols;
+}
+auto BuildMinimalCoffFixture(std::string_view symbolName, bool defined) -> std::string
+{
+    std::string obj;
+    // COFF header (20 bytes): AMD64, 1 section, symtab at 60, 1 symbol, no opt header.
+    AppendLe16(obj, 0x8664U);
+    AppendLe16(obj, 1U);
+    AppendLe32(obj, 0U);
+    AppendLe32(obj, 60U);
+    AppendLe32(obj, 1U);
+    AppendLe16(obj, 0U);
+    AppendLe16(obj, 0U);
+    // Section header (40 bytes): `.text` with IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE.
+    obj.append(".text\0\0\0", 8U);
+    AppendLe32(obj, 0U);
+    AppendLe32(obj, 0U);
+    AppendLe32(obj, 0U);
+    AppendLe32(obj, 0U);
+    AppendLe32(obj, 0U);
+    AppendLe32(obj, 0U);
+    AppendLe16(obj, 0U);
+    AppendLe16(obj, 0U);
+    AppendLe32(obj, 0x60000020U);
+    // Symbol entry (18 bytes): long name at string table offset 4.
+    AppendLe32(obj, 0U);
+    AppendLe32(obj, 4U);
+    AppendLe32(obj, 0U);
+    AppendLe16(obj, static_cast<uint16_t>(defined ? 1U : 0U));
+    AppendLe16(obj, 0U);                  // Type
+    obj.push_back(static_cast<char>(2U)); // IMAGE_SYM_CLASS_EXTERNAL
+    obj.push_back(static_cast<char>(0U));
+    // String table: uint32 size + NUL-terminated symbolName.
+    AppendLe32(obj, static_cast<uint32_t>(5U + symbolName.size()));
+    obj.append(symbolName);
+    obj.push_back('\0');
+    return obj;
+}
+auto BuildMinimalElf64Fixture(std::string_view symbolName, bool defined) -> std::string
+{
+    std::string obj;
+    // strtab: "\0<symbolName>\0"
+    std::string strtab;
+    strtab.push_back('\0');
+    strtab.append(symbolName);
+    strtab.push_back('\0');
+    // symtab: STN_UNDEF (24 bytes) + one STB_GLOBAL symbol (24 bytes).
+    std::string symtab(24U, '\0');
+    AppendLe32(symtab, 1U); // st_name
+    symtab.push_back(static_cast<char>((1U << 4U) | (defined ? 2U : 0U)));
+    symtab.push_back('\0');
+    AppendLe16(symtab, static_cast<uint16_t>(defined ? 1U : 0U)); // st_shndx
+    AppendLe64(symtab, 0U);                                       // st_value
+    AppendLe64(symtab, 0U);                                       // st_size
+    const uint64_t k_SymOff = 64U;
+    const uint64_t k_StrOff = k_SymOff + symtab.size();
+    const uint64_t k_ShOff = k_StrOff + strtab.size();
+    // ELF64 header (64 bytes).
+    obj.append("\x7f"
+               "ELF",
+               4U);
+    obj.push_back(2); // ELFCLASS64
+    obj.push_back(1); // ELFDATA2LSB
+    obj.push_back(1); // EV_CURRENT
+    obj.append(9U, '\0');
+    AppendLe16(obj, 1U);  // ET_REL
+    AppendLe16(obj, 62U); // EM_X86_64
+    AppendLe32(obj, 1U);  // EV_CURRENT
+    AppendLe64(obj, 0U);
+    AppendLe64(obj, 0U);
+    AppendLe64(obj, k_ShOff);
+    AppendLe32(obj, 0U);
+    AppendLe16(obj, 64U);
+    AppendLe16(obj, 0U);
+    AppendLe16(obj, 0U);
+    AppendLe16(obj, 64U); // e_shentsize
+    AppendLe16(obj, 4U);  // e_shnum (NULL, .text, .symtab, .strtab)
+    AppendLe16(obj, 0U);
+    obj.append(symtab);
+    obj.append(strtab);
+    const auto k_AppendShdr =
+        [&](uint32_t type, uint64_t flags, uint64_t offset, uint64_t size, uint32_t link, uint64_t entsize)
+    {
+        AppendLe32(obj, 0U);
+        AppendLe32(obj, type);
+        AppendLe64(obj, flags);
+        AppendLe64(obj, 0U);
+        AppendLe64(obj, offset);
+        AppendLe64(obj, size);
+        AppendLe32(obj, link);
+        AppendLe32(obj, 0U);
+        AppendLe64(obj, 0U);
+        AppendLe64(obj, entsize);
+    };
+    k_AppendShdr(0U, 0U, 0U, 0U, 0U, 0U);                   // 0: SHT_NULL
+    k_AppendShdr(1U, 0x6U, 64U, 0U, 0U, 0U);                // 1: SHT_PROGBITS SHF_ALLOC|SHF_EXECINSTR
+    k_AppendShdr(2U, 0U, k_SymOff, symtab.size(), 3U, 24U); // 2: SHT_SYMTAB -> .strtab
+    k_AppendShdr(3U, 0U, k_StrOff, strtab.size(), 0U, 0U);  // 3: SHT_STRTAB
+    return obj;
+}
+void TestObjectSymbolDefinitionCheck()
+{
+    const std::string k_CoffDef = BuildMinimalCoffFixture("agni_panic", true);
+    const std::string k_CoffRef = BuildMinimalCoffFixture("agni_panic", false);
+    ObjectSymbols coffDefSyms;
+    ObjectSymbols coffRefSyms;
+    Require(ParseCoffObjectSymbols(k_CoffDef, 0x8664U, coffDefSyms) &&
+                ContainsSymbol(coffDefSyms.m_DefinedCode, "agni_panic") &&
+                !ContainsSymbol(coffDefSyms.m_Undefined, "agni_panic"),
+            "COFF fixture defining agni_panic must be accepted");
+    Require(k_CoffRef.find("agni_panic") != std::string::npos &&
+                ParseCoffObjectSymbols(k_CoffRef, 0x8664U, coffRefSyms) &&
+                !ContainsSymbol(coffRefSyms.m_DefinedCode, "agni_panic") &&
+                ContainsSymbol(coffRefSyms.m_Undefined, "agni_panic"),
+            "COFF fixture merely referencing agni_panic must be rejected as undefined");
+
+    const std::string k_ElfDef = BuildMinimalElf64Fixture("agni_panic", true);
+    const std::string k_ElfRef = BuildMinimalElf64Fixture("agni_panic", false);
+    ObjectSymbols elfDefSyms;
+    ObjectSymbols elfRefSyms;
+    Require(ParseElf64ObjectSymbols(k_ElfDef, 62U, elfDefSyms) &&
+                ContainsSymbol(elfDefSyms.m_DefinedCode, "agni_panic") &&
+                !ContainsSymbol(elfDefSyms.m_Undefined, "agni_panic"),
+            "ELF64 fixture defining agni_panic must be accepted");
+    Require(k_ElfRef.find("agni_panic") != std::string::npos && ParseElf64ObjectSymbols(k_ElfRef, 62U, elfRefSyms) &&
+                !ContainsSymbol(elfRefSyms.m_DefinedCode, "agni_panic") &&
+                ContainsSymbol(elfRefSyms.m_Undefined, "agni_panic"),
+            "ELF64 fixture merely referencing agni_panic must be rejected as undefined");
 }
 // The names in an ar archive's first linker member ("/": big-endian count, count member
 // offsets, then NUL-terminated names). GNU and COFF archives share this layout; a symbol
@@ -265,10 +683,12 @@ void Run()
                     k_Name + ": int128 archive symbol table lacks " + symbol);
         }
         const char* labels[] = {"O0", "O0 trace", "O2", "O2 trace"};
+        std::vector<ObjectSymbols> plainSymbols;
+        plainSymbols.reserve(variants.size());
         for (size_t i = 0; i < variants.size(); ++i)
         {
             const auto k_Label = k_Name + " " + labels[i];
-            RequireHostObject(variants[i], k_Label);
+            plainSymbols.push_back(RequireHostObject(variants[i], k_Label));
             // The tracing variants print allocation events; the plain ones carry no such code.
             const bool k_Traced = variants[i].find("agni.alloc %llu") != std::string_view::npos;
             Require(k_Traced == (i % 2 == 1), k_Label + ": resource tracing variant mismatch");
@@ -298,9 +718,12 @@ void Run()
                 Require(k_Tsan.empty(), k_Label + ": no TSan objects, must reject instead of falling back");
                 continue;
             }
-            RequireHostObject(k_Tsan, k_Label);
-            Require(k_Tsan.find("__tsan_func_entry") != std::string_view::npos, k_Label + ": not TSan-instrumented");
-            Require(variants[i].find("__tsan_func_entry") == std::string_view::npos,
+            const ObjectSymbols k_TsanSymbols = RequireHostObject(k_Tsan, k_Label);
+            Require(ContainsSymbol(k_TsanSymbols.m_Undefined, "__tsan_func_entry"),
+                    k_Label + ": not TSan-instrumented");
+            Require(!ContainsSymbol(plainSymbols[i].m_DefinedCode, "__tsan_func_entry") &&
+                        !ContainsSymbol(plainSymbols[i].m_DefinedData, "__tsan_func_entry") &&
+                        !ContainsSymbol(plainSymbols[i].m_Undefined, "__tsan_func_entry"),
                     k_Label + ": plain variant is TSan-instrumented");
         }
         // Mutually exclusive ASan+TSan must always be rejected.
@@ -313,6 +736,7 @@ void Run()
     Require(EmbeddedRuntime("", false, false).empty(), "empty triple has no runtime");
     Require(EmbeddedInt128("x86_64-unknown-freebsd").empty(), "unknown triple has no helpers");
     Require(EmbeddedRuntime("x86_64-unknown-freebsd", true, false).empty(), "unknown triple has no runtime");
+    TestObjectSymbolDefinitionCheck();
     TestTargetKeyedProvider();
 }
 } // namespace

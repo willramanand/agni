@@ -1,5 +1,7 @@
+#include "cli/TestCommand.hpp"
 #include "cli/TestImpact.hpp"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -187,6 +189,53 @@ void TestScale10kNodes50kEdges()
                 k_Sel.m_Selected.size());
 }
 
+void TestWatchDebouncerAndConfigTriggers()
+{
+    using Clock = WatchDebouncer::Clock;
+    const auto k_T0 = Clock::time_point{};
+    const auto k_At = [&](int64_t ms)
+    {
+        return k_T0 + std::chrono::milliseconds(ms);
+    };
+
+    // CR-082: idle polls never restart.
+    WatchDebouncer idle;
+    for (int64_t ms = 0; ms <= 2000; ms += 50)
+    {
+        Check(!idle.Update(false, k_At(ms)), "idle watch must never restart");
+    }
+
+    // CR-082: single change restarts once quiet window (75 ms) elapses, then stays quiet.
+    WatchDebouncer quiet;
+    Check(!quiet.Update(true, k_At(100)), "change at t=100 must wait for debounce");
+    Check(!quiet.Update(false, k_At(150)), "quiet for 50 ms must still wait");
+    Check(quiet.Update(false, k_At(175)), "quiet for 75 ms must trigger restart");
+    Check(!quiet.Update(false, k_At(1000)), "post-trigger idle polls must not restart");
+
+    // CR-082: continuous changes every 50 ms must still trigger at max burst hold (500 ms).
+    WatchDebouncer burst;
+    int64_t firedAt = -1;
+    for (int64_t ms = 50; ms <= 1000; ms += 50)
+    {
+        if (burst.Update(true, k_At(ms)))
+        {
+            firedAt = ms;
+            break;
+        }
+    }
+    Check(firedAt == 550, "continuous burst starting at t=50 must trigger at t=550");
+    Check(!burst.Update(false, k_At(2000)), "burst debouncer must stay idle after firing");
+
+    // CR-090: config triggers include manifest/lock/access/graph/dep and exclude ordinary sources.
+    Check(IsGlobalImpactTrigger("agni.toml"), "agni.toml must trigger config reload");
+    Check(IsGlobalImpactTrigger("agni.lock"), "agni.lock must trigger config reload");
+    Check(IsGlobalImpactTrigger("agni-access.toml"), "agni-access.toml must trigger config reload");
+    Check(IsGlobalImpactTrigger("__graph__"), "__graph__ must trigger config reload");
+    Check(IsGlobalImpactTrigger("dep/foo/agni.toml"), "dep path must trigger config reload");
+    Check(!IsGlobalImpactTrigger("src/main.agni"), "source file must not trigger config reload");
+    Check(!IsGlobalImpactTrigger("tests/smoke.agni"), "test file must not trigger config reload");
+}
+
 } // namespace
 
 auto main() -> int
@@ -194,6 +243,7 @@ auto main() -> int
     TestWorkedExampleM1AndUnionEdges();
     TestCyclesFixtureUnknownDispatchAndShards();
     TestScale10kNodes50kEdges();
+    TestWatchDebouncerAndConfigTriggers();
     std::printf("TestImpactTests PASS\n");
     return 0;
 }
