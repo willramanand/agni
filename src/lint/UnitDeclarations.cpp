@@ -286,7 +286,9 @@ void UnusedImports(const Program& program, const Unit& unit, UnitRules& rules)
         {
             ++i;
         }
-        if (std::isdigit(static_cast<unsigned char>(k_All[k_Start])) || k_All[k_Start - 1] == '.')
+        const bool k_SingleDot =
+            k_Start > 0 && k_All[k_Start - 1] == '.' && !(k_Start > 1 && k_All[k_Start - 2] == '.');
+        if (std::isdigit(static_cast<unsigned char>(k_All[k_Start])) || k_SingleDot)
         {
             continue;
         }

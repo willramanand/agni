@@ -751,5 +751,56 @@ class FormatterTests(unittest.TestCase):
         self.assertEqual(wrapped,self.format(wrap_source,wrap_config,env=dict(os.environ,AGNI_FMT_ENGINE='cxx')))
         self.assertIn(b'    world.spawn(\n        first_argument,\n        second_argument,\n        third_argument,\n    );\n',wrapped)
 
+    def test_lint_format_uses_package_language_mode_in_mixed_workspace(self):
+        # CR-139: formatting and lint must resolve per-package language mode identically.
+        ws=self.root/'mixed_ws'
+        legacy=ws/'legacy_pkg'
+        modern=ws/'modern_pkg'
+        (legacy/'src').mkdir(parents=True)
+        (modern/'src').mkdir(parents=True)
+        (ws/'agni.toml').write_text('[workspace]\nmembers = ["legacy_pkg", "modern_pkg"]\n',encoding='utf-8')
+        (ws/'agni-fmt.toml').write_text('indent_width = 4\n',encoding='utf-8')
+        (ws/'agni-lint.toml').write_text('profile = "recommended"\n',encoding='utf-8')
+        (legacy/'agni.toml').write_text(
+            '[package]\nname = "legacy_pkg"\nversion = "0.1.0"\nlanguage = "legacy"\n',encoding='utf-8')
+        (modern/'agni.toml').write_text(
+            '[package]\nname = "modern_pkg"\nversion = "0.1.0"\nlanguage = "2026"\n',encoding='utf-8')
+        (legacy/'src/main.agni').write_text(
+            'module main;\n\npub interface Boxed {\n    type Item;\n    fn get(self: &Self): Self.Item;\n}\n\nfn main(): i32 {\n    return 0;\n}\n',
+            encoding='utf-8')
+        (modern/'src/main.agni').write_text(
+            'module main;\n\npub interface Boxed {\n    type Item;\n    fn get(): Self::Item;\n}\n\nfn main(): i32 {\n    return 0;\n}\n',
+            encoding='utf-8')
+        env={**os.environ,'AGNI_DAEMON':'off'}
+        fetch=subprocess.run([str(TOOL),'fetch'],cwd=ws,capture_output=True,text=True,
+                             encoding='utf-8',errors='replace',env=env,timeout=60)
+        self.assertEqual(fetch.returncode,0,fetch.stdout+fetch.stderr)
+        for member in (legacy,modern):
+            with self.subTest(member=member.name):
+                self.invoke('--check',member/'src/main.agni',env=env)
+                lint=subprocess.run([str(TOOL),'lint'],cwd=member,capture_output=True,text=True,
+                                    encoding='utf-8',errors='replace',env=env,timeout=60)
+                self.assertEqual(lint.returncode,0,lint.stdout+lint.stderr)
+                self.assertNotIn('F0002',lint.stdout+lint.stderr)
+
+    def test_valid_config_under_unicode_path_outside_codepage(self):
+        # CR-141: a readable, valid agni-fmt.toml under a Unicode path outside the active
+        # Windows code page must not fail due to display path conversion.
+        unicode_dir=self.root/'\u65e5\u672c\u8a9e-\u03b1\u03b2\u03b3'
+        unicode_dir.mkdir(parents=True)
+        cfg=unicode_dir/'agni-fmt.toml'
+        cfg.write_text('indent_width = 2\n',encoding='utf-8')
+        source=b'module demo;\n\nfn main():i32{return 0;}\n'
+        for engine in ('cxx','agni'):
+            with self.subTest(engine=engine):
+                # Run from unicode_dir with relative args so Windows ANSI argv does not replace
+                # non-code-page characters with '?'.
+                run=subprocess.run([str(TOOL),'fmt','--stdin','--stdin-filepath','main.agni','--config','agni-fmt.toml'],
+                                   input=source,cwd=unicode_dir,capture_output=True,timeout=20,
+                                   env={**os.environ,'AGNI_FMT_ENGINE':engine})
+                self.assertEqual(run.returncode,0,
+                                 run.stdout.decode(errors='replace')+run.stderr.decode(errors='replace'))
+                self.assertEqual(run.stdout,b'module demo;\n\nfn main(): i32 {\n  return 0;\n}\n')
+
 if __name__=='__main__':
     unittest.main(verbosity=2,failfast=True)

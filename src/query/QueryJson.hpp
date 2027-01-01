@@ -19,6 +19,19 @@ auto WantsJsonFormat(int argc, const char* const* argv) -> bool;
 [[nodiscard]]
 auto SanitizeTerminalText(std::string_view text) -> std::string;
 
+// Formats a single argument for safe copy-paste in the host platform's default shell
+// (POSIX single-quoting on Unix; PowerShell single-quoting on Windows).
+[[nodiscard]]
+auto FormatArgvTokenForShell(std::string_view arg) -> std::string;
+
+// Formats an argv vector as a space-separated shell command line.
+[[nodiscard]]
+auto FormatArgvForShell(const std::vector<std::string>& argv) -> std::string;
+
+// Appends non-empty selection flags (--language, --target, --manifest-path) to argv.
+void AppendSelectionFlags(const std::optional<std::string>& language, const std::optional<std::string>& target,
+                          const std::optional<std::string>& manifestPath, std::vector<std::string>& argv);
+
 [[nodiscard]]
 auto MakeToolchainInfo(std::string_view buildId) -> ToolchainInfo;
 

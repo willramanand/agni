@@ -484,6 +484,11 @@ void RunPhases(Program& program, bool executable, CheckScope scope, BodyCheckRun
     {
         *stats = {};
     }
+    if (program.m_Units.empty())
+    {
+        program.m_PhasesComplete = false;
+        return;
+    }
     const bool k_RootOnly = scope == CheckScope::RootOnly;
     // Every unit keeps checking after an error (D201); its diagnostics reach the entry source
     // once, in report order, so the first is the one a stop-at-first checker would report (D202).

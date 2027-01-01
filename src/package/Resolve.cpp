@@ -1,12 +1,15 @@
 #include "package/Resolve.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "GitSource.hpp"
 #include "package/Diagnostic.hpp"
@@ -28,9 +31,160 @@ namespace Agni::Project
 {
 namespace Fs = std::filesystem;
 
-auto TryResolve(const Fs::path& root, bool locked, bool prepare, bool offline, const Fs::path& logicalRoot)
-    -> std::expected<Graph, Error>
+namespace
 {
+auto ReadInputStamp(const Fs::path& path, bool existenceOnly = false) -> ResolvedInputStamp
+{
+    ResolvedInputStamp result;
+    result.m_Path = path;
+    result.m_ExistenceOnly = existenceOnly;
+    std::error_code error;
+    if (existenceOnly)
+    {
+        result.m_Exists = Fs::symlink_status(path, error).type() != Fs::file_type::not_found;
+        return result;
+    }
+    result.m_Exists = Fs::is_regular_file(path, error);
+    if (result.m_Exists)
+    {
+        result.m_Size = Fs::file_size(path, error);
+        result.m_Time = Fs::last_write_time(path, error);
+    }
+    return result;
+}
+void AddInputStamp(std::vector<ResolvedInputStamp>* out, ResolvedInputStamp stamp)
+{
+    if (!out)
+    {
+        return;
+    }
+    const bool k_Seen =
+        std::any_of(out->begin(), out->end(),
+                    [&](const ResolvedInputStamp& existing)
+                    {
+                        return existing.m_Path == stamp.m_Path && existing.m_ExistenceOnly == stamp.m_ExistenceOnly;
+                    });
+    if (!k_Seen)
+    {
+        out->push_back(std::move(stamp));
+    }
+}
+void StampPackageRoot(std::vector<ResolvedInputStamp>* out, const Fs::path& pkgRoot)
+{
+    if (!out || pkgRoot.empty())
+    {
+        return;
+    }
+    AddInputStamp(out, ReadInputStamp(pkgRoot / "agni.toml"));
+    AddInputStamp(out, ReadInputStamp(pkgRoot / "src/main.agni", true));
+    AddInputStamp(out, ReadInputStamp(pkgRoot / "src/lib.agni", true));
+}
+void PrestampLockedPackages(std::vector<ResolvedInputStamp>* out, const Fs::path& logicalBase, const toml::table& data)
+{
+    if (!out)
+    {
+        return;
+    }
+    const auto* nodes = data["packages"].as_array();
+    if (!nodes)
+    {
+        return;
+    }
+    for (const auto& node : *nodes)
+    {
+        const auto* selection = node.as_table();
+        if (!selection || (*selection)["source"].value_or(std::string{}) != "path")
+        {
+            continue;
+        }
+        const auto k_Rel = (*selection)["path"].value<std::string>();
+        if (!k_Rel)
+        {
+            continue;
+        }
+        std::error_code ec;
+        const Fs::path k_Candidate = (logicalBase / *k_Rel).lexically_normal();
+        const Fs::path k_Canonical = Fs::canonical(k_Candidate, ec);
+        StampPackageRoot(out, ec ? k_Candidate : k_Canonical);
+    }
+}
+void PrestampFreshTree(std::vector<ResolvedInputStamp>* out, const std::vector<Fs::path>& seeds)
+{
+    if (!out)
+    {
+        return;
+    }
+    constexpr size_t k_MaxVisited = 256;
+    std::set<Fs::path> visited;
+    std::vector<Fs::path> work = seeds;
+    while (!work.empty() && visited.size() < k_MaxVisited)
+    {
+        const Fs::path k_Raw = std::move(work.back());
+        work.pop_back();
+        if (k_Raw.empty())
+        {
+            continue;
+        }
+        std::error_code ec;
+        const Fs::path k_Canon = Fs::canonical(k_Raw, ec);
+        const Fs::path k_Dir = ec ? k_Raw.lexically_normal() : k_Canon;
+        if (!visited.insert(k_Dir).second)
+        {
+            continue;
+        }
+        // Capture pre-read stamps strictly before reading this manifest (CR-265).
+        StampPackageRoot(out, k_Dir);
+        const Fs::path k_Manifest = k_Dir / "agni.toml";
+        const auto k_Data = Internal::ReadDocument(k_Manifest);
+        if (!k_Data)
+        {
+            continue;
+        }
+        const auto* deps = (*k_Data)["dependencies"].as_table();
+        if (!deps)
+        {
+            continue;
+        }
+        for (const auto& entry : *deps)
+        {
+            const auto* depTable = entry.second.as_table();
+            if (!depTable)
+            {
+                continue;
+            }
+            const auto k_Rel = (*depTable)["path"].value<std::string>();
+            if (!k_Rel || k_Rel->empty())
+            {
+                continue;
+            }
+            work.push_back((k_Dir / *k_Rel).lexically_normal());
+        }
+    }
+}
+void AppendPostGraphEntries(std::vector<ResolvedInputStamp>* out, const Graph& graph)
+{
+    if (!out)
+    {
+        return;
+    }
+    for (const auto& entry : graph.m_Packages)
+    {
+        const auto& package = entry.second;
+        // Keeps any pre-read stamp intact; only fills entries not known before
+        // resolution (e.g., explicit entry path or immutable git/registry checkout).
+        StampPackageRoot(out, package.m_Root);
+        if (!package.m_Entry.empty())
+        {
+            AddInputStamp(out, ReadInputStamp(package.m_Entry, true));
+        }
+    }
+}
+} // namespace
+
+auto TryResolve(const Fs::path& root, bool locked, bool prepare, bool offline, const Fs::path& logicalRoot,
+                std::vector<ResolvedInputStamp>* outStamps) -> std::expected<Graph, Error>
+{
+    AddInputStamp(outStamps, ReadInputStamp(root / "agni.toml"));
     const auto k_GitFetch = !prepare ? GitFetch::Unprepared : offline ? GitFetch::Offline : GitFetch::Allowed;
     const auto k_Scope = Internal::FindLockScope(root, logicalRoot);
     if (!k_Scope)
@@ -38,6 +192,11 @@ auto TryResolve(const Fs::path& root, bool locked, bool prepare, bool offline, c
         return std::unexpected(k_Scope.error());
     }
     const auto k_Lock = LockPath(k_Scope->m_Root);
+    if (k_Scope->m_Root != root)
+    {
+        AddInputStamp(outStamps, ReadInputStamp(k_Scope->m_Root / "agni.toml"));
+    }
+    AddInputStamp(outStamps, ReadInputStamp(k_Lock));
     std::error_code ec;
     if (Fs::is_regular_file(k_Lock, ec) && !ec)
     {
@@ -49,6 +208,17 @@ auto TryResolve(const Fs::path& root, bool locked, bool prepare, bool offline, c
         if (auto ok = Internal::CheckLockFormat(*data, k_Lock); !ok)
         {
             return std::unexpected(ok.error());
+        }
+        // Pre-stamp all locked path dependency manifests and workspace members
+        // strictly before ReadLockedGraph parses them (CR-265).
+        if (outStamps)
+        {
+            StampPackageRoot(outStamps, root);
+            for (const auto& member : k_Scope->m_Members)
+            {
+                StampPackageRoot(outStamps, member);
+            }
+            PrestampLockedPackages(outStamps, k_Scope->m_LogicalRoot, *data);
         }
         auto maybeGraph = Internal::ReadLockedGraph(k_GitFetch, k_Scope->m_Root, *data, k_Scope->m_Members,
                                                     k_Scope->m_LogicalRoot, locked, offline);
@@ -70,6 +240,7 @@ auto TryResolve(const Fs::path& root, bool locked, bool prepare, bool offline, c
                 }
             }
             Internal::MemberView(**maybeGraph, root, *k_Scope);
+            AppendPostGraphEntries(outStamps, **maybeGraph);
             return std::move(**maybeGraph);
         }
         if (locked || !prepare)
@@ -99,12 +270,22 @@ auto TryResolve(const Fs::path& root, bool locked, bool prepare, bool offline, c
             return std::unexpected(ok.error());
         }
         Internal::MemberView(*graph, root, *k_Scope);
+        AppendPostGraphEntries(outStamps, *graph);
         return std::move(*graph);
     }
     if (locked)
     {
         return Internal::PackageError("PKG0007", "missing " + k_Lock.filename().string() + "; run " +
                                                      std::string(k_ToolName) + " fetch before using --locked");
+    }
+    if (outStamps)
+    {
+        std::vector<Fs::path> seeds{root};
+        for (const auto& member : k_Scope->m_Members)
+        {
+            seeds.push_back(member);
+        }
+        PrestampFreshTree(outStamps, seeds);
     }
     auto graph = Internal::ResolveFreshGraph(k_GitFetch, k_Scope->m_Root, nullptr, k_Scope->m_Members, {},
                                              k_Scope->m_LogicalRoot, k_Scope->m_LogicalMembers);
@@ -130,6 +311,7 @@ auto TryResolve(const Fs::path& root, bool locked, bool prepare, bool offline, c
         }
     }
     Internal::MemberView(*graph, root, *k_Scope);
+    AppendPostGraphEntries(outStamps, *graph);
     return std::move(*graph);
 }
 

@@ -31,7 +31,7 @@ private:
 #ifdef _WIN32
     bool m_Valid = true;
     std::wstring m_Key;
-    std::wstring m_Value;
+    std::optional<std::wstring> m_Value;
 #else
     std::string m_Key;
     std::optional<std::string> m_Value;

@@ -215,6 +215,145 @@ auto CheckRollback(const Fs::path& child) -> bool
     return Require(static_cast<bool>(invalid.EnterDirectory(child / "missing")), "missing cwd accepted") &&
            Require(Fs::equivalent(k_Original, Fs::current_path(ec), ec) && !ec, "failed cwd");
 }
+
+auto CheckInvalidEnvironment() -> bool
+{
+    const auto k_Seed = Agni::ProcessVariable::TryCreate(k_Variable, "original");
+    if (!Require(k_Seed && k_Seed->Apply(), "seed invalid test"))
+    {
+        return false;
+    }
+    const auto k_Clear = Agni::ProcessVariable::TryCreate(k_Extra);
+    if (!Require(k_Clear && k_Clear->Apply(), "clear invalid test"))
+    {
+        return false;
+    }
+    const Agni::ForwardedEnvironment k_Baseline{{k_Variable, {k_Variable, "original"}}};
+    const std::string k_NulKey = std::string("AGNI_TEST_NUL") + '\0' + "KEY";
+    const std::string k_NulVal = std::string("abc") + '\0' + "def";
+    const Agni::ForwardedEnvironment k_InvalidCases[] = {
+        {{k_Variable, {k_Variable, "mutated"}}, {"BAD=KEY", {"BAD=KEY", "value"}}},
+        {{k_Variable, {k_Variable, "mutated"}}, {"", {"", "value"}}},
+        {{k_Variable, {k_Variable, "mutated"}}, {k_NulKey, {k_NulKey, "value"}}},
+        {{k_Variable, {k_Variable, "mutated"}}, {k_Extra, {k_Extra, k_NulVal}}},
+    };
+    bool reusable = true;
+    for (const auto& bad : k_InvalidCases)
+    {
+        {
+            Agni::RequestScope scope(reusable);
+            if (!Require(!scope.ApplyEnvironment(k_Baseline, bad), "invalid env accepted"))
+            {
+                return false;
+            }
+        }
+        bool ok = true;
+        if (!Require(reusable, "invalid env poisoned worker") ||
+            !Require(EnvValue(k_Variable, ok) == "original" && ok, "invalid env mutated baseline") ||
+            !Require(!EnvValue(k_Extra, ok) && ok, "invalid env leaked extra"))
+        {
+            return false;
+        }
+    }
+    // Subsequent valid job still observes baseline and restores cleanly.
+    {
+        Agni::RequestScope scope(reusable);
+        bool ok = true;
+        if (!Require(static_cast<bool>(scope.ApplyEnvironment(k_Baseline, {{k_Extra, {k_Extra, "next"}}})),
+                     "valid env after invalid rejected") ||
+            !Require(!EnvValue(k_Variable, ok) && ok, "valid env clear") ||
+            !Require(EnvValue(k_Extra, ok) == "next" && ok, "valid env set"))
+        {
+            return false;
+        }
+    }
+    bool ok = true;
+    return Require(reusable, "worker poisoned after valid env") &&
+           Require(EnvValue(k_Variable, ok) == "original" && ok, "baseline restored after valid env") &&
+           Require(!EnvValue(k_Extra, ok) && ok, "extra cleared after valid env");
+}
+
+auto CheckEmptyEnvironment() -> bool
+{
+    bool ok = true;
+    const auto k_UnsetVar = Agni::ProcessVariable::TryCreate(k_Variable);
+    const auto k_UnsetExtra = Agni::ProcessVariable::TryCreate(k_Extra);
+    if (!Require(k_UnsetVar && k_UnsetVar->Apply(), "unset var") ||
+        !Require(k_UnsetExtra && k_UnsetExtra->Apply(), "unset extra") ||
+        !Require(!EnvValue(k_Variable, ok) && ok, "missing must read as nullopt"))
+    {
+        return false;
+    }
+    const auto k_SeedEmpty = Agni::ProcessVariable::TryCreate(k_Variable, "");
+    if (!Require(k_SeedEmpty && k_SeedEmpty->Apply(), "seed empty"))
+    {
+        return false;
+    }
+    const auto k_ReadEmpty = EnvValue(k_Variable, ok);
+    if (!Require(ok && k_ReadEmpty.has_value() && k_ReadEmpty->empty(), "empty value must be distinct from unset"))
+    {
+        return false;
+    }
+    const Agni::ForwardedEnvironment k_EmptyBaseline{{k_Variable, {k_Variable, ""}}};
+    bool reusable = true;
+    {
+        Agni::RequestScope scope(reusable);
+        if (!Require(static_cast<bool>(scope.ApplyEnvironment(k_EmptyBaseline, {})), "clear empty baseline") ||
+            !Require(!EnvValue(k_Variable, ok) && ok, "empty baseline cleared to unset"))
+        {
+            return false;
+        }
+    }
+    const auto k_RestoredEmpty = EnvValue(k_Variable, ok);
+    if (!Require(reusable && ok && k_RestoredEmpty.has_value() && k_RestoredEmpty->empty(),
+                 "empty baseline restored as empty"))
+    {
+        return false;
+    }
+    {
+        Agni::RequestScope scope(reusable);
+        if (!Require(static_cast<bool>(scope.ApplyEnvironment(
+                         k_EmptyBaseline, {{k_Variable, {k_Variable, "nonempty"}}, {k_Extra, {k_Extra, ""}}})),
+                     "replace empty with nonempty and add empty extra") ||
+            !Require(EnvValue(k_Variable, ok) == "nonempty" && ok, "empty replaced with nonempty"))
+        {
+            return false;
+        }
+        const auto k_ExtraEmpty = EnvValue(k_Extra, ok);
+        if (!Require(ok && k_ExtraEmpty.has_value() && k_ExtraEmpty->empty(), "added empty extra preserved"))
+        {
+            return false;
+        }
+    }
+    const auto k_RestoredAgain = EnvValue(k_Variable, ok);
+    if (!Require(reusable && ok && k_RestoredAgain.has_value() && k_RestoredAgain->empty(),
+                 "empty baseline restored after nonempty") ||
+        !Require(!EnvValue(k_Extra, ok) && ok, "empty extra removed on unwind"))
+    {
+        return false;
+    }
+    const Agni::ForwardedEnvironment k_NonemptyBaseline{{k_Variable, {k_Variable, "original"}}};
+    const auto k_SeedOrig = Agni::ProcessVariable::TryCreate(k_Variable, "original");
+    if (!Require(k_SeedOrig && k_SeedOrig->Apply(), "seed nonempty"))
+    {
+        return false;
+    }
+    {
+        Agni::RequestScope scope(reusable);
+        if (!Require(static_cast<bool>(scope.ApplyEnvironment(k_NonemptyBaseline, {{k_Variable, {k_Variable, ""}}})),
+                     "override nonempty with empty"))
+        {
+            return false;
+        }
+        const auto k_Overridden = EnvValue(k_Variable, ok);
+        if (!Require(ok && k_Overridden.has_value() && k_Overridden->empty(), "nonempty overridden with empty"))
+        {
+            return false;
+        }
+    }
+    return Require(reusable, "worker poisoned after empty env") &&
+           Require(EnvValue(k_Variable, ok) == "original" && ok, "nonempty restored after empty");
+}
 } // namespace
 
 // NOLINTNEXTLINE(misc-const-correctness) -- standard main signature requires char**
@@ -231,8 +370,8 @@ auto main(int argc, char** argv) -> int
         return 1;
     }
     Fs::create_directories(k_Child, ec);
-    if (!Require(!ec, "create_directories") || !CheckRollback(k_Child) || !CheckDisconnectedStreams(false) ||
-        !CheckDisconnectedStreams(true))
+    if (!Require(!ec, "create_directories") || !CheckRollback(k_Child) || !CheckInvalidEnvironment() ||
+        !CheckEmptyEnvironment() || !CheckDisconnectedStreams(false) || !CheckDisconnectedStreams(true))
     {
         return 1;
     }

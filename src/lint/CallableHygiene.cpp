@@ -64,10 +64,12 @@ auto TypeMentionsParam(const Type& t, std::string_view paramName, const Program*
     }
     if (program && t.m_Form == Type::Form::Named)
     {
+        bool foundType = false;
         if (program->m_Structures)
         {
             if (const auto k_It = program->m_Structures->find(t.m_Name); k_It != program->m_Structures->end())
             {
+                foundType = true;
                 if (k_It->second->m_Tuple)
                 {
                     for (const auto& f : k_It->second->m_Fields)
@@ -87,10 +89,11 @@ auto TypeMentionsParam(const Type& t, std::string_view paramName, const Program*
                 }
             }
         }
-        if (program->m_Enumerations)
+        if (!foundType && program->m_Enumerations)
         {
             if (const auto k_It = program->m_Enumerations->find(t.m_Name); k_It != program->m_Enumerations->end())
             {
+                foundType = true;
                 for (const auto& arg : k_It->second->m_InstanceArgs)
                 {
                     if (TypeMentionsParam(arg, paramName, program))
@@ -99,6 +102,10 @@ auto TypeMentionsParam(const Type& t, std::string_view paramName, const Program*
                     }
                 }
             }
+        }
+        if (!foundType && t.m_Traits && t.m_Traits->m_Parametric)
+        {
+            return true;
         }
     }
     return false;
@@ -305,14 +312,27 @@ void CheckCallableHygieneUnit(const Program& program, const Unit& unit, std::vec
     const auto& source = *unit.m_Source;
     const std::string& text = source.m_Text;
     std::vector<std::pair<size_t, size_t>> seenRefSpans;
-    const auto k_CheckRedundantFnRef =
-        [&](const std::vector<GenericParam>& generics, size_t startIdx, const Type& result)
+    const auto k_CheckRedundantFnRef = [&](const Function& f)
     {
-        for (size_t gpIdx = startIdx; gpIdx < generics.size(); ++gpIdx)
+        const auto& generics = f.m_Generics;
+        for (size_t gpIdx = f.m_OwnerGenerics; gpIdx < generics.size(); ++gpIdx)
         {
             const auto& gp = generics[gpIdx];
-            if (!gp.m_Ref || (!gp.m_FnBound && !gp.m_FnSignature) || gp.m_TransferBound ||
-                TypeMentionsParam(result, gp.m_Name, &program))
+            if (!gp.m_Ref || (!gp.m_FnBound && !gp.m_FnSignature) || gp.m_TransferBound || gp.m_OwnedBound ||
+                TypeMentionsParam(f.m_Result, gp.m_Name, &program))
+            {
+                continue;
+            }
+            const bool k_NestedParam = std::ranges::any_of(
+                f.m_Parameters,
+                [&](const Parameter& param)
+                {
+                    const Type& t = param.m_Type;
+                    const bool k_Whole = t.m_Form == Type::Form::Parameter ||
+                                         (t.Reference() && t.m_Element && t.m_Element->m_Form == Type::Form::Parameter);
+                    return !k_Whole && TypeMentionsParam(t, gp.m_Name, &program);
+                });
+            if (k_NestedParam)
             {
                 continue;
             }
@@ -371,7 +391,7 @@ void CheckCallableHygieneUnit(const Program& program, const Unit& unit, std::vec
         {
             continue;
         }
-        k_CheckRedundantFnRef(f.m_Generics, f.m_OwnerGenerics, f.m_Result);
+        k_CheckRedundantFnRef(f);
         if (!f.m_Body)
         {
             continue;
@@ -396,7 +416,7 @@ void CheckCallableHygieneUnit(const Program& program, const Unit& unit, std::vec
             for (size_t pIdx = 0; pIdx < f.m_Parameters.size(); ++pIdx)
             {
                 const auto& param = f.m_Parameters[pIdx];
-                if (!TypeMentionsParam(param.m_Type, gp.m_Name))
+                if (!TypeMentionsParam(param.m_Type, gp.m_Name, &program))
                 {
                     continue;
                 }
@@ -613,7 +633,7 @@ void CheckCallableHygieneUnit(const Program& program, const Unit& unit, std::vec
             }
             std::string targetKind;
             bool fixSafe = false;
-            if (k_TotalCalls == 1 && byValue)
+            if (k_TotalCalls == 1 && byValue && !gp.m_FnBoundLending)
             {
                 targetKind = "FnOnce";
                 fixSafe = true;

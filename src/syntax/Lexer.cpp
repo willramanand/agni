@@ -14,12 +14,16 @@
 #include "base/DepthLimits.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
+#include "model/Arena.hpp"
+#include "model/Function.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "syntax/Identifier.hpp"
+#include "syntax/Layout.hpp"
 #include "syntax/LexerInternal.hpp"
 #include "syntax/Literals.hpp"
 #include "syntax/Parser.hpp"
+#include "syntax/ParserInternal.hpp"
 #include "syntax/Token.hpp"
 #include "syntax/Trivia.hpp"
 
@@ -151,6 +155,89 @@ static auto ScanPlainText(Source& s, size_t start, size_t& endOut) -> bool
     endOut = i + 1;
     return true;
 }
+// Uses the real parser's generic type-argument boundaries (`AngleOpen` / `AngleClose`)
+// to distinguish generic-argument commas from the hole's `,alignment` separator.
+static auto FindSplitComma(const Source& s, size_t exprStart, size_t exprLimit,
+                           const std::vector<size_t>& candidateCommas, size_t fallback, size_t nesting) -> size_t
+{
+    if (candidateCommas.empty())
+    {
+        return fallback;
+    }
+    const std::string_view k_Slice(s.m_Text.data() + exprStart, exprLimit - exprStart);
+    const size_t k_Limit = GetDepthLimits().m_Nesting;
+    if (k_Slice.find('<') == std::string_view::npos || nesting >= k_Limit)
+    {
+        return candidateCommas.front();
+    }
+    static thread_local size_t splitScanDepth = 0;
+    if (splitScanDepth >= k_Limit)
+    {
+        return candidateCommas.front();
+    }
+    struct DepthGuard
+    {
+        size_t& m_Depth;
+        explicit DepthGuard(size_t& depth) noexcept : m_Depth(depth)
+        {
+            ++m_Depth;
+        }
+        ~DepthGuard() noexcept
+        {
+            --m_Depth;
+        }
+        DepthGuard(const DepthGuard&) = delete;
+        auto operator=(const DepthGuard&) -> DepthGuard& = delete;
+        DepthGuard(DepthGuard&&) = delete;
+        auto operator=(DepthGuard&&) -> DepthGuard& = delete;
+    };
+    const DepthGuard k_Guard(splitScanDepth);
+    static constexpr std::string_view k_Prefix = "{\n";
+    static constexpr std::string_view k_Suffix = "\n;}";
+    std::string wrapped;
+    wrapped.reserve(k_Prefix.size() + k_Slice.size() + k_Suffix.size());
+    wrapped.append(k_Prefix);
+    wrapped.append(k_Slice);
+    wrapped.append(k_Suffix);
+    Source scratch{s.m_Path, std::move(wrapped), {}};
+    std::vector<Token> tokens;
+    InterpolationScans localScans;
+    if (!TryLexRange(scratch, 0, scratch.m_Text.size(), nullptr, tokens, &localScans))
+    {
+        return candidateCommas.front();
+    }
+    SyntaxLayout layout;
+    AstArena arena;
+    const AstArenaScope k_ArenaScope(&arena);
+    Parser parser(scratch, tokens, &layout);
+    Function dummy;
+    dummy.m_BodyPortable = true;
+    (void)parser.ParseLazyBody(dummy);
+    size_t roleIdx = 0;
+    size_t angleDepth = 0;
+    for (const size_t k_Comma : candidateCommas)
+    {
+        const size_t k_Mapped = k_Prefix.size() + (k_Comma - exprStart);
+        while (roleIdx < layout.m_Roles.size() && layout.m_Roles[roleIdx].first < k_Mapped)
+        {
+            const auto k_Role = layout.m_Roles[roleIdx].second;
+            if (k_Role == SyntaxLayout::Role::AngleOpen)
+            {
+                ++angleDepth;
+            }
+            else if (k_Role == SyntaxLayout::Role::AngleClose && angleDepth > 0)
+            {
+                --angleDepth;
+            }
+            ++roleIdx;
+        }
+        if (angleDepth == 0)
+        {
+            return k_Comma;
+        }
+    }
+    return fallback;
+}
 // Hole starting at its `{` (`at`): skips nested literals and brackets, splits
 // at `,` / `:` at depth 0 (`::` never splits, D604), format text runs to the
 // closing `}` (C#).
@@ -158,6 +245,8 @@ static auto ScanHole(Source& s, size_t at, size_t nesting, InterpolationScans* s
 {
     const size_t k_N = s.m_Text.size();
     InterpolationHole hole{at, std::string::npos, 0};
+    size_t colonPos = std::string::npos;
+    std::vector<size_t> candidateCommas;
     size_t i = at + 1;
     size_t depth = 0;
     for (;;)
@@ -207,12 +296,19 @@ static auto ScanHole(Source& s, size_t at, size_t nesting, InterpolationScans* s
             }
             i = next;
         }
-        else if (k_C == '\'')
+        else if (k_C == '\'' || (k_C == 'b' && i + 1 < k_N && s.m_Text[i + 1] == '\''))
         {
             uint32_t ch = 0;
             if (!TryScanCharLiteral(s, i, ch))
             {
                 return false;
+            }
+        }
+        else if (Alpha(k_C))
+        {
+            while (i < k_N && (Alpha(s.m_Text[i]) || Digit(s.m_Text[i])))
+            {
+                ++i;
             }
         }
         else if (k_C == '(' || k_C == '[' || k_C == '{')
@@ -228,10 +324,8 @@ static auto ScanHole(Source& s, size_t at, size_t nesting, InterpolationScans* s
             if (depth == 0)
             {
                 hole.m_Close = i;
-                if (hole.m_Split == std::string::npos)
-                {
-                    hole.m_Split = i;
-                }
+                const size_t k_ExprLimit = colonPos != std::string::npos ? colonPos : i;
+                hole.m_Split = FindSplitComma(s, at + 1, k_ExprLimit, candidateCommas, k_ExprLimit, nesting);
                 out = hole;
                 return true;
             }
@@ -243,9 +337,9 @@ static auto ScanHole(Source& s, size_t at, size_t nesting, InterpolationScans* s
         }
         else if (depth == 0 && k_C == ':')
         {
-            if (hole.m_Split == std::string::npos)
+            if (colonPos == std::string::npos)
             {
-                hole.m_Split = i;
+                colonPos = i;
             }
             // Format text: no escapes, runs to the closing brace.
             while (i < k_N && s.m_Text[i] != '}' && s.m_Text[i] != '\n' && s.m_Text[i] != '"')
@@ -258,9 +352,9 @@ static auto ScanHole(Source& s, size_t at, size_t nesting, InterpolationScans* s
                 return false;
             }
         }
-        else if (depth == 0 && k_C == ',' && hole.m_Split == std::string::npos)
+        else if (depth == 0 && k_C == ',')
         {
-            hole.m_Split = i++;
+            candidateCommas.push_back(i++);
         }
         else
         {

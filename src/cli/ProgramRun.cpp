@@ -114,8 +114,9 @@ auto ProgramRun::Execute(CompileResult& out) const -> std::expected<int, Project
         }
         std::vector<std::string> run{m_Destination.string()};
         run.insert(run.end(), m_Arguments.begin(), m_Arguments.end());
+        const bool k_InheritStdin = m_Command == "run";
         auto res = Agni::TryCaptureProcess(run, k_ProgramOutputLimit, false, 0, nullptr, nullptr, nullptr, nullptr,
-                                           false, true);
+                                           false, true, k_InheritStdin);
         if (!res)
         {
             return std::unexpected(Project::Error("PKG0002", res.error()));
@@ -171,13 +172,21 @@ auto ProgramRun::Execute(CompileResult& out) const -> std::expected<int, Project
                                      "-artifact_prefix=" + ((k_Base / "artifacts").string() + "/")};
         run.insert(run.end(), m_Arguments.begin(), m_Arguments.end());
         run.push_back((k_Base / "corpus").string());
+        const std::vector<std::string> k_FuzzUnsetEnv{"AGNI_REGISTRY_TOKEN"};
         const auto k_PhaseStart = std::chrono::steady_clock::now();
         if (m_Json)
         {
+#ifndef _WIN32
+            // On POSIX, CaptureImpl shares the parent's process group so terminal
+            // SIGINT reaches both parent and child; wait for the fuzzer to emit
+            // its final report and return one well-formed JSON result. On Windows,
+            // CaptureImpl uses CREATE_NO_WINDOW so parent Ctrl-C does not reach the child.
+            const InterruptGuard k_Interrupt;
+#endif
             // The envelope carries the output; keep its tail (the final crash
             // report).
-            auto res = Agni::TryCaptureProcess(run, k_ProgramOutputLimit, true, 0, nullptr, nullptr, nullptr, nullptr,
-                                               false, true);
+            auto res = Agni::TryCaptureProcess(run, k_ProgramOutputLimit, true, 0, nullptr, &k_FuzzUnsetEnv, nullptr,
+                                               nullptr, false, true);
             if (!res)
             {
                 return std::unexpected(Project::Error("PKG0002", res.error()));
@@ -200,7 +209,7 @@ auto ProgramRun::Execute(CompileResult& out) const -> std::expected<int, Project
         std::cerr.flush();
         std::fflush(nullptr);
         const InterruptGuard k_Interrupt;
-        const auto k_CodeRes = Agni::TryRunProcess(run);
+        const auto k_CodeRes = Agni::TryRunProcess(run, 0, false, &k_FuzzUnsetEnv);
         if (!k_CodeRes)
         {
             return std::unexpected(Project::Error("PKG0002", k_CodeRes.error()));

@@ -13,7 +13,6 @@
 #include <stdlib.h>
 
 #include <cstddef>
-#include <memory>
 #include <string_view>
 
 #ifndef NOMINMAX
@@ -46,6 +45,26 @@ auto ToWide(std::string_view text) -> std::expected<std::wstring, std::string>
     }
     std::wstring result(static_cast<std::size_t>(k_Count), L'\0');
     if (!MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), k_Count))
+    {
+        return std::unexpected(std::error_code(static_cast<int>(GetLastError()), std::system_category()).message());
+    }
+    return result;
+}
+auto FromWide(std::wstring_view text) -> std::expected<std::string, std::string>
+{
+    if (text.empty())
+    {
+        return std::string{};
+    }
+    const int k_Count =
+        WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    if (k_Count == 0)
+    {
+        return std::unexpected(std::error_code(static_cast<int>(GetLastError()), std::system_category()).message());
+    }
+    std::string result(static_cast<std::size_t>(k_Count), '\0');
+    if (!WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), k_Count, nullptr,
+                             nullptr))
     {
         return std::unexpected(std::error_code(static_cast<int>(GetLastError()), std::system_category()).message());
     }
@@ -109,7 +128,28 @@ auto ProcessVariable::TryCreate(const std::string& key, const std::string& value
 }
 auto ProcessVariable::Apply() const noexcept -> bool
 {
-    return m_Valid && _wputenv_s(m_Key.c_str(), m_Value.c_str()) == 0;
+    if (!m_Valid || m_Key.empty() || m_Key.find(L'=') != std::wstring::npos)
+    {
+        return false;
+    }
+    if (!m_Value)
+    {
+        (void)_wputenv_s(m_Key.c_str(), L"");
+        return SetEnvironmentVariableW(m_Key.c_str(), nullptr) != 0 || GetLastError() == ERROR_ENVVAR_NOT_FOUND;
+    }
+    if (m_Value->empty())
+    {
+        // Clear any stale non-empty CRT entry first, then record empty in the Win32
+        // process environment (CRT _wputenv_s deletes empty values).
+        (void)_wputenv_s(m_Key.c_str(), L"");
+        return SetEnvironmentVariableW(m_Key.c_str(), L"") != 0;
+    }
+    const bool k_WinOk = SetEnvironmentVariableW(m_Key.c_str(), m_Value->c_str()) != 0;
+    if (k_WinOk)
+    {
+        (void)_wputenv_s(m_Key.c_str(), m_Value->c_str());
+    }
+    return k_WinOk;
 }
 #else
 ProcessVariable::ProcessVariable(const std::string& key) : m_Key(key)
@@ -136,20 +176,49 @@ auto ProcessVariable::Apply() const noexcept -> bool
 auto TryEnvironmentValue(const char* name) -> std::expected<std::optional<std::string>, std::string>
 {
 #ifdef _WIN32
-    char* value = nullptr;
-    size_t size = 0;
-    const auto k_Status = _dupenv_s(&value, &size, name);
-    const std::unique_ptr<char, decltype(&std::free)> k_Storage(value, &std::free);
-    if (k_Status)
+    if (!name || !*name)
     {
-        return std::unexpected("cannot inspect compiler environment");
+        return std::optional<std::string>{};
+    }
+    auto wideName = ToWide(name);
+    if (!wideName)
+    {
+        return std::unexpected(wideName.error());
+    }
+    std::wstring buffer(256, L'\0');
+    for (;;)
+    {
+        SetLastError(ERROR_SUCCESS);
+        const DWORD k_Written =
+            GetEnvironmentVariableW(wideName->c_str(), buffer.data(), static_cast<DWORD>(buffer.size()));
+        if (k_Written == 0)
+        {
+            const DWORD k_Error = GetLastError();
+            if (k_Error == ERROR_ENVVAR_NOT_FOUND)
+            {
+                return std::optional<std::string>{};
+            }
+            if (k_Error == ERROR_SUCCESS)
+            {
+                return std::optional<std::string>{std::string{}};
+            }
+            return std::unexpected(std::error_code(static_cast<int>(k_Error), std::system_category()).message());
+        }
+        if (k_Written < buffer.size())
+        {
+            buffer.resize(k_Written);
+            auto utf8 = FromWide(buffer);
+            if (!utf8)
+            {
+                return std::unexpected(utf8.error());
+            }
+            return std::optional<std::string>{std::move(*utf8)};
+        }
+        buffer.resize(k_Written);
     }
 #else
     const char* const k_Value = std::getenv(name);
     return k_Value ? std::optional<std::string>{k_Value} : std::nullopt;
-#endif
-#ifdef _WIN32
-    return value ? std::optional<std::string>{value} : std::nullopt;
 #endif
 }
 auto TryAgniEnv(const char* suffix) -> std::expected<std::optional<std::string>, std::string>

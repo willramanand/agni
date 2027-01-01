@@ -1,6 +1,7 @@
 #include "driver/FileRequest.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <set>
@@ -65,6 +66,28 @@ void FileRequest::ReadDiagnosticPreferences(int argc, char* const* argv)
 
 namespace
 {
+constexpr std::array<std::string_view, 3> k_ValidLtoModes = {"off", "full", "thin"};
+
+auto IsValidLtoMode(std::string_view mode) -> bool
+{
+    return std::find(k_ValidLtoModes.begin(), k_ValidLtoModes.end(), mode) != k_ValidLtoModes.end();
+}
+
+auto LtoModeChoices() -> std::string
+{
+    std::string result;
+    const std::size_t k_Count = k_ValidLtoModes.size();
+    for (std::size_t i = 0; i < k_Count; ++i)
+    {
+        if (i > 0)
+        {
+            result += (i + 1 == k_Count) ? " or " : ", ";
+        }
+        result += k_ValidLtoModes[i];
+    }
+    return result;
+}
+
 auto RecordRequestFailure(Source& source, std::string code, std::string message) -> bool
 {
     RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0}, source.Locate({0, 0})});
@@ -494,9 +517,9 @@ auto FileRequest::ParseBackendOption(const std::string& arg, Source& source) -> 
     else if (arg.starts_with("--lto="))
     {
         m_Lto = arg.substr(6);
-        if (m_Lto != "off" && m_Lto != "full" && m_Lto != "thin")
+        if (!IsValidLtoMode(m_Lto))
         {
-            return RecordRequestFailure(source, "E0005", "--lto must be off or full");
+            return RecordRequestFailure(source, "E0005", "--lto must be " + LtoModeChoices());
         }
     }
     else if (arg.starts_with("--backend="))
@@ -1320,9 +1343,11 @@ auto FileRequest::ValidateOutputs(Source& source) const -> bool
     {
         return RecordRequestFailure(source, "E0005", "--emit-header needs --lib shared|static|reloadable");
     }
-    if (m_LibraryKind == "reloadable" && m_Release)
+    const bool k_EffectiveRelease = m_Release || m_Profile == "release";
+    if (m_LibraryKind == "reloadable" && k_EffectiveRelease)
     {
-        return RecordRequestFailure(source, "E0005", "--lib reloadable is dev-only and cannot be used with --release");
+        return RecordRequestFailure(
+            source, "E0005", "--lib reloadable is dev-only and cannot be used with --release or --profile=release");
     }
     if (m_EmitObj && (m_EmitLlvm || WantsOptInspection() || !m_Sanitize.empty() || m_TestBuild || m_BenchBuild))
     {

@@ -4194,6 +4194,233 @@ int main(int argc, char** argv) {
     return [("RuntimeRemediationTests", RuntimeRemediationTests)]
 
 
+def _section_program_run_remediation() -> list[tuple[str, type[unittest.TestCase]]]:
+    """CR-061 / CR-062 / CR-064 regression tests for ProgramRun, ProcessCapture, and Subprocess."""
+
+    import json
+    import subprocess
+
+    STREAM_OVER_LIMIT_SOURCE = r"""module main;
+
+import std::io;
+import std::string::String;
+
+fn main(): i32 {
+    var out_chunk = String::new();
+    var err_chunk = String::new();
+    var i: usize = 0;
+    while (i < 4096) {
+        out_chunk.push_str("O");
+        err_chunk.push_str("E");
+        i += 1;
+    }
+    var n: usize = 0;
+    // 1280 * 4096 = 5 MiB > k_ProgramOutputLimit (4 MiB) on both stdout and stderr.
+    while (n < 1280) {
+        discard io::print(out_chunk.view());
+        discard io::eprint(err_chunk.view());
+        n += 1;
+    }
+    return 0;
+}
+"""
+
+    STDIN_RUN_SOURCE = r"""module main;
+
+import std::io::stdin;
+import std::string::String;
+
+fn main(): i32 {
+    var s = String::new();
+    var si = stdin();
+    match si.read_line_limited(&mut s, 64) {
+        ok(n) => {
+            if (n == 0) {
+                return 10;
+            }
+            if (s.view() == "hello\n") {
+                return 0;
+            }
+            return 20;
+        },
+        err(_) => {
+            return 30;
+        },
+    }
+}
+"""
+
+    FUZZ_ENV_SOURCE = r"""module main;
+
+import std::env;
+import std::io;
+import std::string::StringView;
+
+fn has_env(name: StringView): bool {
+    match env::var_str(name) {
+        ok(v) => {
+            return v != null;
+        },
+        err(_) => {
+            return true;
+        },
+    }
+}
+
+fn env_equals(name: StringView, expected: StringView): bool {
+    match env::var_str(name) {
+        ok(v) => {
+            if let s = move v {
+                return s.view() == expected;
+            }
+            return false;
+        },
+        err(_) => {
+            return false;
+        },
+    }
+}
+
+fn fail_env(msg: StringView) {
+    discard io::eprintln(msg);
+    var n: u8 = 255;
+    let one: u8 = 1;
+    n += one;
+}
+
+fn probe(data: Slice<u8>) {
+    discard data.len();
+    if (has_env("AGNI_REGISTRY_TOKEN")) {
+        fail_env("AGNI_REGISTRY_TOKEN leaked to fuzz child");
+    }
+    if (!env_equals("AGNI_KEEP_MARKER", "ordinary-value")) {
+        fail_env("AGNI_KEEP_MARKER missing or altered in fuzz child");
+    }
+}
+
+fn main() {}
+"""
+
+    class ProgramRunRemediationTests(unittest.TestCase):
+        @classmethod
+        def setUpClass(cls):
+            cls._tmp = tempfile.TemporaryDirectory(prefix="agni-w4-seam-")
+            cls.root = Path(cls._tmp.name)
+
+        @classmethod
+        def tearDownClass(cls):
+            cls._tmp.cleanup()
+
+        def _make_package(self, name: str, source: str) -> Path:
+            pkg = self.root / name
+            (pkg / "src").mkdir(parents=True, exist_ok=True)
+            (pkg / "agni.toml").write_text(
+                f'[package]\nname = "{name}"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            (pkg / "src" / "main.agni").write_text(source, encoding="utf-8")
+            return pkg
+
+        def test_bounded_capture_streams_over_limit_without_temp_files(self):
+            pkg = self._make_package("stream_cap", STREAM_OVER_LIMIT_SOURCE)
+            build = subprocess.run(
+                [str(COMPILER), "build", "--manifest-path", str(pkg / "agni.toml"), "--no-daemon"],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            self.assertEqual(build.returncode, 0, (build.stdout, build.stderr))
+            cap_tmp = self.root / "cap_tmp"
+            cap_tmp.mkdir(exist_ok=True)
+            env = dict(os.environ)
+            env["TMP"] = str(cap_tmp)
+            env["TEMP"] = str(cap_tmp)
+            env["TMPDIR"] = str(cap_tmp)
+            res = subprocess.run(
+                [str(COMPILER), "run", "--manifest-path", str(pkg / "agni.toml"), "--json", "--no-daemon"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(res.returncode, 0, (res.returncode, res.stderr[:400]))
+            payload = json.loads(res.stdout)
+            limit = 4 * 1024 * 1024
+            self.assertTrue(payload["program_output_truncated"])
+            self.assertEqual(len(payload["program_stdout"].encode("utf-8")), limit)
+            self.assertEqual(len(payload["program_stderr"].encode("utf-8")), limit)
+            self.assertEqual(list(cap_tmp.iterdir()), [], "capture created temporary files on disk")
+
+        def test_run_preserves_stdin_pipe_and_eof(self):
+            pkg = self._make_package("run_stdin", STDIN_RUN_SOURCE)
+            build = subprocess.run(
+                [str(COMPILER), "build", "--manifest-path", str(pkg / "agni.toml"), "--no-daemon"],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            self.assertEqual(build.returncode, 0, (build.stdout, build.stderr))
+            for mode_args in ([], ["--json"]):
+                piped = subprocess.run(
+                    [str(COMPILER), "run", "--manifest-path", str(pkg / "agni.toml"), "--no-daemon", *mode_args],
+                    input=b"hello\n",
+                    capture_output=True,
+                    timeout=120,
+                )
+                self.assertEqual(piped.returncode, 0, (mode_args, piped.returncode, piped.stdout, piped.stderr))
+                eof = subprocess.run(
+                    [str(COMPILER), "run", "--manifest-path", str(pkg / "agni.toml"), "--no-daemon", *mode_args],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(eof.returncode, 10, (mode_args, eof.returncode, eof.stdout, eof.stderr))
+
+        def test_fuzz_strips_registry_token_in_text_and_json_modes(self):
+            caps = subprocess.run(
+                [str(COMPILER), "capabilities"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(caps.returncode, 0, (caps.stdout, caps.stderr))
+            cap_json = json.loads(caps.stdout)
+            sanitizers = cap_json.get("sanitizers", [])
+            if "address,fuzzer" in sanitizers:
+                san_arg = "--sanitize=address,fuzzer"
+            elif "fuzzer" in sanitizers:
+                san_arg = "--sanitize=fuzzer"
+            else:
+                self.skipTest(f"no fuzzer sanitizer available: {sanitizers}")
+            pkg = self._make_package("fuzz_env", FUZZ_ENV_SOURCE)
+            env = dict(os.environ)
+            env["AGNI_REGISTRY_TOKEN"] = "synthetic-nonsecret-marker"
+            env["AGNI_KEEP_MARKER"] = "ordinary-value"
+            for mode_args in ([], ["--json"]):
+                res = subprocess.run(
+                    [
+                        str(COMPILER),
+                        "fuzz",
+                        "main::probe",
+                        "--manifest-path",
+                        str(pkg / "agni.toml"),
+                        san_arg,
+                        "--no-daemon",
+                        *mode_args,
+                        "--",
+                        "-runs=1",
+                    ],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+                self.assertEqual(res.returncode, 0, (mode_args, res.returncode, res.stdout, res.stderr))
+
+    return [("ProgramRunRemediationTests", ProgramRunRemediationTests)]
+
+
 for _factory in (
     _section_bounded_io,
     _section_root_temp_fs,
@@ -4201,6 +4428,7 @@ for _factory in (
     _section_text_time_path,
     _section_diag_and_redaction,
     _section_runtime_remediation,
+    _section_program_run_remediation,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

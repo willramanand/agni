@@ -114,7 +114,61 @@ void SkipEscapeSequence(std::string_view text, size_t& index)
     }
 }
 
-auto FormatArgvHint(const std::vector<std::string>& argv) -> std::string
+auto IsShellSafeChar(char ch) noexcept -> bool
+{
+    const auto k_Byte = static_cast<unsigned char>(ch);
+    if ((k_Byte >= 'A' && k_Byte <= 'Z') || (k_Byte >= 'a' && k_Byte <= 'z') || (k_Byte >= '0' && k_Byte <= '9'))
+    {
+        return true;
+    }
+    return ch == '-' || ch == '_' || ch == '.' || ch == '/' || ch == ':' || ch == '+';
+}
+
+} // namespace
+
+auto FormatArgvTokenForShell(std::string_view arg) -> std::string
+{
+    std::string clean = SanitizeTerminalText(arg);
+    bool needsQuotes = clean.empty();
+    if (!needsQuotes)
+    {
+        for (const char k_Ch : clean)
+        {
+            if (!IsShellSafeChar(k_Ch))
+            {
+                needsQuotes = true;
+                break;
+            }
+        }
+    }
+    if (!needsQuotes)
+    {
+        return clean;
+    }
+
+    std::string out;
+    out.reserve(clean.size() + 4);
+    out.push_back('\'');
+    for (const char k_Ch : clean)
+    {
+        if (k_Ch == '\'')
+        {
+#if defined(_WIN32)
+            out.append("''");
+#else
+            out.append("'\\''");
+#endif
+        }
+        else
+        {
+            out.push_back(k_Ch);
+        }
+    }
+    out.push_back('\'');
+    return out;
+}
+
+auto FormatArgvForShell(const std::vector<std::string>& argv) -> std::string
 {
     std::string out;
     for (size_t i = 0; i < argv.size(); ++i)
@@ -123,28 +177,30 @@ auto FormatArgvHint(const std::vector<std::string>& argv) -> std::string
         {
             out.push_back(' ');
         }
-        const std::string k_Clean = SanitizeTerminalText(argv[i]);
-        const bool k_NeedsQuotes = k_Clean.empty() || k_Clean.find_first_of(" \t\n\"'") != std::string::npos;
-        if (!k_NeedsQuotes)
-        {
-            out.append(k_Clean);
-            continue;
-        }
-        out.push_back('"');
-        for (const char k_Ch : k_Clean)
-        {
-            if (k_Ch == '"' || k_Ch == '\\')
-            {
-                out.push_back('\\');
-            }
-            out.push_back(k_Ch);
-        }
-        out.push_back('"');
+        out.append(FormatArgvTokenForShell(argv[i]));
     }
     return out;
 }
 
-} // namespace
+void AppendSelectionFlags(const std::optional<std::string>& language, const std::optional<std::string>& target,
+                          const std::optional<std::string>& manifestPath, std::vector<std::string>& argv)
+{
+    if (language.has_value() && !language->empty())
+    {
+        argv.emplace_back("--language");
+        argv.push_back(*language);
+    }
+    if (target.has_value() && !target->empty())
+    {
+        argv.emplace_back("--target");
+        argv.push_back(*target);
+    }
+    if (manifestPath.has_value() && !manifestPath->empty())
+    {
+        argv.emplace_back("--manifest-path");
+        argv.push_back(*manifestPath);
+    }
+}
 
 auto WantsJsonFormat(int argc, const char* const* argv) -> bool
 {
@@ -372,7 +428,7 @@ auto EmitError(std::string_view command, OutputFormat format, const ToolchainInf
 
     if (!error.m_NextArgv.empty())
     {
-        std::cerr << "hint: " << FormatArgvHint(error.m_NextArgv) << '\n';
+        std::cerr << "hint: " << FormatArgvForShell(error.m_NextArgv) << '\n';
     }
     return exitCode;
 }

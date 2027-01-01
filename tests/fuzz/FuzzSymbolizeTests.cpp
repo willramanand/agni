@@ -69,9 +69,39 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 }
 
 #ifndef AGNI_LIBFUZZER
+namespace
+{
+void CheckIncompleteRecords()
+{
+    namespace Cli = Agni::Cli;
+    constexpr std::string_view k_OneFrame = "panic\nagni-frame 0 0x1044\n";
+    const auto k_OneScan = Cli::ScanTrace(k_OneFrame);
+    for (const std::string_view k_Bad : {"only_fn", "only_fn\n", "only_fn\n\n", "only_fn\n   \r\n"})
+    {
+        bool resolved = true;
+        const auto k_Out = Cli::RewriteTrace(k_OneFrame, k_OneScan, k_Bad, resolved);
+        Require(!resolved && k_Out == k_OneFrame, "incomplete record resolved");
+    }
+    constexpr std::string_view k_TwoFrames = "panic\nagni-frame 0 0x1044\nagni-frame 1 0x1073\n";
+    const auto k_TwoScan = Cli::ScanTrace(k_TwoFrames);
+    bool resolved = false;
+    const auto k_Mixed = Cli::RewriteTrace(k_TwoFrames, k_TwoScan, "missing_loc\n\nbar\nsrc/a.agni:10:1\n", resolved);
+    Require(resolved, "complete second frame not resolved");
+    Require(k_Mixed == "panic\nagni-frame 0 0x1044\n  #0 bar at src/a.agni:10:1\n",
+            "mixed incomplete rewrite mismatch");
+
+    resolved = false;
+    const auto k_Both =
+        Cli::RewriteTrace(k_TwoFrames, k_TwoScan, "foo\nsrc/a.agni:4:1\n\nbar\nsrc/a.agni:10:1\n", resolved);
+    Require(resolved, "complete pair not resolved");
+    Require(k_Both == "panic\n  #0 foo at src/a.agni:4:1\n  #1 bar at src/a.agni:10:1\n", "complete rewrite mismatch");
+}
+} // namespace
+
 // NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
+    CheckIncompleteRecords();
     size_t files = 0;
     for (int i = 1; i < argc; ++i)
     {

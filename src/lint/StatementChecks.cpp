@@ -15,6 +15,8 @@
 #include "model/WideConstant.hpp"
 #include "sema/ReceiverView.hpp"
 #include "source/SourceFile.hpp"
+#include "syntax/Lexer.hpp"
+#include "syntax/Token.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -230,6 +232,42 @@ auto RvEntryCoveredBy(const ReceiverView& view, const ReceiverViewEntry& entry) 
     return false;
 }
 
+auto BoundIsInvariant(const Expr& e, std::string_view counter, const Touched& touched) -> bool
+{
+    if (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall)
+    {
+        return false;
+    }
+    if (e.m_Kind == Expr::Kind::Name && (e.m_Text == counter || touched.Has(e.m_Text)))
+    {
+        return false;
+    }
+    if (e.m_Count && !BoundIsInvariant(*e.m_Count, counter, touched))
+    {
+        return false;
+    }
+    if (e.m_UpdateBase && !BoundIsInvariant(*e.m_UpdateBase, counter, touched))
+    {
+        return false;
+    }
+    for (const auto& arg : e.m_Args)
+    {
+        if (arg && !BoundIsInvariant(*arg, counter, touched))
+        {
+            return false;
+        }
+    }
+    for (const auto& arm : e.m_Arms)
+    {
+        if (arm && ((arm->m_Guard && !BoundIsInvariant(*arm->m_Guard, counter, touched)) ||
+                    (arm->m_Expr && !BoundIsInvariant(*arm->m_Expr, counter, touched))))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 void CheckCountingFor(const Source& source, const Stmt& st, std::vector<Diagnostic>& out)
@@ -288,7 +326,7 @@ void CheckCountingFor(const Source& source, const Stmt& st, std::vector<Diagnost
     }
     Touched touched;
     touched.Stmt(st.m_Body.Get());
-    if (touched.Has(name) || (!k_StopLiteral && touched.Has(*k_StopRoot)))
+    if (touched.Has(name) || (!k_StopLiteral && (touched.Has(*k_StopRoot) || !BoundIsInvariant(stop, name, touched))))
     {
         return;
     }
@@ -308,18 +346,56 @@ void CheckCountingFor(const Source& source, const Stmt& st, std::vector<Diagnost
             return;
         }
     }
-    // The head's parentheses: `(` after `for` (a label comes before it), `)` before the body.
-    const auto k_Open = source.m_Text.find('(', st.m_Span.m_Start);
+    // The head's parentheses: `(` after `for` (a label comes before it), matching `)` before the body.
     const auto k_Body = st.m_Body->m_Span.m_Start;
-    if (k_Open == std::string::npos || k_Body > source.m_Text.size() || k_Open >= k_Body)
+    if (k_Body > source.m_Text.size() || st.m_Span.m_Start >= k_Body)
     {
         return;
     }
-    const auto k_Close = source.m_Text.rfind(')', k_Body);
-    if (k_Close == std::string::npos || k_Close <= k_Open)
+    Source head;
+    head.m_Text = source.m_Text.substr(st.m_Span.m_Start, k_Body - st.m_Span.m_Start);
+    std::vector<Token> tokens;
+    if (!TryLex(head, tokens))
     {
         return;
     }
+    size_t openTok = std::string::npos;
+    for (size_t idx = 0; idx < tokens.size(); ++idx)
+    {
+        if (tokens[idx].m_Kind == Token::Kind::Word && tokens[idx].m_Text == "for")
+        {
+            if (idx + 1 < tokens.size() && tokens[idx + 1].m_Kind == Token::Kind::Symbol &&
+                tokens[idx + 1].m_Text == "(")
+            {
+                openTok = idx + 1;
+            }
+            break;
+        }
+    }
+    if (openTok == std::string::npos)
+    {
+        return;
+    }
+    size_t depth = 0;
+    size_t closeTok = std::string::npos;
+    for (size_t idx = openTok; idx < tokens.size(); ++idx)
+    {
+        if (tokens[idx].m_Kind == Token::Kind::Symbol && tokens[idx].m_Text == "(")
+        {
+            ++depth;
+        }
+        else if (tokens[idx].m_Kind == Token::Kind::Symbol && tokens[idx].m_Text == ")" && --depth == 0)
+        {
+            closeTok = idx;
+            break;
+        }
+    }
+    if (closeTok == std::string::npos)
+    {
+        return;
+    }
+    const size_t k_Open = st.m_Span.m_Start + tokens[openTok].m_Span.m_Start;
+    const size_t k_Close = st.m_Span.m_Start + tokens[closeTok].m_Span.m_Start;
     const auto k_First = TextOf(source, start.m_Span);
     const auto k_Last = TextOf(source, stop.m_Span);
     if (k_First.empty() || k_Last.empty())

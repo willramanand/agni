@@ -111,7 +111,10 @@ void Server::MarkDependentsStale(const std::string& key, bool disk)
         {
             continue;
         }
-        if (!document.m_Analysis || document.m_Analysis->m_DependsOnEverything ||
+        const bool k_CurrentAnalysis =
+            document.m_Analysis && !document.m_Stale && document.m_Analysis->m_Version == document.m_Version &&
+            document.m_Analysis->m_Generation == document.m_Generation && !RunningFor(document);
+        if (!k_CurrentAnalysis || document.m_Analysis->m_DependsOnEverything ||
             document.m_Analysis->m_Inputs.contains(key))
         {
             Invalidate(document, false);

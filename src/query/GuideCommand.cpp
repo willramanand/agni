@@ -676,9 +676,11 @@ auto JsonValueToLines(const Protocol::Json* val) -> std::vector<std::string>
     return lines;
 }
 
-auto HandleTopicGuide(const Protocol::Json& guideJson, std::string_view topicQuery, bool full, OutputFormat format,
+auto HandleTopicGuide(const Protocol::Json& guideJson, std::string_view topicQuery, const GuideArgs& args,
                       const ToolchainInfo& toolchain, const ModeSelection& modeSel, const SelectionInfo& sel) -> int
 {
+    const bool k_Full = args.m_Full;
+    const OutputFormat k_Format = args.m_Format;
     const std::string k_LowerQuery = ToLowerAscii(topicQuery);
     const Protocol::Json* topicObj = FindTopicById(guideJson, k_LowerQuery);
     std::optional<std::string> resolvedFrom;
@@ -702,13 +704,24 @@ auto HandleTopicGuide(const Protocol::Json& guideJson, std::string_view topicQue
         if (!candidates.empty())
         {
             nextArgv = {"agni", "guide", candidates[0]};
+            if (k_Full)
+            {
+                nextArgv.emplace_back("--full");
+            }
+            const std::optional<std::string> k_LangFlag =
+                args.m_Language.has_value()
+                    ? args.m_Language
+                    : (modeSel.m_Source == "manifest" ? std::optional<std::string>(modeSel.m_ModeName) : std::nullopt);
+            const std::optional<std::string> k_ManifestFlag =
+                args.m_ManifestPath.has_value() ? modeSel.m_ManifestPath : std::nullopt;
+            AppendSelectionFlags(k_LangFlag, args.m_Target, k_ManifestFlag, nextArgv);
         }
         QueryError err;
         err.m_Code = "not_found";
         err.m_Message = "unknown guide topic '" + SanitizeTerminalText(topicQuery) + "'";
         err.m_Candidates = std::move(candidates);
         err.m_NextArgv = std::move(nextArgv);
-        return EmitError("guide", format, toolchain, sel, err, 1);
+        return EmitError("guide", k_Format, toolchain, sel, err, 1);
     }
 
     const std::string k_Id = StringAtOrEmpty(topicObj, "id");
@@ -759,7 +772,7 @@ auto HandleTopicGuide(const Protocol::Json& guideJson, std::string_view topicQue
     const auto k_ExampleIds = ExtractStringVector(topicObj->Get("example_ids"));
     const auto k_RelatedTopics = ExtractStringVector(topicObj->Get("related_topics"));
 
-    if (format == OutputFormat::Json)
+    if (k_Format == OutputFormat::Json)
     {
         auto data = Protocol::Json::Object();
         data.Set("kind", Protocol::Json::String("topic"));
@@ -781,7 +794,7 @@ auto HandleTopicGuide(const Protocol::Json& guideJson, std::string_view topicQue
         data.Set("manual_links", CopyStringArray(topicObj->Get("manual_links")));
         data.Set("example_ids", CopyStringArray(topicObj->Get("example_ids")));
         data.Set("related_topics", CopyStringArray(topicObj->Get("related_topics")));
-        if (full)
+        if (k_Full)
         {
             auto notesArr = Protocol::Json::Array();
             for (const auto& line : notes)
@@ -838,7 +851,7 @@ auto HandleTopicGuide(const Protocol::Json& guideJson, std::string_view topicQue
     {
         std::cout << "\nCommon mistake:\n" << SanitizeTerminalText(mistake) << '\n';
     }
-    if (full && !notes.empty())
+    if (k_Full && !notes.empty())
     {
         std::cout << "\nNotes:\n";
         for (const auto& line : notes)
@@ -846,7 +859,7 @@ auto HandleTopicGuide(const Protocol::Json& guideJson, std::string_view topicQue
             std::cout << "  - " << SanitizeTerminalText(line) << '\n';
         }
     }
-    if (full && !extra.empty())
+    if (k_Full && !extra.empty())
     {
         std::cout << "\nExtra:\n";
         for (const auto& line : extra)
@@ -930,8 +943,7 @@ auto RunGuide(int argc, const char* const* argv, const CommandContext& ctx) -> i
     {
         return HandleRootGuide(k_BundleRes.m_Bundle->m_Guide, args.m_Format, k_Toolchain, k_Sel);
     }
-    return HandleTopicGuide(k_BundleRes.m_Bundle->m_Guide, *args.m_Topic, args.m_Full, args.m_Format, k_Toolchain,
-                            k_ModeSel, k_Sel);
+    return HandleTopicGuide(k_BundleRes.m_Bundle->m_Guide, *args.m_Topic, args, k_Toolchain, k_ModeSel, k_Sel);
 }
 
 } // namespace Agni::Query

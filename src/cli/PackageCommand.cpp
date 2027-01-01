@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -26,10 +27,19 @@ namespace
 {
 namespace Fs = std::filesystem;
 namespace Cp = Agni::Project;
-auto TryDiscoverProjectRoot(const Fs::path& manifest) -> Fs::path
+auto TryDiscoverProjectRoot(const Fs::path& manifest, bool manifestExplicit) -> std::expected<Fs::path, Cp::Error>
 {
     auto root = Cp::TryDiscover(manifest);
-    return root ? std::move(*root) : Fs::path{};
+    if (root)
+    {
+        return std::move(*root);
+    }
+    if (!manifestExplicit && root.error().m_Code == "PKG0002" &&
+        std::string_view(root.error().what()).starts_with("no agni.toml found"))
+    {
+        return Fs::path{};
+    }
+    return std::unexpected(root.error());
 }
 
 auto RunNew(const ProjectOptions& options, const ProjectReport& report) -> std::expected<void, Cp::Error>
@@ -132,9 +142,13 @@ auto RunLogin(const ProjectOptions& options, const ProjectReport& report) -> std
         return std::unexpected(
             Cp::Error("PKG0001", "login takes [--registry R] and at most one of --device | --token"));
     }
-    const Fs::path k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest);
+    const auto k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest, options.m_ManifestExplicit);
+    if (!k_ProjRoot)
+    {
+        return std::unexpected(k_ProjRoot.error());
+    }
     const auto k_Cfg =
-        Cp::TryResolveRegistryConfig(k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
+        Cp::TryResolveRegistryConfig(*k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
     if (!k_Cfg)
     {
         return std::unexpected(k_Cfg.error());
@@ -197,8 +211,12 @@ auto RunLogout(const ProjectOptions& options, const ProjectReport& report) -> st
     {
         return std::unexpected(Cp::Error("PKG0001", "logout takes [--registry R] with no positional args"));
     }
-    const Fs::path k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest);
-    const auto k_Cfg = Cp::TryResolveRegistryConfig(k_ProjRoot, options.m_Registry.m_Selector, true, false);
+    const auto k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest, options.m_ManifestExplicit);
+    if (!k_ProjRoot)
+    {
+        return std::unexpected(k_ProjRoot.error());
+    }
+    const auto k_Cfg = Cp::TryResolveRegistryConfig(*k_ProjRoot, options.m_Registry.m_Selector, true, false);
     if (!k_Cfg)
     {
         return std::unexpected(k_Cfg.error());
@@ -270,9 +288,13 @@ auto RunYank(const ProjectOptions& options, const ProjectReport& report) -> std:
     }
     const std::string k_PkgName = options.m_Positional[0].substr(0, k_At);
     const std::string k_Ver = options.m_Positional[0].substr(k_At + 1);
-    const Fs::path k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest);
+    const auto k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest, options.m_ManifestExplicit);
+    if (!k_ProjRoot)
+    {
+        return std::unexpected(k_ProjRoot.error());
+    }
     const auto k_Cfg =
-        Cp::TryResolveRegistryConfig(k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
+        Cp::TryResolveRegistryConfig(*k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
     if (!k_Cfg)
     {
         return std::unexpected(k_Cfg.error());
@@ -350,9 +372,13 @@ auto RunOwner(const ProjectOptions& options, ProjectReport& report) -> std::expe
         return std::unexpected(Cp::Error("PKG0001", "owner requires (add|remove|list) PKG [LOGIN] or "
                                                     "(--add|--remove|--list) PKG"));
     }
-    const Fs::path k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest);
+    const auto k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest, options.m_ManifestExplicit);
+    if (!k_ProjRoot)
+    {
+        return std::unexpected(k_ProjRoot.error());
+    }
     const auto k_Cfg =
-        Cp::TryResolveRegistryConfig(k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
+        Cp::TryResolveRegistryConfig(*k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
     if (!k_Cfg)
     {
         return std::unexpected(k_Cfg.error());

@@ -14,6 +14,7 @@
 #include "platform/Environment.hpp"
 
 #ifdef _WIN32
+#include <atomic>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -101,7 +102,22 @@ auto Character(int ch) -> Event
     }
 }
 
-#ifndef _WIN32
+#ifdef _WIN32
+auto ConsoleInterrupted() -> std::atomic<int>&
+{
+    static std::atomic<int> state{0};
+    return state;
+}
+auto WINAPI ConsoleInterrupt(DWORD event) -> BOOL
+{
+    if (event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT)
+    {
+        ConsoleInterrupted().store(130, std::memory_order_release);
+        return TRUE;
+    }
+    return FALSE;
+}
+#else
 // The handler only records the request. All terminal cleanup runs on the main
 // thread.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
@@ -111,6 +127,7 @@ void InterruptMenu(int number)
     g_Interrupted = number;
 }
 
+// Return byte [0, 255], -1 on timeout/EINTR, -2 on clean EOF, or -3 on read error.
 auto ReadByte(int timeout) -> int
 {
     pollfd input{STDIN_FILENO, POLLIN, 0};
@@ -119,10 +136,19 @@ auto ReadByte(int timeout) -> int
     {
         return -1;
     }
+    if (k_Ready < 0 || (input.revents & POLLNVAL) != 0)
+    {
+        return -3;
+    }
     unsigned char byte = 0;
-    if (k_Ready < 0 || ::read(STDIN_FILENO, &byte, 1) != 1)
+    const ssize_t k_Count = ::read(STDIN_FILENO, &byte, 1);
+    if (k_Count == 0)
     {
         return -2;
+    }
+    if (k_Count < 0)
+    {
+        return errno == EINTR ? -1 : -3;
     }
     return byte;
 }
@@ -175,6 +201,10 @@ auto Mouse(std::string_view sequence) -> Event
 auto EscapeKey(bool& pasting) -> Event
 {
     const int k_Prefix = ReadByte(50);
+    if (k_Prefix == -3)
+    {
+        return {Key::Quit, 1};
+    }
     if (k_Prefix != '[' && k_Prefix != 'O')
     {
         return {Key::Back};
@@ -184,6 +214,10 @@ auto EscapeKey(bool& pasting) -> Event
     while (n < sizeof(bytes))
     {
         const int k_C = ReadByte(50);
+        if (k_C == -3)
+        {
+            return {Key::Quit, 1};
+        }
         if (k_C < 0)
         {
             return {};
@@ -241,6 +275,7 @@ class Screen
     HANDLE m_Output = GetStdHandle(STD_OUTPUT_HANDLE);
     DWORD m_OldInput = 0, m_OldOutput = 0;
     bool m_Saved = false;
+    bool m_CtrlHandler = false;
     bool m_Pressed = false;
 #else
     termios m_Saved{};
@@ -269,6 +304,12 @@ public:
             return false;
         }
         m_Saved = true;
+        ConsoleInterrupted().store(0, std::memory_order_release);
+        if (!SetConsoleCtrlHandler(ConsoleInterrupt, TRUE))
+        {
+            return false;
+        }
+        m_CtrlHandler = true;
         if (!EnableTerminalVt(true) ||
             !SetConsoleMode(m_Input, ENABLE_MOUSE_INPUT | ENABLE_WINDOW_INPUT | ENABLE_EXTENDED_FLAGS))
         {
@@ -333,6 +374,10 @@ public:
             SetConsoleMode(m_Input, m_OldInput);
             SetConsoleMode(m_Output, m_OldOutput);
         }
+        if (m_CtrlHandler)
+        {
+            SetConsoleCtrlHandler(ConsoleInterrupt, FALSE);
+        }
 #else
         if (m_Raw)
         {
@@ -371,11 +416,28 @@ public:
     auto Read() -> Event
     {
 #ifdef _WIN32
+        if (const int k_Signal = ConsoleInterrupted().load(std::memory_order_acquire); k_Signal != 0)
+        {
+            return {Key::Interrupt, k_Signal};
+        }
+        const DWORD k_Wait = WaitForSingleObject(m_Input, 120);
+        if (const int k_Signal = ConsoleInterrupted().load(std::memory_order_acquire); k_Signal != 0)
+        {
+            return {Key::Interrupt, k_Signal};
+        }
+        if (k_Wait == WAIT_TIMEOUT)
+        {
+            return {};
+        }
+        if (k_Wait != WAIT_OBJECT_0)
+        {
+            return {Key::Quit, 1};
+        }
         INPUT_RECORD record{};
         DWORD count = 0;
         if (!ReadConsoleInputW(m_Input, &record, 1, &count) || count == 0)
         {
-            return {Key::Quit};
+            return {Key::Quit, 1};
         }
         if (record.EventType == FOCUS_EVENT || record.EventType == WINDOW_BUFFER_SIZE_EVENT)
         {
@@ -429,12 +491,20 @@ public:
         const int k_Ch = ReadByte(120);
         if (k_Ch == -2)
         {
-            return {Key::Quit};
+            return {Key::Quit, 0};
+        }
+        if (k_Ch == -3)
+        {
+            return g_Interrupted != 0 ? Event{Key::Interrupt, 128 + g_Interrupted} : Event{Key::Quit, 1};
         }
         const auto k_Event = k_Ch == 27 ? EscapeKey(m_Pasting) : Character(k_Ch);
         if (g_Interrupted != 0)
         {
             return {Key::Interrupt, 128 + g_Interrupted};
+        }
+        if (k_Event.m_Key == Key::Quit && k_Event.m_X != 0)
+        {
+            return k_Event;
         }
         return m_Pasting && k_Ch != 3 ? Event{} : k_Event;
 #endif

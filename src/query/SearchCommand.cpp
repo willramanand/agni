@@ -343,33 +343,6 @@ void AppendActiveSelectionFlags(const SearchArgs& args, std::vector<std::string>
     }
 }
 
-auto FormatArgvTailForText(const std::vector<std::string>& argv) -> std::string
-{
-    std::string out;
-    for (const auto& raw : argv)
-    {
-        out.push_back(' ');
-        const std::string k_Clean = SanitizeTerminalText(raw);
-        const bool k_NeedsQuotes = k_Clean.empty() || k_Clean.find_first_of(" \t\n\"'") != std::string::npos;
-        if (!k_NeedsQuotes)
-        {
-            out.append(k_Clean);
-            continue;
-        }
-        out.push_back('"');
-        for (const char k_Ch : k_Clean)
-        {
-            if (k_Ch == '"' || k_Ch == '\\')
-            {
-                out.push_back('\\');
-            }
-            out.push_back(k_Ch);
-        }
-        out.push_back('"');
-    }
-    return out;
-}
-
 auto MakeFetchNextArgv(const SearchArgs& args) -> std::vector<std::string>
 {
     std::vector<std::string> argv = {"agni", "fetch"};
@@ -1225,25 +1198,29 @@ auto RunSearch(int argc, const char* const* argv, const CommandContext& ctx) -> 
     }
     std::vector<std::string> activeFlags;
     AppendActiveSelectionFlags(args, activeFlags);
-    const std::string k_ActiveFlagsText = FormatArgvTailForText(activeFlags);
-    std::cout << "Next: agni api " << SanitizeTerminalText(validHits[k_Start].m_Record->m_Path) << k_ActiveFlagsText
-              << '\n';
+    std::vector<std::string> nextArgv = {"agni", "api", validHits[k_Start].m_Record->m_Path};
+    nextArgv.insert(nextArgv.end(), activeFlags.begin(), activeFlags.end());
+    std::cout << "Next: " << FormatArgvForShell(nextArgv) << '\n';
     if (k_NextOffset.has_value())
     {
-        std::cout << "More: agni search \"" << SanitizeTerminalText(k_Query) << "\" --offset " << *k_NextOffset;
+        std::vector<std::string> moreArgv = {"agni", "search", k_Query, "--offset", std::to_string(*k_NextOffset)};
         if (args.m_Limit != k_DefaultLimit)
         {
-            std::cout << " --limit " << args.m_Limit;
+            moreArgv.emplace_back("--limit");
+            moreArgv.push_back(std::to_string(args.m_Limit));
         }
         if (args.m_Module.has_value())
         {
-            std::cout << " --module " << SanitizeTerminalText(*args.m_Module);
+            moreArgv.emplace_back("--module");
+            moreArgv.push_back(*args.m_Module);
         }
         if (args.m_Kind.has_value())
         {
-            std::cout << " --kind " << SanitizeTerminalText(*args.m_Kind);
+            moreArgv.emplace_back("--kind");
+            moreArgv.push_back(*args.m_Kind);
         }
-        std::cout << k_ActiveFlagsText << '\n';
+        moreArgv.insert(moreArgv.end(), activeFlags.begin(), activeFlags.end());
+        std::cout << "More: " << FormatArgvForShell(moreArgv) << '\n';
     }
     k_PrintWarnings();
     return 0;

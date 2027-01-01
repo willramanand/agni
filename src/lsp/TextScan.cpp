@@ -51,29 +51,30 @@ auto TextScan::CodeEndBefore(const std::string& text, size_t at, size_t floor) c
     at = std::min(at, text.size());
     while (at > floor)
     {
+        // Consume a comment ending right here before trimming trailing
+        // whitespace, so trailing spaces/tabs inside a line comment do not
+        // detach `at` from the comment endpoint (CR-263).
+        auto after = std::partition_point(m_Tokens.begin(), m_Tokens.end(),
+                                          [&](const ScanToken& t)
+                                          {
+                                              return t.m_Span.m_Start < at;
+                                          });
+        if (after != m_Tokens.begin())
+        {
+            const auto& token = *--after;
+            if (token.m_Kind != ScanToken::Kind::String && token.m_Span.m_End == at && token.m_Span.m_Start >= floor)
+            {
+                at = token.m_Span.m_Start;
+                continue;
+            }
+        }
         const char k_C = text[at - 1];
         if (k_C == ' ' || k_C == '\t' || k_C == '\r' || k_C == '\n' || k_C == '\f' || k_C == '\v')
         {
             --at;
             continue;
         }
-        // A comment ending here (a line comment stops before its newline): step
-        // over it.
-        auto after = std::partition_point(m_Tokens.begin(), m_Tokens.end(),
-                                          [&](const ScanToken& t)
-                                          {
-                                              return t.m_Span.m_Start < at;
-                                          });
-        if (after == m_Tokens.begin())
-        {
-            break;
-        }
-        const auto& token = *--after;
-        if (token.m_Kind == ScanToken::Kind::String || token.m_Span.m_End != at || token.m_Span.m_Start < floor)
-        {
-            break;
-        }
-        at = token.m_Span.m_Start;
+        break;
     }
     return at;
 }
@@ -117,6 +118,7 @@ auto ScanText(const std::string& text, const std::vector<size_t>& probes) -> Tex
         ++items;
     };
     size_t i = 0;
+    size_t failedQuoteEnd = 0;
     while (i < k_Size)
     {
         if (items > k_MaxScanItems)
@@ -170,12 +172,30 @@ auto ScanText(const std::string& text, const std::vector<size_t>& probes) -> Tex
             // A char literal ('"', '\'', '{'): skipped like the lexer's
             // ScanCharLiteral, so the quote / bracket inside opens nothing
             // (c-debt-batch3). Unclosed on its line -> one stray byte.
-            size_t j = i + 1;
-            while (j < k_Size && text[j] != '\'' && text[j] != '\n' && text[j] != '\r')
+            // Any later '\'' visited before `failedQuoteEnd` lies on the same
+            // failed suffix (it was skipped as an escaped quote), so probing it
+            // would rescan to the same line end (CR-270).
+            if (i < failedQuoteEnd)
             {
-                j += text[j] == '\\' && j + 1 < k_Size && text[j + 1] != '\n' ? 2 : 1;
+                next = i + 1;
             }
-            next = j < k_Size && text[j] == '\'' ? j + 1 : i + 1;
+            else
+            {
+                size_t j = i + 1;
+                while (j < k_Size && text[j] != '\'' && text[j] != '\n' && text[j] != '\r')
+                {
+                    j += text[j] == '\\' && j + 1 < k_Size && text[j + 1] != '\n' && text[j + 1] != '\r' ? 2 : 1;
+                }
+                if (j < k_Size && text[j] == '\'')
+                {
+                    next = j + 1;
+                }
+                else
+                {
+                    failedQuoteEnd = j;
+                    next = i + 1;
+                }
+            }
             k_Settle(next);
         }
         else if (WordStart(k_C) || (k_C >= '0' && k_C <= '9'))

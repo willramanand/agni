@@ -665,36 +665,6 @@ auto JoinSanitizedSpan(const std::array<std::string_view, N>& items, std::string
     return out;
 }
 
-auto FormatArgvForText(const std::vector<std::string>& argv) -> std::string
-{
-    std::string out;
-    for (size_t i = 0; i < argv.size(); ++i)
-    {
-        if (i != 0)
-        {
-            out.push_back(' ');
-        }
-        const std::string k_Clean = SanitizeTerminalText(argv[i]);
-        const bool k_NeedsQuotes = k_Clean.empty() || k_Clean.find_first_of(" \t\n\"'") != std::string::npos;
-        if (!k_NeedsQuotes)
-        {
-            out.append(k_Clean);
-            continue;
-        }
-        out.push_back('"');
-        for (const char k_Ch : k_Clean)
-        {
-            if (k_Ch == '"' || k_Ch == '\\')
-            {
-                out.push_back('\\');
-            }
-            out.push_back(k_Ch);
-        }
-        out.push_back('"');
-    }
-    return out;
-}
-
 void PrintContextText(const ToolchainInfo& toolchain, const ProjectSnapshot& snap)
 {
     std::cout << "Toolchain:\n";
@@ -784,8 +754,9 @@ void PrintContextText(const ToolchainInfo& toolchain, const ProjectSnapshot& sna
             }
             if (snap.m_Kind == ProjectSnapshot::Kind::VirtualWorkspace)
             {
-                std::cout << "  Select a member: agni context --manifest-path "
-                          << FormatArgvForText({snap.m_Members[0].m_ManifestRelPath}) << '\n';
+                const std::vector<std::string> k_SelectArgv = {"agni", "context", "--manifest-path",
+                                                               snap.m_Members[0].m_ManifestRelPath};
+                std::cout << "  Select a member: " << FormatArgvForShell(k_SelectArgv) << '\n';
             }
         }
     }
@@ -814,11 +785,11 @@ void PrintContextText(const ToolchainInfo& toolchain, const ProjectSnapshot& sna
     if (snap.m_Kind == ProjectSnapshot::Kind::Package)
     {
         std::cout << "\nVerification:\n";
-        std::cout << "  check: " << FormatArgvForText(snap.m_Verification.m_CheckArgv) << '\n';
-        std::cout << "  format_check: " << FormatArgvForText(snap.m_Verification.m_FormatCheckArgv) << '\n';
+        std::cout << "  check: " << FormatArgvForShell(snap.m_Verification.m_CheckArgv) << '\n';
+        std::cout << "  format_check: " << FormatArgvForShell(snap.m_Verification.m_FormatCheckArgv) << '\n';
         if (snap.m_Verification.m_TestArgv.has_value())
         {
-            std::cout << "  test: " << FormatArgvForText(*snap.m_Verification.m_TestArgv) << '\n';
+            std::cout << "  test: " << FormatArgvForShell(*snap.m_Verification.m_TestArgv) << '\n';
         }
         else if (snap.m_Verification.m_TestUnavailableReason.has_value())
         {

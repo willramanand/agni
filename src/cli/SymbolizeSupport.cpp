@@ -417,17 +417,23 @@ auto RewriteTrace(std::string_view log, const TraceScan& scan, std::string_view 
             }
             continue;
         }
-        std::string_view location;
-        if (start < symbolizerOutput.size())
+        if (start >= symbolizerOutput.size())
         {
-            const auto k_After = symbolizerOutput.find('\n', start);
-            location = Trimmed(symbolizerOutput.substr(start, k_After == std::string_view::npos ? std::string_view::npos
-                                                                                                : k_After - start));
-            start = k_After == std::string_view::npos ? symbolizerOutput.size() : k_After + 1;
+            break;
+        }
+        const auto k_After = symbolizerOutput.find('\n', start);
+        const auto k_Location = Trimmed(symbolizerOutput.substr(
+            start, k_After == std::string_view::npos ? std::string_view::npos : k_After - start));
+        start = k_After == std::string_view::npos ? symbolizerOutput.size() : k_After + 1;
+        if (k_Location.empty())
+        {
+            // Blank line ends this frame's block; an empty location is not usable.
+            blocks.emplace_back();
+            continue;
         }
         if (blocks.back().size() < SymbolizeLimits::k_Inlined)
         {
-            blocks.back().emplace_back(k_Line, location);
+            blocks.back().emplace_back(k_Line, k_Location);
         }
     }
     std::string rewritten;

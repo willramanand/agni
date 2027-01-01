@@ -9011,6 +9011,167 @@ def _section_migrate_fixit() -> list[tuple[str, type[unittest.TestCase]]]:
                 )
                 self.assertIn("deferred", json.loads(ok_mig.stdout))
 
+        def test_diff_preserves_cr_and_language_override_and_legacy_dep_verify(self):
+            # CR-071: CRLF -> LF line-ending-only edit must appear in unified diff JSON.
+            app = self.new_app("cr_diff_app")
+            manifest = app / "agni.toml"
+            main_cx = app / "src" / "main.agni"
+            crlf_bytes = b"module main;\r\nfn main(): i32 { return 0; }\r\n"
+            main_cx.write_bytes(crlf_bytes)
+            crlf_sha = sha256_hex(crlf_bytes)
+            diag_env = envelope_1_2(
+                "error",
+                [
+                    {
+                        "code": "E0003",
+                        "severity": "error",
+                        "message": "line ending edit",
+                        "primary_span": {
+                            "file": str(main_cx),
+                            "start_byte": 0,
+                            "end_byte": len(crlf_bytes),
+                            "start_line": 1,
+                            "start_column": 1,
+                            "end_line": 2,
+                            "end_column": 31,
+                        },
+                        "related": [],
+                        "notes": [],
+                        "migration_id": "L7.12",
+                        "fixes": [
+                            {
+                                "title": "convert first line ending to LF",
+                                "applicability": "machine_applicable",
+                                "edits": [
+                                    {
+                                        "file": str(main_cx),
+                                        "original_sha256": crlf_sha,
+                                        "start_byte": 12,
+                                        "end_byte": 14,
+                                        "replacement": "\n",
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            )
+            diag_json = self.tmp / "cr_diag.json"
+            diag_json.write_text(json.dumps(diag_env), encoding="utf-8")
+            preview = run_cmd(
+                AGNI_EXE, "fix", "--migrate", "L7.12", "--diagnostics-json", diag_json,
+                "--manifest-path", manifest, "--offline", "--format", "json",
+            )
+            diff_text = json.loads(preview.stdout)["diff"]
+            self.assertIn("-module main;\r\n", diff_text, repr(diff_text))
+            self.assertIn("+module main;\n", diff_text, repr(diff_text))
+
+            # CR-071: missing final newline marker is preserved when adding trailing LF.
+            no_nl_bytes = b"module main;\nfn main(): i32 { return 0; }"
+            main_cx.write_bytes(no_nl_bytes)
+            no_nl_sha = sha256_hex(no_nl_bytes)
+            diag_env["diagnostics"][0]["fixes"][0]["edits"][0] = {
+                "file": str(main_cx),
+                "original_sha256": no_nl_sha,
+                "start_byte": len(no_nl_bytes),
+                "end_byte": len(no_nl_bytes),
+                "replacement": "\n",
+            }
+            diag_json.write_text(json.dumps(diag_env), encoding="utf-8")
+            no_nl_preview = run_cmd(
+                AGNI_EXE, "fix", "--migrate", "L7.12", "--diagnostics-json", diag_json,
+                "--manifest-path", manifest, "--offline", "--format", "json",
+            )
+            no_nl_diff = json.loads(no_nl_preview.stdout)["diff"]
+            self.assertIn("\\ No newline at end of file", no_nl_diff, repr(no_nl_diff))
+
+            # CR-074: `agni fix --language=2026` matches an explicit `language = "2026"` manifest.
+            lang_app = self.new_app("fix_lang_override")
+            lang_manifest = lang_app / "agni.toml"
+            lang_manifest.write_text(
+                '[package]\nname = "fix_lang_override"\nversion = "0.1.0"\nentry = "src/main.agni"\nlanguage = "legacy"\n',
+                encoding="utf-8",
+            )
+            run_cmd(AGNI_EXE, "fetch", "--manifest-path", lang_manifest, "--offline")
+            lang_main = lang_app / "src" / "main.agni"
+            lang_main.write_text(
+                "module main;\n"
+                "struct Counter {\n"
+                "    n: i32;\n"
+                "}\n"
+                "fn Counter.get(self: &Self): i32 { return self.n; }\n"
+                "fn main(): i32 { let c = Counter { n: 0 }; return c.get(); }\n",
+                encoding="utf-8",
+            )
+            legacy_fix = run_cmd(
+                AGNI_EXE, "fix", "--dry-run",
+                "--manifest-path", lang_manifest, "--offline", "--format", "json",
+            )
+            self.assertEqual(json.loads(legacy_fix.stdout)["status"], "success", legacy_fix.stdout)
+            override_fix = run_cmd(
+                AGNI_EXE, "fix", "--dry-run", "--language=2026",
+                "--manifest-path", lang_manifest, "--offline", "--format", "json", expected=1,
+            )
+            lang_manifest.write_text(
+                '[package]\nname = "fix_lang_override"\nversion = "0.1.0"\nentry = "src/main.agni"\nlanguage = "2026"\n',
+                encoding="utf-8",
+            )
+            run_cmd(AGNI_EXE, "fetch", "--manifest-path", lang_manifest, "--offline")
+            explicit_fix = run_cmd(
+                AGNI_EXE, "fix", "--dry-run",
+                "--manifest-path", lang_manifest, "--offline", "--format", "json", expected=1,
+            )
+            self.assertEqual(
+                json.loads(override_fix.stdout)["status"],
+                json.loads(explicit_fix.stdout)["status"],
+            )
+
+            # CR-073: `agni fix --migrate oo-syntax --apply` keeps legacy dependencies in legacy mode during verify.
+            dep = self.new_app("legacy_dep")
+            (dep / "agni.toml").write_text(
+                '[package]\nname = "legacy_dep"\nversion = "0.1.0"\nentry = "src/lib.agni"\nlanguage = "legacy"\n',
+                encoding="utf-8",
+            )
+            (dep / "src" / "lib.agni").write_text(
+                "module lib;\n"
+                "pub struct LegacyBox {\n"
+                "    v: i32;\n"
+                "}\n"
+                "pub fn LegacyBox.get(self: &Self): i32 { return self.v; }\n"
+                "pub fn make(v: i32): LegacyBox { return LegacyBox { v: v }; }\n",
+                encoding="utf-8",
+            )
+            root_app = self.new_app("root_with_legacy_dep")
+            (root_app / "agni.toml").write_text(
+                '[package]\nname = "root_with_legacy_dep"\nversion = "0.1.0"\nentry = "src/main.agni"\nlanguage = "legacy"\n'
+                '[dependencies]\nlegacy_dep = { path = "../legacy_dep" }\n',
+                encoding="utf-8",
+            )
+            run_cmd(AGNI_EXE, "fetch", "--manifest-path", root_app / "agni.toml", "--offline")
+            (root_app / "src" / "main.agni").write_text(
+                "module main;\n"
+                "import legacy_dep;\n"
+                "struct LocalBox {\n"
+                "    x: i32;\n"
+                "}\n"
+                "fn LocalBox.val(self: &Self): i32 { return self.x; }\n"
+                "fn main(): i32 {\n"
+                "    let a = legacy_dep::make(0);\n"
+                "    let b = LocalBox { x: a.get() };\n"
+                "    return b.val();\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            mig_res = run_cmd(
+                AGNI_EXE, "fix", "--migrate", "oo-syntax", "--apply",
+                "--manifest-path", root_app / "agni.toml", "--offline", "--format", "json",
+            )
+            mig_json = json.loads(mig_res.stdout)
+            self.assertEqual(mig_json["status"], "success", mig_json)
+            self.assertTrue(mig_json["verified_empty_second_diff"], mig_json)
+            self.assertIn("fn LocalBox.val(): i32", (root_app / "src" / "main.agni").read_text(encoding="utf-8"))
+            self.assertIn("pub fn LegacyBox.get(self: &Self): i32", (dep / "src" / "lib.agni").read_text(encoding="utf-8"))
+
     return [("MigrateFixitTests", MigrateFixitTests)]
 
 
