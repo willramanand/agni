@@ -582,6 +582,7 @@ def check_dependency_closure(
     infos: dict[Path, dict[str, Any]] = {}
     bundled_names: set[str] = set()
 
+    shared_dir = stage_root / "lib" / "agni" / "llvm" / spec["shared_dir"]
     for path in binaries:
         info = inspect_binary(path)
         if info["machine"] != expected_machine:
@@ -589,9 +590,8 @@ def check_dependency_closure(
                 f"machine mismatch for {path}: expected {expected_machine}, got {info['machine']}"
             )
         infos[path] = info
-        bundled_names.add(path.name)
-        if info.get("soname"):
-            bundled_names.add(info["soname"])
+        if path.parent == shared_dir:
+            bundled_names.add(path.name)
 
     bundled_lower = {n.lower() for n in bundled_names}
     errors: list[str] = []
@@ -795,6 +795,7 @@ def stage_host_llvm(opts: StageOptions) -> dict[str, Any]:
 
     staged_tools_rel: dict[str, str] = {}
     staged_binaries: list[Path] = []
+    staged_dsts: set[Path] = set()
     component_bytes: dict[str, int] = {
         "bin": 0,
         "lib": 0,
@@ -818,12 +819,13 @@ def stage_host_llvm(opts: StageOptions) -> dict[str, Any]:
             raise StageError(f"missing required LLVM tool for role {role!r} (tried {candidates}) in {llvm_root}")
         # Preserve multicall basename from the source entry (never collapsed to lld).
         dst = dst_dir / src.name
-        if dst.exists():
-            # Alias already staged by another role (e.g. lldElf & lldMinGW both -> ld.lld).
+        if dst in staged_dsts:
+            # Alias already staged by another role in this run (e.g. lldElf & lldMinGW -> ld.lld).
             rel = dst.relative_to(stage_root).as_posix()
             staged_tools_rel[role] = rel
             continue
         _copy_regular(src, dst, executable=True, materialize_symlinks=opts.materialize_symlinks)
+        staged_dsts.add(dst)
         size = dst.stat().st_size
         component_bytes[comp] += size
         rel = dst.relative_to(stage_root).as_posix()
@@ -838,10 +840,11 @@ def stage_host_llvm(opts: StageOptions) -> dict[str, Any]:
             if src is None:
                 continue
             dst = stage_bin / src.name
-            if dst.exists():
+            if dst in staged_dsts:
                 staged_tools_rel[role] = dst.relative_to(stage_root).as_posix()
                 continue
             _copy_regular(src, dst, executable=True, materialize_symlinks=opts.materialize_symlinks)
+            staged_dsts.add(dst)
             component_bytes["bin"] += dst.stat().st_size
             rel = dst.relative_to(stage_root).as_posix()
             staged_tools_rel[role] = rel

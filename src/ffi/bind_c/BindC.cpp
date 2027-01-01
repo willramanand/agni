@@ -85,8 +85,13 @@ auto ResourceDirIdentity(const Fs::path& resourceDir) -> std::string
 
 auto IsWindowsGnuTarget(const TargetDescription& target) -> bool
 {
-    return std::string_view(target.m_Os ? target.m_Os : "") == "windows" &&
-           std::string_view(target.m_Environment ? target.m_Environment : "") == "gnu";
+    if (std::string_view(target.m_Os ? target.m_Os : "") != "windows")
+    {
+        return false;
+    }
+    const std::string_view k_Abi(target.m_Abi ? target.m_Abi : "");
+    const std::string_view k_Env(target.m_Environment ? target.m_Environment : "");
+    return k_Abi == "gnu" || k_Env == "gnu" || k_Env == "ucrt";
 }
 
 auto TargetSysrootIncludeDirs(const Fs::path& sysrootCanon, const TargetDescription& target) -> std::vector<Fs::path>
@@ -312,7 +317,11 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
     std::optional<Fs::path> builtinInclude;
     Fs::path resourceDir;
     std::vector<Fs::path> sysrootIncludeDirs;
-    std::vector<std::string> arguments{"-x", "c", "-std=c11", "--target=" + std::string(target->m_LlvmTriple),
+    std::vector<std::string> arguments{"--no-default-config",
+                                       "-x",
+                                       "c",
+                                       "-std=c11",
+                                       "--target=" + std::string(target->m_LlvmTriple),
                                        "-nostdinc"};
     if (options.m_ClangBuiltins)
     {

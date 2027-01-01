@@ -328,8 +328,13 @@ auto IsCrossTarget(const TargetDescription& target) -> bool
 
 auto IsWindowsGnuTarget(const TargetDescription& target) -> bool
 {
-    return std::string_view(target.m_Os ? target.m_Os : "") == "windows" &&
-           std::string_view(target.m_Environment ? target.m_Environment : "") == "gnu";
+    if (std::string_view(target.m_Os ? target.m_Os : "") != "windows")
+    {
+        return false;
+    }
+    const std::string_view k_Abi(target.m_Abi ? target.m_Abi : "");
+    const std::string_view k_Env(target.m_Environment ? target.m_Environment : "");
+    return k_Abi == "gnu" || k_Env == "gnu" || k_Env == "ucrt";
 }
 
 auto IsWindowsMsvcTarget(const TargetDescription& target) -> bool

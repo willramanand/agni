@@ -476,6 +476,53 @@ class StageHostLlvmTests(unittest.TestCase):
             self.assertTrue(staged_ld.is_file())
             self.assertFalse(staged_ld.is_symlink())
 
+    def test_stale_destination_file_rejected(self) -> None:
+        llvm_syms = stager.parse_llvm_api_symbols()
+        lc_syms = stager.parse_libclang_symbols()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            src = tmp_p / "llvm-src"
+            stage = tmp_p / "stage"
+            _populate_mock_linux_llvm(src, llvm_exports=llvm_syms, libclang_exports=lc_syms)
+            stale = stage / "lib" / "agni" / "llvm" / "bin" / "clang"
+            stale.parent.mkdir(parents=True)
+            stale.write_bytes(b"stale")
+            with self.assertRaises(stager.StageError) as ctx:
+                stager.stage_host_llvm(
+                    stager.StageOptions(llvm_root=src, stage_dir=stage, target="linux-x64")
+                )
+            self.assertIn("refusing to overwrite", str(ctx.exception))
+
+    def test_linux_soname_and_bin_name_do_not_satisfy_needed(self) -> None:
+        llvm_syms = stager.parse_llvm_api_symbols()
+        lc_syms = stager.parse_libclang_symbols()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            src = tmp_p / "llvm-src"
+            stage = tmp_p / "stage"
+            _populate_mock_linux_llvm(
+                src,
+                llvm_exports=llvm_syms,
+                libclang_exports=lc_syms,
+                needed_clang=["libLLVM-23.so", "ld.lld", "libspoofed.so.1"],
+            )
+            # Spoof DT_SONAME on libclang.so (not matching its filename libclang.so).
+            lc_spoof = _make_elf64(
+                machine=62,
+                soname="libspoofed.so.1",
+                needed=["libLLVM-23.so", "libc.so.6"],
+                rpath="$ORIGIN",
+                exports=lc_syms,
+            )
+            (src / "lib" / "libclang.so").write_bytes(lc_spoof)
+            with self.assertRaises(stager.StageError) as ctx:
+                stager.stage_host_llvm(
+                    stager.StageOptions(llvm_root=src, stage_dir=stage, target="linux-x64")
+                )
+            msg = str(ctx.exception)
+            self.assertIn("ld.lld", msg)
+            self.assertIn("libspoofed.so.1", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

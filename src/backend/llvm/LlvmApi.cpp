@@ -163,34 +163,8 @@ auto LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api) -> std::str
         api = LlvmApi{};
         return err;
     }
-    ProcessBinding& binding = Binding();
-    const std::lock_guard<std::mutex> k_Lock(binding.m_Mutex);
-    if (binding.m_Bound)
-    {
-        if (std::string mismatch = CheckCompatibleLocked(binding, canonLibrary); !mismatch.empty())
-        {
-            api = LlvmApi{};
-            return mismatch;
-        }
-        if (!binding.m_Error.empty())
-        {
-            api = LlvmApi{};
-            return binding.m_Error;
-        }
-        api = binding.m_Api;
-        return "";
-    }
     bool pinned = false;
-    std::string err = LoadLlvmApiPinned(canonLibrary, api, pinned);
-    if (pinned)
-    {
-        binding.m_Bound = true;
-        binding.m_LoadedPath = canonLibrary;
-        binding.m_LoadedIdentity = fileId;
-        binding.m_Api = err.empty() ? api : LlvmApi{};
-        binding.m_Error = err;
-    }
-    return err;
+    return LoadLlvmApiPinned(canonLibrary, api, pinned);
 }
 
 auto CheckLlvmVersion(unsigned major, unsigned minor, unsigned patch) -> std::string
