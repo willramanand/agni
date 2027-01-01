@@ -129,6 +129,7 @@ if [ "$REL_RC" -ne 42 ]; then
     exit 42
 fi
 
+cd "$WORK"
 "$AGNI" new cprobe
 mkdir -p "$WORK/cprobe/calc"
 cat > "$WORK/cprobe/calc/calc.h" <<'EOF'
