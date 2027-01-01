@@ -1,0 +1,629 @@
+{
+  "schema": 1,
+  "generatedAt": "2027-01-01T08:36:21.018472+00:00",
+  "mode": "provisioned",
+  "host": {
+    "profile": "windows-x64",
+    "os": "Windows",
+    "release": "11",
+    "arch": "AMD64",
+    "python": "3.13.14"
+  },
+  "target": "windows-x64",
+  "agni": {
+    "path": "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+    "sha256": "1e6402d384ae1911531a1562d67ae77f3476a02409c37d059048ce7551e149d5",
+    "bytes": 27369472,
+    "version": "agni 0.20.0"
+  },
+  "summary": {
+    "total": 18,
+    "passed": 18,
+    "failed": 0,
+    "skipped": 0
+  },
+  "probes": [
+    {
+      "id": "version",
+      "category": "launch",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "--version"
+      ],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "elapsedMs": 411.084,
+      "stdout": "agni 0.20.0\n",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {}
+    },
+    {
+      "id": "capabilities",
+      "category": "launch",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "capabilities",
+        "--format",
+        "json"
+      ],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "elapsedMs": 1719.478,
+      "stdout": "{\"schema_version\":\"2.1\",\"edition\":null,\"minimum_compiler_version\":null,\"features\":{\"json_diagnostics\":{\"title\":\"Compiler diagnostics and source recovery\",\"kind\":\"compiler\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"formatter\":{\"title\":\"Formatting through the project tool\",\"kind\":\"tool\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"language_server\":{\"title\":\"Language server over stdio\",\"kind\":\"tool\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"documentation\":{\"title\":\"Documentation generation\",\"kind\":\"compiler\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"local_modules\":{\"title\":\"Module names, visibility and aliases\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"import_aliases\":{\"title\":\"Module names, visibility and aliases\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"module_privacy\":{\"title\":\"Module names, visibility and aliases\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"field_privacy\":{\"title\":\"Module names, visibility and aliases\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"pub_visibility\":{\"title\":\"Module names, visibility and aliases\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"module_qualification\":{\"title\":\"Module names, visibility and aliases\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"symbol_imports\":{\"title\":\"Module names, visibility and aliases\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"symbol_import_aliases\":{\"title\":\"Module names, visibility and aliases\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"explicit_source_plans\":{\"title\":\"Module names, visibility and aliases\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"target_conditions\":{\"title\":\"Target conditions and imports\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"conditional_imports\":{\"title\":\"Target conditions and imports\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"cross_target_checking\":{\"title\":\"Target conditions and imports\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"scalar_functions\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"integer_types\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"floating_types\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"pointer_width_integers\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"bool\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"locals\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"scalar_constants\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"checked_arithmetic\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"checked_numeric_casts\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"int128\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"wrapping_operators\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"inline_hints\":{\"title\":\"Scalar arithmetic and numeric conversions\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"if\":{\"title\":\"Control flow and labeled loops\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"while\":{\"title\":\"Control flow and labeled loops\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"for\":{\"title\":\"Control flow and labeled loops\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"break_continue\":{\"title\":\"Control flow and labeled loops\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"never\":{\"title\":\"Control flow and labeled loops\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"native_linking\":{\"title\":\"Native executable linking, incremental builds and allocation traces\",\"kind\":\"compiler\",\"status\":\"stable\",\"targets\":[\"windows-x64\",\"linux-x64\",\"linux-arm64\"],\"since\":null,\"limits\":[],\"requires\":[]},\"module_incremental_cache\":{\"title\":\"Native executable linking, incremental builds and allocation traces\",\"kind\":\"compiler\",\"status\":\"stable\",\"targets\":[\"windows-x64\",\"linux-x64\",\"linux-arm64\"],\"since\":null,\"limits\":[],\"requires\":[]},\"configurable_compiler_cache\":{\"title\":\"Native executable linking, incremental builds and allocation traces\",\"kind\":\"compiler\",\"status\":\"stable\",\"targets\":[\"windows-x64\",\"linux-x64\",\"linux-arm64\"],\"since\":null,\"limits\":[],\"requires\":[]},\"resource_tracing\":{\"title\":\"Native executable linking, incremental builds and allocation traces\",\"kind\":\"compiler\",\"status\":\"stable\",\"targets\":[\"windows-x64\",\"linux-x64\",\"linux-arm64\"],\"since\":null,\"limits\":[],\"requires\":[]},\"parallel_codegen\":{\"title\":\"Parallel LLVM object generation\",\"kind\":\"compiler\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"inprocess_llvm\":{\"title\":\"Parallel LLVM object generation\",\"kind\":\"compiler\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"object_generation\":{\"title\":\"Parallel LLVM object generation\",\"kind\":\"compiler\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"cross_compilation\":{\"title\":\"Cross-target object output\",\"kind\":\"compiler\",\"status\":\"limited\",\"targets\":[\"*\"],\"since\":null,\"limits\":[{\"code\":\"E0901\",\"description\":\"Nonhost targets accept object emission but cannot link a native executable.\"}],\"requires\":[]},\"value_structs\":{\"title\":\"Struct initialization and value copies\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"contextual_initializers\":{\"title\":\"Struct initialization and value copies\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"copyable_aggregates\":{\"title\":\"Struct initialization and value copies\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"native_methods\":{\"title\":\"Methods and borrowed receivers\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"receiver_borrows\":{\"title\":\"Methods and borrowed receivers\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"optional_values\":{\"title\":\"Optionals and conditional binding\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"optional_default\":{\"title\":\"Optionals and conditional binding\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"optional_if_let\":{\"title\":\"Optionals and conditional binding\",\"kind\":\"language\",\"status\":\"stable\",\"targets\":[\"*\"],\"since\":null,\"limits\":[],\"requires\":[]},\"optional_null_comparison\":{\"title\":\"Optionals and conditi\n...[truncated 31420 chars]",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "component": "agni"
+      }
+    },
+    {
+      "id": "check_math",
+      "category": "check",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "check",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "--format",
+        "json"
+      ],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "elapsedMs": 1786.608,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"check\",\"status\":\"success\",\"target\":\"windows-x64\",\"checks\":{\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}\n",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {}
+    },
+    {
+      "id": "emit_obj",
+      "category": "codegen",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "--emit-obj",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe_objs",
+        "--format",
+        "json"
+      ],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "elapsedMs": 1333.166,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"success\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"passed\",\"link\":\"not_run\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}\n",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "objectCount": 8,
+        "objects": [
+          "cgu-0.o",
+          "cgu-1.o",
+          "cgu-2.o",
+          "cgu-3.o",
+          "cgu-4.o",
+          "cgu-5.o",
+          "cgu-6.o",
+          "cgu-7.o"
+        ],
+        "totalBytes": 442794
+      }
+    },
+    {
+      "id": "math_exit42_dev",
+      "category": "build-run",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_dev.exe",
+        "--format",
+        "json"
+      ],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "buildExitCode": 0,
+      "expectedBuildExitCode": 0,
+      "runExitCode": 42,
+      "expectedRunExitCode": 42,
+      "elapsedMs": 21508.554,
+      "buildElapsedMs": 21093.75,
+      "runElapsedMs": 414.804,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"success\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"passed\",\"link\":\"passed\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}\n",
+      "stderr": "",
+      "runStdout": "",
+      "runStderr": "",
+      "artifact": {
+        "path": "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_dev.exe",
+        "sha256": "5f85668ef31d56ec5a4b2f081ab0113665a5f51e15e4f2541505fb19534421c1",
+        "bytes": 118272
+      },
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "stage": "complete",
+        "runCommand": [
+          "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_dev.exe"
+        ]
+      }
+    },
+    {
+      "id": "math_exit42_release",
+      "category": "build-run",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "--release",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_release.exe",
+        "--format",
+        "json"
+      ],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "buildExitCode": 0,
+      "expectedBuildExitCode": 0,
+      "runExitCode": 42,
+      "expectedRunExitCode": 42,
+      "elapsedMs": 8013.282,
+      "buildElapsedMs": 7586.301,
+      "runElapsedMs": 426.98,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"success\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"passed\",\"link\":\"passed\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}\n",
+      "stderr": "",
+      "runStdout": "",
+      "runStderr": "",
+      "artifact": {
+        "path": "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_release.exe",
+        "sha256": "d8173ad35956824aeb617458fe70dee4406810d8eeac34de7a4bc39e4d80220a",
+        "bytes": 115200
+      },
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "stage": "complete",
+        "runCommand": [
+          "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_release.exe"
+        ]
+      }
+    },
+    {
+      "id": "runtime_input_exit42",
+      "category": "anti-fold",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\runtime_input.agni",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\runtime_input.exe",
+        "--format",
+        "json"
+      ],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "buildExitCode": 0,
+      "expectedBuildExitCode": 0,
+      "runExitCode": 42,
+      "expectedRunExitCode": 42,
+      "elapsedMs": 3964.521,
+      "buildElapsedMs": 3499.811,
+      "runElapsedMs": 464.709,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"success\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"passed\",\"link\":\"passed\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}\n",
+      "stderr": "",
+      "runStdout": "",
+      "runStderr": "",
+      "artifact": {
+        "path": "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\runtime_input.exe",
+        "sha256": "6835014cabac3c5be96730c0c221d015a4d61406090d4c9311e35b7b5829f33f",
+        "bytes": 293888
+      },
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "stage": "complete",
+        "runCommand": [
+          "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\runtime_input.exe",
+          "probe"
+        ]
+      }
+    },
+    {
+      "id": "backend_llvm_o0",
+      "category": "backend",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "--backend=llvm",
+        "--opt-level=0",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_llvm_o0.exe",
+        "--format",
+        "json"
+      ],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "buildExitCode": 0,
+      "expectedBuildExitCode": 0,
+      "runExitCode": 42,
+      "expectedRunExitCode": 42,
+      "elapsedMs": 2026.651,
+      "buildElapsedMs": 1652.588,
+      "runElapsedMs": 374.063,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"success\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"passed\",\"link\":\"passed\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}\n",
+      "stderr": "",
+      "runStdout": "",
+      "runStderr": "",
+      "artifact": {
+        "path": "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_llvm_o0.exe",
+        "sha256": "108db53cfd1590425fe69c1b6d5882f9ee11ac1b52cb17b9b110082b522e9aaa",
+        "bytes": 118272
+      },
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "stage": "complete",
+        "runCommand": [
+          "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_llvm_o0.exe"
+        ]
+      }
+    },
+    {
+      "id": "backend_auto_o0",
+      "category": "backend",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "--backend=auto",
+        "--opt-level=0",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_auto_o0.exe",
+        "--format",
+        "json"
+      ],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "buildExitCode": 0,
+      "expectedBuildExitCode": 0,
+      "runExitCode": 42,
+      "expectedRunExitCode": 42,
+      "elapsedMs": 2394.396,
+      "buildElapsedMs": 2042.708,
+      "runElapsedMs": 351.688,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"success\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"passed\",\"link\":\"passed\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}\n",
+      "stderr": "",
+      "runStdout": "",
+      "runStderr": "",
+      "artifact": {
+        "path": "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_auto_o0.exe",
+        "sha256": "5f85668ef31d56ec5a4b2f081ab0113665a5f51e15e4f2541505fb19534421c1",
+        "bytes": 118272
+      },
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "stage": "complete",
+        "runCommand": [
+          "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_auto_o0.exe"
+        ]
+      }
+    },
+    {
+      "id": "c_interop_new",
+      "category": "c-interop",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "new",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\c_interop_project"
+      ],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "elapsedMs": 390.985,
+      "stdout": "",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {}
+    },
+    {
+      "id": "c_interop_bind_c",
+      "category": "c-interop",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "bind-c",
+        "--header",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\c_interop_project\\calc\\calc.h",
+        "--module",
+        "native_ffi",
+        "--target",
+        "windows-x64",
+        "--out",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\native_ffi.agni"
+      ],
+      "exitCode": 0,
+      "expectedExitCode": 0,
+      "elapsedMs": 1359.837,
+      "stdout": "",
+      "stderr": "",
+      "artifact": {
+        "path": "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\native_ffi.agni",
+        "sha256": "8fc9b2e1c84d674e7790ff3b67c6142f61d3e3af2bf82f1d594ad2c16f1a2c6b",
+        "bytes": 129
+      },
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {}
+    },
+    {
+      "id": "c_interop_run",
+      "category": "c-interop",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "run",
+        "--offline",
+        "--manifest-path",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\c_interop_project\\agni.toml"
+      ],
+      "exitCode": 42,
+      "expectedExitCode": 42,
+      "elapsedMs": 8547.993,
+      "stdout": "",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {}
+    },
+    {
+      "id": "e9000_agni_llvm_library_relative",
+      "category": "override-refusal",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\e9000_probe.exe",
+        "--format",
+        "json"
+      ],
+      "exitCode": 1,
+      "expectedExitCode": 1,
+      "elapsedMs": 693.767,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"error\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"not_run\",\"link\":\"not_run\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[{\"code\":\"E9000\",\"severity\":\"error\",\"message\":\"configured LLVM library is missing; reconfigure Agni with LLVM 23.1.1 or set AGNI_LLVM_LIBRARY to an absolute path\",\"primary_span\":{\"file\":\"C:\\\\Users\\\\willr\\\\AppData\\\\Local\\\\Temp\\\\agni-baseline-probe-0i7d3617\\\\math_probe.agni\",\"start_byte\":0,\"end_byte\":0,\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":1},\"related\":[],\"notes\":[],\"fixes\":[]}]}\n",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "expectedCode": "E9000",
+        "expectedEnv": "AGNI_LLVM_LIBRARY"
+      }
+    },
+    {
+      "id": "e9000_agni_llvm_library_absent",
+      "category": "override-refusal",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\e9000_probe.exe",
+        "--format",
+        "json"
+      ],
+      "exitCode": 1,
+      "expectedExitCode": 1,
+      "elapsedMs": 611.64,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"error\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"not_run\",\"link\":\"not_run\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[{\"code\":\"E9000\",\"severity\":\"error\",\"message\":\"configured LLVM library is missing; reconfigure Agni with LLVM 23.1.1 or set AGNI_LLVM_LIBRARY to an absolute path\",\"primary_span\":{\"file\":\"C:\\\\Users\\\\willr\\\\AppData\\\\Local\\\\Temp\\\\agni-baseline-probe-0i7d3617\\\\math_probe.agni\",\"start_byte\":0,\"end_byte\":0,\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":1},\"related\":[],\"notes\":[],\"fixes\":[]}]}\n",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "expectedCode": "E9000",
+        "expectedEnv": "AGNI_LLVM_LIBRARY"
+      }
+    },
+    {
+      "id": "e9000_agni_clang_relative",
+      "category": "override-refusal",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\e9000_probe.exe",
+        "--format",
+        "json"
+      ],
+      "exitCode": 1,
+      "expectedExitCode": 1,
+      "elapsedMs": 1425.781,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"error\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"not_run\",\"link\":\"not_run\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[{\"code\":\"E9000\",\"severity\":\"error\",\"message\":\"configured linker is missing; reconfigure the compiler or set AGNI_LLD and AGNI_CLANG to absolute paths\",\"primary_span\":{\"file\":\"C:\\\\Users\\\\willr\\\\AppData\\\\Local\\\\Temp\\\\agni-baseline-probe-0i7d3617\\\\math_probe.agni\",\"start_byte\":0,\"end_byte\":0,\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":1},\"related\":[],\"notes\":[],\"fixes\":[]}]}\n",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "expectedCode": "E9000",
+        "expectedEnv": "AGNI_CLANG"
+      }
+    },
+    {
+      "id": "e9000_agni_clang_absent",
+      "category": "override-refusal",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\e9000_probe.exe",
+        "--format",
+        "json"
+      ],
+      "exitCode": 1,
+      "expectedExitCode": 1,
+      "elapsedMs": 1552.581,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"error\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"not_run\",\"link\":\"not_run\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[{\"code\":\"E9000\",\"severity\":\"error\",\"message\":\"configured linker is missing; reconfigure the compiler or set AGNI_LLD and AGNI_CLANG to absolute paths\",\"primary_span\":{\"file\":\"C:\\\\Users\\\\willr\\\\AppData\\\\Local\\\\Temp\\\\agni-baseline-probe-0i7d3617\\\\math_probe.agni\",\"start_byte\":0,\"end_byte\":0,\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":1},\"related\":[],\"notes\":[],\"fixes\":[]}]}\n",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "expectedCode": "E9000",
+        "expectedEnv": "AGNI_CLANG"
+      }
+    },
+    {
+      "id": "e9000_agni_lld_relative",
+      "category": "override-refusal",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\e9000_probe.exe",
+        "--format",
+        "json"
+      ],
+      "exitCode": 1,
+      "expectedExitCode": 1,
+      "elapsedMs": 937.823,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"error\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"not_run\",\"link\":\"not_run\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[{\"code\":\"E9000\",\"severity\":\"error\",\"message\":\"configured linker is missing; reconfigure the compiler or set AGNI_LLD and AGNI_CLANG to absolute paths\",\"primary_span\":{\"file\":\"C:\\\\Users\\\\willr\\\\AppData\\\\Local\\\\Temp\\\\agni-baseline-probe-0i7d3617\\\\math_probe.agni\",\"start_byte\":0,\"end_byte\":0,\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":1},\"related\":[],\"notes\":[],\"fixes\":[]}]}\n",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "expectedCode": "E9000",
+        "expectedEnv": "AGNI_LLD"
+      }
+    },
+    {
+      "id": "e9000_agni_lld_absent",
+      "category": "override-refusal",
+      "status": "passed",
+      "command": [
+        "C:\\Users\\willr\\.gemini\\antigravity\\worktrees\\cairn\\self_contained_toolchain\\build-baseline\\agni.exe",
+        "build",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\math_probe.agni",
+        "-o",
+        "C:\\Users\\willr\\AppData\\Local\\Temp\\agni-baseline-probe-0i7d3617\\e9000_probe.exe",
+        "--format",
+        "json"
+      ],
+      "exitCode": 1,
+      "expectedExitCode": 1,
+      "elapsedMs": 980.815,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"error\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"not_run\",\"link\":\"not_run\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[{\"code\":\"E9000\",\"severity\":\"error\",\"message\":\"configured linker is missing; reconfigure the compiler or set AGNI_LLD and AGNI_CLANG to absolute paths\",\"primary_span\":{\"file\":\"C:\\\\Users\\\\willr\\\\AppData\\\\Local\\\\Temp\\\\agni-baseline-probe-0i7d3617\\\\math_probe.agni\",\"start_byte\":0,\"end_byte\":0,\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":1},\"related\":[],\"notes\":[],\"fixes\":[]}]}\n",
+      "stderr": "",
+      "artifact": null,
+      "llvmMapped": {
+        "observed": false,
+        "mapped": null,
+        "method": "unobserved-no-loader-trace",
+        "evidence": []
+      },
+      "details": {
+        "expectedCode": "E9000",
+        "expectedEnv": "AGNI_LLD"
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "check": "P09-04",
+  "status": "pass",
+  "validAccepted": true,
+  "traversalRejected": "invalid_path",
+  "symlinkRejected": "unsupported_entry_type",
+  "caseCollisionRejected": "case_collision",
+  "bombLimitRejected": "expanded_size_limit",
+  "destinationUnchanged": true
+}

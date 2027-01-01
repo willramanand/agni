@@ -1,0 +1,8 @@
+{
+  "check": "P09-01",
+  "status": "pass",
+  "officialAccepted": true,
+  "tamperedRejected": "digest_mismatch",
+  "wrongSignerRejected": "untrusted_signer",
+  "wrongIssuerRejected": "wrong_issuer"
+}

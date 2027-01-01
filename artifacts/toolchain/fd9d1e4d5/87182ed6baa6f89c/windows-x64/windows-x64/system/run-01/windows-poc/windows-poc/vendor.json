@@ -1,0 +1,91 @@
+{
+  "id": "P07-04",
+  "priorityVendors": [
+    "sqlite",
+    "blake3",
+    "lz4"
+  ],
+  "schema": 1,
+  "status": "blocked",
+  "target": "windows-x64-gnu",
+  "triple": "x86_64-w64-windows-gnu",
+  "vendors": {
+    "argon2": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "priority": false,
+      "status": "blocked"
+    },
+    "aws-lc": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "priority": false,
+      "status": "blocked"
+    },
+    "blake3": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "priority": true,
+      "status": "blocked"
+    },
+    "c-ares": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "priority": false,
+      "status": "blocked"
+    },
+    "llhttp": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "priority": false,
+      "status": "blocked"
+    },
+    "lz4": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "priority": true,
+      "status": "blocked"
+    },
+    "nghttp2": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "priority": false,
+      "status": "blocked"
+    },
+    "ngtcp2": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "priority": false,
+      "status": "blocked"
+    },
+    "sqlite": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "priority": true,
+      "status": "blocked"
+    },
+    "zlib-ng": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "priority": false,
+      "status": "blocked"
+    },
+    "zstd": {
+      "missingPrerequisites": [
+        "MinGW-w64/UCRT --sysroot not supplied"
+      ],
+      "priority": false,
+      "status": "blocked"
+    }
+  }
+}
