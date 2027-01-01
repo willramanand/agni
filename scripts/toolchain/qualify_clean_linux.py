@@ -88,8 +88,7 @@ cd "$WORK/hello"
 "$AGNI" run --release
 cat >> "$WORK/hello/src/main.agni" <<'EOF'
 
-@test
-fn smoke_math_pass() {{
+test "smoke_math_pass" {{
     assert(20 + 22 == 42);
 }}
 EOF
