@@ -272,7 +272,11 @@ agni check --target linux-x64 --offline --locked
 agni capabilities --format json
 ```
 
-- Profiles: `windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`.
+- Profiles: `windows-x64` (MSVC), `windows-x64-gnu` (experimental UCRT portable), `windows-arm64`,
+  `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`.
+- On Windows, `windows-x64` remains the MSVC default (`x86_64-pc-windows-msvc`). `windows-x64-gnu`
+  (`x86_64-w64-windows-gnu`, UCRT) is a separate experimental portable target; Agni never silently
+  substitutes one for the other or reinterprets existing MSVC projects/libraries.
 - `--target` selects declarations and checks the program as that target would see it. Pure `check` requires no
   SDK, LLVM target machine, linker, or runner. Every profile emits objects with `--emit-obj`:
   `agni build app.agni --target linux-arm64 --emit-obj -o out` writes `out/cgu-0.o` .. (ELF / COFF / Mach-O for
@@ -308,7 +312,8 @@ a SHA-256 inventory in `files.json`.
 | --- | --- | --- | --- |
 | `linux-arm64` / `aarch64-unknown-linux-gnu` | ELF64 LSB, LP64, AAPCS64, glibc (Ubuntu 24.04 ARM64 baseline), CPU `generic` (FP+NEON, no unintended LSE/SVE) | `/lib/ld-linux-aarch64.so.1`, asm-generic Linux syscalls | Native link on Linux ARM64; cross-link from Windows x64 and Linux x64 with target SDK; run natively or via explicit `--runner qemu-user` on Linux |
 | `linux-x64` / `x86_64-unknown-linux-gnu` | ELF64 LSB, LP64, System V, glibc | `/lib64/ld-linux-x86-64.so.2` | Native on Linux x64; `check` and `--emit-obj` elsewhere |
-| `windows-x64` / `x86_64-pc-windows-msvc` | COFF, LLP64, MSVC | Windows SDK / UCRT | Native on Windows x64; `check` and `--emit-obj` elsewhere |
+| `windows-x64` / `x86_64-pc-windows-msvc` | COFF, LLP64, MSVC | Windows SDK / MSVC CRT | Native default on Windows x64 (legacy/system mode); `check` and `--emit-obj` elsewhere; never silently replaced by UCRT |
+| `windows-x64-gnu` / `x86_64-w64-windows-gnu` | COFF, LLP64, MinGW-w64 / UCRT | Windows UCRT (no VC redistributable) | Experimental portable Windows target; separate profile and archive (`portable-windows-x64-ucrt.zip`); requires explicit selection |
 | `windows-arm64`, `macos-x64`, `macos-arm64` | Existing profiles | Existing definitions | `check` and `--emit-obj` |
 
 ### SDK selection precedence
@@ -373,15 +378,31 @@ llvm-readelf -h -l -d ./out/smoke
 ./out/smoke; echo "exit=$?"
 ```
 
+### Managing local target SDKs offline
+
+Use the offline target lifecycle commands (no network access by default):
+
+```text
+agni target list
+agni target add linux-arm64 --from ./agni-0.20.0-portable-sdk-linux-arm64-r1.tar.gz
+agni target remove linux-arm64
+agni doctor --verify
+```
+
+Bundled SDKs under `<root>/share/agni/targets/<profile>/` are immutable and never removed by
+`agni target remove`. User-added optional SDKs live under `<AGNI_HOME>/sdks/<profile>/<content-id>/`
+with atomic activation and reader leases so active builds keep their selected generation.
+
 ### Offline SDK installation and rollback
 
-Target SDK archives are versioned independently from host compiler archives and contain no
-symlinks, so they unpack cleanly offline on Windows (even in paths with spaces or Unicode without
-Developer Mode) and Linux:
+Target SDK archives are versioned independently from host compiler archives (portable SDKs use
+`agni-<version>-portable-sdk-<profile>-r<runtimeAbi>.tar.gz`) and contain no symlinks, so they
+unpack cleanly offline on Windows (even in paths with spaces or Unicode without Developer Mode)
+and Linux:
 
 1. Verify the release archive checksum against `SHA256SUMS.txt`.
 2. Extract each SDK generation into its own immutable directory (for example
-   `linux-arm64-gen1` and `linux-arm64-gen2`).
+   `linux-arm64-gen1` and `linux-arm64-gen2`), or import it with `agni target add`.
 3. Validate the extracted directory offline with
    `agni target doctor --target linux-arm64 --target-sdk <dir> --verify --format json`.
 4. To roll back after an incompatible update, point `--target-sdk` (or `AGNI_TARGET_SDK`) back to

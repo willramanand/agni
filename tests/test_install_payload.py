@@ -109,6 +109,20 @@ class Payload:
         self.check(fail=True, success=False)
         self.assertEqual(snapshot(self.prefix), before)
 
+    def test_reject_portable_payload_in_legacy_installer(self):
+        # Portable archives ship inside a single enclosing folder with toolchain.json/host-files.json.
+        # Legacy installers must reject them without touching the existing destination.
+        shutil.rmtree(self.input)
+        enclosed = self.input / "agni-0.20.0-portable-fixture"
+        write(enclosed, self.exe, "#!/inert\nportable").chmod(0o755)
+        write(enclosed, "toolchain.json", '{"schema": 1, "mode": "bundled"}\n')
+        write(enclosed, "host-files.json", '{"schema": 1, "files": []}\n')
+        write(enclosed, "lib/agni/llvm/bin/clang" + self.ext, "inert")
+        write(enclosed, "share/agni/stdlib/std/math.agni", "portable")
+        before = snapshot(self.prefix)
+        self.check(success=False)
+        self.assertEqual(snapshot(self.prefix), before)
+
 
 @unittest.skipUnless(shutil.which("sh"), "requires a POSIX shell")
 class Posix(Payload, unittest.TestCase):

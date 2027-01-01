@@ -7,6 +7,7 @@
 #include "package/registry/HttpClient.hpp"
 #include "package/registry/NativeHttp.hpp"
 #include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
 #include "platform/VendorCatalog.hpp"
 #include "protocol/Json.hpp"
@@ -59,6 +60,12 @@ constexpr size_t k_MaxApiResponseBytes = size_t{4} * 1024 * 1024;
 constexpr size_t k_MaxChecksumFileBytes = size_t{1} * 1024 * 1024;
 constexpr size_t k_MaxArchiveDownloadBytes = size_t{512} * 1024 * 1024;
 constexpr size_t k_MaxArchiveEntries = 32768;
+constexpr size_t k_MaxPortableManifestBytes = size_t{16} * 1024 * 1024;
+constexpr uint64_t k_MaxPortableExpandedBytes = uint64_t{2} * 1024 * 1024 * 1024;
+constexpr uint64_t k_MaxPortableFileBytes = uint64_t{512} * 1024 * 1024;
+constexpr size_t k_MaxPortableEntries = 65536;
+constexpr size_t k_MaxPortablePathDepth = 32;
+constexpr uint64_t k_PortableSpaceHeadroomBytes = uint64_t{64} * 1024 * 1024;
 constexpr unsigned k_UpgradeHttpTimeoutMs = 300 * 1000;
 constexpr int k_MaxUpgradeHttpAttempts = 3;
 constexpr int64_t k_MaxUpgradeRetryAfterSecs = 60;
@@ -324,6 +331,644 @@ auto PlatformArchiveExt() -> std::string_view
 #else
     return ".tar.gz";
 #endif
+}
+
+auto PortablePlatformSlug() -> std::string_view
+{
+#if defined(_WIN32)
+#if defined(_M_ARM64) || defined(__aarch64__)
+    return "windows-arm64-ucrt";
+#else
+    return "windows-x64-ucrt";
+#endif
+#elif defined(__linux__)
+#if defined(__aarch64__)
+    return "linux-arm64-gnu";
+#else
+    return "linux-x64-gnu";
+#endif
+#else
+    return "unknown";
+#endif
+}
+
+auto PortableEnclosingDirName(std::string_view version) -> std::string
+{
+    return "agni-" + std::string(version) + "-portable-" + std::string(PortablePlatformSlug());
+}
+
+auto HasDuplicateJsonKeys(const Agni::Protocol::Json& value) -> bool
+{
+    if (value.IsObject())
+    {
+        std::set<std::string> seen;
+        for (const auto& [k_Key, k_Child] : value.Members())
+        {
+            if (!seen.insert(k_Key).second)
+            {
+                return true;
+            }
+            if (HasDuplicateJsonKeys(k_Child))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (value.IsArray())
+    {
+        for (const auto& item : value.Items())
+        {
+            if (HasDuplicateJsonKeys(item))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+auto IsWindowsReservedStem(std::string_view seg) -> bool
+{
+    const auto k_Dot = seg.find('.');
+    const std::string k_Stem = AsciiLower(k_Dot == std::string_view::npos ? seg : seg.substr(0, k_Dot));
+    if (k_Stem == "con" || k_Stem == "prn" || k_Stem == "aux" || k_Stem == "nul")
+    {
+        return true;
+    }
+    if (k_Stem.size() == 4 && (k_Stem.starts_with("com") || k_Stem.starts_with("lpt")) && k_Stem[3] >= '1' &&
+        k_Stem[3] <= '9')
+    {
+        return true;
+    }
+    return false;
+}
+
+auto ValidatePortableRelPath(std::string_view raw) -> std::expected<std::string, Error>
+{
+    std::string_view s = raw;
+    if (!s.empty() && s.back() == '\r')
+    {
+        s.remove_suffix(1);
+    }
+    if (s.empty())
+    {
+        return MakeError("PKG0007", "empty portable archive path");
+    }
+    while (s.ends_with('/'))
+    {
+        s.remove_suffix(1);
+    }
+    if (s.empty() || s == ".")
+    {
+        return std::string{};
+    }
+    if (s.front() == '/' || s.front() == '\\' || s.find('\\') != std::string_view::npos ||
+        s.find(':') != std::string_view::npos || s.find('\0') != std::string_view::npos)
+    {
+        return MakeError("PKG0007", "portable archive path contains forbidden root or characters: " + Shown(raw));
+    }
+    size_t depth = 0;
+    for (size_t start = 0; start <= s.size();)
+    {
+        size_t end = s.find('/', start);
+        if (end == std::string_view::npos)
+        {
+            end = s.size();
+        }
+        const std::string_view k_Seg = s.substr(start, end - start);
+        if (k_Seg.empty() || k_Seg == "." || k_Seg == "..")
+        {
+            return MakeError("PKG0007", "portable archive path contains invalid segment: " + Shown(raw));
+        }
+        if (k_Seg.back() == '.' || k_Seg.back() == ' ')
+        {
+            return MakeError("PKG0007", "portable archive path segment ends with dot or space: " + Shown(raw));
+        }
+        if (IsWindowsReservedStem(k_Seg))
+        {
+            return MakeError("PKG0007", "portable archive path contains reserved device name: " + Shown(raw));
+        }
+        if (++depth > k_MaxPortablePathDepth)
+        {
+            return MakeError("PKG0007", "portable archive path exceeds maximum depth: " + Shown(raw));
+        }
+        if (end == s.size())
+        {
+            break;
+        }
+        start = end + 1;
+    }
+    return std::string(s);
+}
+
+auto ParseVerboseTarSize(std::string_view line) -> std::optional<uint64_t>
+{
+    if (line.empty() || line.front() != '-')
+    {
+        return std::nullopt;
+    }
+    std::vector<std::string_view> tokens;
+    size_t i = 0;
+    while (i < line.size() && tokens.size() < 8)
+    {
+        while (i < line.size() && (line[i] == ' ' || line[i] == '\t'))
+        {
+            ++i;
+        }
+        if (i >= line.size())
+        {
+            break;
+        }
+        const size_t k_Start = i;
+        while (i < line.size() && line[i] != ' ' && line[i] != '\t' && line[i] != '\r')
+        {
+            ++i;
+        }
+        tokens.push_back(line.substr(k_Start, i - k_Start));
+    }
+    auto const k_ParseUint = [](std::string_view tok) -> std::optional<uint64_t>
+    {
+        if (tok.empty())
+        {
+            return std::nullopt;
+        }
+        uint64_t val = 0;
+        const auto k_Fc = std::from_chars(tok.data(), tok.data() + tok.size(), val);
+        if (k_Fc.ec != std::errc() || k_Fc.ptr != tok.data() + tok.size())
+        {
+            return std::nullopt;
+        }
+        return val;
+    };
+    // GNU tar: mode owner/group size YYYY-MM-DD HH:MM name
+    if (tokens.size() >= 4 && tokens[1].find('/') != std::string_view::npos)
+    {
+        return k_ParseUint(tokens[2]);
+    }
+    // bsdtar (Windows): mode links owner group size Mon DD HH:MM name
+    if (tokens.size() >= 6)
+    {
+        if (auto sz = k_ParseUint(tokens[4]))
+        {
+            return sz;
+        }
+    }
+    // Fallback: mode owner group size ...
+    if (tokens.size() >= 5)
+    {
+        return k_ParseUint(tokens[3]);
+    }
+    return std::nullopt;
+}
+
+auto FindTarProgram() -> std::expected<std::string, Error>;
+auto ReadFileBounded(const Fs::path& path, size_t maxBytes) -> std::expected<std::string, Error>;
+auto RequireAsset(const Fs::path& path) -> std::expected<void, Error>;
+
+auto ExtractPortableArchiveChecked(const Fs::path& archivePath, const Fs::path& extractDir,
+                                   std::string_view expectedRoot) -> std::expected<Fs::path, Error>
+{
+    const auto k_TarExe = FindTarProgram();
+    if (!k_TarExe)
+    {
+        return std::unexpected(k_TarExe.error());
+    }
+#ifdef _WIN32
+    const char* listFlag = "-tf";
+    const char* verboseFlag = "-tvf";
+    const char* extractFlag = "-xf";
+#else
+    const char* listFlag = "-tzf";
+    const char* verboseFlag = "-tvzf";
+    const char* extractFlag = "-xzf";
+#endif
+
+    // 1. Validate entry paths, single enclosing root folder, duplicates, and case collisions.
+    const auto k_ListRes = TryCaptureProcess({*k_TarExe, listFlag, archivePath.string()}, size_t{16} * 1024 * 1024,
+                                             false, k_UpgradeHttpTimeoutMs);
+    if (!k_ListRes)
+    {
+        return MakeError("PKG0007", "cannot inspect portable release archive: " + Shown(k_ListRes.error()));
+    }
+    if (k_ListRes->m_ExitCode != 0)
+    {
+        return MakeError("PKG0007", "cannot inspect portable release archive: " + Shown(k_ListRes->m_Err));
+    }
+    const std::string k_Prefix = std::string(expectedRoot) + "/";
+    size_t entryCount = 0;
+    std::set<std::string> seenExact;
+    std::set<std::string> seenLower;
+    {
+        std::istringstream iss(k_ListRes->m_Out);
+        std::string line;
+        while (std::getline(iss, line))
+        {
+            if (line.empty() || line == "\r")
+            {
+                continue;
+            }
+            if (++entryCount > k_MaxPortableEntries)
+            {
+                return MakeError("PKG0007", "portable release archive exceeds maximum entry count");
+            }
+            const auto k_Norm = ValidatePortableRelPath(line);
+            if (!k_Norm)
+            {
+                return std::unexpected(k_Norm.error());
+            }
+            if (k_Norm->empty())
+            {
+                continue;
+            }
+            if (*k_Norm != expectedRoot && !k_Norm->starts_with(k_Prefix))
+            {
+                return MakeError("PKG0007", "portable archive entry outside enclosing folder '" +
+                                                std::string(expectedRoot) + "': " + Shown(*k_Norm));
+            }
+            if (!seenExact.insert(*k_Norm).second)
+            {
+                return MakeError("PKG0007", "portable archive contains duplicate entry: " + Shown(*k_Norm));
+            }
+            const std::string k_Low = AsciiLower(*k_Norm);
+            if (!seenLower.insert(k_Low).second)
+            {
+                return MakeError("PKG0007", "portable archive contains case-folding collision: " + Shown(*k_Norm));
+            }
+        }
+    }
+
+    // 2. Reject symlinks / hardlinks / special files and enforce expanded size bounds BEFORE extraction.
+    const auto k_VlistRes = TryCaptureProcess({*k_TarExe, verboseFlag, archivePath.string()}, size_t{24} * 1024 * 1024,
+                                              false, k_UpgradeHttpTimeoutMs);
+    if (!k_VlistRes)
+    {
+        return MakeError("PKG0007", "cannot inspect portable release archive metadata: " + Shown(k_VlistRes.error()));
+    }
+    if (k_VlistRes->m_ExitCode != 0)
+    {
+        return MakeError("PKG0007", "cannot inspect portable release archive metadata: " + Shown(k_VlistRes->m_Err));
+    }
+    uint64_t declaredExpanded = 0;
+    {
+        std::istringstream iss(k_VlistRes->m_Out);
+        std::string line;
+        while (std::getline(iss, line))
+        {
+            if (line.empty() || line == "\r")
+            {
+                continue;
+            }
+            if (line.front() != '-' && line.front() != 'd')
+            {
+                return MakeError("PKG0007", "portable release archive contains forbidden non-regular entry");
+            }
+            if (line.front() == '-')
+            {
+                if (const auto k_Sz = ParseVerboseTarSize(line))
+                {
+                    if (*k_Sz > k_MaxPortableFileBytes)
+                    {
+                        return MakeError("PKG0007", "portable archive file exceeds per-file size limit");
+                    }
+                    if (*k_Sz > k_MaxPortableExpandedBytes - declaredExpanded)
+                    {
+                        return MakeError("PKG0007", "portable archive exceeds maximum expanded size limit");
+                    }
+                    declaredExpanded += *k_Sz;
+                }
+            }
+        }
+    }
+
+    // 3. Extract into isolated sibling staging directory.
+    std::error_code ec;
+    Fs::create_directories(extractDir, ec);
+    if (ec)
+    {
+        return MakeError("PKG0002", "cannot create portable extraction directory " + extractDir.string());
+    }
+    const auto k_ExtRes = TryCaptureProcess({*k_TarExe, extractFlag, archivePath.string(), "-C", extractDir.string()},
+                                            size_t{1024} * 1024, false, k_UpgradeHttpTimeoutMs);
+    if (!k_ExtRes)
+    {
+        return MakeError("PKG0007", "failed to extract portable release archive: " + Shown(k_ExtRes.error()));
+    }
+    if (k_ExtRes->m_ExitCode != 0)
+    {
+        return MakeError("PKG0007", "failed to extract portable release archive: " + Shown(k_ExtRes->m_Err));
+    }
+
+    // 4. Re-verify extracted bytes, zero symlinks, and single enclosing root folder.
+    uint64_t actualExpanded = 0;
+    size_t actualCount = 0;
+    for (Fs::recursive_directory_iterator it(extractDir, Fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec))
+    {
+        if (++actualCount > k_MaxPortableEntries)
+        {
+            return MakeError("PKG0007", "extracted portable archive exceeds maximum entry count");
+        }
+        const auto k_St = Fs::symlink_status(it->path(), ec);
+        if (ec || k_St.type() == Fs::file_type::symlink)
+        {
+            return MakeError("PKG0007", "extracted portable archive contains forbidden symbolic link");
+        }
+        if (k_St.type() == Fs::file_type::regular)
+        {
+            const uint64_t k_Sz = Fs::file_size(it->path(), ec);
+            if (ec || k_Sz > k_MaxPortableFileBytes || k_Sz > k_MaxPortableExpandedBytes - actualExpanded)
+            {
+                return MakeError("PKG0007", "extracted portable archive exceeds size limits");
+            }
+            actualExpanded += k_Sz;
+        }
+        else if (k_St.type() != Fs::file_type::directory)
+        {
+            return MakeError("PKG0007", "extracted portable archive contains non-regular entry");
+        }
+    }
+    if (ec)
+    {
+        return MakeError("PKG0007", "failed to scan extracted portable archive tree");
+    }
+
+    const Fs::path k_Payload = extractDir / std::string(expectedRoot);
+    if (!Fs::is_directory(k_Payload, ec) || ec)
+    {
+        return MakeError("PKG0007",
+                         "portable archive missing expected enclosing root directory '" + std::string(expectedRoot) +
+                             "'");
+    }
+    return k_Payload;
+}
+
+auto ParseStrictJsonFile(const Fs::path& path, size_t maxBytes) -> std::expected<Agni::Protocol::Json, Error>
+{
+    const auto k_Text = ReadFileBounded(path, maxBytes);
+    if (!k_Text)
+    {
+        return std::unexpected(k_Text.error());
+    }
+    auto parsed = Agni::Protocol::TryParseJson(*k_Text);
+    if (!parsed.m_Value || !parsed.m_Value->IsObject())
+    {
+        return MakeError("PKG0007", "invalid JSON object in " + path.string());
+    }
+    if (HasDuplicateJsonKeys(*parsed.m_Value))
+    {
+        return MakeError("PKG0007", "duplicate JSON key in " + path.string());
+    }
+    return std::move(*parsed.m_Value);
+}
+
+auto FileSha256HexBounded(const Fs::path& path, size_t maxBytes) -> std::expected<std::string, Error>
+{
+    const auto k_Bytes = ReadFileBounded(path, maxBytes);
+    if (!k_Bytes)
+    {
+        return std::unexpected(k_Bytes.error());
+    }
+    return Agni::Sha256Hex(*k_Bytes);
+}
+
+auto CheckPortablePayload(const Fs::path& payload, const Fs::path& tool) -> std::expected<void, Error>
+{
+    for (const char* req : {"toolchain.json", "host-files.json", "README.md", "LICENSE"})
+    {
+        if (const auto k_Ok = RequireAsset(payload / req); !k_Ok)
+        {
+            return k_Ok;
+        }
+    }
+    const Fs::path k_Bin = payload / "bin";
+    if (const auto k_Ok = RequireAsset(k_Bin / tool); !k_Ok)
+    {
+        return k_Ok;
+    }
+    std::error_code ec;
+    for (Fs::directory_iterator it(k_Bin, ec), end; !ec && it != end; it.increment(ec))
+    {
+        if (it->path().filename() != tool)
+        {
+            return MakeError("PKG0007", "unexpected portable bin entry: " + it->path().filename().string());
+        }
+    }
+    if (ec)
+    {
+        return MakeError("PKG0007", "cannot inspect portable bin directory: " + ec.message());
+    }
+    if (!Fs::is_directory(payload / "lib/agni/llvm/bin", ec) || !Fs::is_directory(payload / "lib/agni/llvm/lib", ec))
+    {
+        return MakeError("PKG0007", "portable archive missing bundled lib/agni/llvm/{bin,lib}");
+    }
+    for (const char* req :
+         {"share/agni/stdlib/std/math.agni", "share/agni/agents/bundle.json", "share/agni/agents/std-index.json",
+          "share/agni/agents/std-coverage.json", "share/agni/debug/agni.natvis", "share/agni/debug/agni_gdb.py",
+          "share/agni/debug/agni_lldb.py", "share/licenses/agni/LICENSE-LLVM.txt"})
+    {
+        if (const auto k_Ok = RequireAsset(payload / req); !k_Ok)
+        {
+            return k_Ok;
+        }
+    }
+
+    // Validate toolchain.json (schema 1) and bind to host-files.json + target SDK manifests.
+    const auto k_Tc = ParseStrictJsonFile(payload / "toolchain.json", k_MaxPortableManifestBytes);
+    if (!k_Tc)
+    {
+        return std::unexpected(k_Tc.error());
+    }
+    if (k_Tc->IntegerAt("schema") != 1)
+    {
+        return MakeError("PKG0007", "unsupported toolchain.json schema in portable archive");
+    }
+    const auto* mode = k_Tc->StringAt("mode");
+    if (!mode || *mode != "bundled")
+    {
+        return MakeError("PKG0007", "portable toolchain.json mode must be 'bundled'");
+    }
+    const auto* invObj = k_Tc->Get("inventory");
+    if (!invObj || !invObj->IsObject())
+    {
+        return MakeError("PKG0007", "portable toolchain.json missing inventory object");
+    }
+    const auto* invPath = invObj->StringAt("path");
+    const auto* invSha = invObj->StringAt("sha256");
+    if (!invPath || *invPath != "host-files.json" || !invSha || !IsHex64(*invSha))
+    {
+        return MakeError("PKG0007", "portable toolchain.json has invalid inventory reference");
+    }
+    const auto k_ActualInvSha = FileSha256HexBounded(payload / "host-files.json", k_MaxPortableManifestBytes);
+    if (!k_ActualInvSha)
+    {
+        return std::unexpected(k_ActualInvSha.error());
+    }
+    if (AsciiLower(*invSha) != *k_ActualInvSha)
+    {
+        return MakeError("PKG0007", "portable toolchain.json inventory.sha256 mismatch for host-files.json");
+    }
+
+    const auto* toolsObj = k_Tc->Get("tools");
+    if (!toolsObj || !toolsObj->IsObject() || toolsObj->Members().empty())
+    {
+        return MakeError("PKG0007", "portable toolchain.json missing tools map");
+    }
+    for (const auto& [k_Role, k_Val] : toolsObj->Members())
+    {
+        if (!k_Val.IsString())
+        {
+            return MakeError("PKG0007", "portable toolchain.json tools." + k_Role + " must be a string");
+        }
+        const auto k_RelOk = ValidatePortableRelPath(k_Val.Text());
+        if (!k_RelOk || k_RelOk->empty())
+        {
+            return MakeError("PKG0007", "portable toolchain.json invalid tool path for " + k_Role);
+        }
+        if (const auto k_Ok = RequireAsset(payload / *k_RelOk); !k_Ok)
+        {
+            return k_Ok;
+        }
+    }
+
+    const auto* targetsArr = k_Tc->Get("targets");
+    if (!targetsArr || !targetsArr->IsArray() || targetsArr->Items().empty())
+    {
+        return MakeError("PKG0007", "portable toolchain.json missing targets array");
+    }
+    for (const auto& item : targetsArr->Items())
+    {
+        if (!item.IsObject())
+        {
+            return MakeError("PKG0007", "portable toolchain.json target entry must be an object");
+        }
+        const auto* profile = item.StringAt("profile");
+        const auto* manifestRel = item.StringAt("manifest");
+        const auto* manifestSha = item.StringAt("sha256");
+        if (!profile || profile->empty() || !manifestRel || !manifestSha || !IsHex64(*manifestSha))
+        {
+            return MakeError("PKG0007", "portable toolchain.json contains invalid target entry");
+        }
+        const std::string k_ExpectedManifest = "share/agni/targets/" + *profile + "/target-sdk.json";
+        if (*manifestRel != k_ExpectedManifest)
+        {
+            return MakeError("PKG0007", "portable toolchain.json target manifest path mismatch for " + *profile);
+        }
+        const auto k_ActualSdkSha = FileSha256HexBounded(payload / *manifestRel, k_MaxPortableManifestBytes);
+        if (!k_ActualSdkSha)
+        {
+            return std::unexpected(k_ActualSdkSha.error());
+        }
+        if (AsciiLower(*manifestSha) != *k_ActualSdkSha)
+        {
+            return MakeError("PKG0007", "portable target-sdk.json sha256 mismatch for " + *profile);
+        }
+        if (const auto k_Ok = RequireAsset(payload / ("share/agni/targets/" + *profile + "/files.json")); !k_Ok)
+        {
+            return k_Ok;
+        }
+    }
+
+    // Validate host-files.json (schema 1) exact 1:1 coverage for all non-SDK host files.
+    const auto k_Hf = ParseStrictJsonFile(payload / "host-files.json", k_MaxPortableManifestBytes);
+    if (!k_Hf)
+    {
+        return std::unexpected(k_Hf.error());
+    }
+    if (k_Hf->IntegerAt("schema") != 1)
+    {
+        return MakeError("PKG0007", "unsupported host-files.json schema in portable archive");
+    }
+    const auto* filesArr = k_Hf->Get("files");
+    if (!filesArr || !filesArr->IsArray())
+    {
+        return MakeError("PKG0007", "portable host-files.json missing files array");
+    }
+    std::set<std::string> declaredHost;
+    std::string prevPath;
+    for (const auto& entry : filesArr->Items())
+    {
+        if (!entry.IsObject())
+        {
+            return MakeError("PKG0007", "portable host-files.json entry must be an object");
+        }
+        const auto* rel = entry.StringAt("path");
+        const auto k_Size = entry.IntegerAt("size");
+        const auto* sha = entry.StringAt("sha256");
+        if (!rel || !k_Size || *k_Size < 0 || !sha || !IsHex64(*sha))
+        {
+            return MakeError("PKG0007", "portable host-files.json entry missing valid path/size/sha256");
+        }
+        const auto k_Norm = ValidatePortableRelPath(*rel);
+        if (!k_Norm || k_Norm->empty() || *k_Norm == "toolchain.json" || *k_Norm == "host-files.json" ||
+            k_Norm->starts_with("share/agni/targets/"))
+        {
+            return MakeError("PKG0007", "portable host-files.json invalid or excluded path: " + Shown(*rel));
+        }
+        if (!prevPath.empty() && *k_Norm <= prevPath)
+        {
+            return MakeError("PKG0007", "portable host-files.json entries must be sorted and unique");
+        }
+        prevPath = *k_Norm;
+        const Fs::path k_FilePath = payload / *k_Norm;
+        if (!Fs::is_regular_file(Fs::symlink_status(k_FilePath, ec)) || ec)
+        {
+            return MakeError("PKG0007", "portable host-files.json lists missing file: " + *k_Norm);
+        }
+        const auto k_ActualSize = Fs::file_size(k_FilePath, ec);
+        if (ec || k_ActualSize != static_cast<uintmax_t>(*k_Size))
+        {
+            return MakeError("PKG0007", "portable host-files.json size mismatch for " + *k_Norm);
+        }
+        const auto k_ActualSha = FileSha256HexBounded(k_FilePath, k_MaxPortableFileBytes);
+        if (!k_ActualSha || *k_ActualSha != AsciiLower(*sha))
+        {
+            return MakeError("PKG0007", "portable host-files.json sha256 mismatch for " + *k_Norm);
+        }
+        declaredHost.insert(*k_Norm);
+    }
+
+    // Reject unlisted host files.
+    for (Fs::recursive_directory_iterator it(payload, ec), end; !ec && it != end; it.increment(ec))
+    {
+        const auto k_St = Fs::symlink_status(it->path(), ec);
+        if (ec || k_St.type() == Fs::file_type::symlink)
+        {
+            return MakeError("PKG0007", "portable payload contains forbidden symbolic link");
+        }
+        if (k_St.type() != Fs::file_type::regular)
+        {
+            continue;
+        }
+        const std::string k_Rel = it->path().lexically_relative(payload).generic_string();
+        if (k_Rel == "toolchain.json" || k_Rel == "host-files.json" || k_Rel.starts_with("share/agni/targets/"))
+        {
+            continue;
+        }
+        if (!declaredHost.contains(k_Rel))
+        {
+            return MakeError("PKG0007", "portable payload contains unlisted host file: " + k_Rel);
+        }
+    }
+    if (ec)
+    {
+        return MakeError("PKG0007", "failed to verify portable payload inventory");
+    }
+    return {};
+}
+
+auto PortableActivationInstructions(const std::string& stagedExe, const std::string& currentRoot) -> std::string
+{
+    if (!stagedExe.empty())
+    {
+        return "Staged complete portable toolchain side-by-side. Activate by invoking '" + stagedExe +
+               "' (or pointing PATH/editor settings at its bin directory). Previous installation at '" + currentRoot +
+               "' was left untouched for rollback.";
+    }
+    return "Portable installations never upgrade in place. Download and verify the portable archive, extract it into "
+           "a new sibling directory, or rerun with --stage-dir <new-sibling-dir> to stage side-by-side. Previous "
+           "installation at '" +
+           currentRoot + "' remains untouched.";
 }
 
 auto UpgradeScratchParent() -> Fs::path
@@ -1635,6 +2280,85 @@ auto InstallPayload(const Fs::path& payload, const Fs::path& prefix, const Fs::p
 
 } // namespace
 
+auto PortableHostAssetName(std::string_view version) -> std::string
+{
+    const std::string k_Ver = StripLeadingV(version);
+    return "agni-" + k_Ver + "-portable-" + std::string(PortablePlatformSlug()) + std::string(PlatformArchiveExt());
+}
+
+auto PortableSdkAssetName(std::string_view version, std::string_view profile, int runtimeAbi) -> std::string
+{
+    const std::string k_Ver = StripLeadingV(version);
+    return "agni-" + k_Ver + "-portable-sdk-" + std::string(profile) + "-r" + std::to_string(runtimeAbi) + ".tar.gz";
+}
+
+auto IsPortableAssetName(std::string_view assetName) -> bool
+{
+    if (!assetName.starts_with("agni-"))
+    {
+        return false;
+    }
+    if (assetName.find("-portable-") == std::string_view::npos)
+    {
+        return false;
+    }
+    return assetName.ends_with(".zip") || assetName.ends_with(".tar.gz");
+}
+
+auto IsLegacyAssetName(std::string_view assetName) -> bool
+{
+    if (!assetName.starts_with("agni-") || assetName.find("-portable-") != std::string_view::npos)
+    {
+        return false;
+    }
+    return assetName.ends_with("-windows-x64.zip") || assetName.ends_with("-windows-arm64.zip") ||
+           assetName.ends_with("-linux-x64.tar.gz") || assetName.ends_with("-linux-arm64.tar.gz") ||
+           assetName.ends_with("-macos-x64.tar.gz") || assetName.ends_with("-macos-arm64.tar.gz");
+}
+
+auto IsPortableInstallRoot(const Fs::path& installRoot) -> std::expected<bool, Error>
+{
+    const Fs::path k_Manifest = installRoot / "toolchain.json";
+    std::error_code ec;
+    const auto k_St = Fs::symlink_status(k_Manifest, ec);
+    const bool k_Exists = !ec && k_St.type() != Fs::file_type::not_found;
+#if defined(AGNI_PORTABLE_BUILD) && AGNI_PORTABLE_BUILD
+    if (!k_Exists || k_St.type() != Fs::file_type::regular)
+    {
+        return MakeError("PKG0003", "broken portable installation: missing or invalid toolchain.json at " +
+                                        installRoot.string());
+    }
+#else
+    if (!k_Exists)
+    {
+        return false;
+    }
+    if (k_St.type() != Fs::file_type::regular)
+    {
+        return MakeError("PKG0003", "invalid toolchain.json (expected regular file) at " + installRoot.string());
+    }
+#endif
+    const auto k_Tc = ParseStrictJsonFile(k_Manifest, k_MaxPortableManifestBytes);
+    if (!k_Tc)
+    {
+        return std::unexpected(k_Tc.error());
+    }
+    if (k_Tc->IntegerAt("schema") != 1)
+    {
+        return MakeError("PKG0003", "unsupported toolchain.json schema at " + installRoot.string());
+    }
+    const auto* mode = k_Tc->StringAt("mode");
+    if (mode && *mode == "bundled")
+    {
+        return true;
+    }
+#if defined(AGNI_PORTABLE_BUILD) && AGNI_PORTABLE_BUILD
+    return MakeError("PKG0003", "portable build requires mode 'bundled' in toolchain.json at " + installRoot.string());
+#else
+    return false;
+#endif
+}
+
 auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, Error>
 {
     const std::string k_Repo = options.m_Repo.empty() ? std::string(k_DefaultUpgradeRepo) : options.m_Repo;
@@ -1680,6 +2404,11 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
         }
     }
 
+    if (!options.m_ExpectedSha256.empty() && !IsHex64(options.m_ExpectedSha256))
+    {
+        return MakeError("PKG0001", "invalid expected SHA-256 receipt (expected 64 hex characters)");
+    }
+
     const auto k_SelfExeRes = Agni::TryExecutablePath();
     if (!k_SelfExeRes)
     {
@@ -1690,7 +2419,77 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
     const bool k_HasBinDir = AsciiLower(k_ExeDir.filename().string()) == "bin";
     const Fs::path k_InstallRoot = k_HasBinDir ? k_ExeDir.parent_path() : k_ExeDir;
 
-    auto scratchRes = TempDirGuard::Create(UpgradeScratchParent(), "upgrade");
+    // Detect portable distribution flavor BEFORE any legacy lookup or mutation.
+    const auto k_IsPortableRes = IsPortableInstallRoot(k_InstallRoot);
+    if (!k_IsPortableRes)
+    {
+        return std::unexpected(k_IsPortableRes.error());
+    }
+    const bool k_IsPortable = *k_IsPortableRes;
+
+    // Refuse in-place mutation of a portable installation immediately, even with --force.
+    if (k_IsPortable && !options.m_CheckOnly && options.m_StageDir.empty())
+    {
+        return MakeError("PKG0003", PortableActivationInstructions({}, k_InstallRoot.string()));
+    }
+
+    Fs::path stageTargetDir;
+    Fs::path stageParentDir;
+    if (k_IsPortable && !options.m_CheckOnly)
+    {
+        std::error_code ec;
+        stageTargetDir = Fs::path(options.m_StageDir);
+        if (stageTargetDir.empty())
+        {
+            return MakeError("PKG0001", "portable --stage-dir must not be empty");
+        }
+        if (!stageTargetDir.is_absolute())
+        {
+            stageTargetDir = Fs::absolute(stageTargetDir, ec);
+            if (ec)
+            {
+                return MakeError("PKG0001", "cannot resolve --stage-dir: " + ec.message());
+            }
+        }
+        stageTargetDir = stageTargetDir.lexically_normal();
+        stageParentDir = stageTargetDir.parent_path();
+        if (stageParentDir.empty() || stageTargetDir == stageTargetDir.root_path())
+        {
+            return MakeError("PKG0001", "invalid portable --stage-dir (must be a dedicated sibling directory)");
+        }
+        // Refuse existing unmanaged destination (never overwrite existing files/dirs/symlinks).
+        const auto k_DstSt = Fs::symlink_status(stageTargetDir, ec);
+        if (k_DstSt.type() != Fs::file_type::not_found && (!ec || ec != std::errc::no_such_file_or_directory))
+        {
+            return MakeError("PKG0003", "refusing existing destination for --stage-dir: " + stageTargetDir.string());
+        }
+        // Ensure parent exists and is a real directory (not a symlink/reparse point).
+        const auto k_ParentSt = Fs::symlink_status(stageParentDir, ec);
+        if (ec || k_ParentSt.type() != Fs::file_type::directory)
+        {
+            return MakeError("PKG0003",
+                             "parent directory of --stage-dir must be an existing directory: " +
+                                 stageParentDir.string());
+        }
+        const auto k_InstallNorm = k_InstallRoot.lexically_normal();
+        if (stageTargetDir == k_InstallNorm ||
+            stageTargetDir.string().starts_with(k_InstallNorm.string() + std::string(1, Fs::path::preferred_separator)) ||
+            k_InstallNorm.string().starts_with(stageTargetDir.string() + std::string(1, Fs::path::preferred_separator)))
+        {
+            return MakeError("PKG0003", "--stage-dir must be separate from the active installation root");
+        }
+        // Same-volume preflight against current installation root (when readable).
+        const auto k_InstallId = Agni::GetFileIdentity(k_InstallRoot);
+        const auto k_ParentId = Agni::GetFileIdentity(stageParentDir);
+        if (k_InstallId && k_ParentId && k_InstallId->m_Volume != k_ParentId->m_Volume)
+        {
+            return MakeError("PKG0003", "--stage-dir must reside on the same volume as the installation root for "
+                                        "atomic sibling activation");
+        }
+    }
+
+    const Fs::path k_ScratchParent = (k_IsPortable && !options.m_CheckOnly) ? stageParentDir : UpgradeScratchParent();
+    auto scratchRes = TempDirGuard::Create(k_ScratchParent, k_IsPortable ? ".agni-portable-stage" : "upgrade");
     if (!scratchRes)
     {
         return std::unexpected(scratchRes.error());
@@ -1810,8 +2609,9 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
 
     const std::string k_Slug(PlatformSlug());
     const std::string k_Ext(PlatformArchiveExt());
-    std::string expectedAsset = "agni-" + k_TargetVersion + "-" + k_Slug + k_Ext;
-    const std::string k_AltAsset = "agni-v" + k_TargetVersion + "-" + k_Slug + k_Ext;
+    std::string expectedAsset =
+        k_IsPortable ? PortableHostAssetName(k_TargetVersion) : ("agni-" + k_TargetVersion + "-" + k_Slug + k_Ext);
+    const std::string k_AltAsset = k_IsPortable ? std::string{} : ("agni-v" + k_TargetVersion + "-" + k_Slug + k_Ext);
 
     UpgradeResult result;
     result.m_CurrentVersion = k_CurrentVersion;
@@ -1823,9 +2623,43 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
     result.m_CheckOnly = options.m_CheckOnly;
     result.m_UpdateAvailable = (*k_TargetSv > *k_CurrentSv);
     result.m_Forced = options.m_Force;
+    result.m_IsPortable = k_IsPortable;
+
+    if (k_IsPortable)
+    {
+        result.m_ActivationInstructions = PortableActivationInstructions({}, k_InstallRoot.string());
+    }
 
     if (options.m_CheckOnly)
     {
+        // For portable check-only, ensure we never report a legacy-only release as a matching portable asset.
+        if (k_IsPortable)
+        {
+            const auto* assets = relJson.Get("assets");
+            if (assets && assets->IsArray())
+            {
+                bool foundPortable = false;
+                for (const auto& item : assets->Items())
+                {
+                    if (item.IsObject())
+                    {
+                        const auto* name = item.StringAt("name");
+                        if (name && *name == expectedAsset && IsPortableAssetName(*name))
+                        {
+                            foundPortable = true;
+                            break;
+                        }
+                    }
+                }
+                if (!foundPortable)
+                {
+                    result.m_UpdateAvailable = false;
+                    result.m_ActivationInstructions =
+                        "Release " + k_TagName + " does not contain matching portable asset '" + expectedAsset +
+                        "'. Legacy assets are intentionally excluded for portable installations.";
+                }
+            }
+        }
         return result;
     }
 
@@ -1858,9 +2692,12 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
         }
         if (*name == expectedAsset)
         {
-            assetUrl = *dl;
+            if (k_IsPortable ? IsPortableAssetName(*name) : IsLegacyAssetName(*name))
+            {
+                assetUrl = *dl;
+            }
         }
-        else if (*name == k_AltAsset)
+        else if (!k_AltAsset.empty() && *name == k_AltAsset && IsLegacyAssetName(*name))
         {
             altAssetUrl = *dl;
         }
@@ -1914,6 +2751,22 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
     {
         return MakeError("PKG0007", "SHA256SUMS.txt does not list checksum for '" + expectedAsset + "'");
     }
+    if (!options.m_ExpectedSha256.empty() && AsciiLower(options.m_ExpectedSha256) != *k_WantSha256)
+    {
+        return MakeError("PKG0007", "SHA256SUMS.txt entry for '" + expectedAsset +
+                                        "' disagrees with externally supplied expected digest");
+    }
+
+    if (k_IsPortable)
+    {
+        std::error_code ec;
+        const auto k_Space = Fs::space(stageParentDir, ec);
+        if (!ec && k_Space.available < k_PortableSpaceHeadroomBytes + uint64_t{3} * k_MaxArchiveDownloadBytes / 4)
+        {
+            return MakeError("PKG0003", "insufficient disk space in " + stageParentDir.string() +
+                                            " for portable side-by-side staging");
+        }
+    }
 
     const Fs::path k_ArchivePath = k_Scratch.m_Dir / expectedAsset;
     if (options.m_Verbose && !options.m_Quiet && !options.m_Json)
@@ -1937,6 +2790,17 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
     {
         return std::unexpected(k_ArchiveBytes.error());
     }
+    if (k_IsPortable)
+    {
+        std::error_code ec;
+        const auto k_Space = Fs::space(stageParentDir, ec);
+        const uint64_t k_Need = static_cast<uint64_t>(k_ArchiveBytes->size()) * 3 + k_PortableSpaceHeadroomBytes;
+        if (!ec && k_Space.available < k_Need)
+        {
+            return MakeError("PKG0003", "insufficient disk space in " + stageParentDir.string() +
+                                            " for expanded portable archive and rollback safety margin");
+        }
+    }
     const std::string k_GotSha256 = Agni::Sha256Hex(*k_ArchiveBytes);
     if (k_GotSha256 != *k_WantSha256)
     {
@@ -1945,6 +2809,44 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
     }
 
     const Fs::path k_ExtractDir = k_Scratch.m_Dir / "extracted";
+    if (k_IsPortable)
+    {
+#ifdef _WIN32
+        const Fs::path k_Tool = std::string(Agni::k_ToolName) + ".exe";
+#else
+        const Fs::path k_Tool = std::string(Agni::k_ToolName);
+#endif
+        const std::string k_Enclosing = PortableEnclosingDirName(k_TargetVersion);
+        const auto k_PayloadRoot = ExtractPortableArchiveChecked(k_ArchivePath, k_ExtractDir, k_Enclosing);
+        if (!k_PayloadRoot)
+        {
+            return std::unexpected(k_PayloadRoot.error());
+        }
+        if (const auto k_Ok = CheckPortablePayload(*k_PayloadRoot, k_Tool); !k_Ok)
+        {
+            return std::unexpected(k_Ok.error());
+        }
+        // Re-check destination did not appear concurrently before atomic activation rename.
+        std::error_code ec;
+        const auto k_DstCheck = Fs::symlink_status(stageTargetDir, ec);
+        if (k_DstCheck.type() != Fs::file_type::not_found && (!ec || ec != std::errc::no_such_file_or_directory))
+        {
+            return MakeError("PKG0003", "destination appeared before activation: " + stageTargetDir.string());
+        }
+        const auto k_RenameEc = MoveUpgradeFile(*k_PayloadRoot, stageTargetDir);
+        if (k_RenameEc)
+        {
+            return MakeError("PKG0003", "failed to activate staged portable directory " + stageTargetDir.string() +
+                                            ": " + k_RenameEc.message());
+        }
+        const Fs::path k_NewExe = stageTargetDir / "bin" / k_Tool;
+        result.m_Upgraded = true;
+        result.m_InstallRoot = stageTargetDir.string();
+        result.m_StagedExecutable = k_NewExe.string();
+        result.m_ActivationInstructions = PortableActivationInstructions(k_NewExe.string(), k_InstallRoot.string());
+        return result;
+    }
+
     if (const auto k_Ok = ExtractArchiveChecked(k_ArchivePath, k_ExtractDir); !k_Ok)
     {
         return std::unexpected(k_Ok.error());
