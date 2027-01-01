@@ -277,7 +277,9 @@ void AstDecoder::ReadType(Type& t)
     if (k_Flags & (1u << 11u))
     {
         const uint64_t k_Packed = m_R.ReadVarUint();
-        if (m_R.m_Failed || (k_Packed >> 20u) > static_cast<uint64_t>(LiteralRole::WText))
+        constexpr uint64_t k_KnownTraitBits = 0x01FFFFFFULL;
+        const uint64_t k_Role = (k_Packed >> 20u) & 0xFULL;
+        if (m_R.m_Failed || (k_Packed & ~k_KnownTraitBits) != 0 || k_Role > static_cast<uint64_t>(LiteralRole::WText))
         {
             m_R.Fail();
             return;

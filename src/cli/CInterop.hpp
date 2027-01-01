@@ -26,6 +26,7 @@ struct CInteropPrepared
     std::vector<Project::CImport> m_EntryCImports;
     std::map<std::string, std::vector<Project::CImport>> m_PerPkgCImports;
     std::vector<std::string> m_LinkLibraries;
+    std::vector<std::filesystem::path> m_LinkLibraryDirs;
     std::vector<std::filesystem::path> m_LinkArchives;
     std::vector<Project::CImportLock> m_LockRows;
     std::set<std::string> m_LockNames;

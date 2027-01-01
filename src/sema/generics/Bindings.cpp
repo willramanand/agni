@@ -105,6 +105,26 @@ auto SubstituteGenericParams(Program& program, const std::vector<GenericParam>& 
         }
         return substituted;
     }
+    if (t.m_Form == Type::Form::Tuple && t.m_Params)
+    {
+        std::vector<Type> elements;
+        elements.reserve(t.m_Params->size());
+        bool changed = false;
+        for (const auto& param : *t.m_Params)
+        {
+            auto mapped = SubstituteGenericParams(program, generics, param, bound);
+            if (HasThreadBail())
+            {
+                return t;
+            }
+            if (mapped != param)
+            {
+                changed = true;
+            }
+            elements.push_back(std::move(mapped));
+        }
+        return changed ? Type::Tuple(std::move(elements)) : t;
+    }
     if (t.SignatureLeaf())
     { // RF2.d.2 (F-035): `fn(&mut Boxed<T>)` / `Fn(T):
       // R`
@@ -118,6 +138,10 @@ auto SubstituteGenericParams(Program& program, const std::vector<GenericParam>& 
             return t;
         }
         return mapped;
+    }
+    if (!t.m_Element)
+    {
+        return t;
     }
     auto element = SubstituteGenericParams(program, generics, *t.m_Element, bound);
     if (HasThreadBail())

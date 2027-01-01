@@ -26,7 +26,9 @@ inline constexpr char k_StdSnapshotMagic[8] = {'A', 'G', 'M', 'D', '0', '1', '\0
 // unit 24: record copy-update base expression and span (FR-274)
 // 25: Type::m_ShareQualified bit 15 for &(Interface + Share) (FR-28)
 // 26: updated m_LoanDrop semantics for parametric ref structs and borrowing async ops (FR-769)
-inline constexpr uint32_t k_StdSnapshotVersion = 26;
+// 27: persist EffectiveSlot::m_Args for flattened generic parent interface slots (CR-160)
+// 28: preserve Stmt::m_AsyncLet/m_ConsumeSelf (CR-213/CR-219) and stable decl identity on Snap*Ref (CR-212)
+inline constexpr uint32_t k_StdSnapshotVersion = 28;
 inline constexpr size_t k_StdSnapshotHeaderBytes = 48;             // 8 magic + 4 ver + 4 flags + 32 MAC
 inline constexpr size_t k_StdSnapshotMaxBytes = size_t{64} << 20u; // 64 MiB
 inline constexpr size_t k_StdSnapshotMaxUnits = 4096;
@@ -43,7 +45,9 @@ inline constexpr char k_PkgSnapshotMagic[8] = {'A', 'G', 'P', 'K', '0', '1', '\0
 // v13 records Type::m_ShareQualified bit 15 for &(Interface + Share) (FR-28).
 // v14 updates m_LoanDrop semantics for parametric ref structs and borrowing async ops (FR-769).
 // v15 records bypassed re-export facade files belonging to upstream dependency packages.
-inline constexpr uint32_t k_PkgSnapshotVersion = 15;
+// v16 persists EffectiveSlot::m_Args for flattened generic parent interface slots (CR-160).
+// v17 preserves Stmt::m_AsyncLet/m_ConsumeSelf (CR-213/CR-219) and stable decl identity on Snap*Ref (CR-212).
+inline constexpr uint32_t k_PkgSnapshotVersion = 17;
 inline constexpr uint32_t k_PkgSnapshotFlagReplaceBitKnown = 1u << 0u;
 inline constexpr uint32_t k_PkgSnapshotFlagHasReplaceBit = 1u << 1u;
 inline constexpr uint32_t k_PkgSnapshotKnownFlagsMask =

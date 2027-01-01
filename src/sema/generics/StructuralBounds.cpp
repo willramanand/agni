@@ -120,6 +120,35 @@ auto ReadsNominalReloadSafe(const Type& type) -> bool
     return false;
 }
 
+namespace
+{
+auto AlwaysNoDrop(const Type& t) -> bool
+{
+    switch (StorageRule(t.m_Form))
+    {
+    case StorageRule::Exclusive:
+        return true;
+    case StorageRule::Copy:
+        if (t.m_Form == Type::Form::Tuple)
+        {
+            return t.m_Params && std::ranges::all_of(*t.m_Params, AlwaysNoDrop);
+        }
+        return true;
+    case StorageRule::Owner:
+        return false;
+    case StorageRule::Element:
+        return t.m_Element && AlwaysNoDrop(*t.m_Element);
+    case StorageRule::Both:
+        return t.m_Element && AlwaysNoDrop(*t.m_Element) && t.m_Error && AlwaysNoDrop(*t.m_Error);
+    case StorageRule::Parameter:
+        return t.m_Traits && t.m_Traits->m_Copyable;
+    case StorageRule::Nominal:
+        return !t.NeedsCleanup() && (t.Copyable() || !TypeMentionsParameter(t));
+    }
+    return false;
+}
+} // namespace
+
 auto SatisfiesNoDrop(const Type& t, const GenericParam* declared) -> bool
 {
     if (declared)
@@ -130,7 +159,7 @@ auto SatisfiesNoDrop(const Type& t, const GenericParam* declared) -> bool
     {
         return false;
     }
-    return t.Copyable() || !TypeMentionsParameter(t);
+    return AlwaysNoDrop(t);
 }
 auto SatisfiesOwned(const Type& t, const GenericParam* declared) -> bool
 {

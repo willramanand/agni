@@ -173,11 +173,11 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                     {
                         summaries->ClearSourceKeys();
                     }
+                    m_StdHydratedUnits = 0;
+                    timings.m_Counters.m_StdSnapshotHit = 0;
                     if (stdHydrateFailed)
                     {
                         snapshots.m_StdSnapshot.reset();
-                        m_StdHydratedUnits = 0;
-                        timings.m_Counters.m_StdSnapshotHit = 0;
                     }
                     // Reset package hydration on fallback too so no unit retains unapplied
                     // fixups.
@@ -208,8 +208,46 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                     }
                     if (snapshots.m_StdSnapshot && !stdHydrateFailed)
                     {
+                        const std::size_t k_RetryStdAttempted = PackageUnitIndex::Build(loaded).HydratedStdCount();
                         m_StdHydratedUnits = HydrateStdSnapshotProgram(loaded, *snapshots.m_StdSnapshot);
-                        if (m_StdHydratedUnits > 0)
+                        if (k_RetryStdAttempted > 0 && m_StdHydratedUnits == 0)
+                        {
+                            // Retry std hydration failed after decoding snapshot ASTs;
+                            // discard them and perform a wholly cold load so no unit
+                            // lacks deferred destructor or type links.
+                            ++timings.m_Snapshots.m_HydrateFailed;
+                            timings.RecordReason("snapshot_outcome", "std_hydrate_failed");
+                            snapshots.m_StdSnapshot.reset();
+                            m_StdHydratedUnits = 0;
+                            timings.m_Counters.m_StdSnapshotHit = 0;
+                            timings.m_Snapshots.m_ConsumedUnits = 0;
+                            if (summaries)
+                            {
+                                summaries->ClearSourceKeys();
+                            }
+                            source.m_Diagnostics.clear();
+                            source.m_Warnings.clear();
+                            const auto k_ColdTokens = Lex(source);
+                            if (HasThreadBail())
+                            {
+                                return loaded;
+                            }
+                            auto coldRoot = Parse(source, k_ColdTokens, parseOptions);
+                            if (HasThreadBail())
+                            {
+                                return loaded;
+                            }
+                            AppendTestImports(filePlan, coldRoot);
+                            loaded = LoadProgramWithPkgSnapshots(
+                                source, std::move(coldRoot), fileRequest.m_ModuleRoot,
+                                filePlan.m_SourcePlan ? &*filePlan.m_SourcePlan : nullptr, filePlan.m_Build, summaries,
+                                nullptr, nullptr, nullptr, m_DeclOnlyStd, {}, fileRequest.m_LanguageMode);
+                            if (HasThreadBail())
+                            {
+                                return loaded;
+                            }
+                        }
+                        else if (m_StdHydratedUnits > 0)
                         {
                             timings.m_Snapshots.m_ConsumedUnits = static_cast<std::uint64_t>(m_StdHydratedUnits);
                             timings.m_Counters.m_StdSnapshotHit = 1;

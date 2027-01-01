@@ -25,6 +25,7 @@
 #include "analysis/ResolutionIndex.hpp"
 #include "lsp/Bounds.hpp"
 #include "lsp/Documents.hpp"
+#include "lsp/IntervalIndex.hpp"
 #include "lsp/Positions.hpp"
 #include "lsp/Protocol.hpp"
 #include "lsp/Server.hpp"
@@ -126,6 +127,8 @@ struct LocalGraph
 {
     std::vector<LocalCallable> m_Callables;
     std::map<std::string, size_t> m_ByIdentity;
+    std::unordered_map<std::string, std::vector<IntervalIndex::Entry>> m_FileEntries;
+    mutable std::unordered_map<std::string, IntervalIndex> m_FileIndex;
     std::vector<std::tuple<std::string, std::string, Span, std::string, Span, const std::string*>> m_Refs;
     // (callerFileKey, callerPath, callSpan, calleeIdentity, declSpan, text)
     std::map<std::string, std::string> m_KeyCache;
@@ -183,7 +186,10 @@ struct LocalGraph
                 entry.m_Kind = CallHierarchySymbolKind(fn);
                 entry.m_Extent = fn.m_Span;
                 entry.m_Selection = k_Sel;
-                m_ByIdentity.emplace(k_Id, m_Callables.size());
+                const size_t k_Index = m_Callables.size();
+                m_ByIdentity.emplace(k_Id, k_Index);
+                m_FileEntries[key].push_back({entry.m_Extent.m_Start, entry.m_Extent.m_End, k_Index});
+                m_FileIndex.erase(key);
                 m_Callables.push_back(std::move(entry));
             }
         }
@@ -213,39 +219,84 @@ struct LocalGraph
     [[nodiscard]]
     auto Enclosing(const std::string& fileKey, Span span) const -> std::optional<size_t>
     {
-        std::optional<size_t> best;
-        for (size_t i = 0; i < m_Callables.size(); ++i)
+        auto indexIt = m_FileIndex.find(fileKey);
+        if (indexIt == m_FileIndex.end())
         {
-            const auto& c = m_Callables[i];
-            if (c.m_FileKey != fileKey || !Inside(c.m_Extent, span))
+            const auto k_EntriesIt = m_FileEntries.find(fileKey);
+            if (k_EntriesIt == m_FileEntries.end())
+            {
+                return std::nullopt;
+            }
+            indexIt = m_FileIndex.emplace(fileKey, IntervalIndex(k_EntriesIt->second)).first;
+        }
+        std::optional<size_t> best;
+        // IntervalIndex::Containing returns ascending original indices, matching
+        // the linear scan's innermost selection and tie-breaking order (CR-256).
+        for (const size_t k_Id : indexIt->second.Containing(span.m_Start))
+        {
+            const auto& c = m_Callables[k_Id];
+            if (!Inside(c.m_Extent, span))
             {
                 continue;
             }
             if (!best || Inside(m_Callables[*best].m_Extent, c.m_Extent))
             {
-                best = i;
+                best = k_Id;
             }
         }
         return best;
     }
 };
-auto Enclosing(const WorkspaceIndex& index, uint32_t file, Span span) -> std::optional<size_t>
+class WorkspaceEnclosingIndex
 {
-    std::optional<size_t> best;
-    for (size_t i = 0; i < index.m_Symbols.size(); ++i)
+    const WorkspaceIndex& m_Index;
+    std::unordered_map<uint32_t, std::vector<IntervalIndex::Entry>> m_Entries;
+    std::unordered_map<uint32_t, IntervalIndex> m_Built;
+
+public:
+    explicit WorkspaceEnclosingIndex(const WorkspaceIndex& index, std::optional<uint32_t> onlyFile = std::nullopt)
+        : m_Index(index)
     {
-        const auto& symbol = index.m_Symbols[i];
-        if (symbol.m_File != file || !Callable(symbol) || !Inside(symbol.m_Extent, span))
+        for (size_t i = 0; i < index.m_Symbols.size(); ++i)
         {
-            continue;
-        }
-        if (!best || Inside(index.m_Symbols[*best].m_Extent, symbol.m_Extent))
-        {
-            best = i;
+            const auto& symbol = index.m_Symbols[i];
+            if (!Callable(symbol) || (onlyFile && symbol.m_File != *onlyFile))
+            {
+                continue;
+            }
+            m_Entries[symbol.m_File].push_back({symbol.m_Extent.m_Start, symbol.m_Extent.m_End, i});
         }
     }
-    return best;
-}
+    auto Enclosing(uint32_t file, Span span) -> std::optional<size_t>
+    {
+        auto builtIt = m_Built.find(file);
+        if (builtIt == m_Built.end())
+        {
+            const auto k_EntriesIt = m_Entries.find(file);
+            if (k_EntriesIt == m_Entries.end())
+            {
+                return std::nullopt;
+            }
+            builtIt = m_Built.emplace(file, IntervalIndex(std::move(k_EntriesIt->second))).first;
+            m_Entries.erase(k_EntriesIt);
+        }
+        std::optional<size_t> best;
+        // Ascending original indices preserve exact innermost + tie order (CR-256).
+        for (const size_t k_Id : builtIt->second.Containing(span.m_Start))
+        {
+            const auto& symbol = m_Index.m_Symbols[k_Id];
+            if (!Inside(symbol.m_Extent, span))
+            {
+                continue;
+            }
+            if (!best || Inside(m_Index.m_Symbols[*best].m_Extent, symbol.m_Extent))
+            {
+                best = k_Id;
+            }
+        }
+        return best;
+    }
+};
 } // namespace
 
 auto Server::PrepareCallHierarchy(Document& document, const Json& params) -> Json
@@ -461,13 +512,14 @@ auto Server::CallHierarchy(const Json& params, bool incoming) -> Json
                 {
                     if (const auto* sites = k_Index->Sites(*subjectIdentity))
                     {
+                        WorkspaceEnclosingIndex enclosing(*k_Index);
                         for (const auto& site : *sites)
                         {
                             if (site.m_Declaration)
                             {
                                 continue;
                             }
-                            if (const auto k_Caller = Enclosing(*k_Index, site.m_File, site.m_Span))
+                            if (const auto k_Caller = enclosing.Enclosing(site.m_File, site.m_Span))
                             {
                                 k_AddEdge(k_Index->m_Symbols[*k_Caller], site);
                             }
@@ -476,6 +528,7 @@ auto Server::CallHierarchy(const Json& params, bool incoming) -> Json
                 }
                 else
                 {
+                    WorkspaceEnclosingIndex enclosing(*k_Index, picked.m_File);
                     std::unordered_map<std::string, size_t> callables;
                     for (size_t i = 0; i < k_Index->m_Symbols.size(); ++i)
                     {
@@ -495,7 +548,7 @@ auto Server::CallHierarchy(const Json& params, bool incoming) -> Json
                         {
                             if (!site.m_Declaration && site.m_File == picked.m_File &&
                                 Inside(picked.m_Extent, site.m_Span) &&
-                                Enclosing(*k_Index, site.m_File, site.m_Span) == subject)
+                                enclosing.Enclosing(site.m_File, site.m_Span) == subject)
                             {
                                 k_AddEdge(k_Index->m_Symbols[k_Callee->second], site);
                             }

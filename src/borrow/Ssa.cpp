@@ -237,6 +237,7 @@ Liveness::Liveness(const BorrowCfg::Graph& graph, Charge meter) : m_Graph(graph)
     for (const uint32_t k_B : order)
     {
         const auto k_Instructions = graph.BlockInstructions(k_B);
+        bool firstAstRecord = false;
         for (uint32_t i = 0; i < k_Instructions.size(); ++i)
         {
             const auto& instruction = k_Instructions[i];
@@ -259,9 +260,19 @@ Liveness::Liveness(const BorrowCfg::Graph& graph, Charge meter) : m_Graph(graph)
                     k_Define(k_Symbol);
                 }
             }
-            if (Records(instruction) && m_FirstRecord[k_B] == k_None)
+            if (Records(instruction))
             {
-                m_FirstRecord[k_B] = k_Point;
+                const bool k_HasAstPoint =
+                    instruction.m_Kind != Instruction::Kind::Evaluate || instruction.m_Expr != nullptr;
+                if (k_HasAstPoint && !firstAstRecord)
+                {
+                    m_FirstRecord[k_B] = k_Point;
+                    firstAstRecord = true;
+                }
+                else if (m_FirstRecord[k_B] == k_None)
+                {
+                    m_FirstRecord[k_B] = k_Point;
+                }
             }
         }
     }

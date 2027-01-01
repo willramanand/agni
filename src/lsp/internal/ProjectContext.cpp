@@ -52,17 +52,25 @@ struct Stamp
     uintmax_t m_Size = 0;
     Fs::file_time_type m_Time;
     bool m_ExistenceOnly = false;
+    bool m_DirectoryOnly = false;
     auto operator==(const Stamp&) const -> bool = default;
 };
-// `existence_only`: resolution checks whether the file is there, never what it
+// `existenceOnly`: resolution checks whether the file is there, never what it
 // holds (the package entry, the default entry candidates), so editing it keeps
-// the cache.
-auto ReadStamp(const Fs::path& path, bool existenceOnly = false) -> Stamp
+// the cache. `directoryOnly`: matches `Fs::is_directory` (e.g. vendored
+// c-import directory precedence).
+auto ReadStamp(const Fs::path& path, bool existenceOnly = false, bool directoryOnly = false) -> Stamp
 {
     Stamp result;
     result.m_Path = path;
     result.m_ExistenceOnly = existenceOnly;
+    result.m_DirectoryOnly = directoryOnly;
     std::error_code error;
+    if (directoryOnly)
+    {
+        result.m_Exists = Fs::is_directory(path, error);
+        return result;
+    }
     if (existenceOnly)
     {
         // Any entry counts, as in Cp::Resolve (a dangling link included); an
@@ -78,11 +86,104 @@ auto ReadStamp(const Fs::path& path, bool existenceOnly = false) -> Stamp
     }
     return result;
 }
-// The manifest root's manifest and lock, then every package manifest the graph
-// read.
-auto RootStamps(const Fs::path& root) -> std::vector<Stamp>
+struct StampKey
 {
-    return {ReadStamp(root / "agni.toml"), ReadStamp(root / "agni.lock")};
+    Fs::path m_Path;
+    bool m_ExistenceOnly = false;
+    bool m_DirectoryOnly = false;
+    auto operator==(const StampKey&) const -> bool = default;
+};
+auto KeyOf(const Stamp& stamp) -> StampKey
+{
+    return {stamp.m_Path, stamp.m_ExistenceOnly, stamp.m_DirectoryOnly};
+}
+void AddUniqueStamp(std::vector<Stamp>& stamps, Stamp stamp)
+{
+    const auto k_Key = KeyOf(stamp);
+    const bool k_Exists = std::any_of(stamps.begin(), stamps.end(),
+                                      [&](const Stamp& seen)
+                                      {
+                                          return KeyOf(seen) == k_Key;
+                                      });
+    if (!k_Exists)
+    {
+        stamps.push_back(std::move(stamp));
+    }
+}
+// Manifest/lock paths resolution may read: the manifest root plus any ancestor
+// directory containing `agni.toml` (for workspace members, resolution reads the
+// workspace root's `agni.lock` rather than a member lock, CR-272).
+auto CandidateRootKeys(const Fs::path& root) -> std::vector<StampKey>
+{
+    std::vector<StampKey> keys;
+    keys.push_back({root / "agni.toml", false, false});
+    keys.push_back({root / "agni.lock", false, false});
+    for (auto dir = root.parent_path(); !dir.empty(); dir = dir.parent_path())
+    {
+        std::error_code error;
+        if (Fs::is_regular_file(dir / "agni.toml", error))
+        {
+            keys.push_back({dir / "agni.toml", false, false});
+            keys.push_back({dir / "agni.lock", false, false});
+        }
+        if (dir == dir.parent_path())
+        {
+            break;
+        }
+    }
+    return keys;
+}
+void AppendCImportStamps(const Cp::Graph& graph, std::vector<Stamp>& stamps)
+{
+    // R6a.9e / CR-269: track both vendored binding precedence (directory + file)
+    // and the generated cache output.
+    for (const auto& [k_Id, k_Package] : graph.m_Packages)
+    {
+        (void)k_Id;
+        const auto k_VendorBase = k_Package.m_Root / "vendor" / "c-import";
+        for (const auto& [k_Name, k_Import] : k_Package.m_CImports)
+        {
+            (void)k_Name;
+            const auto k_Vendored = Cp::CImportVendored(k_Package.m_Root, k_Import);
+            const auto k_Relative = k_Vendored.lexically_relative(k_VendorBase);
+            if (!k_Relative.empty())
+            {
+                const auto k_VendorDir = k_VendorBase / k_Relative.begin()->stem();
+                AddUniqueStamp(stamps, ReadStamp(k_VendorDir, false, true));
+            }
+            AddUniqueStamp(stamps, ReadStamp(k_Vendored, true));
+            AddUniqueStamp(stamps, ReadStamp(Cp::CImportOutput(k_Package.m_Root, k_Import), true));
+        }
+    }
+}
+auto CollectGraphStamps(const Fs::path& root, const Cp::Graph& graph) -> std::vector<Stamp>
+{
+    std::vector<Stamp> stamps;
+    AddUniqueStamp(stamps, ReadStamp(root / "agni.toml"));
+    // CR-272: stamp the lock root resolution actually consumed (workspace root
+    // for a workspace member).
+    const Fs::path k_LockRoot = graph.m_Root.empty() ? root : graph.m_Root;
+    if (k_LockRoot != root)
+    {
+        AddUniqueStamp(stamps, ReadStamp(k_LockRoot / "agni.toml"));
+    }
+    AddUniqueStamp(stamps, ReadStamp(k_LockRoot / "agni.lock"));
+    // What the manifest reader reads besides the manifest: the entry
+    // (PKG0002) and, without an explicit entry, which of src/main.agni and
+    // src/lib.agni exists (the lock's declaration fingerprint includes the
+    // entry). No watcher is needed for these.
+    for (const auto& [k_Id, k_Package] : graph.m_Packages)
+    {
+        (void)k_Id;
+        AddUniqueStamp(stamps, ReadStamp(k_Package.m_Root / "agni.toml"));
+        for (const auto* candidate : {"src/main.agni", "src/lib.agni"})
+        {
+            AddUniqueStamp(stamps, ReadStamp(k_Package.m_Root / candidate, true));
+        }
+        AddUniqueStamp(stamps, ReadStamp(k_Package.m_Entry, true));
+    }
+    AppendCImportStamps(graph, stamps);
+    return stamps;
 }
 struct CachedGraph
 {
@@ -106,7 +207,21 @@ auto IsFresh(const CachedGraph& cached) -> bool
     return std::all_of(cached.m_Stamps.begin(), cached.m_Stamps.end(),
                        [](const Stamp& seen)
                        {
-                           return ReadStamp(seen.m_Path, seen.m_ExistenceOnly) == seen;
+                           return ReadStamp(seen.m_Path, seen.m_ExistenceOnly, seen.m_DirectoryOnly) == seen;
+                       });
+}
+auto StampsMatch(const std::vector<Stamp>& before, const std::vector<Stamp>& after) -> bool
+{
+    return std::all_of(before.begin(), before.end(),
+                       [&](const Stamp& prev)
+                       {
+                           const auto k_Key = KeyOf(prev);
+                           const auto k_Found = std::find_if(after.begin(), after.end(),
+                                                             [&](const Stamp& cur)
+                                                             {
+                                                                 return KeyOf(cur) == k_Key;
+                                                             });
+                           return k_Found == after.end() || *k_Found == prev;
                        });
 }
 // The package graph of `root`, resolved once and reused while fresh. Failures
@@ -114,6 +229,7 @@ auto IsFresh(const CachedGraph& cached) -> bool
 auto ResolvedGraph(const Fs::path& root) -> std::expected<std::shared_ptr<const CachedGraph>, Cp::Error>
 {
     auto& cache = GetContextCache();
+    std::vector<StampKey> watchKeys = CandidateRootKeys(root);
     {
         const std::lock_guard k_Guard(cache.m_Lock);
         if (const auto k_Found = cache.m_Graphs.find(root); k_Found != cache.m_Graphs.end())
@@ -122,45 +238,79 @@ auto ResolvedGraph(const Fs::path& root) -> std::expected<std::shared_ptr<const 
             {
                 return k_Found->second;
             }
+            for (const auto& seen : k_Found->second->m_Stamps)
+            {
+                watchKeys.push_back(KeyOf(seen));
+            }
             cache.m_Graphs.erase(k_Found);
         }
     }
-    const auto k_Before = RootStamps(root);
-    cache.m_Resolutions.fetch_add(1, std::memory_order_relaxed);
-    auto entry = std::make_shared<CachedGraph>();
-    auto resolved = Cp::TryResolve(root, false, false);
-    if (!resolved)
+    const auto k_SnapshotWatch = [&](const std::vector<StampKey>& keys)
     {
-        return std::unexpected(resolved.error());
-    }
-    entry->m_Graph = *resolved;
-    entry->m_Stamps = RootStamps(root);
-    if (entry->m_Stamps != k_Before)
-    {
-        return entry; // the manifest or lock changed while resolving: use it once,
-                      // never cache
-    }
-    // What the manifest reader reads besides the manifest: the entry
-    // (PKG0002) and, without an explicit entry, which of src/main.agni and
-    // src/lib.agni exists (the lock's declaration fingerprint includes the
-    // entry). No watcher is needed for these.
-    for (const auto& [k_Id, k_Package] : entry->m_Graph.m_Packages)
-    {
-        (void)k_Id;
-        entry->m_Stamps.push_back(ReadStamp(k_Package.m_Root / "agni.toml"));
-        for (const auto* candidate : {"src/main.agni", "src/lib.agni"})
+        std::vector<Stamp> snapshot;
+        snapshot.reserve(keys.size());
+        for (const auto& key : keys)
         {
-            entry->m_Stamps.push_back(ReadStamp(k_Package.m_Root / candidate, true));
+            AddUniqueStamp(snapshot, ReadStamp(key.m_Path, key.m_ExistenceOnly, key.m_DirectoryOnly));
         }
-        entry->m_Stamps.push_back(ReadStamp(k_Package.m_Entry, true));
-        // R6a.9e: a `agni build` that generates a c-import module refreshes the
-        // graph.
-        for (const auto& [k_Name, k_Import] : k_Package.m_CImports)
+        return snapshot;
+    };
+    const auto k_StillFresh = [](const std::vector<Stamp>& stamps)
+    {
+        return std::all_of(stamps.begin(), stamps.end(),
+                           [](const Stamp& seen)
+                           {
+                               return ReadStamp(seen.m_Path, seen.m_ExistenceOnly, seen.m_DirectoryOnly) == seen;
+                           });
+    };
+    constexpr int k_MaxAttempts = 3;
+    std::shared_ptr<CachedGraph> entry;
+    bool drifted = false;
+    std::vector<Stamp> before;
+    for (int attempt = 0; attempt < k_MaxAttempts; ++attempt)
+    {
+        before = k_SnapshotWatch(watchKeys);
+        std::vector<Cp::ResolvedInputStamp> consumedStamps;
+        cache.m_Resolutions.fetch_add(1, std::memory_order_relaxed);
+        auto resolved = Cp::TryResolve(root, false, false, false, {}, &consumedStamps);
+        if (!resolved)
         {
-            (void)k_Name;
-            entry->m_Stamps.push_back(ReadStamp(Cp::CImportOutput(k_Package.m_Root, k_Import), true));
+            return std::unexpected(resolved.error());
+        }
+        entry = std::make_shared<CachedGraph>();
+        entry->m_Graph = *resolved;
+        // CR-265: bind stamps to the exact versions captured by TryResolve
+        // before parsing manifests/lockfiles; never overwrite with newer
+        // post-resolution stat reads.
+        entry->m_Stamps.reserve(consumedStamps.size());
+        for (const auto& seen : consumedStamps)
+        {
+            Stamp stamp;
+            stamp.m_Path = seen.m_Path;
+            stamp.m_Exists = seen.m_Exists;
+            stamp.m_Size = seen.m_Size;
+            stamp.m_Time = seen.m_Time;
+            stamp.m_ExistenceOnly = seen.m_ExistenceOnly;
+            AddUniqueStamp(entry->m_Stamps, std::move(stamp));
+        }
+        for (auto& fallback : CollectGraphStamps(root, entry->m_Graph))
+        {
+            AddUniqueStamp(entry->m_Stamps, std::move(fallback));
+        }
+        drifted = !StampsMatch(before, entry->m_Stamps) || !k_StillFresh(before) || !k_StillFresh(entry->m_Stamps);
+        if (!drifted)
+        {
+            break;
+        }
+        for (const auto& seen : entry->m_Stamps)
+        {
+            watchKeys.push_back(KeyOf(seen));
         }
     }
+    // CR-266: always complete C-import attachment and navigation loading even
+    // when drift prevents caching this generation.
+    std::vector<Stamp> cImportBefore;
+    AppendCImportStamps(entry->m_Graph, cImportBefore);
     // R6a.9e: c-import modules come from the build cache only (never libclang); a
     // cold cache is one PKG0002 "run agni build" project diagnostic.
     if (auto attached = Cp::TryAttachCImports(entry->m_Graph); !attached)
@@ -170,15 +320,18 @@ auto ResolvedGraph(const Fs::path& root) -> std::expected<std::shared_ptr<const 
     auto navigation = TryLoadProjectNavigation(entry->m_Graph,
                                                [&](const Fs::path& pointer)
                                                {
-                                                   entry->m_Stamps.push_back(ReadStamp(pointer));
+                                                   AddUniqueStamp(entry->m_Stamps, ReadStamp(pointer));
                                                });
     if (!navigation)
     {
         return std::unexpected(navigation.error());
     }
     entry->m_Navigation = std::move(*navigation);
-    const std::lock_guard k_Guard(cache.m_Lock);
-    cache.m_Graphs[root] = entry;
+    if (!drifted && k_StillFresh(before) && k_StillFresh(cImportBefore))
+    {
+        const std::lock_guard k_Guard(cache.m_Lock);
+        cache.m_Graphs[root] = entry;
+    }
     return entry;
 }
 auto PlanFor(const Cp::Graph& graph, const Cp::Package& owner, const Fs::path& entry)

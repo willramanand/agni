@@ -1,14 +1,19 @@
 #pragma once
 
+#include <cstddef>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
+#include "model/Display.hpp"
 #include "model/Function.hpp"
 #include "model/Interface.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "partition/Reachability.hpp"
+#include "sema/generics/SelfTypes.hpp"
 
 namespace Agni
 {
@@ -61,6 +66,32 @@ auto CollectConcreteNominalsImpl(const Type& t, OnName&& onName) -> bool
     return parametric;
 }
 
+inline auto RequirementHasVtableSlot(const Function& r) -> bool
+{
+    if (r.m_AsyncFunction || r.m_AssociatedSyntax || r.m_Parameters.empty() || r.m_Parameters[0].m_Name != "self")
+    {
+        return false;
+    }
+    const auto& receiver = r.m_Parameters[0].m_Type;
+    if (!receiver.Reference() || !receiver.m_Element || receiver.m_Element->m_Form != Type::Form::Named ||
+        receiver.m_Element->m_Name != "Self")
+    {
+        return false;
+    }
+    if (!r.m_Generics.empty())
+    {
+        return false;
+    }
+    for (size_t i = 1; i < r.m_Parameters.size(); ++i)
+    {
+        if (SpellsSelf(r.m_Parameters[i].m_Type))
+        {
+            return false;
+        }
+    }
+    return !SpellsSelf(r.m_Result);
+}
+
 template <class OnFn>
 void ForEachDynConformanceMethod(const Program& program, const Expr& e, OnFn&& onFn)
 {
@@ -92,13 +123,49 @@ void ForEachDynConformanceMethod(const Program& program, const Expr& e, OnFn&& o
         }
     }
     const std::string k_LookupKey(key);
-    for (const auto& req : e.m_DynInterface->m_Requirements)
+    const Interface* iface = e.m_DynInterface;
+    const bool k_HasEffective = !iface->m_EffectiveSlots.empty();
+    const size_t k_SlotCount = k_HasEffective ? iface->m_EffectiveSlots.size() : iface->m_Requirements.size();
+    const bool k_HaveFieldSlots = e.m_FieldNames.size() == k_SlotCount;
+    for (size_t i = 0; i < k_SlotCount; ++i)
     {
-        const auto k_Met = program.m_ConformanceMethods.find({e.m_DynInterface, k_LookupKey, "", req.m_Name});
-        if (k_Met != program.m_ConformanceMethods.end() && k_Met->second.first &&
-            k_Met->second.first->m_Generics.empty())
+        if (k_HaveFieldSlots && e.m_FieldNames[i].empty())
         {
-            onFn(k_Met->second.first);
+            continue;
+        }
+        const Interface* slotInterface = iface;
+        size_t reqIndex = i;
+        const std::vector<Type>* slotArgs = nullptr;
+        if (k_HasEffective)
+        {
+            slotInterface = iface->m_EffectiveSlots[i].m_Interface;
+            reqIndex = iface->m_EffectiveSlots[i].m_RequirementIndex;
+            slotArgs = &iface->m_EffectiveSlots[i].m_Args;
+        }
+        if (!slotInterface || reqIndex >= slotInterface->m_Requirements.size())
+        {
+            continue;
+        }
+        const auto& req = slotInterface->m_Requirements[reqIndex];
+        if (!RequirementHasVtableSlot(req))
+        {
+            continue;
+        }
+        const std::vector<Type> k_NoArgs;
+        const std::string k_SlotSpec =
+            slotInterface->m_Generics.empty()
+                ? std::string{}
+                : BoundArgumentsText(*slotInterface, slotArgs ? *slotArgs : k_NoArgs, concrete);
+        auto met = program.m_ConformanceMethods.find({slotInterface, k_LookupKey, k_SlotSpec, req.m_Name});
+        if (met == program.m_ConformanceMethods.end() && slotInterface != iface)
+        {
+            const std::string k_ChildSpec =
+                iface->m_Generics.empty() ? std::string{} : BoundArgumentsText(*iface, k_NoArgs, concrete);
+            met = program.m_ConformanceMethods.find({iface, k_LookupKey, k_ChildSpec, req.m_Name});
+        }
+        if (met != program.m_ConformanceMethods.end() && met->second.first && met->second.first->m_Generics.empty())
+        {
+            onFn(met->second.first);
         }
     }
 }

@@ -107,7 +107,7 @@ auto PrepareStdBundle(const Digest& secret, std::string_view triple, std::string
         const auto k_MetaRead = ReadBounded(k_MetaPath, k_StdBundleMaxMetaBytes);
         if (k_MetaRead.m_Status == BoundedRead::Status::Ok)
         {
-            if (const auto k_Expected = ParseStdBundleMeta(secret, k_MetaRead.m_Text);
+            if (const auto k_Expected = ParseStdBundleMeta(secret, k_Hex, k_MetaRead.m_Text);
                 k_Expected && k_VerifyExisting(*k_Expected))
             {
                 if (cacheHit)
@@ -140,8 +140,8 @@ auto PrepareStdBundle(const Digest& secret, std::string_view triple, std::string
         return std::nullopt;
     }
     const Fs::path k_StagedMeta = k_BundlesDir / ("." + k_Hex + ".sha.tmp-" + k_Suffix);
-    const std::string k_MetaText = FormatStdBundleMeta(secret, *k_Written);
-    if (TryWriteWholeFile(k_StagedMeta, k_MetaText))
+    const std::string k_MetaText = FormatStdBundleMeta(secret, k_Hex, *k_Written);
+    if (!k_MetaText.empty() && TryWriteWholeFile(k_StagedMeta, k_MetaText))
     {
         (void)LinkInternal::PublishBundleBestEffort(k_StagedMeta, k_MetaPath);
     }

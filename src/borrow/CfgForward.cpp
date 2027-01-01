@@ -649,19 +649,10 @@ private:
             Temporaries(*st.m_Expr->m_Args[0]);
             const uint32_t k_From = m_Current;
             const uint32_t k_Join = Block();
-            bool checkedScrutineeTry = false;
             for (const auto& arm : st.m_Expr->m_Arms)
             {
                 m_Current = Block();
                 Edge(k_From, m_Current);
-                if (!checkedScrutineeTry)
-                {
-                    checkedScrutineeTry = true;
-                    if (HasEarlyExit(*st.m_Expr->m_Args[0]))
-                    {
-                        TryFailureBranch();
-                    }
-                }
                 Open();
                 for (const int k_Symbol : arm->m_Symbols)
                 {
@@ -697,6 +688,17 @@ private:
                 }
                 Close();
                 Edge(m_Current, k_Join);
+            }
+            if (HasEarlyExit(*st.m_Expr->m_Args[0]) && HasActiveDefers())
+            {
+                // CR-018: scrutinee failure happens before arm feasibility; keep its
+                // exit independent of any first arm (at edge index m_Arms.size()).
+                const uint32_t k_Err = Block();
+                Edge(k_From, k_Err);
+                m_Current = k_Err;
+                Emit({Step::Kind::ClearHeld});
+                CloseTo(-1);
+                Emit({Step::Kind::ReturnFinish});
             }
             LoopExitAppendEdges(k_From, st.m_Expr->m_Args[0]);
             m_Current = k_Join;

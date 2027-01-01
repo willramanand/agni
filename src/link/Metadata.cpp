@@ -19,13 +19,32 @@ namespace Agni
 
 namespace
 {
-constexpr std::string_view k_StdBundleMetaHeader = "agni-std-bundle-meta-1\n";
+constexpr std::string_view k_StdBundleMetaHeader = "agni-std-bundle-meta-2\n";
 constexpr std::size_t k_HexSize = k_HashSize * 2;
+constexpr std::size_t k_MaxBundleMetaKeyBytes = 128;
+
+auto IsValidBundleMetaKey(std::string_view key) -> bool
+{
+    if (key.empty() || key.size() > k_MaxBundleMetaKeyBytes)
+    {
+        return false;
+    }
+    for (const char k_C : key)
+    {
+        const auto k_U = static_cast<unsigned char>(k_C);
+        if (k_U <= 0x20U || k_U >= 0x7FU)
+        {
+            return false;
+        }
+    }
+    return true;
+}
 
 auto StdBundleMetaMac(const Digest& secret, std::string_view body) -> Digest
 {
     Hasher h(secret);
-    h.Update("agni-std-bundle-meta-mac-1\n");
+    h.Update("agni-std-bundle-meta-mac-2\n");
+    h.Update(k_StdBundleMetaHeader);
     h.Update(body);
     return h.GetDigest();
 }
@@ -62,11 +81,12 @@ auto ParseBundleHex64(std::string_view text) -> std::optional<Digest>
     return out;
 }
 
-constexpr std::string_view k_DevDepsMetaHeader = "agni-dev-deps-meta-1\n";
+constexpr std::string_view k_DevDepsMetaHeader = "agni-dev-deps-meta-2\n";
 auto DevDepsMetaMac(const Digest& secret, std::string_view body) -> Digest
 {
     Hasher h(secret);
-    h.Update("agni-dev-deps-meta-mac-1\n");
+    h.Update("agni-dev-deps-meta-mac-2\n");
+    h.Update(k_DevDepsMetaHeader);
     h.Update(body);
     return h.GetDigest();
 }
@@ -93,15 +113,21 @@ auto StdBundleKey(const Digest& secret, std::string_view triple, std::string_vie
     return h.GetDigest();
 }
 
-auto FormatStdBundleMeta(const Digest& secret, const FileDigest& digest) -> std::string
+auto FormatStdBundleMeta(const Digest& secret, std::string_view key, const FileDigest& digest) -> std::string
 {
-    const std::string k_Body = "size " + std::to_string(digest.m_Size) + "\nproduct " + ToHex(digest.m_Digest) + '\n';
+    if (!IsValidBundleMetaKey(key))
+    {
+        return {};
+    }
+    const std::string k_Body = "key " + std::string(key) + "\nsize " + std::to_string(digest.m_Size) + "\nproduct " +
+                               ToHex(digest.m_Digest) + '\n';
     return std::string(k_StdBundleMetaHeader) + "mac " + ToHex(StdBundleMetaMac(secret, k_Body)) + '\n' + k_Body;
 }
 
-auto ParseStdBundleMeta(const Digest& secret, std::string_view bytes) -> std::optional<FileDigest>
+auto ParseStdBundleMeta(const Digest& secret, std::string_view key, std::string_view bytes) -> std::optional<FileDigest>
 {
-    if (bytes.size() > k_StdBundleMaxMetaBytes || !bytes.starts_with(k_StdBundleMetaHeader))
+    if (!IsValidBundleMetaKey(key) || bytes.size() > k_StdBundleMaxMetaBytes ||
+        !bytes.starts_with(k_StdBundleMetaHeader))
     {
         return std::nullopt;
     }
@@ -122,25 +148,31 @@ auto ParseStdBundleMeta(const Digest& secret, std::string_view bytes) -> std::op
     {
         return std::nullopt;
     }
-    const auto k_Nl1 = bytes.find('\n');
-    if (k_Nl1 == std::string_view::npos)
+    const auto k_NextLine = [&]() -> std::optional<std::string_view>
+    {
+        const auto k_Nl = bytes.find('\n');
+        if (k_Nl == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+        const std::string_view k_Line = bytes.substr(0, k_Nl);
+        bytes.remove_prefix(k_Nl + 1);
+        return k_Line;
+    };
+    const auto k_KeyLine = k_NextLine();
+    const auto k_SizeLine = k_NextLine();
+    const auto k_ProdLine = k_NextLine();
+    if (!k_KeyLine || !k_SizeLine || !k_ProdLine || !bytes.empty())
     {
         return std::nullopt;
     }
-    const std::string_view k_SizeLine = bytes.substr(0, k_Nl1);
-    bytes.remove_prefix(k_Nl1 + 1);
-    const auto k_Nl2 = bytes.find('\n');
-    if (k_Nl2 == std::string_view::npos || k_Nl2 + 1 != bytes.size())
+    if (!k_KeyLine->starts_with("key ") || k_KeyLine->substr(4) != key || !k_SizeLine->starts_with("size ") ||
+        !k_ProdLine->starts_with("product "))
     {
         return std::nullopt;
     }
-    const std::string_view k_ProdLine = bytes.substr(0, k_Nl2);
-    if (!k_SizeLine.starts_with("size ") || !k_ProdLine.starts_with("product "))
-    {
-        return std::nullopt;
-    }
-    const auto k_Size = LinkInternal::ParseBundleU64(k_SizeLine.substr(5), k_StdBundleMaxBytes);
-    const auto k_Prod = ParseBundleHex64(k_ProdLine.substr(8));
+    const auto k_Size = LinkInternal::ParseBundleU64(k_SizeLine->substr(5), k_StdBundleMaxBytes);
+    const auto k_Prod = ParseBundleHex64(k_ProdLine->substr(8));
     if (!k_Size || !k_Prod)
     {
         return std::nullopt;
@@ -217,17 +249,22 @@ auto DevDepsKey(const Digest& secret, const DevDepsKeyInput& input) -> Digest
     return h.GetDigest();
 }
 
-auto FormatDevDepsMeta(const Digest& secret, const DevDepsMeta& meta) -> std::string
+auto FormatDevDepsMeta(const Digest& secret, std::string_view key, const DevDepsMeta& meta) -> std::string
 {
-    const std::string k_Body = "dll_size " + std::to_string(meta.m_Dll.m_Size) + "\ndll_product " +
-                               ToHex(meta.m_Dll.m_Digest) + "\nlib_size " + std::to_string(meta.m_Implib.m_Size) +
-                               "\nlib_product " + ToHex(meta.m_Implib.m_Digest) + '\n';
+    if (!IsValidBundleMetaKey(key))
+    {
+        return {};
+    }
+    const std::string k_Body = "key " + std::string(key) + "\ndll_size " + std::to_string(meta.m_Dll.m_Size) +
+                               "\ndll_product " + ToHex(meta.m_Dll.m_Digest) + "\nlib_size " +
+                               std::to_string(meta.m_Implib.m_Size) + "\nlib_product " + ToHex(meta.m_Implib.m_Digest) +
+                               '\n';
     return std::string(k_DevDepsMetaHeader) + "mac " + ToHex(DevDepsMetaMac(secret, k_Body)) + '\n' + k_Body;
 }
 
-auto ParseDevDepsMeta(const Digest& secret, std::string_view bytes) -> std::optional<DevDepsMeta>
+auto ParseDevDepsMeta(const Digest& secret, std::string_view key, std::string_view bytes) -> std::optional<DevDepsMeta>
 {
-    if (bytes.size() > k_DevDepsMaxMetaBytes || !bytes.starts_with(k_DevDepsMetaHeader))
+    if (!IsValidBundleMetaKey(key) || bytes.size() > k_DevDepsMaxMetaBytes || !bytes.starts_with(k_DevDepsMetaHeader))
     {
         return std::nullopt;
     }
@@ -259,16 +296,17 @@ auto ParseDevDepsMeta(const Digest& secret, std::string_view bytes) -> std::opti
         bytes.remove_prefix(k_Nl + 1);
         return k_Line;
     };
+    const auto k_L0 = k_NextLine();
     const auto k_L1 = k_NextLine();
     const auto k_L2 = k_NextLine();
     const auto k_L3 = k_NextLine();
     const auto k_L4 = k_NextLine();
-    if (!k_L1 || !k_L2 || !k_L3 || !k_L4 || !bytes.empty())
+    if (!k_L0 || !k_L1 || !k_L2 || !k_L3 || !k_L4 || !bytes.empty())
     {
         return std::nullopt;
     }
-    if (!k_L1->starts_with("dll_size ") || !k_L2->starts_with("dll_product ") || !k_L3->starts_with("lib_size ") ||
-        !k_L4->starts_with("lib_product "))
+    if (!k_L0->starts_with("key ") || k_L0->substr(4) != key || !k_L1->starts_with("dll_size ") ||
+        !k_L2->starts_with("dll_product ") || !k_L3->starts_with("lib_size ") || !k_L4->starts_with("lib_product "))
     {
         return std::nullopt;
     }

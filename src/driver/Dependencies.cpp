@@ -43,7 +43,7 @@ auto CollectDependencies(const FileRequest& fileRequest, const Program& program,
     -> std::vector<std::string>
 {
     std::vector<std::string> deps;
-    deps.reserve(program.m_Units.size() + extraFiles.size() + fileRequest.m_LinkArchives.size() + 3);
+    deps.reserve(program.m_Units.size() + extraFiles.size() + fileRequest.m_LinkArchives.size() + 5);
     for (const auto& unit : program.m_Units)
     {
         deps.push_back(unit->m_Source->m_Path);
@@ -77,6 +77,14 @@ auto CollectDependencies(const FileRequest& fileRequest, const Program& program,
     if (!fileRequest.m_TestModulesPath.empty())
     {
         deps.push_back(k_AbsNorm(fileRequest.m_TestModulesPath));
+    }
+    if (!fileRequest.m_PgoUsePath.empty())
+    {
+        deps.push_back(k_AbsNorm(fileRequest.m_PgoUsePath));
+    }
+    if (!fileRequest.m_PanicGate.m_AllowlistPath.empty())
+    {
+        deps.push_back(k_AbsNorm(fileRequest.m_PanicGate.m_AllowlistPath));
     }
     if (exporting)
     {

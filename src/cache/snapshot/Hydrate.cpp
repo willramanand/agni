@@ -456,12 +456,22 @@ auto HydratePackageSnapshotProgram(
 auto HydratePackageSnapshotUnits(
     const PackageSnapshot& snapshot, const Fs::path& packageRoot, Program& program,
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstreamStates, bool requireSurfaceMatch,
-    int64_t nowNs) -> bool
+    int64_t nowNs, const std::unordered_map<std::string, Fs::path>* pkgRoots) -> bool
 {
     std::unordered_map<std::string, Digest> verifiedStd;
     const auto& stdRoot = ShippedStdRoot();
-    if (snapshot.m_PackageId.empty() || snapshot.m_Bundle.m_Units.empty() || stdRoot.empty() ||
-        !PackageInputsFresh(snapshot, stdRoot, packageRoot, nowNs, verifiedStd))
+    if (snapshot.m_PackageId.empty() || snapshot.m_Bundle.m_Units.empty())
+    {
+        return false;
+    }
+    for (const auto& u : program.m_Units)
+    {
+        if (u && !u->m_ShippedStd && u->m_PackageId == snapshot.m_PackageId)
+        {
+            return false;
+        }
+    }
+    if (stdRoot.empty() || !PackageInputsFresh(snapshot, stdRoot, packageRoot, nowNs, verifiedStd, nullptr, pkgRoots))
     {
         return false;
     }

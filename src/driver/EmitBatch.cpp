@@ -44,6 +44,7 @@
 #include "driver/FileSession.hpp"
 #include "driver/IrFaultPlan.hpp"
 #include "driver/LlvmSession.hpp"
+#include "driver/OutputGuard.hpp"
 #include "driver/OutputPlan.hpp"
 #include "driver/PartitionPlan.hpp"
 #include "ffi/CHeader.hpp"
@@ -141,27 +142,111 @@ auto IsDirectoryTarget(const std::filesystem::path& target) -> bool
     return std::filesystem::is_directory(target, ec) && !ec;
 }
 
-auto WriteArtifactOutputs(const std::filesystem::path& target, std::size_t cguCount,
-                          const std::vector<CguOutcome>& outcomes, bool isAsm, std::vector<std::string>& writtenPaths)
+auto DetailTimingsPathIfEnabled(const FileRequest& request) -> std::optional<std::filesystem::path>
+{
+    if (request.m_TimingsPath.empty())
+    {
+        return std::nullopt;
+    }
+    const auto k_DetailEnv = TryEnvironmentValue("AGNI_INTERNAL_TIMINGS_DETAIL");
+    if (!k_DetailEnv || !*k_DetailEnv || **k_DetailEnv != "1")
+    {
+        return std::nullopt;
+    }
+    std::filesystem::path detailPath = request.m_TimingsPath;
+    detailPath += ".detail.json";
+    return detailPath;
+}
+
+auto PreflightPlannedOutputs(const std::vector<std::filesystem::path>& plannedPaths, OutputGuard& outputGuard,
+                             const FileRequest& request, std::string_view label,
+                             const std::vector<std::filesystem::path>& extraBlocked = {}, bool checkOptReport = true)
     -> std::expected<void, std::string>
 {
     namespace Fs = std::filesystem;
+    const auto k_DetailPath = DetailTimingsPathIfEnabled(request);
+    for (std::size_t i = 0; i < plannedPaths.size(); ++i)
+    {
+        const auto& path = plannedPaths[i];
+        if (path.empty())
+        {
+            continue;
+        }
+        if (outputGuard.Protects(path))
+        {
+            return std::unexpected(std::string(label) + " must not overwrite an input source: " + path.string());
+        }
+        if (!request.m_Output.empty() && SamePath(path, request.m_Output))
+        {
+            return std::unexpected(std::string(label) + " and output destinations must differ: " + path.string());
+        }
+        if (!request.m_TimingsPath.empty() && SamePath(path, request.m_TimingsPath))
+        {
+            return std::unexpected(std::string(label) + " and timings destinations must differ: " + path.string());
+        }
+        if (k_DetailPath && SamePath(path, *k_DetailPath))
+        {
+            return std::unexpected(std::string(label) +
+                                   " and timings detail destinations must differ: " + path.string());
+        }
+        if (!request.m_EmitDepsPath.empty() && SamePath(path, request.m_EmitDepsPath))
+        {
+            return std::unexpected(std::string(label) + " and depfile destinations must differ: " + path.string());
+        }
+        if (!request.m_HeaderPath.empty() && SamePath(path, request.m_HeaderPath))
+        {
+            return std::unexpected(std::string(label) +
+                                   " and emitted header destinations must differ: " + path.string());
+        }
+        if (checkOptReport && !request.m_OptimizationReportPath.empty() &&
+            SamePath(path, request.m_OptimizationReportPath))
+        {
+            return std::unexpected(std::string(label) +
+                                   " and optimization report destinations must differ: " + path.string());
+        }
+        for (const auto& blocked : extraBlocked)
+        {
+            if (!blocked.empty() && SamePath(path, blocked))
+            {
+                return std::unexpected(std::string(label) +
+                                       " destination conflicts with another output: " + path.string());
+            }
+        }
+        for (std::size_t j = 0; j < i; ++j)
+        {
+            if (!plannedPaths[j].empty() && SamePath(path, plannedPaths[j]))
+            {
+                return std::unexpected(std::string(label) +
+                                       " destination collides with another planned artifact: " + path.string());
+            }
+        }
+        std::error_code stEc;
+        const auto k_St = Fs::symlink_status(path, stEc);
+        if (!stEc && Fs::is_directory(k_St))
+        {
+            return std::unexpected(std::string(label) + " path is a directory: " + path.string());
+        }
+    }
+    return {};
+}
+
+struct PlannedArtifactWrite
+{
+    std::filesystem::path m_Path;
+    std::string m_Content;
+};
+
+auto PlanArtifactOutputs(const std::filesystem::path& target, std::size_t cguCount,
+                         const std::vector<CguOutcome>& outcomes, bool isAsm) -> std::vector<PlannedArtifactWrite>
+{
+    namespace Fs = std::filesystem;
+    std::vector<PlannedArtifactWrite> planned;
     if (target.empty() || cguCount == 0)
     {
-        return {};
+        return planned;
     }
     const std::string_view k_Ext = isAsm ? ".s" : ".ll";
     const bool k_IsDir = IsDirectoryTarget(target);
-    std::error_code ec;
-    const Fs::path k_Parent = k_IsDir ? target : target.parent_path();
-    if (!k_Parent.empty())
-    {
-        Fs::create_directories(k_Parent, ec);
-        if (ec)
-        {
-            return std::unexpected("cannot create output directory " + k_Parent.string() + ": " + ec.message());
-        }
-    }
     if (k_IsDir)
     {
         for (std::size_t cgu = 0; cgu < cguCount; ++cgu)
@@ -171,24 +256,15 @@ auto WriteArtifactOutputs(const std::filesystem::path& target, std::size_t cguCo
             {
                 continue;
             }
-            const Fs::path k_Path = target / ("cgu-" + std::to_string(cgu) + std::string(k_Ext));
-            if (auto wr = TryWriteWholeFile(k_Path, content); !wr)
-            {
-                return std::unexpected(wr.error());
-            }
-            writtenPaths.push_back(k_Path.string());
+            planned.push_back({target / ("cgu-" + std::to_string(cgu) + std::string(k_Ext)), content});
         }
-        return {};
+        return planned;
     }
     if (cguCount == 1)
     {
         const std::string& content = isAsm ? outcomes[0].m_Assembly : outcomes[0].m_OptIr;
-        if (auto wr = TryWriteWholeFile(target, content); !wr)
-        {
-            return std::unexpected(wr.error());
-        }
-        writtenPaths.push_back(target.string());
-        return {};
+        planned.push_back({target, content});
+        return planned;
     }
     std::string combined;
     const Fs::path k_Stem = target.parent_path() / target.stem();
@@ -201,11 +277,7 @@ auto WriteArtifactOutputs(const std::filesystem::path& target, std::size_t cguCo
         }
         Fs::path cguPath = k_Stem;
         cguPath += ".cgu-" + std::to_string(cgu) + std::string(k_Ext);
-        if (auto wr = TryWriteWholeFile(cguPath, content); !wr)
-        {
-            return std::unexpected(wr.error());
-        }
-        writtenPaths.push_back(cguPath.string());
+        planned.push_back({cguPath, content});
         combined += "; === CGU " + std::to_string(cgu) + " ===\n";
         combined += content;
         if (combined.back() != '\n')
@@ -213,11 +285,32 @@ auto WriteArtifactOutputs(const std::filesystem::path& target, std::size_t cguCo
             combined += '\n';
         }
     }
-    if (auto wr = TryWriteWholeFile(target, combined); !wr)
+    planned.push_back({target, std::move(combined)});
+    return planned;
+}
+
+auto WritePlannedArtifactOutputs(const std::vector<PlannedArtifactWrite>& planned,
+                                 std::vector<std::string>& writtenPaths) -> std::expected<void, std::string>
+{
+    namespace Fs = std::filesystem;
+    for (const auto& item : planned)
     {
-        return std::unexpected(wr.error());
+        const Fs::path k_Parent = item.m_Path.parent_path();
+        if (!k_Parent.empty())
+        {
+            std::error_code ec;
+            Fs::create_directories(k_Parent, ec);
+            if (ec)
+            {
+                return std::unexpected("cannot create output directory " + k_Parent.string() + ": " + ec.message());
+            }
+        }
+        if (auto wr = TryWriteWholeFile(item.m_Path, item.m_Content); !wr)
+        {
+            return std::unexpected(wr.error());
+        }
+        writtenPaths.push_back(item.m_Path.string());
     }
-    writtenPaths.push_back(target.string());
     return {};
 }
 
@@ -300,11 +393,28 @@ auto WriteHotReloadSidecar(const FileRequest& fileRequest, const FilePlan& fileP
 
     const Fs::path k_Sidecar =
         fileRequest.m_Output.parent_path() / (fileRequest.m_Output.stem().string() + ".hotreload.json");
+    std::vector<Fs::path> plannedPaths{k_Sidecar};
+    std::optional<Fs::path> emitSidecar;
+    if (!fileRequest.m_EmitDir.empty())
+    {
+        const Fs::path k_EmitSidecar =
+            fileRequest.m_EmitDir / (fileRequest.m_Output.stem().string() + ".hotreload.json");
+        if (!SamePath(k_Sidecar, k_EmitSidecar))
+        {
+            emitSidecar = k_EmitSidecar;
+            plannedPaths.push_back(k_EmitSidecar);
+        }
+    }
+    OutputGuard outputGuard(fileRequest, filePlan.m_SourcePlan.get(), program);
+    if (const auto k_Ok = PreflightPlannedOutputs(plannedPaths, outputGuard, fileRequest, "hot-reload sidecar"); !k_Ok)
+    {
+        return std::unexpected(k_Ok.error());
+    }
     if (auto wr = TryWriteWholeFile(k_Sidecar, json); !wr)
     {
         return std::unexpected(wr.error());
     }
-    if (!fileRequest.m_EmitDir.empty())
+    if (emitSidecar)
     {
         std::error_code ec;
         Fs::create_directories(fileRequest.m_EmitDir, ec);
@@ -312,15 +422,9 @@ auto WriteHotReloadSidecar(const FileRequest& fileRequest, const FilePlan& fileP
         {
             return std::unexpected("cannot create --emit-dir " + fileRequest.m_EmitDir.string() + ": " + ec.message());
         }
-        const Fs::path k_EmitSidecar =
-            fileRequest.m_EmitDir / (fileRequest.m_Output.stem().string() + ".hotreload.json");
-        std::error_code eqEc;
-        if (!Fs::equivalent(k_Sidecar, k_EmitSidecar, eqEc) || eqEc)
+        if (auto wr = TryWriteWholeFile(*emitSidecar, json); !wr)
         {
-            if (auto wr = TryWriteWholeFile(k_EmitSidecar, json); !wr)
-            {
-                return std::unexpected(wr.error());
-            }
+            return std::unexpected(wr.error());
         }
     }
     return {};
@@ -353,20 +457,17 @@ auto PublishRequestedEmitArtifacts(FileSession& session, const FilePlan& filePla
     const Fs::path k_OutDir = EmitBaseDirFor(fileRequest);
     const bool k_NeedDir =
         !fileRequest.m_EmitDir.empty() || k_WantObj || (!fileRequest.m_EmitStdout && !fileRequest.m_Json);
-    if (k_NeedDir && !k_OutDir.empty())
-    {
-        std::error_code dirEc;
-        Fs::create_directories(k_OutDir, dirEc);
-        if (dirEc)
-        {
-            return k_Fail("cannot create emit directory " + k_OutDir.string() + ": " + dirEc.message());
-        }
-    }
 
     std::vector<EmitArtifactBlocks> jsonArtifacts;
     std::string mirText;
     std::string llvmIrText;
     std::string asmText;
+    struct PlannedEmitRef
+    {
+        Fs::path m_Path;
+        const std::string* m_Bytes = nullptr;
+    };
+    std::vector<PlannedEmitRef> plannedObjects;
 
     const auto k_AppendText = [](std::string& dst, const std::string& chunk, std::size_t cgu, std::size_t count)
     {
@@ -457,11 +558,7 @@ auto PublishRequestedEmitArtifacts(FileSession& session, const FilePlan& filePla
             const std::string_view k_Ext = ObjectExtFor(filePlan);
             if (k_CguCount == 1 && !outcomes.empty() && !outcomes[0].m_Object.empty())
             {
-                const Fs::path k_ObjPath = k_OutDir / (k_Stem + std::string(k_Ext));
-                if (auto wr = TryWriteWholeFile(k_ObjPath, outcomes[0].m_Object); !wr)
-                {
-                    return k_Fail(wr.error());
-                }
+                plannedObjects.push_back({k_OutDir / (k_Stem + std::string(k_Ext)), &outcomes[0].m_Object});
             }
             else
             {
@@ -471,26 +568,87 @@ auto PublishRequestedEmitArtifacts(FileSession& session, const FilePlan& filePla
                     {
                         continue;
                     }
-                    const Fs::path k_ObjPath = k_OutDir / (k_Stem + ".cgu-" + std::to_string(cgu) + std::string(k_Ext));
-                    if (auto wr = TryWriteWholeFile(k_ObjPath, outcomes[cgu].m_Object); !wr)
-                    {
-                        return k_Fail(wr.error());
-                    }
+                    plannedObjects.push_back({k_OutDir / (k_Stem + ".cgu-" + std::to_string(cgu) + std::string(k_Ext)),
+                                              &outcomes[cgu].m_Object});
                 }
             }
         }
     }
 
-    if (fileRequest.m_Json && !jsonArtifacts.empty())
+    // Preflight the COMPLETE planned artifact set before creating directories
+    // or writing any file so a late conflict leaves zero earlier outputs modified.
+    std::vector<Fs::path> plannedPaths;
+    plannedPaths.reserve(plannedObjects.size() + 4);
+    for (const auto& obj : plannedObjects)
+    {
+        plannedPaths.push_back(obj.m_Path);
+    }
+    const bool k_EmitSourceMapJson = fileRequest.m_Json && !jsonArtifacts.empty();
+    const bool k_WriteSourceMapFile = k_EmitSourceMapJson && !fileRequest.m_EmitDir.empty();
+    const Fs::path k_JsonPath = k_OutDir / (k_Stem + ".json");
+    if (k_WriteSourceMapFile)
+    {
+        plannedPaths.push_back(k_JsonPath);
+    }
+    std::vector<PlannedEmitRef> plannedTextFiles;
+    if (!k_EmitSourceMapJson && !fileRequest.m_EmitStdout)
+    {
+        for (const auto& kind : fileRequest.m_EmitKinds)
+        {
+            if (kind == "mir")
+            {
+                const Fs::path k_Path = k_OutDir / (k_Stem + ".mir");
+                plannedPaths.push_back(k_Path);
+                plannedTextFiles.push_back({k_Path, &mirText});
+            }
+            else if (kind == "llvm-ir")
+            {
+                const Fs::path k_Path = k_OutDir / (k_Stem + ".ll");
+                plannedPaths.push_back(k_Path);
+                plannedTextFiles.push_back({k_Path, &llvmIrText});
+            }
+            else if (kind == "asm")
+            {
+                const Fs::path k_Path = k_OutDir / (k_Stem + ".s");
+                plannedPaths.push_back(k_Path);
+                plannedTextFiles.push_back({k_Path, &asmText});
+            }
+        }
+    }
+    if (!plannedPaths.empty())
+    {
+        OutputGuard outputGuard(fileRequest, filePlan.m_SourcePlan.get(), program);
+        if (const auto k_Ok = PreflightPlannedOutputs(plannedPaths, outputGuard, fileRequest, "emit artifact"); !k_Ok)
+        {
+            return k_Fail(k_Ok.error());
+        }
+    }
+    if (k_NeedDir && !k_OutDir.empty() && !plannedPaths.empty())
+    {
+        std::error_code dirEc;
+        Fs::create_directories(k_OutDir, dirEc);
+        if (dirEc)
+        {
+            return k_Fail("cannot create emit directory " + k_OutDir.string() + ": " + dirEc.message());
+        }
+    }
+    for (const auto& obj : plannedObjects)
+    {
+        if (auto wr = TryWriteWholeFile(obj.m_Path, *obj.m_Bytes); !wr)
+        {
+            return k_Fail(wr.error());
+        }
+    }
+
+    if (k_EmitSourceMapJson)
     {
         const std::string k_Json =
             jsonArtifacts.size() == 1
                 ? FormatEmitSourceMapJson(jsonArtifacts[0].m_Kind, fileRequest.m_Target, fileRequest.m_OptLevel,
                                           jsonArtifacts[0].m_Blocks)
                 : FormatMultiEmitSourceMapJson(fileRequest.m_Target, fileRequest.m_OptLevel, jsonArtifacts);
-        if (!fileRequest.m_EmitDir.empty())
+        if (k_WriteSourceMapFile)
         {
-            const Fs::path k_JsonPath = k_OutDir / (k_Stem + ".json");
             if (auto wr = TryWriteWholeFile(k_JsonPath, k_Json); !wr)
             {
                 return k_Fail(wr.error());
@@ -539,28 +697,11 @@ auto PublishRequestedEmitArtifacts(FileSession& session, const FilePlan& filePla
         return true;
     }
 
-    for (const auto& kind : fileRequest.m_EmitKinds)
+    for (const auto& textFile : plannedTextFiles)
     {
-        if (kind == "mir")
+        if (auto wr = TryWriteWholeFile(textFile.m_Path, *textFile.m_Bytes); !wr)
         {
-            if (auto wr = TryWriteWholeFile(k_OutDir / (k_Stem + ".mir"), mirText); !wr)
-            {
-                return k_Fail(wr.error());
-            }
-        }
-        else if (kind == "llvm-ir")
-        {
-            if (auto wr = TryWriteWholeFile(k_OutDir / (k_Stem + ".ll"), llvmIrText); !wr)
-            {
-                return k_Fail(wr.error());
-            }
-        }
-        else if (kind == "asm")
-        {
-            if (auto wr = TryWriteWholeFile(k_OutDir / (k_Stem + ".s"), asmText); !wr)
-            {
-                return k_Fail(wr.error());
-            }
+            return k_Fail(wr.error());
         }
     }
     return true;
@@ -1363,11 +1504,46 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 : (fileRequest.m_Profile.empty() ? (fileRequest.m_Release ? "release" : "dev") : fileRequest.m_Profile);
         payload.m_ExplainInlining = fileRequest.m_ExplainInlining;
         payload.m_ExplainVectorization = fileRequest.m_ExplainVectorization;
-        if (!fileRequest.m_EmitAsmPath.empty())
+        const auto k_PlannedAsm = !fileRequest.m_EmitAsmPath.empty()
+                                      ? PlanArtifactOutputs(fileRequest.m_EmitAsmPath, k_CguCount, outcomes, true)
+                                      : std::vector<PlannedArtifactWrite>{};
+        const auto k_PlannedOptIr = !optIrTarget.empty() ? PlanArtifactOutputs(optIrTarget, k_CguCount, outcomes, false)
+                                                         : std::vector<PlannedArtifactWrite>{};
+        const bool k_WantsOptReport = fileRequest.WantsOptInspection() && !fileRequest.m_OptimizationReportPath.empty();
+        // Preflight every planned asm, opt-IR and optimization report path
+        // before creating directories or writing any artifact.
         {
-            if (auto wr =
-                    WriteArtifactOutputs(fileRequest.m_EmitAsmPath, k_CguCount, outcomes, true, payload.m_AsmOutputs);
-                !wr)
+            std::vector<std::filesystem::path> allPlanned;
+            allPlanned.reserve(k_PlannedAsm.size() + k_PlannedOptIr.size() + 1);
+            for (const auto& item : k_PlannedAsm)
+            {
+                allPlanned.push_back(item.m_Path);
+            }
+            for (const auto& item : k_PlannedOptIr)
+            {
+                allPlanned.push_back(item.m_Path);
+            }
+            if (k_WantsOptReport)
+            {
+                allPlanned.push_back(fileRequest.m_OptimizationReportPath);
+            }
+            if (!allPlanned.empty())
+            {
+                OutputGuard outputGuard(fileRequest, m_FilePlan.m_SourcePlan.get(), m_Program);
+                if (const auto k_Ok = PreflightPlannedOutputs(allPlanned, outputGuard, fileRequest,
+                                                              "optimization artifact", {}, false);
+                    !k_Ok)
+                {
+                    fatalScope.reset();
+                    crashGuard.reset();
+                    RecordFailure(source, Diagnostic{"E0005", k_Ok.error(), {0, 0}, source.Locate({0, 0})});
+                    return {};
+                }
+            }
+        }
+        if (!k_PlannedAsm.empty())
+        {
+            if (auto wr = WritePlannedArtifactOutputs(k_PlannedAsm, payload.m_AsmOutputs); !wr)
             {
                 fatalScope.reset();
                 crashGuard.reset();
@@ -1375,9 +1551,9 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 return {};
             }
         }
-        if (!optIrTarget.empty())
+        if (!k_PlannedOptIr.empty())
         {
-            if (auto wr = WriteArtifactOutputs(optIrTarget, k_CguCount, outcomes, false, payload.m_OptIrOutputs); !wr)
+            if (auto wr = WritePlannedArtifactOutputs(k_PlannedOptIr, payload.m_OptIrOutputs); !wr)
             {
                 fatalScope.reset();
                 crashGuard.reset();

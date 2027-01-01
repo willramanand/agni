@@ -26,6 +26,16 @@ auto ReferencesBorrowing(const Type& t) -> bool
     {
         return true;
     }
+    if (t.IsTupleType())
+    {
+        for (const auto& elem : *t.m_Params)
+        {
+            if (ReferencesBorrowing(elem))
+            {
+                return true;
+            }
+        }
+    }
     return (t.m_Element && ReferencesBorrowing(*t.m_Element)) || (t.m_Error && ReferencesBorrowing(*t.m_Error));
 }
 auto IsDeferredParamRefResult(const Function& f) -> bool

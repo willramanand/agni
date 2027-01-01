@@ -1,11 +1,26 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
+#include <memory>
+#include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "base/Hash.hpp"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
+#include "model/Function.hpp"
+#include "model/Program.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
+#include "model/WideConstant.hpp"
+#include "partition/Instantiator.hpp"
+#include "partition/Partition.hpp"
+#include "partition/VerdictContract.hpp"
 #include "partition/VerdictDependencies.hpp"
+#include "partition/VerdictInputs.hpp"
 
 namespace
 {
@@ -94,11 +109,294 @@ auto CheckDependencies() -> bool
     return true;
 }
 
+auto CheckLayoutDepthCutoffDoesNotMarkComplete() -> bool
+{
+    // CR-316: visiting a nominal at depth 32 whose child hits the depth > 32 cutoff
+    // must not leave the nominal marked complete when later visited at depth 0.
+    constexpr size_t k_Depth = 33;
+    const auto k_HashOrder = [&](std::string_view innerFieldType, bool deepFirst) -> Agni::Digest
+    {
+        Agni::Program program;
+        program.m_Structures = std::make_unique<Agni::StringUnorderedMap<Agni::Structure*>>();
+        std::vector<std::unique_ptr<Agni::Structure>> storage;
+        storage.reserve(k_Depth + 2);
+
+        auto inner = std::make_unique<Agni::Structure>();
+        inner->m_Name = "Inner";
+        Agni::Field innerField;
+        innerField.m_Name = "v";
+        innerField.m_Type.m_Form = Agni::Type::Form::Named;
+        innerField.m_Type.m_Name = innerFieldType;
+        inner->m_Fields.push_back(innerField);
+        program.m_Structures->emplace("Inner", inner.get());
+        storage.push_back(std::move(inner));
+
+        auto target = std::make_unique<Agni::Structure>();
+        target->m_Name = "Target";
+        Agni::Field targetField;
+        targetField.m_Name = "inner";
+        targetField.m_Type.m_Form = Agni::Type::Form::Named;
+        targetField.m_Type.m_Name = "Inner";
+        target->m_Fields.push_back(targetField);
+        program.m_Structures->emplace("Target", target.get());
+        storage.push_back(std::move(target));
+
+        std::string prevName = "Target";
+        for (size_t i = 0; i < k_Depth; ++i)
+        {
+            const std::string k_Name = "Wrap" + std::to_string(i);
+            auto wrap = std::make_unique<Agni::Structure>();
+            wrap->m_Name = k_Name;
+            Agni::Field wf;
+            wf.m_Name = "next";
+            wf.m_Type.m_Form = Agni::Type::Form::Named;
+            wf.m_Type.m_Name = prevName;
+            wrap->m_Fields.push_back(wf);
+            program.m_Structures->emplace(k_Name, wrap.get());
+            storage.push_back(std::move(wrap));
+            prevName = k_Name;
+        }
+
+        Agni::Type deepType;
+        deepType.m_Form = Agni::Type::Form::Named;
+        deepType.m_Name = prevName;
+        Agni::Type directType;
+        directType.m_Form = Agni::Type::Form::Named;
+        directType.m_Name = "Target";
+
+        Agni::Hasher h;
+        std::unordered_set<std::string> seen;
+        if (deepFirst)
+        {
+            Agni::VerdictInternal::HashLayoutAndCaps(program, h, deepType, seen);
+            Agni::VerdictInternal::HashLayoutAndCaps(program, h, directType, seen);
+        }
+        else
+        {
+            Agni::VerdictInternal::HashLayoutAndCaps(program, h, directType, seen);
+            Agni::VerdictInternal::HashLayoutAndCaps(program, h, deepType, seen);
+        }
+        return h.GetDigest();
+    };
+
+    if (k_HashOrder("i32", true) == k_HashOrder("i64", true))
+    {
+        return Fail("CR-316: deep-first visit hid Inner field change");
+    }
+    if (k_HashOrder("i32", false) == k_HashOrder("i64", false))
+    {
+        return Fail("CR-316: direct-first visit hid Inner field change");
+    }
+    return true;
+}
+
+auto CheckConstantDigestNonLiteral() -> bool
+{
+    // CR-317: evaluated named constants (Expr::Kind::Name with m_Constant set)
+    // must change m_ConstDigest even when expression kind is not Integer/Boolean.
+    const auto k_DigestFor = [](int64_t val) -> Agni::Digest
+    {
+        Agni::Program program;
+        auto unit = std::make_unique<Agni::Unit>();
+        Agni::Function tmpl;
+        tmpl.m_LinkName = "tmpl_const";
+        program.m_Units.push_back(std::move(unit));
+
+        Agni::Partition partition;
+        auto instFn = std::make_unique<Agni::Function>();
+        instFn->m_LinkName = "tmpl_const$i32";
+        auto expr = Agni::MakeExpr();
+        expr->m_Kind = Agni::Expr::Kind::Name;
+        expr->m_Text = "NAMED_CONST";
+        expr->m_Constant = Agni::WideConstant(Agni::Wide(val));
+        auto ret = Agni::MakeStmt();
+        ret->m_Kind = Agni::Stmt::Kind::Return;
+        ret->m_Expr = std::move(expr);
+        auto block = Agni::MakeStmt();
+        block->m_Kind = Agni::Stmt::Kind::Block;
+        block->m_Statements.push_back(std::move(ret));
+        instFn->m_Body = std::move(block);
+        partition.m_Instances.push_back(std::move(instFn));
+        partition.m_InstanceUnits.push_back(0);
+
+        Agni::Instantiator inst(program, partition, {});
+        inst.m_Templates.push_back(&tmpl);
+        inst.m_Owners.push_back(0);
+        inst.m_ArgsOf.emplace_back();
+        const auto k_Inputs = Agni::BuildVerdictInputs(program, inst, partition, Agni::HashBytes("slot"));
+        return k_Inputs.at(0).m_ConstDigest;
+    };
+
+    if (k_DigestFor(1) == k_DigestFor(2))
+    {
+        return Fail("CR-317: named constant change did not alter m_ConstDigest");
+    }
+    const auto k_FloatDigestFor = [](double val) -> Agni::Digest
+    {
+        Agni::Program program;
+        program.m_Units.push_back(std::make_unique<Agni::Unit>());
+        Agni::Function tmpl;
+        tmpl.m_LinkName = "tmpl_fconst";
+        Agni::Partition partition;
+        auto instFn = std::make_unique<Agni::Function>();
+        instFn->m_LinkName = "tmpl_fconst$f64";
+        auto expr = Agni::MakeExpr();
+        expr->m_Kind = Agni::Expr::Kind::Name;
+        expr->m_Text = "FLOAT_CONST";
+        expr->m_FloatingConstant = val;
+        auto ret = Agni::MakeStmt();
+        ret->m_Kind = Agni::Stmt::Kind::Return;
+        ret->m_Expr = std::move(expr);
+        auto block = Agni::MakeStmt();
+        block->m_Kind = Agni::Stmt::Kind::Block;
+        block->m_Statements.push_back(std::move(ret));
+        instFn->m_Body = std::move(block);
+        partition.m_Instances.push_back(std::move(instFn));
+        partition.m_InstanceUnits.push_back(0);
+        Agni::Instantiator inst(program, partition, {});
+        inst.m_Templates.push_back(&tmpl);
+        inst.m_Owners.push_back(0);
+        inst.m_ArgsOf.emplace_back();
+        const auto k_Inputs = Agni::BuildVerdictInputs(program, inst, partition, Agni::HashBytes("slot"));
+        return k_Inputs.at(0).m_ConstDigest;
+    };
+    if (k_FloatDigestFor(0.0) == k_FloatDigestFor(-0.0) || k_FloatDigestFor(1.5) == k_FloatDigestFor(2.5))
+    {
+        return Fail("CR-317: evaluated float constant change did not alter m_ConstDigest");
+    }
+    return true;
+}
+
+auto CheckInferredReceiverViewAndLoanContract() -> bool
+{
+    // CR-318 + CR-319: HashFnContract and ReceiverDigest must include
+    // m_InferredReceiverView, m_BorrowCarried, m_BorrowFromFields, m_BorrowField,
+    // m_BorrowFromMore, and m_BorrowSourcesMore.
+    const auto k_MakeBase = []() -> Agni::Function
+    {
+        Agni::Function f;
+        f.m_LinkName = "fn_contract";
+        f.m_BorrowFrom = "a";
+        f.m_BorrowSource = 0;
+        f.m_InferredReceiverView.m_Active = true;
+        Agni::ReceiverViewEntry entry;
+        entry.m_FieldNames = {"a"};
+        entry.m_FieldIndices = {0};
+        f.m_InferredReceiverView.m_Entries.push_back(entry);
+        return f;
+    };
+    const auto k_ContractHash = [&](const auto& mutate) -> Agni::Digest
+    {
+        auto f = k_MakeBase();
+        mutate(f);
+        Agni::Hasher h;
+        Agni::VerdictInternal::HashFnContract(h, f);
+        return h.GetDigest();
+    };
+    const auto k_RecvDigest = [&](const auto& mutate) -> Agni::Digest
+    {
+        Agni::Program program;
+        program.m_Units.push_back(std::make_unique<Agni::Unit>());
+        Agni::Partition partition;
+        auto instFn = std::make_unique<Agni::Function>(k_MakeBase());
+        mutate(*instFn);
+        const Agni::Function* tmpl = instFn.get();
+        partition.m_Instances.push_back(std::move(instFn));
+        partition.m_InstanceUnits.push_back(0);
+        Agni::Instantiator inst(program, partition, {});
+        inst.m_Templates.push_back(tmpl);
+        inst.m_Owners.push_back(0);
+        inst.m_ArgsOf.emplace_back();
+        const auto k_Inputs = Agni::BuildVerdictInputs(program, inst, partition, Agni::HashBytes("slot"));
+        return k_Inputs.at(0).m_ReceiverResultDigest;
+    };
+    const auto k_Noop = [](Agni::Function&)
+    {
+    };
+
+    const auto k_BaseContract = k_ContractHash(k_Noop);
+    const auto k_BaseRecv = k_RecvDigest(k_Noop);
+
+    // CR-318: move inferred receiver view access from field a to field b.
+    const auto k_MoveRv = [](Agni::Function& f)
+    {
+        f.m_InferredReceiverView.m_Entries[0].m_FieldNames = {"b"};
+        f.m_InferredReceiverView.m_Entries[0].m_FieldIndices = {1};
+    };
+    if (k_ContractHash(k_MoveRv) == k_BaseContract || k_RecvDigest(k_MoveRv) == k_BaseRecv)
+    {
+        return Fail("CR-318: inferred receiver view change did not alter verdict digests");
+    }
+    // CR-319: m_BorrowCarried
+    const auto k_ToggleCarried = [](Agni::Function& f)
+    {
+        f.m_BorrowCarried = true;
+    };
+    if (k_ContractHash(k_ToggleCarried) == k_BaseContract || k_RecvDigest(k_ToggleCarried) == k_BaseRecv)
+    {
+        return Fail("CR-319: m_BorrowCarried change did not alter verdict digests");
+    }
+    // CR-319: m_BorrowFromFields
+    const auto k_FieldX = [](Agni::Function& f)
+    {
+        f.m_BorrowFromFields = {"x"};
+    };
+    const auto k_FieldY = [](Agni::Function& f)
+    {
+        f.m_BorrowFromFields = {"y"};
+    };
+    if (k_ContractHash(k_FieldX) == k_ContractHash(k_FieldY) || k_RecvDigest(k_FieldX) == k_RecvDigest(k_FieldY))
+    {
+        return Fail("CR-319: m_BorrowFromFields change did not alter verdict digests");
+    }
+    // CR-319: m_BorrowField
+    const auto k_Idx0 = [](Agni::Function& f)
+    {
+        f.m_BorrowField = {0};
+    };
+    const auto k_Idx1 = [](Agni::Function& f)
+    {
+        f.m_BorrowField = {1};
+    };
+    if (k_ContractHash(k_Idx0) == k_ContractHash(k_Idx1) || k_RecvDigest(k_Idx0) == k_RecvDigest(k_Idx1))
+    {
+        return Fail("CR-319: m_BorrowField change did not alter verdict digests");
+    }
+    // CR-319: m_BorrowFromMore
+    const auto k_MoreB = [](Agni::Function& f)
+    {
+        f.m_BorrowFromMore = {"b"};
+    };
+    const auto k_MoreC = [](Agni::Function& f)
+    {
+        f.m_BorrowFromMore = {"c"};
+    };
+    if (k_ContractHash(k_MoreB) == k_ContractHash(k_MoreC) || k_RecvDigest(k_MoreB) == k_RecvDigest(k_MoreC))
+    {
+        return Fail("CR-319: m_BorrowFromMore change did not alter verdict digests");
+    }
+    // CR-319: m_BorrowSourcesMore
+    const auto k_Src1 = [](Agni::Function& f)
+    {
+        f.m_BorrowSourcesMore = std::make_shared<const std::vector<size_t>>(std::vector<size_t>{1});
+    };
+    const auto k_Src2 = [](Agni::Function& f)
+    {
+        f.m_BorrowSourcesMore = std::make_shared<const std::vector<size_t>>(std::vector<size_t>{2});
+    };
+    if (k_ContractHash(k_Src1) == k_ContractHash(k_Src2) || k_RecvDigest(k_Src1) == k_RecvDigest(k_Src2))
+    {
+        return Fail("CR-319: m_BorrowSourcesMore change did not alter verdict digests");
+    }
+    return true;
+}
+
 } // namespace
 
 auto main() -> int
 {
-    if (!CheckDependencies())
+    if (!CheckDependencies() || !CheckLayoutDepthCutoffDoesNotMarkComplete() || !CheckConstantDigestNonLiteral() ||
+        !CheckInferredReceiverViewAndLoanContract())
     {
         return 1;
     }

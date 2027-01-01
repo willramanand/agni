@@ -71,7 +71,10 @@ auto StageLinkOutput(const Fs::path& output) -> StagedLink
     const auto k_Parent = output.parent_path();
     const auto k_Ext = output.extension().string();
     const auto k_Stem = "." + output.filename().string() + (".agni-staged-");
-    StagedLink fixed{k_Parent / (k_Stem + "link" + k_Ext), k_Parent / (k_Stem + "link.pdb")};
+    // Role-tagged names keep the staged executable and PDB disjoint even when
+    // the requested output itself ends in `.pdb` (or `.PDB` on case-insensitive
+    // filesystems).
+    StagedLink fixed{k_Parent / (k_Stem + "link-exe" + k_Ext), k_Parent / (k_Stem + "link-pdb.pdb")};
     const auto k_Clear = [](const Fs::path& path)
     {
         std::error_code error;
@@ -91,8 +94,8 @@ auto StageLinkOutput(const Fs::path& output) -> StagedLink
                  "this build "
                  "is not reproducible\n",
                  std::string(k_ToolName).c_str(), fixed.m_Executable.filename().string().c_str());
-    const auto k_Unique = k_Stem + UniqueStagingSuffix();
-    return {k_Parent / (k_Unique + k_Ext), k_Parent / (k_Unique + ".pdb")};
+    const auto k_Unique = UniqueStagingSuffix();
+    return {k_Parent / (k_Stem + "exe-" + k_Unique + k_Ext), k_Parent / (k_Stem + "pdb-" + k_Unique + ".pdb")};
 }
 
 } // namespace Agni

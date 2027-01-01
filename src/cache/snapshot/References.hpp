@@ -24,6 +24,7 @@ struct SnapIfaceRef
 {
     std::string m_ModuleName; // empty = null
     uint32_t m_IfaceIdx = 0;
+    std::string m_Name; // stable declaration identity (CR-212)
 };
 struct SnapFnRef
 {
@@ -32,6 +33,7 @@ struct SnapFnRef
     // async_poll of module.functions[fn_idx]
     uint8_t m_Kind = 0;
     uint32_t m_FnIdx = 0;
+    std::string m_Name; // stable link/declaration identity (CR-212)
 };
 struct SnapStructRef
 {
@@ -42,16 +44,19 @@ struct SnapStructRef
     // its type name; a generic closure's env instance
     // (`$closure0$env<R, F>`) points at one through `instance_of`.
     std::string m_EnvName;
+    std::string m_Name; // stable declaration identity for kind 1 (CR-212)
 };
 struct SnapEnumRef
 {
     std::string m_ModuleName; // empty = null
     uint32_t m_EnumIdx = 0;
+    std::string m_Name; // stable declaration identity (CR-212)
 };
 struct SnapConstRef
 {
     std::string m_ModuleName; // empty = null
     uint32_t m_ConstIdx = 0;
+    std::string m_Name; // stable link/declaration identity (CR-212)
 };
 
 // Pending cross-unit pointer fixups collected while decoding one unit in

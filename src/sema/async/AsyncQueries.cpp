@@ -293,44 +293,98 @@ auto NotAcrossAwaitType(const Program& program, const Type& type) -> std::string
     return NotAcrossAwaitReason(program, type, seenStructs, seenEnums);
 }
 
-auto FrameHoldsSelf(const Type& type, const Structure& target, std::set<const Structure*>& open, const Program& program)
-    -> bool
+namespace
+{
+auto FrameHoldsSelfImpl(const Type& type, const Structure& target, std::set<const Structure*>& openStructs,
+                        std::set<const Enumeration*>& openEnums, const Program& program) -> bool
 {
     if (type.m_Form == Type::Form::Result)
     {
-        return FrameHoldsSelf(*type.m_Element, target, open, program) ||
-               FrameHoldsSelf(*type.m_Error, target, open, program);
+        return (type.m_Element && FrameHoldsSelfImpl(*type.m_Element, target, openStructs, openEnums, program)) ||
+               (type.m_Error && FrameHoldsSelfImpl(*type.m_Error, target, openStructs, openEnums, program));
     }
     if (type.m_Form == Type::Form::Optional || type.m_Form == Type::Form::Array)
     {
-        return FrameHoldsSelf(*type.m_Element, target, open, program);
+        return type.m_Element && FrameHoldsSelfImpl(*type.m_Element, target, openStructs, openEnums, program);
+    }
+    if (type.m_Form == Type::Form::Tuple)
+    {
+        if (!type.m_Params)
+        {
+            return false;
+        }
+        return std::ranges::any_of(*type.m_Params,
+                                   [&](const Type& elem)
+                                   {
+                                       return FrameHoldsSelfImpl(elem, target, openStructs, openEnums, program);
+                                   });
     }
     if (type.m_Form != Type::Form::Named)
     {
         return false;
     }
-    const auto k_Found = program.m_Structures->find(type.m_Name);
-    if (k_Found == program.m_Structures->end())
+    if (type.IsTupleType() && type.m_Params)
     {
-        return false;
-    }
-    const auto* s = k_Found->second;
-    if (s == &target)
-    {
-        return true;
-    }
-    if (!open.insert(s).second)
-    {
-        return false;
-    }
-    for (const auto& field : s->m_Fields)
-    {
-        if (FrameHoldsSelf(field.m_Type, target, open, program))
+        if (std::ranges::any_of(*type.m_Params,
+                                [&](const Type& elem)
+                                {
+                                    return FrameHoldsSelfImpl(elem, target, openStructs, openEnums, program);
+                                }))
         {
             return true;
         }
     }
+    if (program.m_Structures)
+    {
+        if (const auto k_Found = program.m_Structures->find(type.m_Name); k_Found != program.m_Structures->end())
+        {
+            const auto* s = k_Found->second;
+            if (s == &target)
+            {
+                return true;
+            }
+            if (!openStructs.insert(s).second)
+            {
+                return false;
+            }
+            return std::ranges::any_of(s->m_Fields,
+                                       [&](const Field& field)
+                                       {
+                                           return FrameHoldsSelfImpl(field.m_Type, target, openStructs, openEnums,
+                                                                     program);
+                                       });
+        }
+    }
+    if (program.m_Enumerations)
+    {
+        if (const auto k_Found = program.m_Enumerations->find(type.m_Name); k_Found != program.m_Enumerations->end())
+        {
+            const auto* en = k_Found->second;
+            if (!openEnums.insert(en).second)
+            {
+                return false;
+            }
+            for (const auto& variant : en->m_Variants)
+            {
+                for (const auto& field : variant.m_Fields)
+                {
+                    if (FrameHoldsSelfImpl(field.m_Type, target, openStructs, openEnums, program))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
     return false;
+}
+} // namespace
+
+auto FrameHoldsSelf(const Type& type, const Structure& target, std::set<const Structure*>& open, const Program& program)
+    -> bool
+{
+    std::set<const Enumeration*> openEnums;
+    return FrameHoldsSelfImpl(type, target, open, openEnums, program);
 }
 
 } // namespace Agni::AsyncInternal

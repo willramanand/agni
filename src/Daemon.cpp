@@ -14,6 +14,7 @@
 #include <cwchar>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -36,6 +37,9 @@
 // windows.h first: these use its types.
 #include <psapi.h>
 #else
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#endif
 #include <sys/resource.h>
 #include <unistd.h>
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
@@ -586,16 +590,20 @@ auto BuildDaemonCompileReq(const std::vector<std::string>& argv,
     return req;
 }
 
-auto DaemonCurrentRssMib() -> uint64_t
+namespace
 {
+
+auto QueryCurrentRssMib() -> std::optional<uint64_t>
+{
+    constexpr uint64_t k_MibBytes = 1024ULL * 1024ULL;
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS pmc{};
     pmc.cb = sizeof(pmc);
     if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)))
     {
-        return static_cast<uint64_t>(pmc.WorkingSetSize) / (1024ULL * 1024ULL);
+        return static_cast<uint64_t>(pmc.WorkingSetSize) / k_MibBytes;
     }
-    return 0;
+    return std::nullopt;
 #elif defined(__linux__)
     std::ifstream in("/proc/self/statm");
     uint64_t sizePages = 0;
@@ -605,13 +613,42 @@ auto DaemonCurrentRssMib() -> uint64_t
         const long k_PageSize = ::sysconf(_SC_PAGESIZE);
         if (k_PageSize > 0)
         {
-            return (rssPages * static_cast<uint64_t>(k_PageSize)) / (1024ULL * 1024ULL);
+            const uint64_t k_Page = static_cast<uint64_t>(k_PageSize);
+            if (rssPages <= std::numeric_limits<uint64_t>::max() / k_Page)
+            {
+                return (rssPages * k_Page) / k_MibBytes;
+            }
+            return (rssPages / k_MibBytes) * k_Page + ((rssPages % k_MibBytes) * k_Page) / k_MibBytes;
         }
     }
-    return 0;
+    return std::nullopt;
+#elif defined(__APPLE__)
+    mach_task_basic_info_data_t info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Darwin task_info API requires task_info_t cast.
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
+    {
+        return static_cast<uint64_t>(info.resident_size) / k_MibBytes;
+    }
+    return std::nullopt;
+#else
+    return std::nullopt;
+#endif
+}
+
+auto QueryPeakRssMib() -> std::optional<uint64_t>
+{
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS pmc{};
+    pmc.cb = sizeof(pmc);
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)))
+    {
+        return static_cast<uint64_t>(pmc.PeakWorkingSetSize) / (1024ULL * 1024ULL);
+    }
+    return std::nullopt;
 #else
     struct rusage ru{};
-    if (::getrusage(RUSAGE_SELF, &ru) == 0)
+    if (::getrusage(RUSAGE_SELF, &ru) == 0 && ru.ru_maxrss >= 0)
     {
 #if defined(__APPLE__)
         return static_cast<uint64_t>(ru.ru_maxrss) / (1024ULL * 1024ULL);
@@ -619,8 +656,42 @@ auto DaemonCurrentRssMib() -> uint64_t
         return static_cast<uint64_t>(ru.ru_maxrss) / 1024ULL;
 #endif
     }
-    return 0;
+    return std::nullopt;
 #endif
+}
+
+} // namespace
+
+auto DaemonCurrentRssMib() -> uint64_t
+{
+    return QueryCurrentRssMib().value_or(0);
+}
+
+auto DaemonSampleRss() -> DaemonRssSample
+{
+    if (const auto k_Current = QueryCurrentRssMib())
+    {
+        return DaemonRssSample{*k_Current, DaemonRssMetricKind::Current};
+    }
+    if (const auto k_Peak = QueryPeakRssMib())
+    {
+        return DaemonRssSample{*k_Peak, DaemonRssMetricKind::Peak};
+    }
+    return DaemonRssSample{0, DaemonRssMetricKind::Unavailable};
+}
+
+auto DaemonRssMetricName(DaemonRssMetricKind kind) noexcept -> std::string_view
+{
+    switch (kind)
+    {
+    case DaemonRssMetricKind::Current:
+        return "current";
+    case DaemonRssMetricKind::Peak:
+        return "peak";
+    case DaemonRssMetricKind::Unavailable:
+        return "unavailable";
+    }
+    return "unavailable";
 }
 
 auto DaemonIsServerProcess() noexcept -> bool

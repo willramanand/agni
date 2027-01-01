@@ -55,11 +55,18 @@ auto main() -> int
 
     // Small body byte cutoff parsing
     if (ParseSmallBodyBytes("") != 2048U || ParseSmallBodyBytes(" 7") != 2048U || ParseSmallBodyBytes("-1") != 2048U ||
-        ParseSmallBodyBytes("7!") != 2048U || ParseSmallBodyBytes("18446744073709551616") != 2048U)
+        ParseSmallBodyBytes("7!") != 2048U || ParseSmallBodyBytes("18446744073709551615x") != 2048U ||
+        ParseSmallBodyBytes("18446744073709551616") != 2048U)
     {
         return 6;
     }
-    if (ParseSmallBodyBytes("0") != 0U || ParseSmallBodyBytes("001") != 1U || ParseSmallBodyBytes("4096") != 4096U)
+    if (ParseSmallBodyBytes("0") != 0U || ParseSmallBodyBytes("001") != 1U || ParseSmallBodyBytes("4096") != 4096U ||
+        ParseSmallBodyBytes("18446744073709551610") != 18446744073709551610ULL ||
+        ParseSmallBodyBytes("18446744073709551611") != 18446744073709551611ULL ||
+        ParseSmallBodyBytes("18446744073709551612") != 18446744073709551612ULL ||
+        ParseSmallBodyBytes("18446744073709551613") != 18446744073709551613ULL ||
+        ParseSmallBodyBytes("18446744073709551614") != 18446744073709551614ULL ||
+        ParseSmallBodyBytes("18446744073709551615") != 18446744073709551615ULL)
     {
         return 7;
     }
@@ -97,6 +104,16 @@ auto main() -> int
         return 12;
     }
     options.m_Fault = Fault::Off;
+    options.m_SkippedSite = NoteSite::Store;
+    if (options.UseDenseForSmallBody(1U))
+    {
+        return 15;
+    }
+    options.m_SkippedSite = NoteSite::None;
+    if (!options.UseDenseForSmallBody(1U))
+    {
+        return 16;
+    }
     options.m_Forced = true;
     if (options.UseDenseForSmallBody(1U))
     {

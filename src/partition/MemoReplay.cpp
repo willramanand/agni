@@ -21,6 +21,7 @@
 #include "model/TypeEncoding.hpp"
 #include "model/Unit.hpp"
 #include "partition/CodegenUnits.hpp"
+#include "partition/ExpandedAsync.hpp"
 #include "partition/InstanceCounters.hpp"
 #include "partition/InstanceMemo.hpp"
 #include "partition/Instantiator.hpp"
@@ -433,6 +434,7 @@ auto MaterializePartitionMemo(Program& program, const PartitionMemo& memo, Parti
             }
         }
 
+        std::unordered_map<const Function*, const Function*> expandedAsyncPolls;
         for (const auto& ref : memo.m_ConstForFns)
         {
             if (ref.m_Unit >= k_NUnits)
@@ -445,10 +447,23 @@ auto MaterializePartitionMemo(Program& program, const PartitionMemo& memo, Parti
                 return;
             }
             const Function* orig = k_Fit->second;
+            if (orig->m_AsyncBody)
+            {
+                continue;
+            }
             const Function* exp = instantiator.ExpandConcrete(*orig, ref.m_Unit);
             if (instantiator.Bailed())
             {
                 return;
+            }
+            if (Function* mutExp = FindMutableExpanded(result, *orig, exp);
+                mutExp && (orig->m_AsyncFunction || orig->m_AsyncOp || orig->m_AsyncPoll))
+            {
+                if (const Function* expPoll = RebindExpandedAsyncPoll(result, *orig, *mutExp, ref.m_Unit);
+                    expPoll && orig->m_AsyncPoll && expPoll != orig->m_AsyncPoll)
+                {
+                    expandedAsyncPolls.emplace(orig->m_AsyncPoll, expPoll);
+                }
             }
             if (result.m_Exported.contains(orig))
             {
@@ -505,6 +520,7 @@ auto MaterializePartitionMemo(Program& program, const PartitionMemo& memo, Parti
         {
             return;
         }
+        ReplacePollInCgus(result, expandedAsyncPolls);
         const auto k_Mt3 = k_TraceMat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         if (k_TraceMat)
         {

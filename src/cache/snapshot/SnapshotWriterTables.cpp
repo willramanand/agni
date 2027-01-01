@@ -93,7 +93,7 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
         {
             std::string k = k_Iit->second.m_ModuleName;
             k.push_back('#');
-            k += std::to_string(k_Iit->second.m_IfaceIdx);
+            k += k_Iit->second.m_Name;
             k.push_back('|');
             k += k_Target;
             k.push_back('|');
@@ -255,8 +255,7 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
                 }
                 return false;
             }
-            std::string k =
-                k_Iit->second.m_ModuleName + "#" + std::to_string(k_Iit->second.m_IfaceIdx) + "|" + k_Target;
+            std::string k = k_Iit->second.m_ModuleName + "#" + k_Iit->second.m_Name + "|" + k_Target;
             if (!homeMod.empty())
             {
                 k += "|@" + homeMod;
@@ -336,8 +335,7 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
             {
                 continue;
             }
-            std::string k =
-                k_Iit->second.m_ModuleName + "#" + std::to_string(k_Iit->second.m_IfaceIdx) + "|" + k_Target;
+            std::string k = k_Iit->second.m_ModuleName + "#" + k_Iit->second.m_Name + "|" + k_Target;
             if (!homeMod.empty())
             {
                 k += "|@" + homeMod;
@@ -457,8 +455,7 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
             {
                 continue;
             }
-            std::string k =
-                k_Iit->second.m_ModuleName + "#" + std::to_string(k_Iit->second.m_IfaceIdx) + "|" + k_Target;
+            std::string k = k_Iit->second.m_ModuleName + "#" + k_Iit->second.m_Name + "|" + k_Target;
             if (!homeMod.empty())
             {
                 k += "|@" + homeMod;
@@ -498,7 +495,7 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
         }
         std::string k = k_Iit->second.m_ModuleName;
         k.push_back('#');
-        k += std::to_string(k_Iit->second.m_IfaceIdx);
+        k += k_Iit->second.m_Name;
         k.push_back('|');
         k += k_Target;
         k.push_back('|');
@@ -616,8 +613,8 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
                 continue;
             }
             const std::string k_K = k_Fit->second.m_ModuleName + ":" + std::to_string(k_Fit->second.m_Kind) + ":" +
-                                    std::to_string(k_Fit->second.m_FnIdx) + ":" +
-                                    std::to_string(req.m_LoopSpan.m_Start) + ":" + req.m_Bound.m_Name;
+                                    k_Fit->second.m_Name + ":" + std::to_string(req.m_LoopSpan.m_Start) + ":" +
+                                    req.m_Bound.m_Name;
             pt.m_ConstForReqs.push_back({k_K, ToSortedVec(deps), bw.FinishWithStrings()});
         }
         for (size_t idx = 0; idx < checks.m_GenericEdges.size(); ++idx)
@@ -660,9 +657,9 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
             Hasher kh;
             kh.Update(k_Payload);
             const std::string k_K = k_CallerIt->second.m_ModuleName + ":" + std::to_string(k_CallerIt->second.m_Kind) +
-                                    ":" + std::to_string(k_CallerIt->second.m_FnIdx) + "->" +
-                                    k_CalleeIt->second.m_ModuleName + ":" + std::to_string(k_CalleeIt->second.m_Kind) +
-                                    ":" + std::to_string(k_CalleeIt->second.m_FnIdx) + ":" + kh.GetHexDigest();
+                                    ":" + k_CallerIt->second.m_Name + "->" + k_CalleeIt->second.m_ModuleName + ":" +
+                                    std::to_string(k_CalleeIt->second.m_Kind) + ":" + k_CalleeIt->second.m_Name + ":" +
+                                    kh.GetHexDigest();
             pt.m_GenericEdges.push_back({k_K, ToSortedVec(deps), k_Payload});
         }
         for (size_t idx = 0; idx < checks.m_StaticAssertReqs.size(); ++idx)
@@ -685,8 +682,8 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
                 continue;
             }
             const std::string k_K = k_Fit->second.m_ModuleName + ":" + std::to_string(k_Fit->second.m_Kind) + ":" +
-                                    std::to_string(k_Fit->second.m_FnIdx) + ":" +
-                                    std::to_string(req.m_Condition->m_Span.m_Start) + ":" + req.m_Message;
+                                    k_Fit->second.m_Name + ":" + std::to_string(req.m_Condition->m_Span.m_Start) + ":" +
+                                    req.m_Message;
             pt.m_StaticAssertReqs.push_back({k_K, ToSortedVec(deps), bw.FinishWithStrings()});
         }
     }

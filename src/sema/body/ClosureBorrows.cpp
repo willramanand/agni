@@ -19,6 +19,40 @@
 namespace Agni
 {
 
+namespace
+{
+// Mirrors ResultBorrows.cpp so closures apply the same exclusive-source rule
+// as ordinary functions: a shared outer reference to a mutable-borrow-carrying
+// container does not grant exclusive access for a direct mutable result.
+auto HasDirectMutableReference(const Type& t) -> bool
+{
+    switch (t.m_Form)
+    {
+    case Type::Form::MutableReference:
+        return true;
+    case Type::Form::SharedReference:
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
+    case Type::Form::FnPointer:
+        return false;
+    case Type::Form::Named:
+    case Type::Form::Parameter:
+    case Type::Form::Interface:
+        return t.ContainsMutableBorrow();
+    case Type::Form::Tuple:
+        return t.m_Params && std::ranges::any_of(*t.m_Params, HasDirectMutableReference);
+    case Type::Form::Optional:
+    case Type::Form::Owner:
+    case Type::Form::Array:
+        return t.m_Element && HasDirectMutableReference(*t.m_Element);
+    case Type::Form::Result:
+        return (t.m_Element && HasDirectMutableReference(*t.m_Element)) ||
+               (t.m_Error && HasDirectMutableReference(*t.m_Error));
+    }
+    return false;
+}
+} // namespace
+
 void ValidateClosureBorrowResult(Source& s, Function& f, const Type& out)
 {
     if (ReferencesBorrowing(out))
@@ -141,15 +175,24 @@ void ValidateClosureBorrowResult(Source& s, Function& f, const Type& out)
                                                "enough."));
         return;
     }
-    bool exclusiveSource = f.m_BorrowSource && f.m_Parameters[*f.m_BorrowSource].m_Type.ContainsMutableBorrow();
+    const bool k_DirectMut = HasDirectMutableReference(out);
+    const auto k_Exclusive = [&](size_t index) -> bool
+    {
+        const Type& t = f.m_Parameters[index].m_Type;
+        return t.ContainsMutableBorrow() && (!k_DirectMut || t.m_Form != Type::Form::SharedReference);
+    };
+    bool exclusiveSource = f.m_BorrowSource && k_Exclusive(*f.m_BorrowSource);
     if (f.m_BorrowSourcesMore)
     {
         for (const size_t k_I : *f.m_BorrowSourcesMore)
         {
-            exclusiveSource = exclusiveSource || f.m_Parameters[k_I].m_Type.ContainsMutableBorrow();
+            exclusiveSource = exclusiveSource || k_Exclusive(k_I);
         }
     }
-    if (out.ContainsMutableBorrow() && !exclusiveSource)
+    const bool k_NeedsExclusive =
+        k_DirectMut || (out.ContainsMutableBorrow() && !(out.m_Form == Type::Form::SharedReference && out.m_Element &&
+                                                         out.m_Element->m_Form == Type::Form::Parameter));
+    if (k_NeedsExclusive && !exclusiveSource)
     {
         std::string place;
         Span contractSpan = f.m_Span;

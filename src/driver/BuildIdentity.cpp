@@ -104,6 +104,7 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
     m_Request.m_RuntimeVariant =
         ResolveRuntimeVariantKey(filePlan.m_Option, fileRequest.m_TraceResources, filePlan.m_SanitizeKey);
     m_Request.m_SdkRoot = fileRequest.m_TargetSdk;
+    m_Request.m_SearchRoots = fileRequest.m_LinkLibraryDirs;
     m_Request.m_LinkFlags = fileRequest.m_LinkLibraries;
 }
 
@@ -209,6 +210,10 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     if (!fileRequest.m_LinkLibraries.empty())
     {
         AppendTaggedKeyField(m_LinkIdentity, "link_libs", LinkLibrariesKey(fileRequest.m_LinkLibraries));
+    }
+    for (const auto& dir : fileRequest.m_LinkLibraryDirs)
+    {
+        AppendTaggedKeyField(m_LinkIdentity, "link_dir", dir);
     }
     for (const auto& archive : fileRequest.m_LinkArchives)
     {

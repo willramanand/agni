@@ -170,6 +170,10 @@ auto TryLoadDiscoverySidecar(const Fs::path& sidecarPath, const std::string& exp
         return false;
     }
     const std::string k_Payload = k_SidecarText->substr(k_DigestEnd + 1 + k_Sep.size());
+    if (!k_Payload.empty() && k_Payload.back() != '\n')
+    {
+        return false;
+    }
     return ParseListingLines(k_Payload, out, preFilteredOut);
 }
 } // namespace
@@ -184,6 +188,14 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
                   const std::string& filter, std::size_t testWorkers, const UnitTestSelectionContext* selection)
     -> std::expected<int, Cp::Error>
 {
+    if (selection != nullptr && selection->m_DiscoveryComplete != nullptr)
+    {
+        *selection->m_DiscoveryComplete = false;
+    }
+    if (selection != nullptr && selection->m_BatchFailures != nullptr)
+    {
+        selection->m_BatchFailures->clear();
+    }
     const auto& opts = build.m_Options.m_Test;
     if (!report.m_Graph)
     {
@@ -272,6 +284,10 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         {
             return std::unexpected(Cp::Error("PKG0010", "test binary did not list its tests: " + k_Listing->m_Err));
         }
+        if (k_Listing->m_Truncated || (!k_Listing->m_Out.empty() && k_Listing->m_Out.back() != '\n'))
+        {
+            return std::unexpected(Cp::Error("PKG0010", "test binary listing output was truncated"));
+        }
         if (!ParseListingLines(k_Listing->m_Out, all, preFilteredOut))
         {
             return std::unexpected(Cp::Error("PKG0010", "test binary listed a malformed line"));
@@ -299,10 +315,15 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
     report.m_Phases.push_back({"test_discovery", ElapsedMilliseconds(k_DiscoveryStart), discoveryCacheHit});
     report.m_UnitFiltered += preFilteredOut;
 
+    const bool k_DiscoveryComplete = !k_FilteredUnitBuild && preFilteredOut == 0;
+    if (selection != nullptr && selection->m_DiscoveryComplete != nullptr)
+    {
+        *selection->m_DiscoveryComplete = k_DiscoveryComplete;
+    }
     if (selection != nullptr && selection->m_AllDiscoveredIds != nullptr)
     {
         selection->m_AllDiscoveredIds->clear();
-        if (!k_FilteredUnitBuild)
+        if (k_DiscoveryComplete)
         {
             selection->m_AllDiscoveredIds->reserve(all.size());
             for (const auto& t : all)
@@ -512,6 +533,17 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         k_FlushOrdered();
     };
     constexpr int k_SkipStatus = 77;
+    std::mutex batchMu;
+    std::vector<std::string> batchFailures;
+    const auto k_SymbolizeErr = [&](std::string err) -> std::string
+    {
+        if (err.find("agni-frame ") != std::string::npos)
+        {
+            std::string warning;
+            err = SymbolizeLog(k_Binary, err, warning);
+        }
+        return err;
+    };
     // P2 a1: one run's argv stays under the Windows command-line limit (32767
     // UTF-16 units, quotes included), so a package with thousands of tests runs
     // them in batches.
@@ -605,6 +637,8 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
             std::optional<size_t> current;
             std::optional<std::string> skipReason; // of `current`
             std::string output;
+            bool batchProtocolError = false;
+            std::string batchProtocolMsg;
             std::istringstream stream(result->m_Out);
             for (std::string line; std::getline(stream, line);)
             {
@@ -618,17 +652,32 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
                     const auto k_ParsedIndex = Agni::ParseCount(line.substr(k_Begin ? 16 : 14));
                     if (!k_ParsedIndex)
                     {
-                        continue;
+                        batchProtocolError = true;
+                        batchProtocolMsg = "malformed test runner marker: " + line;
+                        break;
                     }
                     const auto k_Index = static_cast<size_t>(*k_ParsedIndex);
                     if (k_Begin)
                     {
+                        if (current.has_value() || pos >= batchEnd || k_Index >= all.size() || k_Index != items[pos])
+                        {
+                            batchProtocolError = true;
+                            batchProtocolMsg = "unexpected test begin marker: " + line;
+                            break;
+                        }
                         current = k_Index;
                         skipReason.reset();
                         output.clear();
                     }
-                    else if (current == k_Index && k_Index < all.size())
+                    else
                     {
+                        if (!current.has_value() || pos >= batchEnd || *current != k_Index || k_Index != items[pos] ||
+                            k_Index >= all.size())
+                        {
+                            batchProtocolError = true;
+                            batchProtocolMsg = "unexpected test end marker: " + line;
+                            break;
+                        }
                         while (!output.empty() && output.back() == '\n')
                         {
                             output.pop_back();
@@ -649,6 +698,46 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
                 {
                     output += line + '\n';
                 }
+            }
+            if (batchProtocolError)
+            {
+                const std::string k_Err = k_SymbolizeErr(result->m_Err);
+                std::string detail = batchProtocolMsg;
+                if (!k_Err.empty())
+                {
+                    detail += '\n';
+                    detail += k_Err;
+                }
+                const std::string& detailRef = detail;
+                bool failedAny = false;
+                if (current.has_value() && *current < all.size())
+                {
+                    while (!output.empty() && output.back() == '\n')
+                    {
+                        output.pop_back();
+                    }
+                    all[*current].m_Out = output.empty() ? output : output + '\n';
+                    all[*current].m_Err = detailRef;
+                    k_Finish(*current, false, "", false);
+                    failedAny = true;
+                    if (pos < batchEnd && *current == items[pos])
+                    {
+                        ++pos;
+                    }
+                    current.reset();
+                }
+                for (; pos < sliceEnd; ++pos)
+                {
+                    all[items[pos]].m_Err = detailRef;
+                    k_Finish(items[pos], false, "", false);
+                    failedAny = true;
+                }
+                if (!failedAny)
+                {
+                    const std::lock_guard<std::mutex> k_Lock(batchMu);
+                    batchFailures.push_back(detailRef);
+                }
+                break;
             }
             if (k_TrackTiming && current && !ended[*current])
             {
@@ -671,17 +760,42 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
             }
             if (!current)
             {
-                if (pos == batchEnd && pos < sliceEnd)
+                if (pos == batchEnd)
                 {
-                    continue; // this batch ran to the end: start the next one
+                    if (result->m_ExitCode != 0)
+                    {
+                        const std::string k_Err = k_SymbolizeErr(result->m_Err);
+                        std::string msg = "test batch exited with code " + std::to_string(result->m_ExitCode) +
+                                          " after all tests completed";
+                        if (!k_Err.empty())
+                        {
+                            msg += '\n';
+                            msg += k_Err;
+                        }
+                        {
+                            const std::lock_guard<std::mutex> k_Lock(batchMu);
+                            batchFailures.push_back(std::move(msg));
+                        }
+                        if (opts.m_FailFast || pos >= sliceEnd)
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+                    if (pos < sliceEnd)
+                    {
+                        continue; // this batch ran to the end: start the next one
+                    }
+                    break;
                 }
                 if (pos < sliceEnd)
                 {
                     // Ended between tests (not a panic inside one): every remaining test
                     // fails.
+                    const std::string k_Err = k_SymbolizeErr(result->m_Err);
                     for (; pos < sliceEnd; ++pos)
                     {
-                        all[items[pos]].m_Err = result->m_Err;
+                        all[items[pos]].m_Err = k_Err;
                         k_Finish(items[pos], false, "", false);
                     }
                 }
@@ -689,12 +803,8 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
             }
             // The process died inside `*current`: the panic line is `file:line:col:
             // Pxxxx: ...`.
-            std::string err = result->m_Err;
-            if (err.find("agni-frame ") != std::string::npos)
-            {
-                std::string warning;
-                err = SymbolizeLog(k_Binary, err, warning);
-            }
+            const std::string k_Err = k_SymbolizeErr(result->m_Err);
+            const auto& err = k_Err;
             std::string panic;
             for (size_t at = err.find(": P"); at != std::string::npos; at = err.find(": P", at + 1))
             {
@@ -786,20 +896,47 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         PrintTestSummary(report.m_UnitTests.size() - failed - skips, failed, skips, Clock::now() - k_Start, pending,
                          labels, began, ended);
     }
+    if (selection != nullptr && selection->m_BatchFailures != nullptr)
+    {
+        *selection->m_BatchFailures = batchFailures;
+    }
+    const bool k_AnyFailure = failed > 0 || !batchFailures.empty();
     if (!report.m_Json)
     {
+        for (const auto& bf : batchFailures)
+        {
+            std::cerr << bf;
+            if (bf.empty() || bf.back() != '\n')
+            {
+                std::cerr << '\n';
+            }
+        }
         const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
-        const std::string k_SummaryStatus = failed ? (std::string(k_P.m_RedBold) + "FAILED" + std::string(k_P.m_Reset))
-                                                   : (std::string(k_P.m_GreenBold) + "ok" + std::string(k_P.m_Reset));
+        const std::string k_SummaryStatus = k_AnyFailure
+                                                ? (std::string(k_P.m_RedBold) + "FAILED" + std::string(k_P.m_Reset))
+                                                : (std::string(k_P.m_GreenBold) + "ok" + std::string(k_P.m_Reset));
         std::cout << "test result: " << k_SummaryStatus << ". " << report.m_UnitTests.size() - failed - skips
                   << " passed; " << failed << " failed; " << skips << " skipped; " << report.m_UnitFiltered
                   << " filtered out\n";
     }
-    if (failed)
+    if (k_AnyFailure)
     {
         if (opts.m_FailFast && !(report.m_Json && selection != nullptr && selection->m_UnitDurationsMs != nullptr))
         {
-            report.Emit(1, "PKG0010", std::to_string(failed) + " test(s) failed");
+            std::string message;
+            if (failed)
+            {
+                message = std::to_string(failed) + " test(s) failed";
+            }
+            for (const auto& bf : batchFailures)
+            {
+                if (!message.empty())
+                {
+                    message += "; ";
+                }
+                message += bf;
+            }
+            report.Emit(1, "PKG0010", message);
         }
         return 1;
     }

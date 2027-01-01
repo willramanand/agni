@@ -111,7 +111,22 @@ auto TakeFrames(std::string& buffer, std::vector<Frame>& batch) -> std::string
         const auto k_HeaderEnd = buffer.find("\r\n\r\n");
         if (k_HeaderEnd == std::string::npos)
         {
-            if (buffer.size() > k_MaxHeaderBytes)
+            // A split "\r\n\r\n" terminator may leave up to 3 delimiter bytes at
+            // the end of the buffer; count them separately from header content.
+            size_t tail = 0;
+            if (buffer.ends_with("\r\n\r"))
+            {
+                tail = 3;
+            }
+            else if (buffer.ends_with("\r\n"))
+            {
+                tail = 2;
+            }
+            else if (buffer.ends_with('\r'))
+            {
+                tail = 1;
+            }
+            if (buffer.size() - tail > k_MaxHeaderBytes)
             {
                 return "header section exceeds 8192 bytes";
             }

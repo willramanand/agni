@@ -167,8 +167,27 @@ void DaemonCloseInheritedFds() noexcept;
 // Captures the current process's forwarded environment variables.
 auto CollectDaemonClientEnv() -> std::vector<std::pair<std::string, std::string>>;
 
-// Returns current process resident set size in MiB (best-effort, 0 if unavailable).
+enum class DaemonRssMetricKind
+{
+    Unavailable,
+    Current,
+    Peak,
+};
+
+struct DaemonRssSample
+{
+    uint64_t m_Mib = 0;
+    DaemonRssMetricKind m_Kind = DaemonRssMetricKind::Unavailable;
+};
+
+// Returns current live process resident set size in MiB on supported platforms (Windows
+// `WorkingSetSize`, Linux `/proc/self/statm`, macOS `MACH_TASK_BASIC_INFO.resident_size`), or 0 if
+// current RSS is unavailable (never silently substitutes lifetime peak RSS).
 auto DaemonCurrentRssMib() -> uint64_t;
+// Samples current live RSS when available, otherwise falls back to lifetime peak RSS explicitly
+// labeled `DaemonRssMetricKind::Peak` (or `Unavailable` when neither can be read).
+auto DaemonSampleRss() -> DaemonRssSample;
+auto DaemonRssMetricName(DaemonRssMetricKind kind) noexcept -> std::string_view;
 
 // Global flag indicating we are inside `agni --daemon-serve` (disables `std::_Exit`, routes
 // linker output capture cleanly through `std::cerr`).

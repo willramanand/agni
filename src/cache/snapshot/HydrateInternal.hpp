@@ -59,11 +59,12 @@ struct HydrateContext
             return {nullptr, nullptr};
         }
         Unit* u = m_Program.m_Units[k_It->second].get();
-        if (ref.m_IfaceIdx >= u->m_Module.m_Interfaces.size())
+        const Interface* iface = ResolveUnitIface(*u, ref);
+        if (!iface)
         {
             return {nullptr, nullptr};
         }
-        return {u, &u->m_Module.m_Interfaces[ref.m_IfaceIdx]};
+        return {u, iface};
     }
 
     [[nodiscard]]
@@ -95,7 +96,7 @@ struct HydrateContext
             return nullptr;
         }
         const Unit& u = *m_Program.m_Units[k_It->second];
-        return ref.m_ConstIdx < u.m_Module.m_Constants.size() ? &u.m_Module.m_Constants[ref.m_ConstIdx] : nullptr;
+        return ResolveUnitConst(u, ref);
     }
 
     template <typename Map, typename Key, typename Value>

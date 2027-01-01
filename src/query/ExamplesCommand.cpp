@@ -949,19 +949,34 @@ auto HandleExamplesList(const LoadedBundle& bundle, const Protocol::Json& guideJ
         std::cout << '\n';
     }
 
-    std::cout << "Next: agni examples --id " << SanitizeTerminalText(matched[k_Start].m_Id) << '\n';
+    const std::optional<std::string> k_LangFlag =
+        args.m_Language.has_value()
+            ? args.m_Language
+            : (modeSel.m_Source == "manifest" ? std::optional<std::string>(modeSel.m_ModeName) : std::nullopt);
+    const std::optional<std::string> k_ManifestFlag =
+        args.m_ManifestPath.has_value() ? modeSel.m_ManifestPath : std::nullopt;
+
+    std::vector<std::string> nextArgv = {"agni", "examples", "--id", matched[k_Start].m_Id};
+    AppendSelectionFlags(k_LangFlag, args.m_Target, k_ManifestFlag, nextArgv);
+    std::cout << "Next: " << FormatArgvForShell(nextArgv) << '\n';
     if (k_NextOffset.has_value())
     {
-        std::cout << "More: agni examples";
+        std::vector<std::string> moreArgv = {"agni", "examples"};
         if (args.m_Topic.has_value())
         {
-            std::cout << ' ' << SanitizeTerminalText(*args.m_Topic);
+            moreArgv.emplace_back("--topic");
+            moreArgv.push_back(*args.m_Topic);
         }
         if (args.m_Negative)
         {
-            std::cout << " --negative";
+            moreArgv.emplace_back("--negative");
         }
-        std::cout << " --offset " << *k_NextOffset << " --limit " << args.m_Limit << '\n';
+        moreArgv.emplace_back("--offset");
+        moreArgv.push_back(std::to_string(*k_NextOffset));
+        moreArgv.emplace_back("--limit");
+        moreArgv.push_back(std::to_string(args.m_Limit));
+        AppendSelectionFlags(k_LangFlag, args.m_Target, k_ManifestFlag, moreArgv);
+        std::cout << "More: " << FormatArgvForShell(moreArgv) << '\n';
     }
     return 0;
 }

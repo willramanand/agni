@@ -486,10 +486,10 @@ auto SecretReuseChecks(const Fs::path& scratch) -> int
 #else
     // Lasting denial: a wrong-size key that may not be replaced (read-only).
     const auto k_Locked = scratch / "locked" / "cache-key";
-    Fs::create_directories(k_Locked.parent_path());
+    SetSecretFile(k_Locked);
+    (void)LoadSecretOrThrow(); // creates the owner-only directory and protected DACL
     WriteBytes(k_Locked, "short");
     Require(SetFileAttributesW(k_Locked.c_str(), FILE_ATTRIBUTE_READONLY) != 0, "set read-only");
-    SetSecretFile(k_Locked);
     const auto k_Started = std::chrono::steady_clock::now();
     const bool k_Denied = Refuses("access denied");
     const auto k_Elapsed = std::chrono::steady_clock::now() - k_Started;
@@ -2697,16 +2697,25 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
     // 3b. Phase 4B stdlib bundle metadata MAC & key checks.
     {
         const FileDigest k_Fd{ProductDigest(k_Secret, "bundle-payload"), 4096};
-        const std::string k_Bmeta = FormatStdBundleMeta(k_Secret, k_Fd);
-        const auto k_ParsedBmeta = ParseStdBundleMeta(k_Secret, k_Bmeta);
+        const std::string k_BundleKeyA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const std::string k_BundleKeyB = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        const std::string k_Bmeta = FormatStdBundleMeta(k_Secret, k_BundleKeyA, k_Fd);
+        const auto k_ParsedBmeta = ParseStdBundleMeta(k_Secret, k_BundleKeyA, k_Bmeta);
         Require(k_ParsedBmeta.has_value() && k_ParsedBmeta->m_Size == k_Fd.m_Size &&
                     DigestEqual(k_ParsedBmeta->m_Digest, k_Fd.m_Digest),
                 "std-bundle: meta round-trip failed");
+        Require(!ParseStdBundleMeta(k_Secret, k_BundleKeyB, k_Bmeta).has_value(),
+                "std-bundle: valid meta copied from another bundle key must be rejected");
+        Require(FormatStdBundleMeta(k_Secret, "bad\nkey", k_Fd).empty(),
+                "std-bundle: invalid bundle key must be rejected when formatting");
+        Require(!ParseStdBundleMeta(k_Secret, "", k_Bmeta).has_value(),
+                "std-bundle: empty bundle key must be rejected");
         std::string badBmeta = k_Bmeta;
         const auto k_Pos = badBmeta.find("mac ");
         badBmeta[k_Pos + 4] = badBmeta[k_Pos + 4] == 'a' ? 'b' : 'a';
-        Require(!ParseStdBundleMeta(k_Secret, badBmeta).has_value(), "std-bundle: tampered meta MAC accepted");
-        Require(!ParseStdBundleMeta(k_Secret, std::string_view(k_Bmeta).substr(0, 20)).has_value(),
+        Require(!ParseStdBundleMeta(k_Secret, k_BundleKeyA, badBmeta).has_value(),
+                "std-bundle: tampered meta MAC accepted");
+        Require(!ParseStdBundleMeta(k_Secret, k_BundleKeyA, std::string_view(k_Bmeta).substr(0, 20)).has_value(),
                 "std-bundle: truncated meta accepted");
         const std::vector<StdBundleMember> k_M1{
             {HashBytes("k1"), HashBytes("d1"), scratch / "1.o"},
@@ -3121,18 +3130,29 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
         // 5. DevDeps MAC sidecar & key differentiation + Bloom fast-index rejection tests.
         const DevDepsMeta k_Dm{FileDigest{ProductDigest(k_Secret, "dll-bytes"), 65536},
                                FileDigest{ProductDigest(k_Secret, "lib-bytes"), 8192}};
-        const std::string k_Dmeta = FormatDevDepsMeta(k_Secret, k_Dm);
-        const auto k_ParsedDm = ParseDevDepsMeta(k_Secret, k_Dmeta);
+        const std::string k_DmKeyA = "00112233445566778899aabbccddeeff";
+        const std::string k_DmKeyB = "ffeeddccbbaa99887766554433221100";
+        const std::string k_Dmeta = FormatDevDepsMeta(k_Secret, k_DmKeyA, k_Dm);
+        const auto k_ParsedDm = ParseDevDepsMeta(k_Secret, k_DmKeyA, k_Dmeta);
         Require(k_ParsedDm.has_value() && k_ParsedDm->m_Dll.m_Size == k_Dm.m_Dll.m_Size &&
                     k_ParsedDm->m_Implib.m_Size == k_Dm.m_Implib.m_Size &&
                     DigestEqual(k_ParsedDm->m_Dll.m_Digest, k_Dm.m_Dll.m_Digest) &&
                     DigestEqual(k_ParsedDm->m_Implib.m_Digest, k_Dm.m_Implib.m_Digest),
                 "dev-deps: meta round-trip failed");
+        Require(!ParseDevDepsMeta(k_Secret, k_DmKeyB, k_Dmeta).has_value(),
+                "dev-deps: valid meta copied from another bundle key must be rejected");
+        const std::string k_ShardMeta0 = FormatDevDepsMeta(k_Secret, k_DmKeyA + "-s0", k_Dm);
+        Require(ParseDevDepsMeta(k_Secret, k_DmKeyA + "-s0", k_ShardMeta0).has_value(),
+                "dev-deps: shard meta round-trip failed");
+        Require(!ParseDevDepsMeta(k_Secret, k_DmKeyA + "-s1", k_ShardMeta0).has_value(),
+                "dev-deps: shard meta copied from shard 0 to shard 1 must be rejected");
+        Require(FormatDevDepsMeta(k_Secret, "bad key", k_Dm).empty(),
+                "dev-deps: invalid bundle key must be rejected when formatting");
         std::string badDm = k_Dmeta;
         const auto k_Mpos = badDm.find("mac ");
         badDm[k_Mpos + 4] = badDm[k_Mpos + 4] == 'a' ? 'b' : 'a';
-        Require(!ParseDevDepsMeta(k_Secret, badDm).has_value(), "dev-deps: tampered meta MAC accepted");
-        Require(!ParseDevDepsMeta(k_Secret, std::string_view(k_Dmeta).substr(0, 30)).has_value(),
+        Require(!ParseDevDepsMeta(k_Secret, k_DmKeyA, badDm).has_value(), "dev-deps: tampered meta MAC accepted");
+        Require(!ParseDevDepsMeta(k_Secret, k_DmKeyA, std::string_view(k_Dmeta).substr(0, 30)).has_value(),
                 "dev-deps: truncated meta accepted");
 
         DevDepsKeyInput ki1;
@@ -3163,7 +3183,7 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
         WriteBytes(k_DdCache / "dev-deps" / ("dev-deps-" + k_Ki1Hex + ".dll"), k_DummyDll);
         WriteBytes(k_DdCache / "dev-deps" / ("dev-deps-" + k_Ki1Hex + ".lib"), k_DummyLib);
         WriteBytes(k_DdCache / "dev-deps" / (k_Ki1Hex + ".sha"),
-                   FormatDevDepsMeta(k_Secret,
+                   FormatDevDepsMeta(k_Secret, k_Ki1Hex,
                                      DevDepsMeta{FileDigest{ProductDigest(k_Secret, k_DummyDll), k_DummyDll.size()},
                                                  FileDigest{ProductDigest(k_Secret, k_DummyLib), k_DummyLib.size()}}));
         // Clean EXE (references only code symbol) hits fast path!

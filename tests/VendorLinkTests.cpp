@@ -9,7 +9,9 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace Fs = std::filesystem;
@@ -160,13 +162,86 @@ auto Run(int argc, const char* const* argv) -> int
         const std::ifstream k_In(k_NoticesFile, std::ios::binary);
         text << k_In.rdbuf();
     }
+    const auto k_NoticesValid = [](std::string_view notices, std::string_view appName,
+                                   const std::vector<std::pair<std::string, std::string>>& sections,
+                                   const std::vector<std::string>& forbidden) -> bool
+    {
+        if (notices.find("linked into " + std::string(appName)) == std::string_view::npos)
+        {
+            return false;
+        }
+        size_t previous = 0;
+        bool hasPrevious = false;
+        for (const auto& section : sections)
+        {
+            const std::string k_Header = "==== " + section.first + " ====\n";
+            const size_t k_At = notices.find(k_Header);
+            if (k_At == std::string_view::npos)
+            {
+                return false;
+            }
+            if (notices.find(k_Header, k_At + k_Header.size()) != std::string_view::npos)
+            {
+                return false;
+            }
+            if (notices.find(k_Header + section.second) != k_At)
+            {
+                return false;
+            }
+            if (hasPrevious && k_At <= previous)
+            {
+                return false;
+            }
+            previous = k_At;
+            hasPrevious = true;
+        }
+        for (const auto& name : forbidden)
+        {
+            if (notices.find(name) != std::string_view::npos)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    const std::vector<std::pair<std::string, std::string>> k_ExpectedCurlNotices{
+        {"curl", "curl license text\n"},
+        {"aws-lc", "aws-lc license text\n"},
+        {"nghttp2", "nghttp2 license text\n"},
+        {"c-ares", "c-ares license text\n"},
+    };
+    const std::vector<std::string> k_ForbiddenCurlNotices{"zlib-ng"};
     const auto k_Notices = text.str();
-    Expect("notices name app + every lib in order",
-           k_Notices.find("linked into app.exe") != std::string::npos &&
-               k_Notices.find("==== curl ====\ncurl license text") < k_Notices.find("==== aws-lc ====") &&
-               k_Notices.find("==== aws-lc ====") < k_Notices.find("==== c-ares ====") &&
-               k_Notices.find("zlib-ng") == std::string::npos,
-           k_Notices);
+    Expect("notices name app + every lib once in order",
+           k_NoticesValid(k_Notices, "app.exe", k_ExpectedCurlNotices, k_ForbiddenCurlNotices), k_Notices);
+    // Negative controls: omitting any single section (including the last) or reversing order must fail.
+    for (size_t drop = 0; drop < k_ExpectedCurlNotices.size(); ++drop)
+    {
+        std::string omitted = "Third-party software linked into app.exe.\n";
+        for (size_t i = 0; i < k_ExpectedCurlNotices.size(); ++i)
+        {
+            if (i != drop)
+            {
+                omitted += "\n==== " + k_ExpectedCurlNotices[i].first + " ====\n" + k_ExpectedCurlNotices[i].second;
+            }
+        }
+        Expect("notices negative control: missing section fails",
+               !k_NoticesValid(omitted, "app.exe", k_ExpectedCurlNotices, k_ForbiddenCurlNotices),
+               k_ExpectedCurlNotices[drop].first);
+    }
+    std::string reversed = "Third-party software linked into app.exe.\n";
+    for (const size_t k_Idx : {size_t{1}, size_t{0}, size_t{2}, size_t{3}})
+    {
+        reversed += "\n==== " + k_ExpectedCurlNotices[k_Idx].first + " ====\n" + k_ExpectedCurlNotices[k_Idx].second;
+    }
+    Expect("notices negative control: reversed order fails",
+           !k_NoticesValid(reversed, "app.exe", k_ExpectedCurlNotices, k_ForbiddenCurlNotices));
+    const std::string k_Duplicated = k_Notices + "\n==== c-ares ====\nc-ares license text\n";
+    Expect("notices negative control: duplicate section fails",
+           !k_NoticesValid(k_Duplicated, "app.exe", k_ExpectedCurlNotices, k_ForbiddenCurlNotices));
+    const std::string k_WithForbidden = k_Notices + "\n==== zlib-ng ====\nzlib-ng license text\n";
+    Expect("notices negative control: forbidden lib fails",
+           !k_NoticesValid(k_WithForbidden, "app.exe", k_ExpectedCurlNotices, k_ForbiddenCurlNotices));
     // A rebuild without vendored code retires our notices, never a file someone else wrote.
     Expect("no libs again -> ok", Agni::WriteThirdPartyNotices(k_Out, {}, k_Root, error), error);
     const bool k_HasStaleNotices = Fs::exists(k_NoticesFile, ec);

@@ -894,12 +894,109 @@ def hostile_seed_cases(agni, work):
                and tree_state(box) == before, result.stderr[-2000:])
 
 
+def pkg_config_windows_escape_cases(agni, work):
+    """CR-002: Windows pkg-config escaped spaces, drive paths, doubled backslashes, and quoted flags."""
+    if os.name != "nt":
+        return
+    clang = vendor_c.find_tool(None, ["clang"])
+    if not clang:
+        print("skip CR-002 pkg-config windows escape cases (clang not found)")
+        return
+    base = work / "pkgcfg_win_esc"
+    pf_inc = base / "Program Files" / "My Lib" / "include"
+    plain_inc = base / "plain" / "temp" / "new"
+    pf_inc.mkdir(parents=True)
+    plain_inc.mkdir(parents=True)
+    (pf_inc / "pf_hdr.h").write_text("#define PF_MAGIC 42\n", encoding="utf-8")
+    (plain_inc / "plain_hdr.h").write_text('#include "pf_hdr.h"\n#define PLAIN_MAGIC (PF_MAGIC + 1)\n', encoding="utf-8")
+    mock_c = base / "mock_pkg.c"
+    mock_exe = base / "mock_pkg.exe"
+    mock_c.write_text(
+        '#include <stdio.h>\n'
+        '#include <stdlib.h>\n'
+        'int main(void) {\n'
+        '    const char *flags = getenv("MOCK_PKG_FLAGS");\n'
+        '    if (!flags) return 1;\n'
+        '    printf("%s\\n", flags);\n'
+        '    return 0;\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    subprocess.run([clang, str(mock_c), "-o", str(mock_exe)], check=True, env=vendor_c.msvc_environment())
+    pf_escaped = str(pf_inc).replace(" ", r"\ ")
+    pf_doubled = str(pf_inc).replace("\\", "\\\\").replace(" ", r"\ ")
+    pf_quoted = '"' + "-I" + str(pf_inc) + '"'
+    pf_quoted_doubled = '"' + "-I" + str(pf_inc).replace("\\", "\\\\") + '"'
+    plain_str = str(plain_inc)
+    cases = [
+        ("escaped spaces", f"-I{pf_escaped} -I{plain_str}"),
+        ("doubled backslashes + escaped spaces", f"-I{pf_doubled} -I{plain_str}"),
+        ("quoted spaces", f"{pf_quoted} -I{plain_str}"),
+        ("quoted doubled backslashes", f"{pf_quoted_doubled} -I{plain_str}"),
+    ]
+    for name, flags in cases:
+        out = base / f"{name.replace(' ', '_')}.agni"
+        env = dict(os.environ, MOCK_PKG_FLAGS=flags)
+        ran = subprocess.run(
+            [str(agni), "bind-c", "--cimport", "--pkg-config", "demo", "--pkg-config-bin", str(mock_exe),
+             "--confine", str(base), "--header", "plain_hdr.h", "--module", "c::esc",
+             "--target", HOST, "--caller-dir", str(base), "--out", str(out)],
+            capture_output=True, text=True, timeout=120, env=env,
+        )
+        text = out.read_text(encoding="utf-8") if out.is_file() else ""
+        expect(f"CR-002 pkg-config windows {name}",
+               ran.returncode == 0 and "PLAIN_MAGIC: c_int = 43;" in text,
+               ran.stdout + ran.stderr + text)
+
+
+def up_to_date_shadow_cases(agni, work):
+    """CR-001: UpToDate() invalidates on higher-priority shadowing and newly satisfied __has_include."""
+    base = work / "cr001_uptodate"
+    inc1 = base / "inc1"
+    inc2 = base / "inc2"
+    inc1.mkdir(parents=True)
+    inc2.mkdir(parents=True)
+    header = inc2 / "entry.h"
+    header.write_text(
+        '#include <sub.h>\n'
+        '#if __has_include("opt.h")\n'
+        '#include "opt.h"\n'
+        '#else\n'
+        '#define OPT_FLAG 0\n'
+        '#endif\n',
+        encoding="utf-8",
+    )
+    (inc2 / "sub.h").write_text("#define SUB_VAL 10\n", encoding="utf-8")
+    out = base / "entry.agni"
+    r1 = bind(agni, header, out, extra=("--include", str(inc1), "--include", str(inc2)))
+    t1 = out.read_text(encoding="utf-8") if out.is_file() else ""
+    expect("CR-001 UpToDate: initial bind uses inc2/sub.h and OPT_FLAG=0",
+           r1.returncode == 0 and "SUB_VAL: c_int = 10;" in t1 and "OPT_FLAG: c_int = 0;" in t1,
+           r1.stdout + r1.stderr + t1)
+    r_hit = bind(agni, header, out, extra=("--include", str(inc1), "--include", str(inc2)))
+    expect("CR-001 UpToDate: unchanged multi-root bind hits cache",
+           r_hit.returncode == 0 and "is up to date" in r_hit.stdout, r_hit.stdout + r_hit.stderr)
+    (inc1 / "opt.h").write_text("#define OPT_FLAG 1\n", encoding="utf-8")
+    r_opt = bind(agni, header, out, extra=("--include", str(inc1), "--include", str(inc2)))
+    t_opt = out.read_text(encoding="utf-8") if out.is_file() else ""
+    expect("CR-001 UpToDate: newly created opt.h invalidates cache",
+           r_opt.returncode == 0 and "is up to date" not in r_opt.stdout and "OPT_FLAG: c_int = 1;" in t_opt,
+           r_opt.stdout + r_opt.stderr + t_opt)
+    (inc1 / "sub.h").write_text("#define SUB_VAL 99\n", encoding="utf-8")
+    r_sh = bind(agni, header, out, extra=("--include", str(inc1), "--include", str(inc2)))
+    t_sh = out.read_text(encoding="utf-8") if out.is_file() else ""
+    expect("CR-001 UpToDate: inc1/sub.h shadows inc2/sub.h and invalidates cache",
+           r_sh.returncode == 0 and "is up to date" not in r_sh.stdout and "SUB_VAL: c_int = 99;" in t_sh,
+           r_sh.stdout + r_sh.stderr + t_sh)
+
+
 def main():
     agni, work = (Path(arg).resolve() for arg in sys.argv[1:3])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     golden_cases(agni, work)
     cache_cases(agni, work)
+    up_to_date_shadow_cases(agni, work)
     malformed_manifest_cases(agni, work)
     run_case(agni, work)
     refusal_cases(agni, work)
@@ -907,6 +1004,7 @@ def main():
     hostile_seed_cases(agni, work)
     idiom_cases(agni, work)
     sdk_idiom_cases(agni, work)
+    pkg_config_windows_escape_cases(agni, work)
     libclang_absent_cases(agni, work)
     if failures:
         print(f"{len(failures)} failure(s)")

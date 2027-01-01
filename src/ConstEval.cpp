@@ -5,6 +5,7 @@
 #include <bit>
 #include <cstdint>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -18,7 +19,9 @@ auto FloatValue(Wide bits) -> double
 
 auto Expression(const Expr& e, const Resolve& resolve, const Generics* generics) -> Outcome
 {
+    std::unordered_map<int, Value> frame;
     Internal::Machine machine{resolve};
+    machine.m_Locals = &frame;
     machine.m_Generics = generics;
     Value v = machine.Eval(e);
     if (machine.m_Failure)
@@ -31,7 +34,9 @@ auto Expression(const Expr& e, const Resolve& resolve, const Generics* generics)
 auto ExpressionIn(const Expr& e, const Resolve& resolve, const Generics& generics, const Function& instanceOf,
                   std::vector<Type> typeArgs) -> Outcome
 {
+    std::unordered_map<int, Value> frame;
     Internal::Machine machine{resolve};
+    machine.m_Locals = &frame;
     machine.m_Generics = &generics;
     machine.m_InstanceOf = &instanceOf;
     machine.m_InstanceArgs = std::move(typeArgs);

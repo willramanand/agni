@@ -18,7 +18,6 @@
 #include "model/BodyChecks.hpp"
 #include "model/BodySummaries.hpp"
 #include "model/Declarations.hpp"
-#include "model/Display.hpp"
 #include "model/Function.hpp"
 #include "model/GenericParam.hpp"
 #include "model/Module.hpp"
@@ -184,20 +183,30 @@ auto VerdictBypassContext::UnitUnchanged(size_t unit) const -> bool
     {
         return false;
     }
-    if (m_Program.m_Units[unit]->m_SnapshotHydrated)
-    {
-        return true;
-    }
     if (!m_Program.m_BodySummaries || !m_Program.m_BodySummaries->Skips(unit) ||
         unit >= m_Program.m_BodySummaries->m_Predict.size() || unit >= m_Program.m_BodySummaries->m_Used.size() ||
         !m_Program.m_BodySummaries->m_Used[unit])
     {
         return false;
     }
+    const auto& currentPredict = m_Program.m_BodySummaries->m_Predict[unit];
+    if (currentPredict == Digest{})
+    {
+        return false;
+    }
     // Only treat the unit unchanged for generic verdicts when its full upstream
     // surface prediction matches (`by_predict`), never on a partial `by_source`
     // facet cutoff.
-    return DigestEqual(m_Program.m_BodySummaries->m_Used[unit]->m_Predict, m_Program.m_BodySummaries->m_Predict[unit]);
+    if (!DigestEqual(m_Program.m_BodySummaries->m_Used[unit]->m_Predict, currentPredict))
+    {
+        return false;
+    }
+    // Bind verdict reuse to the exact unit prediction validated when `.iver`
+    // was written (prevents U-021 stale-verdict reuse across intervening builds
+    // that advance body summaries without replacing `.iver`).
+    const auto k_PredIt = m_Program.m_VerifiedInstanceUnitPredictions.find(VerdictUnitKey(*m_Program.m_Units[unit]));
+    return k_PredIt != m_Program.m_VerifiedInstanceUnitPredictions.end() &&
+           DigestEqual(k_PredIt->second, currentPredict);
 }
 
 auto VerdictBypassContext::NominalOwnerUnit(const Type& t, const Structure*& outStructure,
@@ -410,24 +419,28 @@ auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::v
     {
         return false;
     }
+    constexpr size_t k_MaxVerdictBypassExpansions = 4096;
     std::unordered_set<std::string> visitedNominals;
     std::set<std::pair<const Function*, std::string>> visitedCalls;
-    std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{&rootFunction, rootArgs}};
+    std::vector<std::pair<const Function*, std::vector<Type>>> worklist;
+    std::string rootArgsKey;
+    for (const auto& a : rootArgs)
+    {
+        const std::string k_Enc = EncodeMemoType(m_Program, a);
+        if (k_Enc.empty())
+        {
+            return false;
+        }
+        rootArgsKey += k_Enc + ',';
+    }
+    visitedCalls.emplace(&rootFunction, std::move(rootArgsKey));
+    worklist.emplace_back(&rootFunction, rootArgs);
     for (size_t pos = 0; pos < worklist.size(); ++pos)
     {
         const auto [k_Fn, k_CurrentArgs] = worklist[pos];
         if (!k_Fn)
         {
             return false;
-        }
-        std::string argsKey;
-        for (const auto& a : k_CurrentArgs)
-        {
-            argsKey += DisplayType(a) + ',';
-        }
-        if (!visitedCalls.emplace(k_Fn, argsKey).second)
-        {
-            continue;
         }
         const auto k_UIt = m_FunctionUnits.find(k_Fn);
         if (k_UIt == m_FunctionUnits.end() || !UnitUnchanged(k_UIt->second))
@@ -476,6 +489,25 @@ auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::v
                         return false;
                     }
                 }
+                std::string nextKey;
+                for (const auto& a : nextArgs)
+                {
+                    const std::string k_Enc = EncodeMemoType(m_Program, a);
+                    if (k_Enc.empty())
+                    {
+                        return false;
+                    }
+                    nextKey += k_Enc + ',';
+                }
+                if (visitedCalls.contains({edge.m_Callee, nextKey}))
+                {
+                    continue;
+                }
+                if (visitedCalls.size() >= k_MaxVerdictBypassExpansions)
+                {
+                    return false;
+                }
+                visitedCalls.emplace(edge.m_Callee, std::move(nextKey));
                 worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
             }
         }

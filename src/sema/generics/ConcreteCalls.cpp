@@ -1,17 +1,21 @@
 #include "sema/generics/ConcreteCalls.hpp"
 
+#include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "base/LengthPrefix.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/BodyChecks.hpp"
-#include "model/Display.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
@@ -31,6 +35,144 @@ namespace Agni
 
 namespace
 {
+constexpr size_t k_MaxConcreteCallExpansions = 4096;
+constexpr size_t k_MaxConcreteCallTypeDepth = 256;
+constexpr size_t k_MaxConcreteTypeKeyBytes = size_t{64} * 1024;
+
+void AppendKeyUnsigned(std::string& out, uint64_t value)
+{
+    char digits[24];
+    const auto [k_End, k_Ec] = std::to_chars(digits, digits + sizeof(digits), value);
+    if (k_Ec == std::errc{})
+    {
+        AppendLengthPrefixed(out, std::string_view(digits, static_cast<size_t>(k_End - digits)));
+    }
+}
+
+// Scoped canonical identity for concrete-call visited sets: preserves module
+// qualification, parameter scope, ABI/variadic flags, array lengths and
+// nested type arguments (never DisplayType, which strips module prefixes).
+auto AppendScopedTypeKey(const Type& t, std::string& out, size_t depth) -> bool
+{
+    if (depth > k_MaxConcreteCallTypeDepth || out.size() > k_MaxConcreteTypeKeyBytes)
+    {
+        return false;
+    }
+    AppendKeyUnsigned(out, static_cast<uint64_t>(t.m_Form));
+    out.push_back(t.m_ShareQualified ? 'S' : 's');
+    AppendLengthPrefixed(out, t.m_ParameterScope.Str());
+    AppendLengthPrefixed(out, t.m_Name.Str());
+    if (t.m_Form == Type::Form::Array || t.Simd())
+    {
+        if (t.m_LengthExpr)
+        {
+            out.push_back('E');
+            AppendLengthPrefixed(out, t.m_LengthText.Str());
+        }
+        else
+        {
+            out.push_back('L');
+            AppendKeyUnsigned(out, t.m_Length);
+        }
+    }
+    if (t.m_Form == Type::Form::FnPointer)
+    {
+        out.push_back(t.CFnPointer() ? '1' : '0');
+        out.push_back(t.CVariadic() ? '1' : '0');
+        AppendKeyUnsigned(out, static_cast<uint64_t>(t.FnAbi()));
+    }
+    if (t.m_Params)
+    {
+        out.push_back('P');
+        AppendKeyUnsigned(out, t.m_Params->size());
+        for (const auto& p : *t.m_Params)
+        {
+            if (!AppendScopedTypeKey(p, out, depth + 1))
+            {
+                return false;
+            }
+        }
+    }
+    else
+    {
+        out.push_back('p');
+    }
+    if (t.m_Args)
+    {
+        out.push_back('G');
+        AppendKeyUnsigned(out, t.m_Args->size());
+        for (const auto& a : *t.m_Args)
+        {
+            out.push_back(a.m_Value ? 'V' : 'T');
+            if (!AppendScopedTypeKey(a.m_Type, out, depth + 1))
+            {
+                return false;
+            }
+        }
+    }
+    else
+    {
+        out.push_back('g');
+    }
+    if (t.m_Element)
+    {
+        out.push_back('M');
+        if (!AppendScopedTypeKey(*t.m_Element, out, depth + 1))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        out.push_back('m');
+    }
+    if (t.m_Error)
+    {
+        out.push_back('R');
+        if (!AppendScopedTypeKey(*t.m_Error, out, depth + 1))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        out.push_back('r');
+    }
+    return out.size() <= k_MaxConcreteTypeKeyBytes;
+}
+
+auto EncodeScopedArgsKey(std::span<const Type> args, std::string& out) -> bool
+{
+    out.clear();
+    AppendKeyUnsigned(out, args.size());
+    for (const auto& a : args)
+    {
+        if (!AppendScopedTypeKey(a, out, 0))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void RecordExpansionLimit(const ConcreteGenericCall& call, bool typeDepth)
+{
+    if (typeDepth)
+    {
+        RecordThreadStop(*call.m_Unit->m_Source, "E0002",
+                         "generic call check for '" + call.m_Fn->m_Name + "' exceeded the type nesting limit of " +
+                             std::to_string(k_MaxConcreteCallTypeDepth) +
+                             " levels; a generic fn that calls itself with ever larger arguments never ends",
+                         call.m_CallSpan);
+        return;
+    }
+    RecordThreadStop(*call.m_Unit->m_Source, "E0002",
+                     "generic call check for '" + call.m_Fn->m_Name + "' exceeded the expansion limit of " +
+                         std::to_string(k_MaxConcreteCallExpansions) +
+                         " instantiations; a generic fn that calls itself with ever larger arguments never ends",
+                     call.m_CallSpan);
+}
+
 void IncludeCallers(std::unordered_set<const Function*>& reachable, const GenericCallEdges& callEdges)
 {
     for (bool grew = true; grew;)
@@ -107,21 +249,20 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
                                        std::vector<Type> m_Args;
                                        size_t m_Parent;
                                    };
-                                   std::vector<CallStep> worklist{{call.m_Fn, call.m_Args, 0}};
+                                   std::vector<CallStep> worklist;
                                    std::set<std::pair<const Function*, std::string>> visited;
+                                   std::string rootKey;
+                                   if (!EncodeScopedArgsKey(call.m_Args, rootKey))
+                                   {
+                                       RecordExpansionLimit(call, true);
+                                       return;
+                                   }
+                                   visited.emplace(call.m_Fn, std::move(rootKey));
+                                   worklist.push_back({call.m_Fn, call.m_Args, 0});
                                    for (size_t pos = 0; pos < worklist.size(); ++pos)
                                    {
                                        const auto* fn = worklist[pos].m_Fn;
                                        const auto& currentArgs = worklist[pos].m_Args;
-                                       std::string argsKey;
-                                       for (const auto& a : currentArgs)
-                                       {
-                                           argsKey += DisplayType(a) + ',';
-                                       }
-                                       if (!visited.emplace(fn, argsKey).second)
-                                       {
-                                           continue;
-                                       }
                                        std::vector<std::optional<Type>> bound;
                                        bound.reserve(currentArgs.size());
                                        for (const auto& a : currentArgs)
@@ -189,6 +330,22 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
                                                        return;
                                                    }
                                                }
+                                               std::string nextKey;
+                                               if (!EncodeScopedArgsKey(nextArgs, nextKey))
+                                               {
+                                                   RecordExpansionLimit(call, true);
+                                                   return;
+                                               }
+                                               if (visited.contains({edge.m_Callee, nextKey}))
+                                               {
+                                                   continue;
+                                               }
+                                               if (visited.size() >= k_MaxConcreteCallExpansions)
+                                               {
+                                                   RecordExpansionLimit(call, false);
+                                                   return;
+                                               }
+                                               visited.emplace(edge.m_Callee, std::move(nextKey));
                                                worklist.push_back({edge.m_Callee, std::move(nextArgs), pos});
                                            }
                                        }
@@ -216,6 +373,13 @@ DeferredReferenceChecks::DeferredReferenceChecks(Program& program, const Generic
                 m_Deferred.insert(&f);
             }
         }
+        for (const auto& fp : unit->m_Module.m_SynthesizedMethods)
+        {
+            if (fp && IsDeferredParamRefResult(*fp))
+            {
+                m_Deferred.insert(fp.get());
+            }
+        }
     }
 
     if (!m_Deferred.empty())
@@ -236,20 +400,19 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
             *call.m_Unit->m_Source,
             [&]
             {
-                std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{call.m_Fn, call.m_Args}};
+                std::vector<std::pair<const Function*, std::vector<Type>>> worklist;
                 std::set<std::pair<const Function*, std::string>> visited;
+                std::string rootKey;
+                if (!EncodeScopedArgsKey(call.m_Args, rootKey))
+                {
+                    RecordExpansionLimit(call, true);
+                    return;
+                }
+                visited.emplace(call.m_Fn, std::move(rootKey));
+                worklist.emplace_back(call.m_Fn, call.m_Args);
                 for (size_t pos = 0; pos < worklist.size(); ++pos)
                 {
                     const auto [k_Fn, k_CurrentArgs] = worklist[pos];
-                    std::string argsKey;
-                    for (const auto& a : k_CurrentArgs)
-                    {
-                        argsKey += DisplayType(a) + ',';
-                    }
-                    if (!visited.emplace(k_Fn, argsKey).second)
-                    {
-                        continue;
-                    }
                     std::vector<std::optional<Type>> bound;
                     bound.reserve(k_CurrentArgs.size());
                     for (const auto& a : k_CurrentArgs)
@@ -291,6 +454,22 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
                                     return;
                                 }
                             }
+                            std::string nextKey;
+                            if (!EncodeScopedArgsKey(nextArgs, nextKey))
+                            {
+                                RecordExpansionLimit(call, true);
+                                return;
+                            }
+                            if (visited.contains({edge.m_Callee, nextKey}))
+                            {
+                                continue;
+                            }
+                            if (visited.size() >= k_MaxConcreteCallExpansions)
+                            {
+                                RecordExpansionLimit(call, false);
+                                return;
+                            }
+                            visited.emplace(edge.m_Callee, std::move(nextKey));
                             worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
                         }
                     }

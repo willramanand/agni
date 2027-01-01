@@ -13,13 +13,95 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
-#include "partition/InstanceWalk.hpp"
 
 namespace Agni
 {
 
 namespace
 {
+template <class F>
+void WalkRetainedStmt(const Stmt& s, F& visit);
+
+template <class F>
+void WalkRetainedExpr(const Expr& e, F& visit)
+{
+    visit(e);
+    for (const auto& a : e.m_Args)
+    {
+        if (a)
+        {
+            WalkRetainedExpr(*a, visit);
+        }
+    }
+    if (e.m_UpdateBase)
+    {
+        WalkRetainedExpr(*e.m_UpdateBase, visit);
+    }
+    for (const auto& arm : e.m_Arms)
+    {
+        if (!arm)
+        {
+            continue;
+        }
+        for (const auto& v : arm->m_Values)
+        {
+            if (v.m_Low)
+            {
+                WalkRetainedExpr(*v.m_Low, visit);
+            }
+            if (v.m_High)
+            {
+                WalkRetainedExpr(*v.m_High, visit);
+            }
+        }
+        if (arm->m_Guard)
+        {
+            WalkRetainedExpr(*arm->m_Guard, visit);
+        }
+        if (arm->m_Expr)
+        {
+            WalkRetainedExpr(*arm->m_Expr, visit);
+        }
+        if (arm->m_Body)
+        {
+            WalkRetainedStmt(*arm->m_Body, visit);
+        }
+    }
+}
+
+template <class F>
+void WalkRetainedStmt(const Stmt& s, F& visit)
+{
+    // Compile-time `const for` bodies may erase branches (e.g. `if f.is<T>()`,
+    // `if let x = f.get_if<T>()`) during expansion; genuinely growing cycles
+    // inside them are still stopped by CreateInstance's depth/type-depth limit.
+    if (s.m_Kind == Stmt::Kind::ConstFor || s.m_ConstFor != nullptr)
+    {
+        return;
+    }
+    for (const E* e : {&s.m_Expr, &s.m_Condition, &s.m_Place})
+    {
+        if (*e)
+        {
+            WalkRetainedExpr(**e, visit);
+        }
+    }
+    for (const auto& child : s.m_Statements)
+    {
+        if (child)
+        {
+            WalkRetainedStmt(*child, visit);
+        }
+    }
+    for (const S* child : {&s.m_Body, &s.m_Otherwise, &s.m_Init, &s.m_Increment})
+    {
+        if (*child)
+        {
+            WalkRetainedStmt(**child, visit);
+        }
+    }
+}
+
 void CollectParameters(const Function& f, const Type& t, std::set<size_t>& out)
 {
     if (t.m_Form == Type::Form::Parameter)
@@ -85,7 +167,7 @@ auto ExpandingGenerics(const Program& program) -> std::unordered_set<const Funct
                     }
                 }
             };
-            WalkStmt(*f.m_Body, visit);
+            WalkRetainedStmt(*f.m_Body, visit);
         };
         for (const auto& f : unit->m_Module.m_Functions)
         {

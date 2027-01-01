@@ -201,6 +201,12 @@ auto ComputePackageSplitSurface(const Program& program, std::string_view package
             dw.WriteBool(s.m_Distinct);
             dw.WriteBool(s.m_CEnum);
             dw.WriteBool(s.m_COpaque);
+            dw.WriteVarUint(s.m_CEnumMembers.size());
+            for (const auto& member : s.m_CEnumMembers)
+            {
+                dw.WriteString(member.m_Name);
+                dw.WriteString(member.m_Value);
+            }
             daw.WriteBuiltinAnns(s.m_Annotations);
             daw.WriteUserAnns(s.m_UserAnnotations);
 
@@ -357,6 +363,10 @@ auto ComputePackageSplitSurface(const Program& program, std::string_view package
                 for (const auto& p : req.m_Parameters)
                 {
                     reach.MarkType(p.m_Type);
+                    if (p.m_HasDefault && p.m_DefaultExpr)
+                    {
+                        reach.MarkExpr(*p.m_DefaultExpr);
+                    }
                 }
                 if (req.m_HasDefaultBody && req.m_Body)
                 {
@@ -420,6 +430,10 @@ auto ComputePackageSplitSurface(const Program& program, std::string_view package
             for (const auto& p : f.m_Parameters)
             {
                 reach.MarkType(p.m_Type);
+                if (p.m_HasDefault && p.m_DefaultExpr)
+                {
+                    reach.MarkExpr(*p.m_DefaultExpr);
+                }
             }
             if (FnContributesInlineBody(f))
             {
@@ -515,6 +529,12 @@ auto ComputePackageSplitSurface(const Program& program, std::string_view package
         {
             iw.WriteString(fld.m_Name);
             iaw.WriteType(fld.m_Type);
+        }
+        iw.WriteVarUint(s->m_CEnumMembers.size());
+        for (const auto& member : s->m_CEnumMembers)
+        {
+            iw.WriteString(member.m_Name);
+            iw.WriteString(member.m_Value);
         }
     }
     std::sort(reach.m_ExtraPrivateEnums.begin(), reach.m_ExtraPrivateEnums.end(),

@@ -18,6 +18,8 @@
 
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
+#include "base/LengthPrefix.hpp"
+#include "cache/Files.hpp"
 #include "cache/InstanceVerdict.hpp"
 #include "cache/KeyFile.hpp"
 #include "diagnostics/Diagnostic.hpp"
@@ -38,6 +40,84 @@ namespace Fs = std::filesystem;
 
 namespace
 {
+constexpr std::string_view k_InstanceVerdictPredsHeader = "agni-instance-verdict-preds 1\n";
+constexpr std::string_view k_InstanceVerdictPredsMacDomain = "agni-instance-verdict-preds-mac-1\n";
+constexpr size_t k_InstanceVerdictPredsKeyLimit = size_t{1} << 16U;
+constexpr size_t k_InstanceVerdictPredsUnitLimit = size_t{1} << 20U;
+
+void RemoveCacheFile(const Fs::path& dir, const std::string& filename)
+{
+    std::error_code ec;
+    const Fs::path k_File = dir / filename;
+    const auto k_Status = Fs::symlink_status(k_File, ec);
+    if (ec || !Fs::is_regular_file(k_Status))
+    {
+        return;
+    }
+    Fs::remove(k_File, ec);
+}
+
+auto WriteUnitPredictions(const Digest& secret, const Fs::path& dir, const std::string& filename, const Digest& slotKey,
+                          const Program& program) -> bool
+{
+    if (!program.m_BodySummaries || program.m_BodySummaries->m_Predict.size() != program.m_Units.size() ||
+        program.m_Units.size() > k_InstanceVerdictPredsUnitLimit)
+    {
+        return false;
+    }
+    std::vector<std::pair<std::string, Digest>> entries;
+    entries.reserve(program.m_Units.size());
+    for (size_t u = 0; u < program.m_Units.size(); ++u)
+    {
+        if (!program.m_Units[u])
+        {
+            continue;
+        }
+        const Digest& pred = program.m_BodySummaries->m_Predict[u];
+        if (pred == Digest{})
+        {
+            continue;
+        }
+        std::string key = VerdictUnitKey(*program.m_Units[u]);
+        if (key.empty() || key.size() > k_InstanceVerdictPredsKeyLimit)
+        {
+            return false;
+        }
+        entries.emplace_back(std::move(key), pred);
+    }
+    std::ranges::sort(entries,
+                      [](const auto& a, const auto& b)
+                      {
+                          return a.first < b.first;
+                      });
+    for (size_t i = 1; i < entries.size(); ++i)
+    {
+        if (entries[i - 1].first == entries[i].first)
+        {
+            return false;
+        }
+    }
+    std::string body;
+    body.reserve(128 + entries.size() * 160);
+    body += "slot " + ToHex(slotKey) + '\n';
+    body += "units " + std::to_string(entries.size()) + '\n';
+    for (const auto& [k_Key, k_Pred] : entries)
+    {
+        body += "u ";
+        AppendLengthPrefixed(body, k_Key);
+        body += ' ' + ToHex(k_Pred) + '\n';
+    }
+    if (k_InstanceVerdictPredsHeader.size() + 69 + body.size() > k_InstanceVerdictMaxBytes)
+    {
+        return false;
+    }
+    Hasher macHasher(secret);
+    macHasher.Update(k_InstanceVerdictPredsMacDomain).Update(body);
+    const std::string k_Content =
+        std::string(k_InstanceVerdictPredsHeader) + "mac " + ToHex(macHasher.GetDigest()) + '\n' + body;
+    return CacheInternal::AtomicWriteFile(dir, filename, "instance verdict predictions", k_Content);
+}
+
 auto LoadInstanceVerdicts(const Program& program, const Instantiator& inst, const Partition& result)
     -> std::expected<InstanceVerdicts, std::string>
 {
@@ -199,6 +279,37 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst, Partition
                                          {
                                              return u && u->m_Source && !u->m_Source->m_Diagnostics.empty();
                                          });
+    if (result.m_Instances.empty())
+    {
+        if (!program.m_Units.empty() && InstanceVerdictCacheEnabled() && RecheckMode() != "fault" &&
+            !(program.m_BodySummaries && !program.m_BodySummaries->m_Read))
+        {
+            if (const auto k_Dir = InstanceVerdictCacheDirectory())
+            {
+                Digest secret;
+                bool hasSecret = false;
+                if (program.m_BodySummaries)
+                {
+                    secret = program.m_BodySummaries->m_Secret;
+                    hasSecret = true;
+                }
+                else if (auto loaded = LoadOrCreateCacheSecret())
+                {
+                    secret = *loaded;
+                    hasSecret = true;
+                }
+                if (hasSecret)
+                {
+                    const bool k_WholeProgram = result.m_Cgus.size() == 1 && result.m_Cgus[0].m_WholeProgram;
+                    const Digest k_SlotKey = ComputeInstanceVerdictSlotKey(
+                        secret, program, k_WholeProgram, result.m_CrossUnitInline, !RecheckMode().empty());
+                    const std::string k_Base = ToHex(k_SlotKey);
+                    RemoveCacheFile(*k_Dir, k_Base + ".iver");
+                    RemoveCacheFile(*k_Dir, k_Base + ".iver.preds");
+                }
+            }
+        }
+    }
     if (!k_HasErrors && nextCache)
     {
         if (const auto k_Dir = InstanceVerdictCacheDirectory())
@@ -222,9 +333,15 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst, Partition
                 }
                 secret = *loaded;
             }
+            const std::string k_PredsName = ToHex(nextCache->m_SlotKey) + ".iver.preds";
+            RemoveCacheFile(*k_Dir, k_PredsName);
             if (WriteInstanceVerdictCache(secret, *k_Dir, *nextCache))
             {
                 stats.m_Written = true;
+                if (!WriteUnitPredictions(secret, *k_Dir, k_PredsName, nextCache->m_SlotKey, program))
+                {
+                    RemoveCacheFile(*k_Dir, k_PredsName);
+                }
             }
         }
     }

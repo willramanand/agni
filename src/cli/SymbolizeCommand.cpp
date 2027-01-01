@@ -1,10 +1,12 @@
 #include "cli/SymbolizeCommand.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 #ifdef _WIN32
 #include <fcntl.h>
@@ -33,34 +35,87 @@ auto RunSymbolizeCommand(int argc, const char* const* argv) -> int
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     std::string log;
-    std::ifstream file;
+    std::array<char, 65536> chunk{};
+    const auto k_AppendChunk = [&](const char* data, std::size_t count) -> bool
+    {
+        log.append(data, count);
+        if (log.size() > SymbolizeLimits::k_Log)
+        {
+            std::cerr << Agni::k_ToolName << ": error: log over " << (SymbolizeLimits::k_Log >> 20U) << " MiB\n";
+            return false;
+        }
+        return true;
+    };
     if (argc == 4)
     {
-        file.open(argv[3], std::ios::binary);
-        if (!file)
+        const auto k_OpenRead = [](const char* path) -> std::unique_ptr<std::FILE, decltype(&std::fclose)>
+        {
+#ifdef _WIN32
+            std::FILE* rawFile = nullptr;
+            if (fopen_s(&rawFile, path, "rb") != 0)
+            {
+                return {nullptr, &std::fclose};
+            }
+            return {rawFile, &std::fclose};
+#else
+            return {std::fopen(path, "rb"), &std::fclose};
+#endif
+        };
+        const auto k_File = k_OpenRead(argv[3]);
+        if (!k_File)
         {
             std::cerr << Agni::k_ToolName << ": error: cannot read " << argv[3] << '\n';
             return 1;
         }
-    }
-    std::istream& in = argc == 4 ? static_cast<std::istream&>(file) : std::cin;
-    std::array<char, 65536> chunk{};
-    while (in)
-    {
-        in.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-        log.append(chunk.data(), static_cast<std::size_t>(in.gcount()));
-        if (log.size() > SymbolizeLimits::k_Log)
+        for (;;)
         {
-            std::cerr << Agni::k_ToolName << ": error: log over " << (SymbolizeLimits::k_Log >> 20U) << " MiB\n";
+            const std::size_t k_Want = std::min(chunk.size(), SymbolizeLimits::k_Log + 1 - log.size());
+            const std::size_t k_Count = std::fread(chunk.data(), 1, k_Want, k_File.get());
+            if (k_Count > 0 && !k_AppendChunk(chunk.data(), k_Count))
+            {
+                return 1;
+            }
+            if (std::ferror(k_File.get()))
+            {
+                std::cerr << Agni::k_ToolName << ": error: cannot read " << argv[3] << '\n';
+                return 1;
+            }
+            if (k_Count < k_Want || std::feof(k_File.get()))
+            {
+                break;
+            }
+        }
+    }
+    else
+    {
+        while (std::cin)
+        {
+            const std::size_t k_Want = std::min(chunk.size(), SymbolizeLimits::k_Log + 1 - log.size());
+            std::cin.read(chunk.data(), static_cast<std::streamsize>(k_Want));
+            const auto k_Count = static_cast<std::size_t>(std::cin.gcount());
+            if (k_Count > 0 && !k_AppendChunk(chunk.data(), k_Count))
+            {
+                return 1;
+            }
+        }
+        if (std::cin.bad() || (std::cin.fail() && !std::cin.eof()) || std::ferror(stdin))
+        {
+            std::cerr << Agni::k_ToolName << ": error: cannot read stdin\n";
             return 1;
         }
     }
     std::string warning;
     std::cout << SymbolizeLog(std::filesystem::path(argv[2]), log, warning);
     std::cout.flush();
+    const bool k_StdoutFailed = !std::cout;
     if (!warning.empty())
     {
         std::cerr << Agni::k_ToolName << ": warning: " << warning << '\n';
+    }
+    if (k_StdoutFailed)
+    {
+        std::cerr << Agni::k_ToolName << ": error: cannot write symbolized output\n";
+        return 1;
     }
     return 0;
 }

@@ -398,6 +398,7 @@ private:
     std::map<std::string, bool, std::less<>> m_UsedFiles;
     std::map<std::string, std::string, std::less<>> m_SourcePages;                    // file -> page path
     std::set<std::string, std::less<>> m_Taken;                                       // case-folded page paths
+    std::set<std::string, std::less<>> m_TakenDirs;                                   // case-folded directory paths
     std::map<std::string, std::set<std::string, std::less<>>, std::less<>> m_Anchors; // page -> ids
     // Page -> heading ids earlier bodies on it took (D350); reset per page render
     // (D352).
@@ -442,12 +443,46 @@ private:
             }
             start = end + 1;
         }
-        std::string path = std::string(dir) + safe + ".html";
-        for (int n = 2; m_Taken.contains(k_Fold(path)); ++n)
+        std::string curDir(dir.ends_with('/') ? dir.substr(0, dir.size() - 1) : dir);
+        size_t pos = 0;
+        for (size_t slash = safe.find('/', pos); slash != std::string::npos; slash = safe.find('/', pos))
         {
-            path = std::string(dir) + safe + "-" + std::to_string(n) + ".html";
+            const std::string k_Base = safe.substr(pos, slash - pos);
+            std::string seg = k_Base;
+            std::string cand = curDir;
+            cand += '/';
+            cand += seg;
+            for (int n = 2; m_Taken.contains(k_Fold(cand)); ++n)
+            {
+                seg = k_Base;
+                seg += '-';
+                seg += std::to_string(n);
+                cand = curDir;
+                cand += '/';
+                cand += seg;
+            }
+            curDir = std::move(cand);
+            pos = slash + 1;
+        }
+        const std::string k_Leaf = safe.substr(pos);
+        std::string path = curDir;
+        path += '/';
+        path += k_Leaf;
+        path += ".html";
+        for (int n = 2; m_Taken.contains(k_Fold(path)) || m_TakenDirs.contains(k_Fold(path)); ++n)
+        {
+            path = curDir;
+            path += '/';
+            path += k_Leaf;
+            path += '-';
+            path += std::to_string(n);
+            path += ".html";
         }
         m_Taken.insert(k_Fold(path));
+        for (size_t slash = path.find('/'); slash != std::string::npos; slash = path.find('/', slash + 1))
+        {
+            m_TakenDirs.insert(k_Fold(path.substr(0, slash)));
+        }
         return path;
     }
 
@@ -689,8 +724,8 @@ private:
     auto Tags(const Block& block, std::string_view pagePath) const -> std::string
     {
         static const std::vector<std::pair<std::string_view, std::string_view>> k_Sections = {
-            {"param", "Parameters"}, {"returns", "Returns"}, {"fails", "Fails"},
-            {"panics", "Panics"},    {"see", "See also"},    {"since", "Since"}};
+            {"deprecated", "Deprecated"}, {"param", "Parameters"}, {"returns", "Returns"}, {"fails", "Fails"},
+            {"panics", "Panics"},         {"see", "See also"},     {"since", "Since"},     {"example", "Examples"}};
         std::string out;
         for (const auto& [k_Name, k_Title] : k_Sections)
         {
@@ -721,11 +756,33 @@ private:
                             (target.empty() ? k_Shown : "<a href=\"" + Escape(target) + "\">" + k_Shown + "</a>") +
                             (tag.m_Text.empty() ? "" : " " + InlineText(tag.m_Text, block, pagePath)) + "</li>";
                 }
+                else if (k_Name == "example")
+                {
+                    if (tag.m_Argument.empty() && tag.m_Text.empty())
+                    {
+                        continue;
+                    }
+                    const std::string k_Lead =
+                        tag.m_Argument.empty() ? "" : "<code>" + Escape(tag.m_Argument) + "</code>";
+                    std::string bodyHtml = tag.m_Text.empty() ? "" : Body(tag.m_Text, block, pagePath);
+                    while (bodyHtml.ends_with('\n'))
+                    {
+                        bodyHtml.pop_back();
+                    }
+                    rows += "<li>";
+                    rows += k_Lead;
+                    rows += bodyHtml;
+                    rows += "</li>";
+                }
                 else
                 {
                     const auto k_Text = tag.m_Argument.empty() ? tag.m_Text
                                         : tag.m_Text.empty()   ? tag.m_Argument
                                                                : tag.m_Argument + " " + tag.m_Text;
+                    if (k_Name == "deprecated" && k_Text.empty())
+                    {
+                        continue;
+                    }
                     const std::string k_Lead = k_Name == "param" || (k_Name == "fails" && !tag.m_Argument.empty())
                                                    ? "<code>" + Escape(tag.m_Argument) + "</code> "
                                                    : "";

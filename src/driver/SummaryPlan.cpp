@@ -962,6 +962,12 @@ auto SummaryPlan::PrepareFnReuse(const FileRequest& fileRequest, const FilePlan&
                         fn.m_InferredReceiverView = std::move(backup.m_InferredReceiverView);
                     }
                     m_FnReusePlan->m_Stats.m_AdoptedHits -= applied.size();
+                    for (auto& calls : m_Bodies->m_ReplayedInstanceCalls)
+                    {
+                        calls.clear();
+                    }
+                    m_Bodies->m_ReplayedFnInstanceCalls.clear();
+                    m_Bodies->m_Stale = true;
                 }
                 timings.m_FnReuseAdoptedHits = m_FnReusePlan->m_Stats.m_AdoptedHits;
             };

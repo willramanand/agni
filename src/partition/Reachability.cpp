@@ -24,6 +24,7 @@
 #include "model/TestFilter.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
+#include "partition/ExpandedAsync.hpp"
 #include "partition/Partition.hpp"
 #include "partition/ReachWalk.hpp"
 #include "platform/Environment.hpp"
@@ -622,13 +623,18 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
             }
             const size_t k_UnitIdx = *k_UnitOpt;
             const Function* walked = f;
-            if (program.m_HasConstFor && !f->m_SummarySkipped && f->m_Body && ContainsConstFor(*f->m_Body) &&
-                expander.m_ExpandConcrete)
+            if (program.m_HasConstFor && !f->m_SummarySkipped && f->m_Body && !f->m_AsyncBody &&
+                ContainsConstFor(*f->m_Body) && expander.m_ExpandConcrete)
             {
                 const Function*& exp = reach.m_ExpandedNonGeneric[f];
                 if (!exp)
                 {
                     exp = expander.m_ExpandConcrete(*f, k_UnitIdx);
+                    if (Function* mutExp = FindMutableExpanded(partition, *f, exp);
+                        mutExp && (f->m_AsyncFunction || f->m_AsyncOp || f->m_AsyncPoll))
+                    {
+                        CopyAsyncMetadata(*f, *mutExp);
+                    }
                     reach.m_ReachableFunctions.insert(exp);
                     fnUnit.emplace(exp, k_UnitIdx);
                     if (partition.m_Exported.contains(f))

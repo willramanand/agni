@@ -1,9 +1,11 @@
 #include "sema/generics/InterfaceBounds.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -113,82 +115,201 @@ auto BuiltinOperatorConformance(const Program& program, const Type& type, const 
 }
 namespace
 {
-// Whether `type` names `Self` anywhere (element, error, generic arguments).
-auto MentionsSelfType(const Type& type) -> bool
-{
-    return type.m_Name == "Self" || (type.m_Element && MentionsSelfType(*type.m_Element)) ||
-           (type.m_Error && MentionsSelfType(*type.m_Error)) ||
-           (type.m_Params && std::ranges::any_of(*type.m_Params,
-                                                 [](const Type& p)
-                                                 {
-                                                     return MentionsSelfType(p);
-                                                 }));
-}
-// SO.2 slice 2 (D938, D-B8): an interface whose every requirement only reads
-// through a `self: &Self` receiver and names `Self` nowhere else (no associated
-// types / consts, no generics, no static or by-value fns, no `other: &Self`).
-auto ReadsThroughSharedSelf(const Interface* interface) -> bool
-{
-    return interface && !interface->m_Requirements.empty() && interface->m_Types.empty() &&
-           interface->m_Constants.empty() && interface->m_Generics.empty() &&
-           std::ranges::all_of(interface->m_Requirements,
-                               [](const Function& f)
-                               {
-                                   return !f.m_Parameters.empty() && f.m_Parameters[0].m_Name == "self" &&
-                                          f.m_Parameters[0].m_Type.m_Form == Type::Form::SharedReference &&
-                                          f.m_Generics.empty() && !MentionsSelfType(f.m_Result) &&
-                                          std::all_of(f.m_Parameters.begin() + 1, f.m_Parameters.end(),
-                                                      [](const Parameter& p)
-                                                      {
-                                                          return !MentionsSelfType(p.m_Type);
-                                                      });
-                               });
-}
 constexpr size_t k_MaxParentExpansionDepth = 32;
 
-auto TypeMentionsSelf(const Program& program, const Type& t) -> bool
+auto TypeMentionsSelfInner(const Program& program, const Type& t, std::vector<TypeName>& visited) -> bool
 {
-    if ((t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Parameter) && t.m_Name == "Self" && !t.m_Args)
+    if ((t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Parameter) &&
+        (t.m_Name == "Self" || t.m_Name.StartsWith("Self.")) && !t.m_Args)
     {
         return true;
     }
     if (t.m_Form == Type::Form::Named)
     {
-        if (t.m_Args)
+        if (t.m_Args && std::ranges::any_of(*t.m_Args,
+                                            [&](const TypeArgument& a)
+                                            {
+                                                return TypeMentionsSelfInner(program, a.m_Type, visited);
+                                            }))
         {
-            return std::ranges::any_of(*t.m_Args,
-                                       [&](const TypeArgument& a)
-                                       {
-                                           return TypeMentionsSelf(program, a.m_Type);
-                                       });
+            return true;
         }
-        if (const auto k_S = program.m_Structures->find(t.m_Name);
-            k_S != program.m_Structures->end() && k_S->second->m_InstanceOf)
+        if (std::ranges::find(visited, t.m_Name) == visited.end())
         {
-            return std::ranges::any_of(k_S->second->m_InstanceArgs,
-                                       [&](const Type& a)
-                                       {
-                                           return TypeMentionsSelf(program, a);
-                                       });
+            if (const auto k_S = program.m_Structures->find(t.m_Name);
+                k_S != program.m_Structures->end() && (k_S->second->m_InstanceOf || k_S->second->m_Tuple))
+            {
+                visited.push_back(t.m_Name);
+                const bool k_Hit = std::ranges::any_of(k_S->second->m_InstanceArgs,
+                                                       [&](const Type& a)
+                                                       {
+                                                           return TypeMentionsSelfInner(program, a, visited);
+                                                       });
+                visited.pop_back();
+                if (k_Hit)
+                {
+                    return true;
+                }
+            }
+            if (const auto k_E = program.m_Enumerations->find(t.m_Name);
+                k_E != program.m_Enumerations->end() && k_E->second->m_InstanceOf)
+            {
+                visited.push_back(t.m_Name);
+                const bool k_Hit = std::ranges::any_of(k_E->second->m_InstanceArgs,
+                                                       [&](const Type& a)
+                                                       {
+                                                           return TypeMentionsSelfInner(program, a, visited);
+                                                       });
+                visited.pop_back();
+                if (k_Hit)
+                {
+                    return true;
+                }
+            }
         }
-        if (const auto k_E = program.m_Enumerations->find(t.m_Name);
-            k_E != program.m_Enumerations->end() && k_E->second->m_InstanceOf)
-        {
-            return std::ranges::any_of(k_E->second->m_InstanceArgs,
-                                       [&](const Type& a)
-                                       {
-                                           return TypeMentionsSelf(program, a);
-                                       });
-        }
-        return false;
     }
-    return (t.m_Element && TypeMentionsSelf(program, *t.m_Element)) ||
-           (t.m_Error && TypeMentionsSelf(program, *t.m_Error)) ||
+    return (t.m_Element && TypeMentionsSelfInner(program, *t.m_Element, visited)) ||
+           (t.m_Error && TypeMentionsSelfInner(program, *t.m_Error, visited)) ||
            (t.m_Params && std::ranges::any_of(*t.m_Params,
                                               [&](const Type& tp)
                                               {
-                                                  return TypeMentionsSelf(program, tp);
+                                                  return TypeMentionsSelfInner(program, tp, visited);
                                               }));
+}
+
+auto TypeMentionsSelf(const Program& program, const Type& t) -> bool
+{
+    std::vector<TypeName> visited;
+    return TypeMentionsSelfInner(program, t, visited);
+}
+
+// SO.2 slice 2 (D938, D-B8): an interface (including inherited parent requirements)
+// whose every requirement only reads through a `self: &Self` receiver and names
+// `Self` nowhere else (no associated types / consts, no generics, no static or
+// by-value fns, no `other: &Self`, no `Box<Self>` returns).
+auto ReadsThroughSharedSelf(const Program& program, const Interface* interface) -> bool
+{
+    if (!interface || interface->m_Poisoned)
+    {
+        return false;
+    }
+    struct WorkItem
+    {
+        const Interface* m_Interface = nullptr;
+        size_t m_Depth = 0;
+    };
+    std::vector<WorkItem> worklist{{interface, 0}};
+    std::vector<const Interface*> visited;
+    bool sawRequirement = false;
+    while (!worklist.empty())
+    {
+        const WorkItem k_Item = worklist.back();
+        worklist.pop_back();
+        const Interface* cur = k_Item.m_Interface;
+        if (!cur || cur->m_Poisoned)
+        {
+            return false;
+        }
+        if (std::ranges::find(visited, cur) != visited.end())
+        {
+            continue;
+        }
+        if (!cur->m_Types.empty() || !cur->m_Constants.empty() || !cur->m_Generics.empty())
+        {
+            return false;
+        }
+        const bool k_AllReadOnly =
+            std::ranges::all_of(cur->m_Requirements,
+                                [&](const Function& f)
+                                {
+                                    if (f.m_Parameters.empty() || f.m_Parameters[0].m_Name != "self" ||
+                                        f.m_Parameters[0].m_Type.m_Form != Type::Form::SharedReference ||
+                                        !f.m_Parameters[0].m_Type.m_Element || !f.m_Generics.empty())
+                                    {
+                                        return false;
+                                    }
+                                    const Type& selfElem = *f.m_Parameters[0].m_Type.m_Element;
+                                    const bool k_DirectSelf = (selfElem.m_Form == Type::Form::Named ||
+                                                               selfElem.m_Form == Type::Form::Parameter) &&
+                                                              selfElem.m_Name == "Self" && !selfElem.m_Args;
+                                    return k_DirectSelf && !TypeMentionsSelf(program, f.m_Result) &&
+                                           std::all_of(f.m_Parameters.begin() + 1, f.m_Parameters.end(),
+                                                       [&](const Parameter& p)
+                                                       {
+                                                           return !TypeMentionsSelf(program, p.m_Type);
+                                                       });
+                                });
+        if (!k_AllReadOnly)
+        {
+            return false;
+        }
+        sawRequirement = sawRequirement || !cur->m_Requirements.empty();
+        if (!cur->m_Parents.empty() && k_Item.m_Depth >= k_MaxParentExpansionDepth)
+        {
+            return false;
+        }
+        visited.push_back(cur);
+        for (const auto& parent : cur->m_Parents)
+        {
+            if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
+            {
+                return false;
+            }
+            worklist.push_back({parent.m_Resolved, k_Item.m_Depth + 1});
+        }
+    }
+    return sawRequirement;
+}
+
+auto SubstituteTemplateArgsText(const std::string& argsText, const std::vector<GenericParam>& generics,
+                                const std::vector<Type>& instanceArgs) -> std::string
+{
+    if (generics.empty() || instanceArgs.empty())
+    {
+        return argsText;
+    }
+    const auto k_IdentChar = [](char c)
+    {
+        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+    };
+    std::string out;
+    out.reserve(argsText.size());
+    size_t i = 0;
+    while (i < argsText.size())
+    {
+        if (k_IdentChar(argsText[i]))
+        {
+            const size_t k_Start = i;
+            while (i < argsText.size() && k_IdentChar(argsText[i]))
+            {
+                ++i;
+            }
+            const bool k_Qualified = (k_Start > 0 && (argsText[k_Start - 1] == '.' || argsText[k_Start - 1] == ':')) ||
+                                     (i < argsText.size() && (argsText[i] == '.' || argsText[i] == ':'));
+            const std::string_view k_Token(argsText.data() + k_Start, i - k_Start);
+            bool replaced = false;
+            if (!k_Qualified)
+            {
+                for (size_t gi = 0; gi < generics.size() && gi < instanceArgs.size(); ++gi)
+                {
+                    if (generics[gi].m_Name == k_Token)
+                    {
+                        out += DisplayType(instanceArgs[gi]);
+                        replaced = true;
+                        break;
+                    }
+                }
+            }
+            if (!replaced)
+            {
+                out.append(k_Token);
+            }
+            continue;
+        }
+        out.push_back(argsText[i]);
+        ++i;
+    }
+    return out;
 }
 
 auto SubstituteSelfInType(Program& program, const Type& t, const Type& selfType) -> Type
@@ -453,7 +574,7 @@ auto SatisfiesInterface(Program& program, const Type& type, const Interface* int
     // calls read through the reference), so `fs::exists(&path)` /
     // `env::var_os(&name)` need no `.view()`.
     if (type.Reference() && type.m_Element && type.m_Element->m_Form == Type::Form::Named &&
-        ReadsThroughSharedSelf(interface))
+        ReadsThroughSharedSelf(program, interface))
     {
         return SatisfiesInterface(program, *type.m_Element, interface);
     }
@@ -463,6 +584,10 @@ auto SatisfiesInterface(Program& program, const Type& type, const Interface* int
         EachNamedParameter(ActiveTypeParameters(program), type.m_Name.Str(),
                            [&](const GenericParam& p)
                            {
+                               if (!type.m_ParameterScope.Empty() && p.m_Type.m_ParameterScope != type.m_ParameterScope)
+                               {
+                                   return;
+                               }
                                for (size_t j = 0; j < p.m_Interfaces.size(); ++j)
                                {
                                    const auto* bound = p.m_Interfaces[j].second;
@@ -579,6 +704,10 @@ auto SatisfiesBound(Program& program, const Type& type, const Interface* interfa
         EachNamedParameter(ActiveTypeParameters(program), type.m_Name.Str(),
                            [&](const GenericParam& p)
                            {
+                               if (!type.m_ParameterScope.Empty() && p.m_Type.m_ParameterScope != type.m_ParameterScope)
+                               {
+                                   return;
+                               }
                                for (size_t j = 0; j < p.m_Interfaces.size(); ++j)
                                {
                                    const auto* bound = p.m_Interfaces[j].second;
@@ -612,10 +741,6 @@ auto SatisfiesBound(Program& program, const Type& type, const Interface* interfa
     // of this instance.
     const auto k_TemplateBound = [&](const auto& instance)
     {
-        if (!program.IsLangItem(LangItem::Eq, interface))
-        {
-            return SatisfiesInterface(program, type, interface);
-        }
         const bool k_ExactMet = k_Exact();
         if (HasThreadBail())
         {
@@ -625,8 +750,35 @@ auto SatisfiesBound(Program& program, const Type& type, const Interface* interfa
         {
             return true;
         }
-        const Type& required = written.empty() ? type : written.front();
         const auto k_Key = ConformanceKey(program, type);
+        if (!program.IsLangItem(LangItem::Eq, interface))
+        {
+            const auto k_RequiredText = BoundArgumentsText(*interface, written, type);
+            const auto& generics = instance.m_InstanceOf->m_Generics;
+            const auto& instArgs = instance.m_InstanceArgs;
+            for (auto it = program.m_ConformanceHomes.lower_bound({interface, k_Key, ""});
+                 it != program.m_ConformanceHomes.end() && std::get<0>(it->first) == interface &&
+                 std::get<1>(it->first) == k_Key;
+                 ++it)
+            {
+                const std::string& homeArgs = std::get<2>(it->first);
+                const bool k_Met = SatisfiesInterface(program, type, interface, &homeArgs);
+                if (HasThreadBail())
+                {
+                    return false;
+                }
+                if (!k_Met)
+                {
+                    continue;
+                }
+                if (SubstituteTemplateArgsText(homeArgs, generics, instArgs) == k_RequiredText)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        const Type& required = written.empty() ? type : written.front();
         for (auto it = program.m_ConformanceMethods.lower_bound({interface, k_Key, "", ""});
              it != program.m_ConformanceMethods.end() && std::get<0>(it->first) == interface &&
              std::get<1>(it->first) == k_Key;

@@ -42,14 +42,13 @@ void HashStringList(Hasher& hasher, const std::vector<std::string>& values)
     }
 }
 
-auto SortedDirectUpstreams(const SourcePlan& plan, std::string_view pkgId, const CompilerPackage& pkg)
-    -> std::vector<std::string>
+auto SortedDirectUpstreams(const SourcePlan& plan, const CompilerPackage& pkg) -> std::vector<std::string>
 {
     std::vector<std::string> upstreams;
     upstreams.reserve(pkg.m_Dependencies.size());
     for (const auto& [k_Alias, k_TargetId] : pkg.m_Dependencies)
     {
-        if (k_TargetId.empty() || k_TargetId == pkgId || k_TargetId == plan.m_EntryPackage)
+        if (k_TargetId.empty())
         {
             continue;
         }
@@ -75,40 +74,43 @@ auto BuildResolvedPackageDag(const SourcePlan& plan) -> ResolvedPackageDag
     ResolvedPackageDag dag;
     dag.m_EntryPackage = plan.m_EntryPackage;
 
-    std::vector<std::string> packageIds;
-    packageIds.reserve(plan.m_Packages.size());
-    for (const auto& [k_PkgId, k_Pkg] : plan.m_Packages)
+    std::vector<std::string> allPackageIds;
+    allPackageIds.reserve(plan.m_Packages.size());
+    for (const auto& entry : plan.m_Packages)
     {
-        if (k_PkgId != plan.m_EntryPackage)
-        {
-            packageIds.push_back(k_PkgId);
-        }
+        allPackageIds.push_back(entry.first);
     }
-    std::sort(packageIds.begin(), packageIds.end());
+    std::sort(allPackageIds.begin(), allPackageIds.end());
 
     std::unordered_map<std::string, std::vector<std::string>> directUpstreamsByPkg;
-    directUpstreamsByPkg.reserve(packageIds.size());
-    for (const auto& pkgId : packageIds)
+    directUpstreamsByPkg.reserve(allPackageIds.size());
+    for (const auto& pkgId : allPackageIds)
     {
         const auto k_It = plan.m_Packages.find(pkgId);
         if (k_It != plan.m_Packages.end())
         {
-            directUpstreamsByPkg.emplace(pkgId, SortedDirectUpstreams(plan, pkgId, k_It->second));
+            directUpstreamsByPkg.emplace(pkgId, SortedDirectUpstreams(plan, k_It->second));
         }
     }
 
     std::unordered_map<std::string, uint8_t> visitState;
-    visitState.reserve(packageIds.size());
-    dag.m_TopoOrder.reserve(packageIds.size());
+    visitState.reserve(allPackageIds.size());
+    dag.m_TopoOrder.reserve(allPackageIds.size());
+
+    bool hasCycle = false;
 
     auto visit = [&](auto& self, const std::string& pkgId) -> void
     {
-        if (pkgId == plan.m_EntryPackage)
+        if (hasCycle)
         {
             return;
         }
-        if (const auto k_StateIt = visitState.find(pkgId); k_StateIt != visitState.end() && k_StateIt->second != 0)
+        if (const auto k_StateIt = visitState.find(pkgId); k_StateIt != visitState.end())
         {
+            if (k_StateIt->second == 1)
+            {
+                hasCycle = true;
+            }
             return;
         }
         const auto k_UpIt = directUpstreamsByPkg.find(pkgId);
@@ -120,14 +122,27 @@ auto BuildResolvedPackageDag(const SourcePlan& plan) -> ResolvedPackageDag
         for (const auto& depId : k_UpIt->second)
         {
             self(self, depId);
+            if (hasCycle)
+            {
+                return;
+            }
         }
         visitState[pkgId] = 2;
-        dag.m_TopoOrder.push_back(pkgId);
+        if (pkgId != plan.m_EntryPackage)
+        {
+            dag.m_TopoOrder.push_back(pkgId);
+        }
     };
 
-    for (const auto& pkgId : packageIds)
+    for (const auto& pkgId : allPackageIds)
     {
         visit(visit, pkgId);
+        if (hasCycle)
+        {
+            ResolvedPackageDag emptyDag;
+            emptyDag.m_EntryPackage = plan.m_EntryPackage;
+            return emptyDag;
+        }
     }
 
     dag.m_Nodes.reserve(dag.m_TopoOrder.size());
@@ -174,7 +189,13 @@ auto BuildResolvedPackageDag(const SourcePlan& plan) -> ResolvedPackageDag
 
         if (const auto k_UpIt = directUpstreamsByPkg.find(pkgId); k_UpIt != directUpstreamsByPkg.end())
         {
-            node.m_DirectUpstreams = k_UpIt->second;
+            for (const auto& depId : k_UpIt->second)
+            {
+                if (depId != plan.m_EntryPackage)
+                {
+                    node.m_DirectUpstreams.push_back(depId);
+                }
+            }
         }
 
         size_t level = 0;

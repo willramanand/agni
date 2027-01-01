@@ -112,12 +112,24 @@ auto BundleHasReplaceBit(const PackageSnapshot& snap, const Fs::path& canonRoot)
     return false;
 }
 
+auto ResolvePackageLanguageMode(const CompilerPackage& pkg, LanguageMode fallback) -> LanguageMode
+{
+    if (!pkg.m_Language.empty())
+    {
+        if (const auto k_Mode = ParseLanguageMode(pkg.m_Language))
+        {
+            return *k_Mode;
+        }
+    }
+    return fallback;
+}
+
 auto CommonPackageContext(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
                           const Fs::path& stdRootCanon) -> std::string
 {
     const std::string k_StdRootStr = stdRootCanon.string();
 
-    std::string commonPkgCtx = "agni-pkg-snapshot-2\n" + buildIdentity.m_CompilerIdentity + "\n" +
+    std::string commonPkgCtx = "agni-pkg-snapshot-3\n" + buildIdentity.m_CompilerIdentity + "\n" +
                                TargetDescriptionJson(*filePlan.m_Selected) + "\ncpu=" + filePlan.m_Build.m_ResolvedCpu +
                                "\nfeatures=" + filePlan.m_Build.m_ResolvedFeatures +
                                "\ntarget-config=" + TargetConfigKey(filePlan.m_Build) +
@@ -146,11 +158,14 @@ auto CommonPackageContext(const FileRequest& fileRequest, const FilePlan& filePl
 
     return commonPkgCtx;
 }
-auto PackageContext(const std::string& commonPkgCtx, std::string_view pkgId, const CompilerPackage& pkg) -> std::string
+auto PackageContext(const std::string& commonPkgCtx, std::string_view pkgId, const CompilerPackage& pkg,
+                    LanguageMode pkgLanguage) -> std::string
 {
     std::string ctx = commonPkgCtx;
     ctx += "\npkg_id=";
     ctx += pkgId;
+    ctx += "\npkg_lang=";
+    ctx += LanguageModeName(pkgLanguage);
     ctx += "\npkg_features=";
     for (const auto& f : pkg.m_Features)
     {
@@ -380,7 +395,9 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         const Fs::path& depCanonRoot = depNode->m_CanonicalRoot;
                         m_PkgRoots[depId] = depCanonRoot;
 
-                        const std::string k_PkgCtx = PackageContext(k_CommonPkgCtx, depId, depPkg);
+                        const LanguageMode k_DepLanguage =
+                            ResolvePackageLanguageMode(depPkg, fileRequest.m_LanguageMode);
+                        const std::string k_PkgCtx = PackageContext(k_CommonPkgCtx, depId, depPkg, k_DepLanguage);
                         const Digest k_BaseCtxDigest = PackageSnapshotContextDigest(k_PkgCtx, depId, depCanonRoot, {});
                         pkgSurfaceKeys[depId] = k_BaseCtxDigest;
                         const Digest k_SlotKey =
@@ -572,7 +589,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                             continue;
                         }
                         ParseOptions parseOptions;
-                        parseOptions.m_LanguageMode = fileRequest.m_LanguageMode;
+                        parseOptions.m_LanguageMode = k_DepLanguage;
                         auto depMod = Parse(depSource, k_DepTokens, parseOptions);
                         if (HasThreadBail() || !depSource.m_Diagnostics.empty())
                         {

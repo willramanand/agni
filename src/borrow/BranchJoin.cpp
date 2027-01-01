@@ -99,7 +99,8 @@ void BorrowChecker::BranchIf(const Stmt& st, State state, std::vector<std::optio
     outs[1] = std::move(state);
 }
 
-void BorrowChecker::BranchMatch(const Stmt& st, State state, std::vector<std::optional<State>>& outs)
+void BorrowChecker::BranchMatch(const Stmt& st, State state, std::vector<std::optional<State>>& outs,
+                                bool hasScrutineeExit)
 {
     const auto& e = *st.m_Expr;
     const auto k_Outer = state.HeldResults();
@@ -115,6 +116,10 @@ void BorrowChecker::BranchMatch(const Stmt& st, State state, std::vector<std::op
     state.SetHeldResults(k_Outer);
     state.ClearHeld();
     FreezeGuards(e, scrutinee);
+    if (hasScrutineeExit && e.m_Arms.size() < outs.size())
+    {
+        outs[e.m_Arms.size()] = state;
+    }
     const bool k_HasStructPattern = std::any_of(e.m_Arms.begin(), e.m_Arms.end(),
                                                 [](const auto& a)
                                                 {

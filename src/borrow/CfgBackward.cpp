@@ -403,11 +403,35 @@ private:
         if (e.m_Kind == Expr::Kind::Try || e.m_Kind == Expr::Kind::Await)
         {
             // `try` failure and `await` cancellation both exit running active defer
-            // uses.
-            DropUses(0);
+            // uses on the failure edge only, without altering the success state.
+            const bool k_HasCleanup = std::any_of(m_Drops.begin(), m_Drops.end(),
+                                                  [](const auto& level)
+                                                  {
+                                                      return !level.empty();
+                                                  }) ||
+                                      std::any_of(m_Defers.begin(), m_Defers.end(),
+                                                  [](const auto& level)
+                                                  {
+                                                      return !level.empty();
+                                                  });
             const uint32_t k_Next = Block();
-            Edge(m_Current, k_ExitBlock);
-            Edge(m_Current, k_Next);
+            if (k_HasCleanup)
+            {
+                const uint32_t k_Fail = Block();
+                Edge(m_Current, k_Fail);
+                Edge(m_Current, k_Next);
+                m_Current = k_Fail;
+                // Keep a record point on the failure edge even when deferred cleanup
+                // contains no borrow reads (so Liveness::Check sees a valid target).
+                Emit({Instruction::Kind::Evaluate, -1, nullptr});
+                DropUses(0);
+                Edge(m_Current, k_ExitBlock);
+            }
+            else
+            {
+                Edge(m_Current, k_ExitBlock);
+                Edge(m_Current, k_Next);
+            }
             m_Current = k_Next;
         }
     }

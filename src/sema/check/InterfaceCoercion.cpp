@@ -367,8 +367,9 @@ auto Checker::BoundSignatureType(const Type& want, const Type& self, Unit& owner
                     {
                         if (r.m_Name == k_Method && r.m_AsyncFunction)
                         {
-                            return ProjectionType(self, k_Name,
-                                                  AsyncRequirementBorrows(m_Program, ifaceOwner, *iface, r));
+                            return ProjectionType(
+                                self, k_Name,
+                                AsyncRequirementBorrows(m_Program, ifaceOwner, *iface, r, self.ContainsBorrow()));
                         }
                     }
                 }
@@ -749,7 +750,8 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
         }
         if (requirement->m_AsyncFunction)
         {
-            const bool k_OpBorrows = bound && AsyncRequirementBorrows(m_Program, owner, *bound, *requirement);
+            const bool k_OpBorrows = bound && AsyncRequirementBorrows(m_Program, owner, *bound, *requirement,
+                                                                      param->m_Type.ContainsBorrow());
             f->m_Result = ProjectionType(param->m_Type, requirement->m_Name + ".Op", k_OpBorrows);
         }
         else
@@ -847,6 +849,7 @@ auto Checker::DynMethod(const Type& receiver, const std::string& name, Span span
     }
     const Function* requirement = nullptr;
     const Interface* reqInterface = interface;
+    std::vector<Type> reqArgs;
     int slot = -1;
     const std::string k_Shown = Display(*receiver.m_Element);
     if (!interface->m_EffectiveSlots.empty())
@@ -863,22 +866,23 @@ auto Checker::DynMethod(const Type& receiver, const std::string& name, Span span
             {
                 continue;
             }
-            if (requirement && requirement != &candidate)
+            if (requirement && (requirement != &candidate || reqArgs != entry.m_Args))
             {
                 std::string message = "method '";
                 message.append(name)
                     .append("' of interface '")
                     .append(k_Shown)
                     .append("' is ambiguous between parent interfaces '")
-                    .append(reqInterface->m_Name)
+                    .append(BoundDisplay(m_Program, reqInterface, reqArgs))
                     .append("' and '")
-                    .append(entry.m_Interface->m_Name)
+                    .append(BoundDisplay(m_Program, entry.m_Interface, entry.m_Args))
                     .append("'");
                 FailNonthrowing(m_S, "E0416", message, span);
                 return nullptr;
             }
             requirement = &candidate;
             reqInterface = entry.m_Interface;
+            reqArgs = entry.m_Args;
             slot = static_cast<int>(i);
         }
     }
@@ -941,13 +945,25 @@ auto Checker::DynMethod(const Type& receiver, const std::string& name, Span span
             }
         } k_Restore{m_Program, scope};
         Unit& owner = InterfaceUnit(*reqInterface);
-        const std::vector<Type> k_ParentArgs =
-            reqInterface == interface || reqInterface->m_Generics.empty()
-                ? std::vector<Type>{}
-                : FindParentArgsFor(m_Program, interface, {}, reqInterface, *receiver.m_Element);
+        std::vector<Type> parentArgs;
+        if (reqInterface != interface && !reqInterface->m_Generics.empty())
+        {
+            if (!reqArgs.empty())
+            {
+                parentArgs.reserve(reqArgs.size());
+                for (const auto& arg : reqArgs)
+                {
+                    parentArgs.push_back(SubstituteSelfInType(m_Program, arg, *receiver.m_Element));
+                }
+            }
+            else
+            {
+                parentArgs = FindParentArgsFor(m_Program, interface, {}, reqInterface, *receiver.m_Element);
+            }
+        }
         std::function<Type(const Type&)> resolveDynType = [&](const Type& t) -> Type
         {
-            if (!reqInterface->m_Generics.empty() && !k_ParentArgs.empty())
+            if (!reqInterface->m_Generics.empty() && !parentArgs.empty())
             {
                 if ((t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Parameter) && !t.m_Args)
                 {
@@ -957,9 +973,9 @@ auto Checker::DynMethod(const Type& receiver, const std::string& name, Span span
                         {
                             continue;
                         }
-                        if (gi < k_ParentArgs.size())
+                        if (gi < parentArgs.size())
                         {
-                            return k_ParentArgs[gi];
+                            return parentArgs[gi];
                         }
                         if (const auto& def = reqInterface->m_Generics[gi].m_DefaultType)
                         {
@@ -1638,10 +1654,12 @@ void Checker::InterfaceCoercion(E& e, const Type& target)
     {
         const Interface* slotInterface = interface;
         size_t reqIndex = i;
+        const std::vector<Type>* slotArgs = nullptr;
         if (k_HasEffective)
         {
             slotInterface = interface->m_EffectiveSlots[i].m_Interface;
             reqIndex = interface->m_EffectiveSlots[i].m_RequirementIndex;
+            slotArgs = &interface->m_EffectiveSlots[i].m_Args;
         }
         if (!slotInterface || reqIndex >= slotInterface->m_Requirements.size())
         {
@@ -1662,8 +1680,9 @@ void Checker::InterfaceCoercion(E& e, const Type& target)
                 ? std::string{}
                 : BoundArgumentsText(*slotInterface,
                                      slotInterface == interface ? std::vector<Type>{}
-                                                                : FindParentArgsFor(m_Program, interface, {},
-                                                                                    slotInterface, k_Concrete),
+                                     : (slotArgs && !slotArgs->empty())
+                                         ? *slotArgs
+                                         : FindParentArgsFor(m_Program, interface, {}, slotInterface, k_Concrete),
                                      k_Concrete);
         if (const auto k_Met = m_Program.m_ConformanceMethods.find({slotInterface, k_Key, k_SlotSpec, r.m_Name});
             k_Met != m_Program.m_ConformanceMethods.end())

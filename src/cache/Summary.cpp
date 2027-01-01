@@ -328,6 +328,21 @@ auto UnitPlainReferencesClosure(const std::vector<Function>& functions,
     }
     return false;
 }
+auto RecordedEffectKey(const RecordedEffect& fx) -> std::string
+{
+    std::string key;
+    key.reserve(fx.m_Primary.size() + fx.m_Member.size() + 32);
+    key.push_back(static_cast<char>(fx.m_Kind));
+    key += ':';
+    key += std::to_string(fx.m_Primary.size()) + ':' + fx.m_Primary;
+    key += std::to_string(fx.m_Member.size()) + ':' + fx.m_Member;
+    key += std::to_string(fx.m_Args.size()) + ':';
+    for (const auto& arg : fx.m_Args)
+    {
+        key += std::to_string(arg.size()) + ':' + arg;
+    }
+    return key;
+}
 } // namespace
 
 void BodySummaries::Begin(const Program& program)
@@ -612,6 +627,16 @@ auto BodySummaries::TakeSummary(Program& program, std::size_t index) -> std::exp
         if (index < m_Recorded.size())
         {
             m_Recorded[index] = candidate->m_Effects;
+            if (index < m_RecordedKeys.size())
+            {
+                auto& keys = m_RecordedKeys[index];
+                keys.clear();
+                keys.reserve(candidate->m_Effects.size());
+                for (const auto& fx : candidate->m_Effects)
+                {
+                    keys.insert(RecordedEffectKey(fx));
+                }
+            }
         }
         if (index < m_RecordedSurfaceDeps.size())
         {

@@ -134,6 +134,18 @@ class Menu(unittest.TestCase):
         self.send(b"\003")
         self.finish(130)
 
+    def test_ctrl_d_quits_cleanly(self):
+        self.launch()
+        self.expect(b"[Esc] Close")
+        self.send(b"\004")
+        self.finish(0)
+
+    def test_ctrl_z_quits_cleanly(self):
+        self.launch()
+        self.expect(b"[Esc] Close")
+        self.send(b"\032")
+        self.finish(0)
+
     def test_external_interrupt(self):
         self.launch()
         self.expect(b"[Esc] Close")

@@ -1,12 +1,18 @@
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <string_view>
 
 #include "cache/snapshot/SyntaxCodec.hpp"
+#include "cache/snapshot/SyntaxReaderInternal.hpp"
+#include "cache/snapshot/SyntaxTraits.hpp"
+#include "language/LangItems.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"
+#include "model/Traits.hpp"
 #include "model/Type.hpp"
 
 namespace
@@ -84,9 +90,86 @@ auto CheckWireFormat() -> bool
     }
     return Require(!Agni::DecodeModuleAst(std::string(k_Wire) + "!", 24, decoded), "trailing syntax bytes");
 }
+
+void AppendVarUint(std::string& out, uint64_t v)
+{
+    while (v >= 0x80u)
+    {
+        out.push_back(static_cast<char>((v & 0x7Fu) | 0x80u));
+        v >>= 7u;
+    }
+    out.push_back(static_cast<char>(v));
+}
+
+auto CheckDecodedStringBudget() -> bool
+{
+    std::string buf;
+    AppendVarUint(buf, 0);
+    AppendVarUint(buf, 0);
+    AppendVarUint(buf, 0);
+    Agni::SyntaxCodecInternal::CodecReader reader(buf.data(), buf.size(), SIZE_MAX);
+    reader.m_Strings = {"abcdefgh"};
+    reader.m_MaxDecodedStringBytes = 20;
+    const std::string k_First = reader.ReadString();
+    const std::string k_Second = reader.ReadString();
+    if (!Require(!reader.m_Failed && k_First == "abcdefgh" && k_Second == "abcdefgh" &&
+                     reader.m_DecodedStringBytes == 16,
+                 "string budget allowed initial reads"))
+    {
+        return false;
+    }
+    const std::string k_Third = reader.ReadString();
+    return Require(reader.m_Failed && k_Third.empty() && reader.m_DecodedStringBytes == 16,
+                   "string budget rejected repeated allocation");
+}
+
+auto CheckLiteralRoleAndFixed() -> bool
+{
+    const auto k_DecodeTraits = [](uint64_t packed, Agni::Type& out) -> bool
+    {
+        std::string buf;
+        const unsigned k_Flags = 1u << 11u;
+        buf.push_back(static_cast<char>(k_Flags & 0xFFu));
+        buf.push_back(static_cast<char>((k_Flags >> 8u) & 0xFFu));
+        AppendVarUint(buf, 0);
+        AppendVarUint(buf, packed);
+        Agni::SyntaxCodecInternal::CodecReader reader(buf.data(), buf.size(), SIZE_MAX);
+        reader.m_Strings = {"i32"};
+        reader.m_TypeNames.resize(1);
+        Agni::SyntaxCodecInternal::AstDecoder dec{reader};
+        dec.ReadType(out);
+        return !reader.m_Failed;
+    };
+    for (const bool k_Fixed : {false, true})
+    {
+        for (const Agni::LiteralRole k_Role :
+             {Agni::LiteralRole::None, Agni::LiteralRole::Text, Agni::LiteralRole::CText, Agni::LiteralRole::WText})
+        {
+            Agni::TypeTraits traits;
+            traits.m_Literal = k_Role;
+            traits.m_Fixed = k_Fixed;
+            const uint32_t k_Packed = Agni::SyntaxCodecInternal::PackTraits(traits);
+            Agni::Type got;
+            if (!Require(k_DecodeTraits(k_Packed, got) && got.m_Traits && got.m_Traits->m_Literal == k_Role &&
+                             got.m_Traits->m_Fixed == k_Fixed,
+                         "valid literal role with fixed bit round-trip"))
+            {
+                return false;
+            }
+        }
+        Agni::Type badRole;
+        const uint64_t k_BadRoleBits = (uint64_t{4} << 20u) | (k_Fixed ? (uint64_t{1} << 24u) : uint64_t{0});
+        if (!Require(!k_DecodeTraits(k_BadRoleBits, badRole), "invalid literal role rejected"))
+        {
+            return false;
+        }
+    }
+    Agni::Type reserved;
+    return Require(!k_DecodeTraits(uint64_t{1} << 25u, reserved), "reserved trait bit rejected");
+}
 } // namespace
 
 auto main() -> int
 {
-    return CheckWireFormat() ? 0 : 1;
+    return (CheckWireFormat() && CheckDecodedStringBudget() && CheckLiteralRoleAndFixed()) ? 0 : 1;
 }

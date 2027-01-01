@@ -31,6 +31,23 @@
 namespace Agni
 {
 
+namespace
+{
+auto IsSideEffectFreeObjectArg(const Expr& e) -> bool
+{
+    if (e.m_Kind == Expr::Kind::Name || e.m_Kind == Expr::Kind::Integer || e.m_Kind == Expr::Kind::Float ||
+        e.m_Kind == Expr::Kind::Boolean || e.m_Kind == Expr::Kind::Null)
+    {
+        return true;
+    }
+    if (e.m_Kind == Expr::Kind::Borrow || e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Dereference)
+    {
+        return e.m_Args.size() == 1 && e.m_Args[0] && IsSideEffectFreeObjectArg(*e.m_Args[0]);
+    }
+    return false;
+}
+} // namespace
+
 auto Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method, const MetaScope& scope) -> E
 {
     const Field& fld = scope.m_Kind == MetaScope::Kind::VariantField
@@ -200,6 +217,44 @@ auto Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method
         pm->m_Args.push_back(Clone(*e.m_Args[1]));
         return pm;
     }
+    const auto k_MakeMismatchedNull = [&](const Type& optType) -> E
+    {
+        const auto k_MakeNull = [&]()
+        {
+            auto n = MakeExpr();
+            n->m_Kind = Expr::Kind::Null;
+            n->m_Span = e.m_Span;
+            n->m_Type = optType;
+            return n;
+        };
+        if (e.m_Args.size() <= 1 || !e.m_Args[1] || IsSideEffectFreeObjectArg(*e.m_Args[1]))
+        {
+            return k_MakeNull();
+        }
+        auto arg = Clone(*e.m_Args[1]);
+        auto present = MakeExpr();
+        present->m_Kind = Expr::Kind::Present;
+        present->m_Span = e.m_Span;
+        present->m_Type = Type::Compose(Type::Form::Optional, arg->m_Type);
+        present->m_Args.push_back(std::move(arg));
+        auto thenArm = MakeMatchArm();
+        thenArm->m_Span = e.m_Span;
+        thenArm->m_Symbols = {-1};
+        thenArm->m_Types = {*present->m_Type.m_Element};
+        thenArm->m_Expr = k_MakeNull();
+        auto elseArm = MakeMatchArm();
+        elseArm->m_Span = e.m_Span;
+        elseArm->m_Wildcard = true;
+        elseArm->m_Expr = k_MakeNull();
+        auto m = MakeExpr();
+        m->m_Kind = Expr::Kind::Match;
+        m->m_Span = e.m_Span;
+        m->m_Type = optType;
+        m->m_Args.push_back(std::move(present));
+        m->m_Arms.push_back(std::move(thenArm));
+        m->m_Arms.push_back(std::move(elseArm));
+        return m;
+    };
     if (method == "Field.get_if_in" || method == "Field.get_mut_if_in")
     {
         const Type k_Want = Substitute(e.m_InstanceCall->m_Args[2]);
@@ -217,11 +272,7 @@ auto Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method
             pm->m_Args.push_back(Clone(*e.m_Args[1]));
             return pm;
         }
-        auto n = MakeExpr();
-        n->m_Kind = Expr::Kind::Null;
-        n->m_Span = e.m_Span;
-        n->m_Type = k_OptType;
-        return n;
+        return k_MakeMismatchedNull(k_OptType);
     }
     const bool k_IsMut = method == "Field.get_mut_if";
     const Type k_Want = Substitute(e.m_InstanceCall->m_Args[2]);
@@ -235,11 +286,7 @@ auto Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method
         p->m_Args.push_back(k_MakeBorrow(k_IsMut, *k_OptType.m_Element));
         return p;
     }
-    auto n = MakeExpr();
-    n->m_Kind = Expr::Kind::Null;
-    n->m_Span = e.m_Span;
-    n->m_Type = k_OptType;
-    return n;
+    return k_MakeMismatchedNull(k_OptType);
 }
 
 } // namespace Agni

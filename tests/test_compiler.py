@@ -3369,7 +3369,7 @@ fn main(): i32 {
         source = WORK / "lto_tuning.agni"
         source.write_text("module lto_tuning;\nfn main(): i32 { return 0; }\n")
         for command, lto_val, code, message in (
-                ("build", "fat", "E0005", "--lto must be off or full"),
+                ("build", "fat", "E0005", "--lto must be off, full or thin"),
                 ("check", "full", "E0005", "--lto is a build option"),
                 ("check", "thin", "E0005", "--lto is a build option")):
             with self.subTest(command=command, lto_val=lto_val):

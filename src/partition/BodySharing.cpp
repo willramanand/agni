@@ -322,6 +322,10 @@ struct UnusedParamScanner
                 VisitExpr(*arg);
             }
         }
+        if (e.m_UpdateBase)
+        {
+            VisitExpr(*e.m_UpdateBase);
+        }
         for (const auto& arm : e.m_Arms)
         {
             if (!arm)
@@ -596,6 +600,10 @@ void CollectAddressTakenInExpr(const Expr& e, std::unordered_set<std::string>& o
             CollectAddressTakenInExpr(*arg, out);
         }
     }
+    if (e.m_UpdateBase)
+    {
+        CollectAddressTakenInExpr(*e.m_UpdateBase, out);
+    }
     for (const auto& arm : e.m_Arms)
     {
         if (!arm)
@@ -749,6 +757,10 @@ auto FunctionObservesReflection(const Program& program, const Function& fn) -> b
             {
                 scanExpr(*arg);
             }
+        }
+        if (e.m_UpdateBase)
+        {
+            scanExpr(*e.m_UpdateBase);
         }
         for (const auto& arm : e.m_Arms)
         {

@@ -124,6 +124,60 @@ class FileRequest(unittest.TestCase):
                                          end_byte=0, start_line=1, start_column=1, end_line=1, end_column=1))
                         self.assertFalse((Path(root) / "ui").exists())
 
+    def test_lto_choices_and_reloadable_profile_refusals(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            entry = directory / "lib.agni"
+            entry.write_text("module lib;\nexport C fn value(): i32 { return 1; }\n", encoding="utf-8")
+            rel_plan = directory / "rel_plan.toml"
+            rel_plan.write_text(
+                'schema_version = 2\n'
+                'entry_package = "p"\n'
+                'profiles = ["ship", "release"]\n'
+                '[[packages]]\n'
+                'id = "p"\n'
+                'name = "p"\n'
+                'version = "0.1.0"\n'
+                f'root = "{directory.as_posix()}"\n'
+                'source_root = "."\n'
+                'entry = "lib.agni"\n'
+                'declared_features = []\n'
+                'features = []\n'
+                '[packages.dependencies]\n',
+                encoding="utf-8",
+            )
+            env = dict(os.environ, AGNI_DAEMON="off")
+            for cli in COMPILERS:
+                with self.subTest(compiler=cli):
+                    bad_lto = subprocess.run(
+                        [cli, "build", entry, "--lto=bad", "--format", "json"],
+                        cwd=root, env=env, capture_output=True, timeout=30,
+                    )
+                    self.assertEqual(bad_lto.returncode, 1, bad_lto)
+                    diag, = json.loads(bad_lto.stdout)["diagnostics"]
+                    self.assertEqual((diag["code"], diag["message"]), ("E0005", "--lto must be off, full or thin"))
+                    for mode in ("off", "full", "thin"):
+                        res = subprocess.run(
+                            [cli, "build", entry, f"--lto={mode}", "--format", "json", "-o", directory / f"out_{mode}"],
+                            cwd=root, env=env, capture_output=True, timeout=60,
+                        )
+                        diags = json.loads(res.stdout)["diagnostics"]
+                        self.assertFalse(any("--lto must be" in d["message"] for d in diags), diags)
+
+                    for bad_args in (
+                        ["--lib", "reloadable", "--release"],
+                        ["--lib", "reloadable", "--profile=release"],
+                        ["--lib", "reloadable", "--source-plan", str(rel_plan)],
+                    ):
+                        with self.subTest(cli=cli, bad_args=bad_args):
+                            res = subprocess.run(
+                                [cli, "build", entry, *bad_args, "--format", "json"],
+                                cwd=root, env=env, capture_output=True, timeout=30,
+                            )
+                            self.assertEqual(res.returncode, 1, res)
+                            diag, = json.loads(res.stdout)["diagnostics"]
+                            self.assertEqual(diag["code"], "E0005", diag)
+
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:

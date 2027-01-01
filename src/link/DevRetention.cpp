@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <iostream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -44,9 +45,34 @@ auto ExtractDevDepsGroupKey(std::string_view fname) -> std::optional<std::string
         }
         return true;
     };
+    const auto k_StripShardSuffix = [](std::string_view stem) -> std::string_view
+    {
+        if (stem.size() > 34U && stem[32] == '-' && stem[33] == 's')
+        {
+            const std::string_view k_Digits = stem.substr(34U);
+            if (k_Digits.size() > 1U && k_Digits.front() == '0')
+            {
+                return stem;
+            }
+            bool allDigits = true;
+            for (const char k_C : k_Digits)
+            {
+                if (k_C < '0' || k_C > '9')
+                {
+                    allDigits = false;
+                    break;
+                }
+            }
+            if (allDigits)
+            {
+                return stem.substr(0, 32U);
+            }
+        }
+        return stem;
+    };
     if (fname.starts_with("dev-deps-") && (fname.ends_with(".dll") || fname.ends_with(".lib")))
     {
-        const auto k_K = fname.substr(9, fname.size() - 13);
+        const std::string_view k_K = k_StripShardSuffix(fname.substr(9, fname.size() - 13));
         return k_IsHex32(k_K) ? std::optional<std::string>(k_K) : std::nullopt;
     }
     if (fname.starts_with("libdevdeps-") && fname.ends_with(".so"))
@@ -61,7 +87,7 @@ auto ExtractDevDepsGroupKey(std::string_view fname) -> std::optional<std::string
     }
     if (fname.ends_with(".sha"))
     {
-        const auto k_K = fname.substr(0, fname.size() - 4);
+        const std::string_view k_K = k_StripShardSuffix(fname.substr(0, fname.size() - 4));
         return k_IsHex32(k_K) ? std::optional<std::string>(k_K) : std::nullopt;
     }
     return std::nullopt;
@@ -69,48 +95,54 @@ auto ExtractDevDepsGroupKey(std::string_view fname) -> std::optional<std::string
 } // namespace
 void TrimDevDepsCache(const Fs::path& depsDir, std::string_view keepKey32)
 {
+    struct GroupFile
+    {
+        Fs::path m_Path;
+        std::uint64_t m_Bytes = 0;
+    };
     struct Group
     {
         std::string m_Key;
-        std::vector<Fs::path> m_Files;
-        std::uint64_t m_TotalBytes = 0;
+        std::vector<GroupFile> m_Files;
         Fs::file_time_type m_Newest{};
         bool m_HasTime = false;
     };
     std::unordered_map<std::string, Group> byKey;
     std::uint64_t grandTotal = 0;
     std::error_code ec;
-    for (const auto& entry : Fs::directory_iterator(depsDir, ec))
+    Fs::directory_iterator it(depsDir, ec);
+    const Fs::directory_iterator k_End;
+    while (!ec && it != k_End)
     {
-        if (ec)
-        {
-            break;
-        }
+        const auto& entry = *it;
         std::error_code stEc;
-        if (!entry.is_regular_file(stEc) || stEc)
+        if (entry.is_regular_file(stEc) && !stEc)
         {
-            continue;
+            const std::string k_Fname = entry.path().filename().string();
+            const auto k_Key = ExtractDevDepsGroupKey(k_Fname);
+            if (k_Key)
+            {
+                const auto k_Sz = entry.file_size(stEc);
+                const std::uint64_t k_Fsize = stEc ? 0 : static_cast<std::uint64_t>(k_Sz);
+                stEc.clear();
+                const auto k_Mt = entry.last_write_time(stEc);
+                auto& g = byKey[*k_Key];
+                g.m_Key = *k_Key;
+                g.m_Files.push_back(GroupFile{entry.path(), k_Fsize});
+                grandTotal += k_Fsize;
+                if (!stEc && (!g.m_HasTime || k_Mt > g.m_Newest))
+                {
+                    g.m_Newest = k_Mt;
+                    g.m_HasTime = true;
+                }
+            }
         }
-        const std::string k_Fname = entry.path().filename().string();
-        const auto k_Key = ExtractDevDepsGroupKey(k_Fname);
-        if (!k_Key)
-        {
-            continue;
-        }
-        const auto k_Sz = entry.file_size(stEc);
-        const std::uint64_t k_Fsize = stEc ? 0 : static_cast<std::uint64_t>(k_Sz);
-        stEc.clear();
-        const auto k_Mt = entry.last_write_time(stEc);
-        auto& g = byKey[*k_Key];
-        g.m_Key = *k_Key;
-        g.m_Files.push_back(entry.path());
-        g.m_TotalBytes += k_Fsize;
-        grandTotal += k_Fsize;
-        if (!stEc && (!g.m_HasTime || k_Mt > g.m_Newest))
-        {
-            g.m_Newest = k_Mt;
-            g.m_HasTime = true;
-        }
+        it.increment(ec);
+    }
+    if (ec)
+    {
+        std::cerr << "note: dev-deps cache trim incomplete (" << depsDir.string() << ": " << ec.message() << ")\n";
+        return;
     }
     if (byKey.size() <= k_DevDepsCacheMaxEntries && grandTotal <= k_DevDepsCacheMaxTotalBytes)
     {
@@ -145,22 +177,23 @@ void TrimDevDepsCache(const Fs::path& depsDir, std::string_view keepKey32)
         {
             break;
         }
-        bool anyRemoved = false;
+        bool allRemoved = true;
         for (const auto& f : v.m_Files)
         {
             std::error_code rmEc;
-            if (Fs::remove(f, rmEc) && !rmEc)
+            (void)Fs::remove(f.m_Path, rmEc);
+            if (!rmEc)
             {
-                anyRemoved = true;
+                grandTotal = grandTotal > f.m_Bytes ? grandTotal - f.m_Bytes : 0;
+            }
+            else
+            {
+                allRemoved = false;
             }
         }
-        if (anyRemoved)
+        if (allRemoved && remainingGroups > 0)
         {
-            grandTotal = grandTotal > v.m_TotalBytes ? grandTotal - v.m_TotalBytes : 0;
-            if (remainingGroups > 0)
-            {
-                --remainingGroups;
-            }
+            --remainingGroups;
         }
     }
 }

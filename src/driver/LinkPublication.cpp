@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <optional>
@@ -157,13 +158,31 @@ auto LinkPublication::PublishPdb() const -> std::expected<void, std::string>
 }
 auto LinkPublication::PublishSanitizer() const -> std::expected<void, std::string>
 {
-    if (SanitizerRuntimeMissing(*m_FilePlan.m_Selected, m_FileRequest.m_Sanitize, m_FileRequest.m_Output))
+    if (!SanitizeKeyHasAddress(m_FileRequest.m_Sanitize) || std::string_view(m_FilePlan.m_Selected->m_Os) != "windows")
+    {
+        return {};
+    }
+    const auto k_Dll = AsanRuntimeDll();
+    const auto k_DstDll = m_FileRequest.m_Output.parent_path() / k_Dll.filename();
+    bool needPublish =
+        SanitizerRuntimeMissing(*m_FilePlan.m_Selected, m_FileRequest.m_Sanitize, m_FileRequest.m_Output);
+    if (!needPublish)
+    {
+        // Equal length does not prove runtime identity; verify cached BLAKE3 content identity.
+        std::error_code sizeEc;
+        const auto k_SrcSize = Fs::file_size(k_Dll, sizeEc);
+        const std::uint64_t k_Limit =
+            sizeEc ? 0 : (k_SrcSize < UINT64_MAX ? static_cast<std::uint64_t>(k_SrcSize) + 1 : UINT64_MAX);
+        const auto k_SrcFp = !sizeEc ? m_CacheState.m_StatIndex.RawFingerprintOf(k_Dll, k_Limit) : std::nullopt;
+        const auto k_DstFp = !sizeEc ? m_CacheState.m_StatIndex.RawFingerprintOf(k_DstDll, k_Limit) : std::nullopt;
+        needPublish = !k_SrcFp || !k_DstFp || *k_SrcFp != *k_DstFp;
+    }
+    if (needPublish)
     {
         // H1.5 (D510): the ASan DLL beside the executable (the loader's first
         // search dir), copied from the configured absolute path, never found on
         // PATH; before the executable, so a published sanitized exe always has its
         // runtime.
-        const auto k_Dll = AsanRuntimeDll();
         const RemoveOnExit k_StagedDll(m_FileRequest.m_Output.parent_path() /
                                        ("." + k_Dll.filename().string() + (".agni-staged-") + UniqueStagingSuffix()));
         std::error_code copyEc;
@@ -172,7 +191,6 @@ auto LinkPublication::PublishSanitizer() const -> std::expected<void, std::strin
         {
             return std::unexpected("cannot copy sanitizer runtime " + k_Dll.string() + ": " + copyEc.message());
         }
-        const auto k_DstDll = m_FileRequest.m_Output.parent_path() / k_Dll.filename();
         if (auto pub = TryPublishFile(k_StagedDll.m_Path, k_DstDll); !pub)
         {
             // A concurrent sibling build (e.g. parallel `tests/*.agni`) may have

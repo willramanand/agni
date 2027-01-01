@@ -29,6 +29,7 @@
 #include "driver/FilePlan.hpp"
 #include "driver/FileRequest.hpp"
 #include "driver/FileSession.hpp"
+#include "driver/ModuleLoad.hpp"
 #include "driver/PartitionStrategy.hpp"
 #include "driver/PinningReport.hpp"
 #include "model/Declarations.hpp"
@@ -513,8 +514,22 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
             if (nonRootOk && !diff.m_RootDirty)
             {
                 // Pure non-root plain-body hit: root (`units[0]`) did NOT change!
+                // Validate pinning before publishing ownership success.
                 checks["syntax"] = "passed";
                 checks["types"] = "passed";
+                active = "ownership";
+                ClearThreadBail();
+                const bool k_PinningOk = timings.Measure("reference_loans",
+                                                         [&]
+                                                         {
+                                                             return ReportPinning(*candidate->m_Program, source);
+                                                         });
+                if (HasThreadBail() || !k_PinningOk)
+                {
+                    warm.m_MissReason = "non_root_fallback";
+                    lease = WarmProgramLease{};
+                    return warm;
+                }
                 checks["ownership"] = "passed";
                 active.clear();
                 timings.m_Counters.m_ModulesChecked = checkedNonRoot.size();
@@ -718,6 +733,10 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                     ParseOptions parseOptions;
                     parseOptions.m_LanguageMode = fileRequest.m_LanguageMode;
                     module = Parse(source, k_FreshTokens, parseOptions);
+                    if (!HasThreadBail())
+                    {
+                        AppendTestImports(filePlan, module);
+                    }
                 }
             }
         }

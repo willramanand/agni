@@ -239,6 +239,12 @@ auto RunDocCommand(const ProjectBuild& build, const Project::FeatureSets& featur
                                      "html",
                                      "--out",
                                      site.string()};
+    const bool k_UseRelease =
+        !build.m_ProfileChain.empty() ? (build.m_ProfileChain.back() == "release") : options.m_Build.m_Release;
+    if (k_UseRelease)
+    {
+        command.emplace_back("--release");
+    }
     const Agni::LanguageMode k_EffectiveLanguage = options.m_Build.m_LanguageMode.value_or(entry.m_LanguageMode);
     if (k_EffectiveLanguage != Agni::LanguageMode::Legacy || options.m_Build.m_LanguageMode.has_value() ||
         entry.m_LanguageModeExplicit)

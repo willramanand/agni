@@ -140,6 +140,51 @@ auto MakeCheckCacheRequest(const FileRequest& fileRequest, const FilePlan& fileP
     req.m_DiagnosticVersion = fileRequest.m_Version;
     return req;
 }
+
+auto DetailTimingsPathIfEnabled(const FileRequest& request) -> std::optional<Fs::path>
+{
+    if (request.m_TimingsPath.empty())
+    {
+        return std::nullopt;
+    }
+    const auto k_DetailEnv = TryEnvironmentValue("AGNI_INTERNAL_TIMINGS_DETAIL");
+    if (!k_DetailEnv || !*k_DetailEnv || **k_DetailEnv != "1")
+    {
+        return std::nullopt;
+    }
+    Fs::path detailPath = request.m_TimingsPath;
+    detailPath += ".detail.json";
+    return detailPath;
+}
+
+auto FormatHeaderDigestRecord(const Digest& secret, const std::string& headerPath, const std::string& text)
+    -> std::string
+{
+    constexpr std::string_view k_Header = "agni-header-digest 1\n";
+    constexpr std::string_view k_MacDomain = "agni-header-digest-mac-1\n";
+    const Digest k_Digest = ProductDigest(secret, text);
+    std::string body;
+    body.reserve(160 + headerPath.size());
+    body += "size ";
+    body += std::to_string(text.size());
+    body += "\ndigest ";
+    body += ToHex(k_Digest);
+    body += "\npath ";
+    body += std::to_string(headerPath.size());
+    body.push_back(':');
+    body += headerPath;
+    body += "\nend\n";
+    Hasher macHasher(secret);
+    macHasher.Update(k_MacDomain).Update(body);
+    std::string out;
+    out.reserve(k_Header.size() + 4 + 64 + 1 + body.size());
+    out += k_Header;
+    out += "mac ";
+    out += ToHex(macHasher.GetDigest());
+    out.push_back('\n');
+    out += body;
+    return out;
+}
 } // namespace
 
 auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStale>
@@ -242,6 +287,55 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                 m_Timings.m_Hit = true;
                 if (!m_FileRequest.m_TimingsPath.empty())
                 {
+                    if (const auto k_DetailPath = DetailTimingsPathIfEnabled(m_FileRequest))
+                    {
+                        bool detailConflict = false;
+                        if (!m_FileRequest.m_SourcePlanPath.empty() &&
+                            SamePath(*k_DetailPath, m_FileRequest.m_SourcePlanPath))
+                        {
+                            detailConflict = true;
+                        }
+                        if (!detailConflict && filePlan.m_SourcePlan)
+                        {
+                            for (const auto& [k_Id, k_Package] : filePlan.m_SourcePlan->m_Packages)
+                            {
+                                (void)k_Id;
+                                if (!k_Package.m_Entry.empty() && SamePath(*k_DetailPath, k_Package.m_Entry))
+                                {
+                                    detailConflict = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!detailConflict)
+                        {
+                            std::error_code absent;
+                            const auto k_DestSize = Fs::file_size(*k_DetailPath, absent);
+                            if (!absent)
+                            {
+                                for (const auto& file : probe.m_Hit->m_Manifest.m_Files)
+                                {
+                                    if (file.m_Size == k_DestSize && SamePath(*k_DetailPath, file.m_Path))
+                                    {
+                                        detailConflict = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                std::error_code existsEc;
+                                if (Fs::exists(*k_DetailPath, existsEc) || existsEc)
+                                {
+                                    detailConflict = true;
+                                }
+                            }
+                        }
+                        if (detailConflict)
+                        {
+                            return k_Fail("E0005", "timings detail must not overwrite an input source");
+                        }
+                    }
                     const bool k_LlvmLoaded = NativeTools::IsLlvmMapped();
                     if (auto wr = TryWriteWholeFile(m_FileRequest.m_TimingsPath, m_Timings.Json(k_LlvmLoaded)); !wr)
                     {
@@ -411,30 +505,94 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     {
         return k_FinishVerify(1);
     }
-    OutputGuard outputGuard(m_FileRequest, filePlan.m_SourcePlan.get(), program);
-    if (!m_FileRequest.m_TimingsPath.empty() && outputGuard.Protects(m_FileRequest.m_TimingsPath))
+    std::optional<OutputGuard> outputGuard;
+    outputGuard.emplace(m_FileRequest, filePlan.m_SourcePlan.get(), program);
+    const auto k_DetailPath = DetailTimingsPathIfEnabled(m_FileRequest);
+    const auto k_CheckEarlyOutputs = [&]() -> std::optional<int>
     {
-        return k_FinishVerify(k_Fail("E0005", "timings must not overwrite an input source"));
-    }
-    if (!m_FileRequest.m_EmitDepsPath.empty() && outputGuard.Protects(m_FileRequest.m_EmitDepsPath))
+        if (!m_FileRequest.m_TimingsPath.empty() && outputGuard->Protects(m_FileRequest.m_TimingsPath))
+        {
+            return k_FinishVerify(k_Fail("E0005", "timings must not overwrite an input source"));
+        }
+        if (k_DetailPath && outputGuard->Protects(*k_DetailPath))
+        {
+            return k_FinishVerify(k_Fail("E0005", "timings detail must not overwrite an input source"));
+        }
+        if (!m_FileRequest.m_EmitDepsPath.empty() && outputGuard->Protects(m_FileRequest.m_EmitDepsPath))
+        {
+            return k_FinishVerify(k_Fail("E0005", "depfile must not overwrite an input source"));
+        }
+        if (!m_FileRequest.m_LayoutPath.empty() && outputGuard->Protects(m_FileRequest.m_LayoutPath))
+        {
+            return k_FinishVerify(k_Fail("E0005", "layout report must not overwrite an input source"));
+        }
+        if (!m_FileRequest.m_OptimizationReportPath.empty() &&
+            outputGuard->Protects(m_FileRequest.m_OptimizationReportPath))
+        {
+            return k_FinishVerify(k_Fail("E0005", "optimization report must not overwrite an input source"));
+        }
+        if (!m_FileRequest.m_EmitAsmPath.empty() && outputGuard->Protects(m_FileRequest.m_EmitAsmPath))
+        {
+            return k_FinishVerify(k_Fail("E0005", "assembly output must not overwrite an input source"));
+        }
+        if (!m_FileRequest.m_EmitOptIrPath.empty() && outputGuard->Protects(m_FileRequest.m_EmitOptIrPath))
+        {
+            return k_FinishVerify(k_Fail("E0005", "optimized IR output must not overwrite an input source"));
+        }
+        if (!m_FileRequest.m_HeaderPath.empty())
+        {
+            if (outputGuard->Protects(m_FileRequest.m_HeaderPath))
+            {
+                return k_FinishVerify(k_Fail("E0005", "emitted header must not overwrite an input source"));
+            }
+            if (!m_FileRequest.m_TimingsPath.empty() &&
+                SamePath(m_FileRequest.m_HeaderPath, m_FileRequest.m_TimingsPath))
+            {
+                return k_FinishVerify(k_Fail("E0005", "emitted header and timings destinations must differ"));
+            }
+            if (k_DetailPath && SamePath(m_FileRequest.m_HeaderPath, *k_DetailPath))
+            {
+                return k_FinishVerify(k_Fail("E0005", "emitted header and timings detail destinations must differ"));
+            }
+            if (!m_FileRequest.m_EmitDepsPath.empty() &&
+                SamePath(m_FileRequest.m_HeaderPath, m_FileRequest.m_EmitDepsPath))
+            {
+                return k_FinishVerify(k_Fail("E0005", "emitted header and depfile destinations must differ"));
+            }
+            if (!m_FileRequest.m_LayoutPath.empty() && SamePath(m_FileRequest.m_HeaderPath, m_FileRequest.m_LayoutPath))
+            {
+                return k_FinishVerify(k_Fail("E0005", "emitted header and layout report destinations must differ"));
+            }
+            if (!m_FileRequest.m_OptimizationReportPath.empty() &&
+                SamePath(m_FileRequest.m_HeaderPath, m_FileRequest.m_OptimizationReportPath))
+            {
+                return k_FinishVerify(
+                    k_Fail("E0005", "emitted header and optimization report destinations must differ"));
+            }
+            if (!m_FileRequest.m_EmitAsmPath.empty() &&
+                SamePath(m_FileRequest.m_HeaderPath, m_FileRequest.m_EmitAsmPath))
+            {
+                return k_FinishVerify(k_Fail("E0005", "emitted header and assembly output destinations must differ"));
+            }
+            if (!m_FileRequest.m_EmitOptIrPath.empty() &&
+                SamePath(m_FileRequest.m_HeaderPath, m_FileRequest.m_EmitOptIrPath))
+            {
+                return k_FinishVerify(
+                    k_Fail("E0005", "emitted header and optimized IR output destinations must differ"));
+            }
+            std::error_code hdrStEc;
+            const auto k_HdrSt = Fs::symlink_status(m_FileRequest.m_HeaderPath, hdrStEc);
+            if (!hdrStEc && Fs::is_directory(k_HdrSt))
+            {
+                return k_FinishVerify(
+                    k_Fail("E0005", "emitted header path is a directory: " + m_FileRequest.m_HeaderPath.string()));
+            }
+        }
+        return std::nullopt;
+    };
+    if (const auto k_Rejected = k_CheckEarlyOutputs())
     {
-        return k_FinishVerify(k_Fail("E0005", "depfile must not overwrite an input source"));
-    }
-    if (!m_FileRequest.m_LayoutPath.empty() && outputGuard.Protects(m_FileRequest.m_LayoutPath))
-    {
-        return k_FinishVerify(k_Fail("E0005", "layout report must not overwrite an input source"));
-    }
-    if (!m_FileRequest.m_OptimizationReportPath.empty() && outputGuard.Protects(m_FileRequest.m_OptimizationReportPath))
-    {
-        return k_FinishVerify(k_Fail("E0005", "optimization report must not overwrite an input source"));
-    }
-    if (!m_FileRequest.m_EmitAsmPath.empty() && outputGuard.Protects(m_FileRequest.m_EmitAsmPath))
-    {
-        return k_FinishVerify(k_Fail("E0005", "assembly output must not overwrite an input source"));
-    }
-    if (!m_FileRequest.m_EmitOptIrPath.empty() && outputGuard.Protects(m_FileRequest.m_EmitOptIrPath))
-    {
-        return k_FinishVerify(k_Fail("E0005", "optimized IR output must not overwrite an input source"));
+        return *k_Rejected;
     }
     if (!warm.m_Reused)
     {
@@ -447,11 +605,22 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                 return k_FinishVerify(k_Fail("E9000", fnPlan.error()));
             }
         }
+        const auto k_ReclaimFailedBefore = m_Timings.m_Snapshots.m_ReclaimFailed;
         auto checked = CheckFileProgram(*this, filePlan, modules, snapshots, program, summaries ? &*summaries : nullptr,
                                         {k_IsExec, k_SyntaxFailed});
         if (!checked)
         {
             return k_RetryStale(checked.error());
+        }
+        if (m_Timings.m_Snapshots.m_ReclaimFailed != k_ReclaimFailedBefore && !program.m_Units.empty())
+        {
+            // Snapshot reload replaced `program`; rebuild OutputGuard so no cached
+            // unit/embedded indices survive from the discarded program (U-010).
+            outputGuard.emplace(m_FileRequest, filePlan.m_SourcePlan.get(), program);
+            if (const auto k_Rejected = k_CheckEarlyOutputs())
+            {
+                return *k_Rejected;
+            }
         }
         if (!summaryPlan.VerifyFnReuse(program, m_Source))
         {
@@ -478,7 +647,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     auto action = [&]
     {
         const StageScope k_CheckedScope("checked_actions");
-        return RunCheckedActions(*this, filePlan, program, buildIdentity, inputProbe, outputGuard, warm,
+        return RunCheckedActions(*this, filePlan, program, buildIdentity, inputProbe, *outputGuard, warm,
                                  summaries ? &*summaries : nullptr,
                                  summaryPlan.m_FnReusePlan ? &*summaryPlan.m_FnReusePlan : nullptr);
     }();
@@ -530,9 +699,24 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                                                                 : ("lib" + k_Stem + ".so");
         m_FileRequest.m_Output = m_FileRequest.m_EmitDir / k_DylibName;
     }
-    if (!PrepareBuildOutput(*this, filePlan, buildIdentity, program, outputGuard))
+    if (!PrepareBuildOutput(*this, filePlan, buildIdentity, program, *outputGuard))
     {
         return 1;
+    }
+    if (!m_FileRequest.m_HeaderPath.empty() && SamePath(m_FileRequest.m_Output, m_FileRequest.m_HeaderPath))
+    {
+        return k_Fail("E0005", "output and emitted header destinations must differ");
+    }
+    if (k_DetailPath)
+    {
+        if (SamePath(m_FileRequest.m_Output, *k_DetailPath))
+        {
+            return k_Fail("E0005", "output and timings detail destinations must differ");
+        }
+        if (!m_FileRequest.m_EmitDepsPath.empty() && SamePath(m_FileRequest.m_EmitDepsPath, *k_DetailPath))
+        {
+            return k_Fail("E0005", "depfile and timings detail destinations must differ");
+        }
     }
     if (m_FileRequest.m_EmitObj)
     {
@@ -895,6 +1079,11 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             }
             if (!m_FileRequest.m_EmitDir.empty() && m_FileRequest.HasEmitKind("dylib"))
             {
+                const Fs::path k_Dst = m_FileRequest.m_EmitDir / m_FileRequest.m_Output.filename();
+                if (outputGuard->Protects(k_Dst))
+                {
+                    return k_Fail("E0005", "dylib copy must not overwrite an input source");
+                }
                 std::error_code ec;
                 Fs::create_directories(m_FileRequest.m_EmitDir, ec);
                 if (ec)
@@ -902,7 +1091,6 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                     return k_Fail("E9000",
                                   "cannot create --emit-dir " + m_FileRequest.m_EmitDir.string() + ": " + ec.message());
                 }
-                const Fs::path k_Dst = m_FileRequest.m_EmitDir / m_FileRequest.m_Output.filename();
                 std::error_code eqEc;
                 if (!Fs::equivalent(m_FileRequest.m_Output, k_Dst, eqEc) || eqEc)
                 {
@@ -967,6 +1155,12 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             {
                 return k_Fail("E9000", wr.error());
             }
+        }
+        const std::string k_HeaderRecord =
+            FormatHeaderDigestRecord(cacheState.k_Secret, m_FileRequest.m_HeaderPath.string(), libraryHeader.m_Text);
+        if (auto wr = TryReplaceFileContents(k_Cache / "header-digest", k_HeaderRecord); !wr)
+        {
+            return k_Fail("E9000", wr.error());
         }
     }
     if (!warm.m_Reused)

@@ -271,6 +271,30 @@ void HashFnContract(Hasher& h, const Function& f)
     VerdictU64(h, static_cast<uint64_t>(f.m_CAbi));
     VerdictField(h, f.m_BorrowFrom);
     VerdictU64(h, f.m_BorrowSource ? *f.m_BorrowSource + 1 : 0);
+    VerdictU64(h, f.m_BorrowCarried ? 1u : 0u);
+    VerdictU64(h, f.m_BorrowFromFields.size());
+    for (const auto& bf : f.m_BorrowFromFields)
+    {
+        VerdictField(h, bf);
+    }
+    VerdictU64(h, f.m_BorrowField.size());
+    for (const size_t k_Bf : f.m_BorrowField)
+    {
+        VerdictU64(h, k_Bf);
+    }
+    VerdictU64(h, f.m_BorrowFromMore.size());
+    for (const auto& bm : f.m_BorrowFromMore)
+    {
+        VerdictField(h, bm);
+    }
+    VerdictU64(h, f.m_BorrowSourcesMore ? f.m_BorrowSourcesMore->size() : 0);
+    if (f.m_BorrowSourcesMore)
+    {
+        for (const size_t k_Bs : *f.m_BorrowSourcesMore)
+        {
+            VerdictU64(h, k_Bs);
+        }
+    }
     HashStorePlan(h, f.m_StoreInto);
     VerdictU64(h, f.m_StoreResult ? 1u : 0u);
     VerdictU64(h, f.m_ReplacesParameters.size());
@@ -284,6 +308,7 @@ void HashFnContract(Hasher& h, const Function& f)
         VerdictField(h, rve);
     }
     HashReceiverView(h, f.m_ExportedReceiverView);
+    HashReceiverView(h, f.m_InferredReceiverView);
     HashTypeStructural(h, f.m_Result);
     VerdictU64(h, f.m_Parameters.size());
     for (const auto& p : f.m_Parameters)

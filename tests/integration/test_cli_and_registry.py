@@ -2887,9 +2887,13 @@ def _section_project_dispatch() -> list[tuple[str, type[unittest.TestCase]]]:
         def test_human_diagnostics(self):
             for args, status, error in (
                 (["check", "--format", "json", "--format", "human", "--bad"], 1, "PKG0001: unknown option: --bad"),
+                (["check", "--json", "--format", "human", "--bad"], 1, "PKG0001: unknown option: --bad"),
+                (["check", "--format", "--json", "--bad"], 1, "PKG0001: supported formats are human and json"),
                 (["check", "--format", "human", "--bad", "--json"], 1, "PKG0001: unknown option: --bad"),
                 (["run", "--bad", "--", "--json"], 1, "PKG0001: unknown option: --bad"),
                 (["run", "--bad", "--", "--format", "json"], 1, "PKG0001: unknown option: --bad"),
+                (["fuzz", "--bad", "--", "--json"], 1, "PKG0001: unknown option: --bad"),
+                (["fuzz", "--bad", "--", "--format", "json"], 1, "PKG0001: unknown option: --bad"),
                 (["build", "--manifest-path"], 1, "PKG0001: missing value after --manifest-path"),
                 (["--unknown"], 1, "PKG0901: command is not implemented; consult agni capabilities"),
                 (["bind-c", "--vendor", "--bad"], 1, "PKG0001: unknown option: --bad"),
@@ -2903,6 +2907,96 @@ def _section_project_dispatch() -> list[tuple[str, type[unittest.TestCase]]]:
                     result = self.invoke(*args, status=status)
                     self.assertEqual(result.stdout, "")
                     self.assertEqual(result.stderr, error + "\n")
+
+        def test_doc_and_profile_release_precedence(self):
+            (self.cwd / "agni.toml").write_text(
+                '[package]\nname="route"\nversion="0.1.0"\nentry="src/main.agni"\n'
+                '[profile.ship]\ninherits = "release"\n',
+                encoding="utf-8",
+            )
+            (self.cwd / "src/main.agni").write_text(
+                "/// App.\nmodule main;\n"
+                '@build::profile("release") fn ok(): i32 { return 1; }\n'
+                '@target::not(build::profile("release")) fn ok(): i32 { return 0; }\n'
+                "/// Entry.\nfn main(): i32 { return ok(); }\n",
+                encoding="utf-8",
+            )
+            for label, extra in (
+                ("dev", ["--profile", "dev"]),
+                ("release", ["--profile", "release"]),
+                ("ship", ["--profile", "ship"]),
+                ("release_then_dev", ["--profile", "release", "--profile", "dev"]),
+                ("dev_then_release", ["--profile", "dev", "--profile", "release"]),
+            ):
+                with self.subTest(doc_profile=label):
+                    out_dir = self.cwd / f"doc_{label}"
+                    self.report("doc", "--offline", "--out", str(out_dir), *extra, "--format", "json", status=0)
+                    self.assertTrue((out_dir / "index.html").is_file(), out_dir)
+
+            # Verify effective profile mode via a release-only compile error.
+            (self.cwd / "src/main.agni").write_text(
+                "module main;\n"
+                '@build::profile("release") fn mode(): i32 { let x: i32 = "not_int"; return x; }\n'
+                '@target::not(build::profile("release")) fn mode(): i32 { return 0; }\n'
+                "fn main(): i32 { return mode(); }\n",
+                encoding="utf-8",
+            )
+            self.report("check", "--offline", "--profile", "dev", "--format", "json", status=0)
+            self.report("check", "--offline", "--profile", "release", "--profile", "dev", "--format", "json", status=0)
+            self.report("check", "--offline", "--release", "--profile", "dev", "--format", "json", status=0)
+            self.report("check", "--offline", "--profile", "dev", "--release", "--format", "json", status=0)
+            self.report("check", "--offline", "--profile", "dev", "--profile", "release", "--format", "json", status=1)
+
+        def test_login_rejects_invalid_explicit_manifest_path(self):
+            import http.server
+            import threading
+
+            hits = []
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    hits.append(self.path)
+                    self.send_response(401)
+                    self.end_headers()
+
+                def log_message(self, _fmt, *_args):
+                    return
+
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            self.addCleanup(server.shutdown)
+            self.addCleanup(server.server_close)
+            wrong = self.cwd / "not_manifest.toml"
+            wrong.write_text("", encoding="utf-8")
+            empty_temp = tempfile.TemporaryDirectory()
+            self.addCleanup(empty_temp.cleanup)
+            empty_dir = Path(empty_temp.name).resolve()
+            env = dict(
+                os.environ,
+                NO_COLOR="1",
+                AGNI_DAEMON="off",
+                AGNI_REGISTRY_URL=f"http://127.0.0.1:{server.server_address[1]}",
+            )
+            for bad_path, expected_code in (
+                (empty_dir / "missing" / "agni.toml", "PKG0002"),
+                (wrong, "PKG0001"),
+                (empty_dir, "PKG0002"),
+            ):
+                with self.subTest(bad_path=bad_path):
+                    result = subprocess.run(
+                        [AGNI, "login", "--manifest-path", str(bad_path), "--token", "tok", "--json"],
+                        cwd=empty_dir,
+                        text=True,
+                        capture_output=True,
+                        env=env,
+                        stdin=subprocess.DEVNULL,
+                        timeout=30,
+                    )
+                    self.assertEqual(result.returncode, 1, result)
+                    data = json.loads(result.stdout)
+                    self.assertEqual(data["diagnostics"][0]["code"], expected_code, data)
+            self.assertEqual(hits, [], hits)
 
         def test_tool_specific_help(self):
             result = self.invoke("bind-c", "--bad", status=2)

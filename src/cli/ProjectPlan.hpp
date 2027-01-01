@@ -40,6 +40,7 @@ struct ProjectPlan
     std::filesystem::path m_EffectiveBuildRoot, m_EffectiveCopyTo, m_Compiler;
     Project::CSourceBuildResult m_CsBuild;
     std::vector<std::string> m_InteropLibraries;
+    std::vector<std::filesystem::path> m_InteropLibraryDirs;
     std::vector<std::filesystem::path> m_InteropArchives;
     std::optional<Project::ProjectArtifacts> m_Integration;
     bool m_StrictBuild = false;

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,8 +18,8 @@ namespace Agni
 // toolchain child the build waits on (lld): Windows opts it out of EcoQoS like
 // this process (TuneChild); never set for the user's own program.
 [[nodiscard]]
-auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs = 0, bool tool = false)
-    -> std::expected<int, std::string>;
+auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs = 0, bool tool = false,
+                   const std::vector<std::string>* unsetEnvironment = nullptr) -> std::expected<int, std::string>;
 struct ProcessOutput
 {
     int m_ExitCode;
@@ -46,12 +47,33 @@ struct ProcessOutput
 // even from a lowered pool worker thread (RunAtProcessPriority). Other
 // children (clang, git, llvm-symbolizer, ...) inherit the calling thread's
 // priority as before, so --priority keeps lowering them.
+// `inheritStdin`: on Windows, when `input` is null, inherit the parent's
+// standard input handle instead of redirecting to NUL (interactive `agni run`
+// mode; background jobs keep NUL).
 [[nodiscard]]
 auto TryCaptureProcess(const std::vector<std::string>& arguments, size_t limit = SIZE_MAX, bool tail = false,
                        unsigned timeoutMs = 0, const std::string* input = nullptr,
                        const std::vector<std::string>* unsetEnvironment = nullptr,
                        const std::vector<std::pair<std::string, std::string>>* setEnvironment = nullptr,
                        const std::function<void(std::string_view)>* watch = nullptr, bool tunePriority = false,
-                       bool userProgram = false) -> std::expected<ProcessOutput, std::string>;
+                       bool userProgram = false, bool inheritStdin = false)
+    -> std::expected<ProcessOutput, std::string>;
+
+namespace Detail
+{
+auto SpawnMutex() -> std::mutex&;
+#ifdef _WIN32
+auto Utf8ToWide(std::string_view text) -> std::expected<std::wstring, std::string>;
+auto QuoteWindowsCommand(const std::vector<std::string>& arguments) -> std::string;
+auto BuildWindowsEnvironment(const std::vector<std::string>* unsetEnvironment,
+                             const std::vector<std::pair<std::string, std::string>>* setEnvironment)
+    -> std::expected<std::wstring, std::string>;
+#else
+auto BuildPosixEnvironment(const std::vector<std::string>* unsetEnvironment,
+                           const std::vector<std::pair<std::string, std::string>>* setEnvironment)
+    -> std::vector<std::string>;
+auto ResolvePosixExecutable(std::string_view command, const std::vector<std::string>& envEntries) -> std::string;
+#endif
+} // namespace Detail
 
 } // namespace Agni

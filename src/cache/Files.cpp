@@ -111,22 +111,35 @@ auto ReadRegularCacheFile(const Fs::path& file, std::string_view label, size_t m
         return std::nullopt;
     }
     const Fs::path k_Norm = file.lexically_normal();
-    const Fs::path k_Parent = k_Norm.parent_path();
-    if (!k_Parent.empty())
+    Fs::path resolved = k_Norm;
+    if (resolved.is_relative())
     {
-        if (!k_Parent.parent_path().empty() && !k_Parent.filename().empty())
+        std::error_code ec;
+        const Fs::path k_Cwd = Fs::current_path(ec);
+        if (ec)
         {
-            if (!TryRequireNoLinks(k_Parent.parent_path(), k_Parent.filename() / k_Norm.filename(), label))
-            {
-                return std::nullopt;
-            }
+            return std::nullopt;
         }
-        if (!TryRequireNoLinks(k_Parent, k_Norm.filename(), label))
+        resolved = (k_Cwd / resolved).lexically_normal();
+    }
+    const Fs::path k_Parent = resolved.parent_path();
+    const Fs::path k_Name = resolved.filename();
+    if (k_Parent.empty() || k_Name.empty() || k_Name == "." || k_Name == "..")
+    {
+        return std::nullopt;
+    }
+    if (!k_Parent.parent_path().empty() && !k_Parent.filename().empty())
+    {
+        if (!TryRequireNoLinks(k_Parent.parent_path(), k_Parent.filename() / k_Name, label))
         {
             return std::nullopt;
         }
     }
-    const auto k_Read = ReadBounded(file, maxBytes);
+    else if (!TryRequireNoLinks(k_Parent, k_Name, label))
+    {
+        return std::nullopt;
+    }
+    const auto k_Read = ReadBounded(resolved, maxBytes);
     if (k_Read.m_Status != BoundedRead::Status::Ok)
     {
         return std::nullopt;

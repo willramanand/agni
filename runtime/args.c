@@ -12,8 +12,10 @@ static char** agni_args_vector;
 
 // Keeps the C runtime's argv (never copied, never freed: it lives for the whole process). A
 // negative count or a missing vector reads as no arguments.
-void agni_rt_set_args(int argc, char** argv) {
-    if (argc < 0 || argv == NULL) {
+void agni_rt_set_args(int argc, char** argv)
+{
+    if (argc < 0 || argv == NULL)
+    {
         argc = 0;
         argv = NULL;
     }
@@ -21,13 +23,16 @@ void agni_rt_set_args(int argc, char** argv) {
     agni_args_vector = argv;
 }
 
-int agni_rt_args_count(void) {
+int agni_rt_args_count(void)
+{
     return agni_args_count;
 }
 
 // Argument `index`, or NULL outside 0..count (and for a NULL entry).
-const char* agni_rt_arg(int index) {
-    if (index < 0 || index >= agni_args_count) {
+const char* agni_rt_arg(int index)
+{
+    if (index < 0 || index >= agni_args_count)
+    {
         return NULL;
     }
     return agni_args_vector[index];
@@ -35,7 +40,8 @@ const char* agni_rt_arg(int index) {
 
 // Rust's rule (D844): a write to a closed pipe returns EPIPE (io ErrorKind.broken_pipe)
 // instead of ending the process.
-void agni_rt_ignore_sigpipe(void) {
+void agni_rt_ignore_sigpipe(void)
+{
     signal(SIGPIPE, SIG_IGN);
 }
 
@@ -47,65 +53,195 @@ void agni_rt_ignore_sigpipe(void) {
 extern char** environ;
 
 // Returns the live POSIX environ vector (`NULL`-terminated `KEY=VAL` strings).
-char** agni_rt_environ(void) {
+char** agni_rt_environ(void)
+{
     return environ;
 }
 
 // Spawns `prog` via posix_spawn with explicit stdio fds `[in_fd, out_fd, err_fd]` (`-1` inherits,
 // `-2` opens `/dev/null`, `>= 0` dups that fd and closes originals), resetting child signal mask
 // and handlers. Optional `cwd` (`NULL` inherits). Returns child pid on success, `-errno` on error.
-int agni_rt_posix_spawn(const char* prog, char* const argv[], char* const envp[], const char* cwd,
-                        int in_fd, int out_fd, int err_fd, const int* extra_close,
-                        size_t extra_close_count) {
+int agni_rt_posix_spawn(const char* prog, char* const argv[], char* const envp[], const char* cwd, int in_fd,
+                        int out_fd, int err_fd, const int* extra_close, size_t extra_close_count)
+{
     posix_spawn_file_actions_t actions;
     posix_spawnattr_t attr;
-    if (posix_spawn_file_actions_init(&actions) != 0) {
-        return -errno;
+    int rc = posix_spawn_file_actions_init(&actions);
+    if (rc != 0)
+    {
+        return -rc;
     }
-    if (posix_spawnattr_init(&attr) != 0) {
-        int e = errno;
+    rc = posix_spawnattr_init(&attr);
+    if (rc != 0)
+    {
         posix_spawn_file_actions_destroy(&actions);
-        return -e;
+        return -rc;
     }
 
-    int rc = 0;
-    if (cwd != NULL) {
+    int stage_orig[3] = {-1, -1, -1};
+    int stage_dup[3] = {-1, -1, -1};
+    int stage_count = 0;
+
+    if (cwd != NULL)
+    {
 #if defined(__GLIBC__) || defined(__APPLE__)
         rc = posix_spawn_file_actions_addchdir_np(&actions, cwd);
 #else
         rc = ENOSYS;
 #endif
-        if (rc != 0) {
+        if (rc != 0)
+        {
             goto fail;
         }
     }
 
     int targets[3] = {0, 1, 2};
     int sources[3] = {in_fd, out_fd, err_fd};
-    for (int i = 0; i < 3; ++i) {
-        if (sources[i] == -2) {
-            rc = posix_spawn_file_actions_addopen(&actions, targets[i], "/dev/null",
-                                                  i == 0 ? O_RDONLY : O_WRONLY, 0);
-        } else if (sources[i] >= 0 && sources[i] != targets[i]) {
-            rc = posix_spawn_file_actions_adddup2(&actions, sources[i], targets[i]);
+    int effective[3] = {in_fd, out_fd, err_fd};
+    // Stage any standard-range source fd (0..2) that either is an identity mapping with
+    // FD_CLOEXEC (CR-367) or collides with another target being replaced (e.g. stdout=/dev/null
+    // overwriting a stderr pipe allocated on fd 1, CR-371, or swapped stdin/stdout).
+    for (int i = 0; i < 3; ++i)
+    {
+        int s = sources[i];
+        if (s < 0)
+        {
+            continue;
         }
-        if (rc != 0) {
+        int fd_flags = fcntl(s, F_GETFD);
+        if (fd_flags < 0)
+        {
+            rc = errno ? errno : EBADF;
+            goto fail;
+        }
+        int needs_stage = 0;
+        if (s <= 2)
+        {
+            if (s == targets[i] && (fd_flags & FD_CLOEXEC) != 0)
+            {
+                needs_stage = 1;
+            }
+            else
+            {
+                for (int j = 0; j < 3; ++j)
+                {
+                    if (j != i && targets[j] == s && sources[j] != -1)
+                    {
+                        needs_stage = 1;
+                        break;
+                    }
+                }
+            }
+        }
+        if (needs_stage)
+        {
+            int staged = -1;
+            for (int k = 0; k < stage_count; ++k)
+            {
+                if (stage_orig[k] == s)
+                {
+                    staged = stage_dup[k];
+                    break;
+                }
+            }
+            if (staged < 0)
+            {
+#ifdef F_DUPFD_CLOEXEC
+                staged = fcntl(s, F_DUPFD_CLOEXEC, 3);
+#else
+                staged = fcntl(s, F_DUPFD, 3);
+                if (staged >= 0)
+                {
+                    int tfl = fcntl(staged, F_GETFD);
+                    if (tfl >= 0)
+                    {
+                        (void)fcntl(staged, F_SETFD, tfl | FD_CLOEXEC);
+                    }
+                }
+#endif
+                if (staged < 0)
+                {
+                    rc = errno ? errno : EMFILE;
+                    goto fail;
+                }
+                stage_orig[stage_count] = s;
+                stage_dup[stage_count] = staged;
+                stage_count += 1;
+            }
+            effective[i] = staged;
+        }
+    }
+
+    for (int i = 0; i < 3; ++i)
+    {
+        if (sources[i] == -2)
+        {
+            rc = posix_spawn_file_actions_addopen(&actions, targets[i], "/dev/null", i == 0 ? O_RDONLY : O_WRONLY, 0);
+        }
+        else if (effective[i] >= 0 && effective[i] != targets[i])
+        {
+            rc = posix_spawn_file_actions_adddup2(&actions, effective[i], targets[i]);
+        }
+        if (rc != 0)
+        {
             goto fail;
         }
     }
-    for (int i = 0; i < 3; ++i) {
-        if (sources[i] > 2 && sources[i] != sources[0] && !(i == 2 && sources[2] == sources[1])) {
-            rc = posix_spawn_file_actions_addclose(&actions, sources[i]);
-            if (rc != 0) {
-                goto fail;
+    // Close each distinct non-standard source / staged descriptor (including in_fd) once in the
+    // child after all target mappings are installed.
+    for (int i = 0; i < 3; ++i)
+    {
+        int fd = effective[i];
+        if (fd > 2)
+        {
+            int already = 0;
+            for (int j = 0; j < i; ++j)
+            {
+                if (effective[j] == fd)
+                {
+                    already = 1;
+                    break;
+                }
+            }
+            if (!already)
+            {
+                rc = posix_spawn_file_actions_addclose(&actions, fd);
+                if (rc != 0)
+                {
+                    goto fail;
+                }
             }
         }
     }
-    for (size_t i = 0; i < extra_close_count; ++i) {
-        if (extra_close[i] > 2) {
-            rc = posix_spawn_file_actions_addclose(&actions, extra_close[i]);
-            if (rc != 0) {
-                goto fail;
+    for (size_t i = 0; i < extra_close_count; ++i)
+    {
+        int fd = extra_close[i];
+        if (fd > 2)
+        {
+            int already = 0;
+            for (int j = 0; j < 3; ++j)
+            {
+                if (effective[j] == fd)
+                {
+                    already = 1;
+                    break;
+                }
+            }
+            for (size_t k = 0; !already && k < i; ++k)
+            {
+                if (extra_close[k] == fd)
+                {
+                    already = 1;
+                    break;
+                }
+            }
+            if (!already)
+            {
+                rc = posix_spawn_file_actions_addclose(&actions, fd);
+                if (rc != 0)
+                {
+                    goto fail;
+                }
             }
         }
     }
@@ -115,23 +251,34 @@ int agni_rt_posix_spawn(const char* prog, char* const argv[], char* const envp[]
     sigemptyset(&empty_mask);
     sigfillset(&all_sigs);
     rc = posix_spawnattr_setsigmask(&attr, &empty_mask);
-    if (rc == 0) {
+    if (rc == 0)
+    {
         rc = posix_spawnattr_setsigdefault(&attr, &all_sigs);
     }
-    if (rc == 0) {
+    if (rc == 0)
+    {
         rc = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
     }
-    if (rc != 0) {
+    if (rc != 0)
+    {
         goto fail;
     }
 
     pid_t pid = 0;
     rc = posix_spawn(&pid, prog, &actions, &attr, argv, envp ? envp : environ);
+    for (int k = 0; k < stage_count; ++k)
+    {
+        close(stage_dup[k]);
+    }
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&actions);
     return rc == 0 ? (int)pid : -rc;
 
 fail:
+    for (int k = 0; k < stage_count; ++k)
+    {
+        close(stage_dup[k]);
+    }
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&actions);
     return -rc;
@@ -140,16 +287,20 @@ fail:
 // Waits on `pid`: `nohang` 0 blocks (retries EINTR), 1 polls (`WNOHANG`).
 // Returns 1 if exited (`*raw_status` receives raw waitpid status), 0 if still running, `-errno` on
 // error.
-int agni_rt_waitpid(int pid, int nohang, int* raw_status) {
+int agni_rt_waitpid(int pid, int nohang, int* raw_status)
+{
     int status = 0;
     pid_t r = 0;
-    do {
+    do
+    {
         r = waitpid((pid_t)pid, &status, nohang ? WNOHANG : 0);
     } while (r < 0 && errno == EINTR && !nohang);
-    if (r < 0) {
+    if (r < 0)
+    {
         return -errno;
     }
-    if (r == 0) {
+    if (r == 0)
+    {
         return 0;
     }
     *raw_status = status;
@@ -163,14 +314,17 @@ int agni_rt_waitpid(int pid, int nohang, int* raw_status) {
 #endif
 
 // Creates a close-on-exec pipe pair `[read_fd, write_fd]`. Returns 0 on success or `-errno`.
-int agni_rt_pipe2(int fds[2]) {
+int agni_rt_pipe2(int fds[2])
+{
 #if defined(__linux__)
-    if (pipe2(fds, O_CLOEXEC) != 0) {
+    if (pipe2(fds, O_CLOEXEC) != 0)
+    {
         return -errno;
     }
     return 0;
 #else
-    if (pipe(fds) != 0) {
+    if (pipe(fds) != 0)
+    {
         return -errno;
     }
     fcntl(fds[0], F_SETFD, FD_CLOEXEC);
@@ -181,51 +335,61 @@ int agni_rt_pipe2(int fds[2]) {
 
 // Polls up to 2 read fds (`< 0` = inactive). Stores revents masks in `rev0`/`rev1`.
 // Returns 0 on success, `-errno` on error (retries EINTR).
-int agni_rt_poll2(int fd0, int fd1, short* rev0, short* rev1) {
+int agni_rt_poll2(int fd0, int fd1, short* rev0, short* rev1)
+{
     struct pollfd p[2];
     nfds_t n = 0;
     int map0 = -1;
     int map1 = -1;
     *rev0 = 0;
     *rev1 = 0;
-    if (fd0 >= 0) {
+    if (fd0 >= 0)
+    {
         map0 = (int)n;
         p[n].fd = fd0;
         p[n].events = POLLIN;
         p[n].revents = 0;
         n += 1;
     }
-    if (fd1 >= 0) {
+    if (fd1 >= 0)
+    {
         map1 = (int)n;
         p[n].fd = fd1;
         p[n].events = POLLIN;
         p[n].revents = 0;
         n += 1;
     }
-    if (n == 0) {
+    if (n == 0)
+    {
         return 0;
     }
     int r = 0;
-    do {
+    do
+    {
         r = poll(p, n, -1);
     } while (r < 0 && errno == EINTR);
-    if (r < 0) {
+    if (r < 0)
+    {
         return -errno;
     }
-    if (map0 >= 0) {
+    if (map0 >= 0)
+    {
         *rev0 = p[map0].revents;
     }
-    if (map1 >= 0) {
+    if (map1 >= 0)
+    {
         *rev1 = p[map1].revents;
     }
     return 0;
 }
 
 // Returns a pollable read fd (pidfd on Linux 5.3+) signalled when `pid` exits, or `-errno`.
-int agni_rt_pidfd_open(int pid) {
+int agni_rt_pidfd_open(int pid)
+{
 #if defined(__linux__) && defined(__NR_pidfd_open)
     long r = syscall(__NR_pidfd_open, (pid_t)pid, 0);
-    if (r >= 0) {
+    if (r >= 0)
+    {
         return (int)r;
     }
     return -errno;
@@ -240,7 +404,8 @@ int agni_rt_pidfd_open(int pid) {
 #endif
 
 // Opens an inotify instance (`IN_NONBLOCK | IN_CLOEXEC`), or `-ENOSYS`.
-int agni_rt_inotify_init(void) {
+int agni_rt_inotify_init(void)
+{
 #ifdef __linux__
     int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     return fd >= 0 ? fd : -errno;
@@ -250,10 +415,11 @@ int agni_rt_inotify_init(void) {
 }
 
 // Adds an inotify watch for `path`, returning watch descriptor `>= 0` or `-errno`.
-int agni_rt_inotify_add_watch(int fd, const char* path) {
+int agni_rt_inotify_add_watch(int fd, const char* path)
+{
 #ifdef __linux__
-    uint32_t mask = IN_CREATE | IN_DELETE | IN_MODIFY | IN_CLOSE_WRITE | IN_MOVED_FROM |
-                    IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF;
+    uint32_t mask = IN_CREATE | IN_DELETE | IN_MODIFY | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF |
+                    IN_MOVE_SELF;
     int wd = inotify_add_watch(fd, path, mask);
     return wd >= 0 ? wd : -errno;
 #else
@@ -264,14 +430,18 @@ int agni_rt_inotify_add_watch(int fd, const char* path) {
 }
 
 // Reads queued inotify bytes (`>= 0`, 0 on EAGAIN), or `-errno`.
-int agni_rt_inotify_read(int fd, unsigned char* buf, size_t cap) {
+int agni_rt_inotify_read(int fd, unsigned char* buf, size_t cap)
+{
 #ifdef __linux__
     ssize_t n = 0;
-    do {
+    do
+    {
         n = read(fd, buf, cap);
     } while (n < 0 && errno == EINTR);
-    if (n < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+    if (n < 0)
+    {
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
+        {
             return 0;
         }
         return -errno;
@@ -302,23 +472,30 @@ static int agni_sig_mask = 0;
 // still running on another thread never writes to a closed (possibly reused) fd.
 static int agni_sig_busy = 0;
 
-static void agni_sig_handler(int signo) {
+static void agni_sig_handler(int signo)
+{
     unsigned char code = 0;
     int bit = 0;
-    if (signo == SIGINT) {
+    if (signo == SIGINT)
+    {
         code = 1;
         bit = 1;
-    } else if (signo == SIGTERM) {
+    }
+    else if (signo == SIGTERM)
+    {
         code = 2;
         bit = 2;
-    } else if (signo == SIGHUP) {
+    }
+    else if (signo == SIGHUP)
+    {
         code = 3;
         bit = 4;
     }
     __atomic_fetch_add(&agni_sig_busy, 1, __ATOMIC_SEQ_CST);
     int fd = __atomic_load_n(&agni_sig_pipe[1], __ATOMIC_SEQ_CST);
     int mask = __atomic_load_n(&agni_sig_mask, __ATOMIC_SEQ_CST);
-    if (code != 0 && (mask & bit) != 0 && fd >= 0) {
+    if (code != 0 && (mask & bit) != 0 && fd >= 0)
+    {
         int saved = errno;
         ssize_t ignored = write(fd, &code, 1);
         (void)ignored;
@@ -329,36 +506,46 @@ static void agni_sig_handler(int signo) {
 
 void agni_rt_signal_uninstall(void);
 
-static void agni_sig_restore(int mask) {
-    if (mask & 1) {
+static void agni_sig_restore(int mask)
+{
+    if (mask & 1)
+    {
         sigaction(SIGINT, &agni_old_int, NULL);
     }
-    if (mask & 2) {
+    if (mask & 2)
+    {
         sigaction(SIGTERM, &agni_old_term, NULL);
     }
-    if (mask & 4) {
+    if (mask & 4)
+    {
         sigaction(SIGHUP, &agni_old_hup, NULL);
     }
 }
 
 // Installs the handler for the signals in `mask` (bits above) and returns the pipe's read end.
 // The other signals keep their disposition. One install at a time (the caller guards it).
-int agni_rt_signal_install(int mask, int* read_fd_out) {
+int agni_rt_signal_install(int mask, int* read_fd_out)
+{
     mask &= 7;
-    if (mask == 0) {
+    if (mask == 0)
+    {
         return -EINVAL;
     }
     int fds[2] = {-1, -1};
-    if (pipe(fds) != 0) {
+    if (pipe(fds) != 0)
+    {
         return -errno;
     }
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         int fl = fcntl(fds[i], F_GETFD);
-        if (fl >= 0) {
+        if (fl >= 0)
+        {
             fcntl(fds[i], F_SETFD, fl | FD_CLOEXEC);
         }
         int st = fcntl(fds[i], F_GETFL);
-        if (st >= 0) {
+        if (st >= 0)
+        {
             fcntl(fds[i], F_SETFL, st | O_NONBLOCK);
         }
     }
@@ -373,28 +560,41 @@ int agni_rt_signal_install(int mask, int* read_fd_out) {
     sa.sa_flags = SA_RESTART;
     int done = 0;
     int err = 0;
-    if ((mask & 1) && err == 0) {
-        if (sigaction(SIGINT, &sa, &agni_old_int) != 0) {
+    if ((mask & 1) && err == 0)
+    {
+        if (sigaction(SIGINT, &sa, &agni_old_int) != 0)
+        {
             err = errno;
-        } else {
+        }
+        else
+        {
             done |= 1;
         }
     }
-    if ((mask & 2) && err == 0) {
-        if (sigaction(SIGTERM, &sa, &agni_old_term) != 0) {
+    if ((mask & 2) && err == 0)
+    {
+        if (sigaction(SIGTERM, &sa, &agni_old_term) != 0)
+        {
             err = errno;
-        } else {
+        }
+        else
+        {
             done |= 2;
         }
     }
-    if ((mask & 4) && err == 0) {
-        if (sigaction(SIGHUP, &sa, &agni_old_hup) != 0) {
+    if ((mask & 4) && err == 0)
+    {
+        if (sigaction(SIGHUP, &sa, &agni_old_hup) != 0)
+        {
             err = errno;
-        } else {
+        }
+        else
+        {
             done |= 4;
         }
     }
-    if (err != 0) {
+    if (err != 0)
+    {
         __atomic_store_n(&agni_sig_mask, done, __ATOMIC_SEQ_CST);
         agni_rt_signal_uninstall();
         close(fds[0]);
@@ -406,10 +606,12 @@ int agni_rt_signal_install(int mask, int* read_fd_out) {
 
 // Wakes the reader without a signal: one 0 byte (`agni_rt_signal_read` returns 0 for it).
 // Not for use inside a signal handler.
-void agni_rt_signal_wake(void) {
+void agni_rt_signal_wake(void)
+{
     __atomic_fetch_add(&agni_sig_busy, 1, __ATOMIC_SEQ_CST);
     int fd = __atomic_load_n(&agni_sig_pipe[1], __ATOMIC_SEQ_CST);
-    if (fd >= 0) {
+    if (fd >= 0)
+    {
         unsigned char code = 0;
         ssize_t ignored = write(fd, &code, 1);
         (void)ignored;
@@ -417,14 +619,18 @@ void agni_rt_signal_wake(void) {
     __atomic_fetch_sub(&agni_sig_busy, 1, __ATOMIC_SEQ_CST);
 }
 
-int agni_rt_signal_read(int read_fd) {
+int agni_rt_signal_read(int read_fd)
+{
     unsigned char code = 0;
     ssize_t n = 0;
-    do {
+    do
+    {
         n = read(read_fd, &code, 1);
     } while (n < 0 && errno == EINTR);
-    if (n < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+    if (n < 0)
+    {
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
+        {
             return 0;
         }
         return -errno;
@@ -434,24 +640,29 @@ int agni_rt_signal_read(int read_fd) {
 
 // Restores the previous dispositions, then closes the write end once no handler is inside its
 // write. The read end belongs to the caller (its WaitHandle closes it).
-void agni_rt_signal_uninstall(void) {
+void agni_rt_signal_uninstall(void)
+{
     agni_sig_restore(__atomic_exchange_n(&agni_sig_mask, 0, __ATOMIC_SEQ_CST));
     int w = __atomic_exchange_n(&agni_sig_pipe[1], -1, __ATOMIC_SEQ_CST);
     agni_sig_pipe[0] = -1;
-    while (__atomic_load_n(&agni_sig_busy, __ATOMIC_SEQ_CST) != 0) {
+    while (__atomic_load_n(&agni_sig_busy, __ATOMIC_SEQ_CST) != 0)
+    {
         sched_yield();
     }
-    if (w >= 0) {
+    if (w >= 0)
+    {
         close(w);
     }
 }
 
 // Converts Unix seconds `secs` to local calendar components `[year, month (1..12), day (1..31),
 // hour, minute, second]`. Returns 1 on success, 0 on failure.
-int agni_rt_localtime(int64_t secs, int32_t out[6]) {
+int agni_rt_localtime(int64_t secs, int32_t out[6])
+{
     time_t t = (time_t)secs;
     struct tm tm_val;
-    if (localtime_r(&t, &tm_val) == NULL) {
+    if (localtime_r(&t, &tm_val) == NULL)
+    {
         return 0;
     }
     out[0] = tm_val.tm_year + 1900;

@@ -43,6 +43,40 @@ auto Instantiator::TemplateMethod(const Expr& e, const Type& receiver) const -> 
     {
         type = *type.m_Element;
     }
+    std::vector<Type> methodArgs;
+    if (e.m_TypeArgs && !e.m_TypeArgsOnType)
+    {
+        methodArgs.reserve(e.m_TypeArgs->size());
+        for (const auto& arg : *e.m_TypeArgs)
+        {
+            methodArgs.push_back(arg.m_Type);
+        }
+    }
+    const auto k_MakeCall = [&](const Function* f, const std::vector<Type>* ownerArgs) -> std::shared_ptr<InstanceCall>
+    {
+        if (!f)
+        {
+            return nullptr;
+        }
+        const size_t k_OwnerCount = ownerArgs ? ownerArgs->size() : 0;
+        if (f->m_OwnerGenerics != k_OwnerCount || f->m_Generics.size() != k_OwnerCount + methodArgs.size())
+        {
+            return nullptr;
+        }
+        if (k_OwnerCount == 0 && methodArgs.empty())
+        {
+            return nullptr;
+        }
+        auto call = std::make_shared<InstanceCall>();
+        call->m_Generic = f;
+        call->m_Args.reserve(k_OwnerCount + methodArgs.size());
+        if (ownerArgs)
+        {
+            call->m_Args.insert(call->m_Args.end(), ownerArgs->begin(), ownerArgs->end());
+        }
+        call->m_Args.insert(call->m_Args.end(), methodArgs.begin(), methodArgs.end());
+        return call;
+    };
     std::string moduleName;
     std::string qualified;
     std::string key;
@@ -91,6 +125,29 @@ auto Instantiator::TemplateMethod(const Expr& e, const Type& receiver) const -> 
         key = en->m_InstanceOf->m_Type.m_Name.Str();
         args = &en->m_InstanceArgs;
     }
+    else if (!methodArgs.empty())
+    {
+        if (const Structure* plainStruct = FindStructure(type.m_Name))
+        {
+            moduleName = plainStruct->m_ModuleName;
+            qualified = plainStruct->m_Name + '.' + e.m_Text;
+            key = plainStruct->m_Type.m_Name.Str();
+        }
+        else if (const Enumeration* plainEnum = FindEnumeration(type.m_Name))
+        {
+            moduleName = plainEnum->m_ModuleName;
+            qualified = plainEnum->m_Name + '.' + e.m_Text;
+            key = plainEnum->m_Type.m_Name.Str();
+        }
+        else if (type.m_Form == Type::Form::Named)
+        {
+            key = type.m_Name.Str();
+        }
+        else
+        {
+            return nullptr;
+        }
+    }
     else
     {
         return nullptr;
@@ -121,9 +178,10 @@ auto Instantiator::TemplateMethod(const Expr& e, const Type& receiver) const -> 
                      ++it)
                 {
                     const Function* candidate = it->second.first;
-                    if (std::get<3>(it->first) == e.m_Text && candidate &&
-                        candidate->m_OwnerGenerics == candidate->m_Generics.size() &&
-                        candidate->m_OwnerGenerics == args->size() && !candidate->m_Parameters.empty())
+                    const size_t k_OwnerCount = args ? args->size() : 0;
+                    if (std::get<3>(it->first) == e.m_Text && candidate && candidate->m_OwnerGenerics == k_OwnerCount &&
+                        candidate->m_Generics.size() == k_OwnerCount + methodArgs.size() &&
+                        !candidate->m_Parameters.empty())
                     {
                         const Type& methodSelf = *k_StripOuter(&candidate->m_Parameters[0].m_Type);
                         if (std::get<2>(it->first) == BoundArgumentsText(*e.m_BoundInterface, {}, methodSelf))
@@ -137,12 +195,8 @@ auto Instantiator::TemplateMethod(const Expr& e, const Type& receiver) const -> 
         }
         if (met != m_Program.m_ConformanceMethods.end() && met->second.first)
         {
-            const Function* f = met->second.first;
-            if (f->m_OwnerGenerics == f->m_Generics.size() && f->m_OwnerGenerics == args->size())
+            if (auto call = k_MakeCall(met->second.first, args))
             {
-                auto call = std::make_shared<InstanceCall>();
-                call->m_Generic = f;
-                call->m_Args = *args;
                 return call;
             }
         }
@@ -159,23 +213,23 @@ auto Instantiator::TemplateMethod(const Expr& e, const Type& receiver) const -> 
         }
         for (const auto& f : unit->m_Module.m_Functions)
         {
-            if (f.m_Name == qualified && f.m_OwnerGenerics == f.m_Generics.size() && f.m_OwnerGenerics == args->size())
+            if (f.m_Name == qualified)
             {
-                auto call = std::make_shared<InstanceCall>();
-                call->m_Generic = &f;
-                call->m_Args = *args;
-                return call;
+                if (auto call = k_MakeCall(&f, args))
+                {
+                    return call;
+                }
             }
         }
         for (const auto& fp : unit->m_Module.m_SynthesizedMethods)
         {
             const auto& f = *fp;
-            if (f.m_Name == qualified && f.m_OwnerGenerics == f.m_Generics.size() && f.m_OwnerGenerics == args->size())
+            if (f.m_Name == qualified)
             {
-                auto call = std::make_shared<InstanceCall>();
-                call->m_Generic = &f;
-                call->m_Args = *args;
-                return call;
+                if (auto call = k_MakeCall(&f, args))
+                {
+                    return call;
+                }
             }
         }
     }
@@ -348,6 +402,10 @@ void Instantiator::DynVtable(Expr& c)
                 const auto& slot = interface.m_EffectiveSlots[i];
                 probe.m_Text = slot.m_Interface->m_Requirements[slot.m_RequirementIndex].m_Name;
                 probe.m_BoundInterface = slot.m_Interface;
+                if (!slot.m_Args.empty())
+                {
+                    probe.m_BoundArguments = std::make_shared<const std::vector<Type>>(slot.m_Args);
+                }
             }
             else
             {

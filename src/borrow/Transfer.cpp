@@ -898,8 +898,13 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
         break;
     }
     case BorrowCfg::ForwardBlock::Branch::Match:
+    {
         m_PendingLoopExits.clear();
-        BranchMatch(*block.m_Stmt, std::move(state), outs);
+        const auto k_Succs = graph.BlockSuccessors(k_BlockAt);
+        const size_t k_ArmCount = block.m_Stmt->m_Expr->m_Arms.size();
+        const bool k_HasScrutineeExit = k_ArmCount < k_Succs.size() && !graph.BlockSteps(k_Succs[k_ArmCount]).empty() &&
+                                        graph.BlockSteps(k_Succs[k_ArmCount])[0].m_Kind == Step::Kind::ClearHeld;
+        BranchMatch(*block.m_Stmt, std::move(state), outs, k_HasScrutineeExit);
         if (BorrowAborted())
         {
             m_PendingLoopExits.clear();
@@ -907,6 +912,7 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
         }
         k_PropagateLoopExits(nullptr);
         break;
+    }
     }
     k_DefsCheck();
 }

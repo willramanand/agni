@@ -262,6 +262,12 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
 
     const auto k_Rollback = [&]()
     {
+        const bool k_UnrolledRegistryGrew = program.m_ConstFunctions.size() != k_SavedConstFnsSize ||
+                                            program.m_Conformances.size() != k_SavedConformancesSize ||
+                                            program.m_AssociatedTypes.size() != k_SavedAssocTypesSize ||
+                                            program.m_AssociatedConsts.size() != k_SavedAssocConstsSize ||
+                                            program.m_ConformanceMethods.size() != k_SavedConformanceMethodsSize ||
+                                            program.m_ConformanceHomes.size() != k_SavedConformanceHomesSize;
         const auto k_PopTail = [&](auto& vec, auto& map, size_t keep)
         {
             while (vec.size() > keep)
@@ -283,6 +289,37 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
                 vec.pop_back();
             }
         };
+        if (program.m_ClosureEnvironments.size() > k_SavedClosures)
+        {
+            std::vector<const Structure*> droppedOps;
+            for (size_t i = k_SavedClosures; i < program.m_ClosureEnvironments.size(); ++i)
+            {
+                if (program.m_ClosureEnvironments[i] && program.m_ClosureEnvironments[i]->m_AsyncFn)
+                {
+                    droppedOps.push_back(program.m_ClosureEnvironments[i].get());
+                }
+            }
+            if (!droppedOps.empty())
+            {
+                for (const auto& u : program.m_Units)
+                {
+                    for (auto& f : u->m_Module.m_Functions)
+                    {
+                        if (std::ranges::find(droppedOps, f.m_AsyncOp) != droppedOps.end())
+                        {
+                            f.m_AsyncOp = nullptr;
+                        }
+                    }
+                    for (const auto& fp : u->m_Module.m_SynthesizedMethods)
+                    {
+                        if (fp && std::ranges::find(droppedOps, fp->m_AsyncOp) != droppedOps.end())
+                        {
+                            fp->m_AsyncOp = nullptr;
+                        }
+                    }
+                }
+            }
+        }
         k_PopTail(program.m_StructureInstances, program.m_Structures, k_SavedStructInsts);
         k_PopTail(program.m_EnumerationInstances, program.m_Enumerations, k_SavedEnumInsts);
         k_PopTail(program.m_TupleStructures, program.m_Structures, k_SavedTuples);
@@ -307,6 +344,34 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         }
         if (program.m_AsyncPolls.size() > k_SavedAsyncPolls)
         {
+            std::vector<const Function*> droppedPolls;
+            for (size_t i = k_SavedAsyncPolls; i < program.m_AsyncPolls.size(); ++i)
+            {
+                if (program.m_AsyncPolls[i])
+                {
+                    droppedPolls.push_back(program.m_AsyncPolls[i].get());
+                }
+            }
+            if (!droppedPolls.empty())
+            {
+                for (const auto& u : program.m_Units)
+                {
+                    for (auto& f : u->m_Module.m_Functions)
+                    {
+                        if (std::ranges::find(droppedPolls, f.m_AsyncPoll) != droppedPolls.end())
+                        {
+                            f.m_AsyncPoll = nullptr;
+                        }
+                    }
+                    for (const auto& fp : u->m_Module.m_SynthesizedMethods)
+                    {
+                        if (fp && std::ranges::find(droppedPolls, fp->m_AsyncPoll) != droppedPolls.end())
+                        {
+                            fp->m_AsyncPoll = nullptr;
+                        }
+                    }
+                }
+            }
             program.m_AsyncPolls.resize(k_SavedAsyncPolls);
         }
         program.m_InstanceBoundChecks.clear();
@@ -414,6 +479,10 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
                     f.m_InferredReceiverView = std::move(sb.m_InferredReceiverView);
                 }
             }
+        }
+        if (k_UnrolledRegistryGrew)
+        {
+            program.m_ReclaimFailed = true;
         }
         program.m_PhasesComplete = true;
         program.m_BorrowsChecked = true;
@@ -540,6 +609,24 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         return f.m_PublicSymbol || f.m_ConformanceStatement.has_value() || !f.m_AlsoImplements.empty() ||
                f.m_ConformanceQualifier.HasValue() || f.m_DefaultBodyTemplate;
     };
+    const auto k_ReceiverViewChanged = [](const ReceiverView& cur, const ReceiverView& oldRv) -> bool
+    {
+        if (cur.m_Active != oldRv.m_Active || cur.m_Entries.size() != oldRv.m_Entries.size())
+        {
+            return true;
+        }
+        for (size_t ei = 0; ei < oldRv.m_Entries.size(); ++ei)
+        {
+            const auto& a = cur.m_Entries[ei];
+            const auto& b = oldRv.m_Entries[ei];
+            if (a.m_Exclusive != b.m_Exclusive || a.m_FieldNames != b.m_FieldNames ||
+                a.m_FieldIndices != b.m_FieldIndices)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
     for (const auto& snap : snapshots)
     {
         const auto& unit = *program.m_Units[snap.m_UnitIndex];
@@ -552,21 +639,8 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         for (size_t i = 0; i < unit.m_Module.m_Functions.size() && i < snap.m_AllFnBorrows.size(); ++i)
         {
             const auto& f = unit.m_Module.m_Functions[i];
-            const auto& oldRv = snap.m_AllFnBorrows[i].m_InferredReceiverView;
-            const bool k_RvChanged = f.m_InferredReceiverView.m_Active != oldRv.m_Active ||
-                                     f.m_InferredReceiverView.m_Entries.size() != oldRv.m_Entries.size() || [&]
-            {
-                for (size_t ei = 0; ei < oldRv.m_Entries.size(); ++ei)
-                {
-                    const auto& a = f.m_InferredReceiverView.m_Entries[ei];
-                    const auto& b = oldRv.m_Entries[ei];
-                    if (a.m_Exclusive != b.m_Exclusive || a.m_FieldIndices != b.m_FieldIndices)
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            }();
+            const bool k_RvChanged =
+                k_ReceiverViewChanged(f.m_InferredReceiverView, snap.m_AllFnBorrows[i].m_InferredReceiverView);
             if (k_ExternallyCallableFn(f) &&
                 (f.m_ReplacesParameters != snap.m_AllFnBorrows[i].m_ReplacesParameters || k_RvChanged))
             {
@@ -578,7 +652,9 @@ auto RecheckNonRootBodies(Program& program, const std::vector<DirtyUnitInput>& d
         for (size_t i = 0; i < unit.m_Module.m_SynthesizedMethods.size() && i < snap.m_SynthBorrows.size(); ++i)
         {
             const auto& fp = unit.m_Module.m_SynthesizedMethods[i];
-            if (fp && fp->m_ReplacesParameters != snap.m_SynthBorrows[i].m_ReplacesParameters)
+            if (fp &&
+                (fp->m_ReplacesParameters != snap.m_SynthBorrows[i].m_ReplacesParameters ||
+                 k_ReceiverViewChanged(fp->m_InferredReceiverView, snap.m_SynthBorrows[i].m_InferredReceiverView)))
             {
                 k_Rollback();
                 out.m_FallbackFull = true;

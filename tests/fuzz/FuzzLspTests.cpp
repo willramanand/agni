@@ -23,7 +23,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <system_error>
 #ifdef _WIN32
 #include <process.h>
@@ -62,11 +61,23 @@ const char* const k_ManifestVariants[] = {
     "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nentry = \"src/none.agni\"\n",
 };
 
+[[noreturn]]
+void Crash(const char* what, const std::string& detail)
+{
+    std::fprintf(stderr, "fuzz_lsp: %s: %s\n", what, detail.c_str());
+    std::fflush(stderr);
+#ifdef AGNI_LIBFUZZER
+    std::abort();
+#else
+    std::_Exit(3); // no Windows abort dialog under ctest
+#endif
+}
 void Put(const Fs::path& file, const std::string& text)
 {
-    std::error_code error;
-    Fs::create_directories(file.parent_path(), error);
-    std::ofstream(file, std::ios::binary) << text;
+    if (const auto k_Wrote = Agni::TryWriteWholeFile(file, text); !k_Wrote)
+    {
+        Crash("workspace", k_Wrote.error());
+    }
 }
 // The scratch package every session indexes, one per process (libFuzzer -jobs share the temp
 // dir and opcode 31 writes to it). Raw-mode inputs naming other roots are skipped (outside()).
@@ -78,17 +89,6 @@ auto CopyText(const uint8_t* data, size_t size) -> std::string
         std::memcpy(text.data(), data, size);
     }
     return text;
-}
-[[noreturn]]
-void Crash(const char* what, const std::string& detail)
-{
-    std::fprintf(stderr, "fuzz_lsp: %s: %s\n", what, detail.c_str());
-    std::fflush(stderr);
-#ifdef AGNI_LIBFUZZER
-    std::abort();
-#else
-    std::_Exit(3); // no Windows abort dialog under ctest
-#endif
 }
 auto WorkspaceRoot() -> const Fs::path&
 {
@@ -106,6 +106,11 @@ auto WorkspaceRoot() -> const Fs::path&
             Crash("workspace", ec.message());
         }
         const auto k_Path = k_Temp / ("agni-fuzz-lsp-" + std::to_string(k_Pid));
+        Fs::remove_all(k_Path, ec);
+        if (ec)
+        {
+            Crash("workspace", ec.message());
+        }
         Fs::create_directories(k_Path / "src", ec);
         if (ec)
         {
@@ -130,7 +135,15 @@ void ResetWorkspace()
     const auto& root = WorkspaceRoot();
     std::error_code error;
     Fs::remove_all(root / "lib", error);
+    if (error)
+    {
+        Crash("workspace", "cannot remove lib: " + error.message());
+    }
     Fs::remove(root / "src" / "extra.agni", error);
+    if (error)
+    {
+        Crash("workspace", "cannot remove src/extra.agni: " + error.message());
+    }
     Put(root / "agni.toml", k_ManifestText);
     Put(root / "src" / "util.agni", k_UtilText);
     Put(root / "src" / "main.agni", k_MainText);
@@ -682,13 +695,16 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 // NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
-    size_t inputs = 0;
+    size_t accepted = 0;
+    size_t failed = 0;
     const auto k_Replay = [&](const Fs::path& path) -> bool
     {
         const auto k_Text = Agni::TryReadWholeFile(path);
         if (!k_Text)
         {
-            std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, k_Text.error().c_str());
+            ++failed;
+            std::fprintf(stderr, "input %zu failed to read %s: %s\n", accepted + SkippedRaw() + failed,
+                         path.string().c_str(), k_Text.error().c_str());
             return false;
         }
         std::vector<uint8_t> bytes(k_Text->size());
@@ -696,11 +712,16 @@ auto main(int argc, char** argv) -> int
         {
             std::memcpy(bytes.data(), k_Text->data(), k_Text->size());
         }
+        const size_t k_SkippedBefore = SkippedRaw();
         LLVMFuzzerTestOneInput(bytes.data(), bytes.size());
-        ++inputs;
+        if (SkippedRaw() == k_SkippedBefore)
+        {
+            ++accepted;
+        }
         return true;
     };
-    for (int i = 1; i < argc; ++i)
+    bool ok = true;
+    for (int i = 1; i < argc && ok; ++i)
     {
         const Fs::path k_Path = argv[i];
         std::error_code ec;
@@ -716,23 +737,28 @@ auto main(int argc, char** argv) -> int
                 std::error_code fileEc;
                 if (it->is_regular_file(fileEc) && !k_Replay(it->path()))
                 {
-                    return 1;
+                    ok = false;
+                    break;
                 }
             }
             if (ec)
             {
-                std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, ec.message().c_str());
-                return 1;
+                ++failed;
+                std::fprintf(stderr, "input %zu failed to walk %s: %s\n", accepted + SkippedRaw() + failed,
+                             k_Path.string().c_str(), ec.message().c_str());
+                ok = false;
             }
         }
         else if (!k_Replay(k_Path))
         {
-            return 1;
+            ok = false;
         }
     }
+    const size_t k_Skipped = SkippedRaw();
     std::error_code error;
     Fs::remove_all(WorkspaceRoot(), error);
-    std::printf("replayed %zu lsp sessions (%zu raw skipped: outside paths)\n", inputs, SkippedRaw());
-    return inputs ? 0 : 1;
+    std::printf("replayed %zu lsp sessions (%zu accepted, %zu skipped: outside paths, %zu failed)\n",
+                accepted + k_Skipped + failed, accepted, k_Skipped, failed);
+    return (ok && accepted > 0 && failed == 0) ? 0 : 1;
 }
 #endif

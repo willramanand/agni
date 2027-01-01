@@ -71,6 +71,7 @@ auto MakeFunction(std::string_view linkName, bool isInstance, bool isClosure,
     fn->m_InlineHint = std::string(inlineHint);
     fn->m_Span = {10, 10 + sourceBytes};
     fn->m_Body = MakeBlockWithCalls(callees);
+    fn->m_Body->m_Span = fn->m_Span;
     return fn;
 }
 
@@ -503,12 +504,115 @@ auto TestOptReportFormatting() -> bool
     return true;
 }
 
+auto TestUpdateBaseScoring() -> bool
+{
+    const auto k_MakeCall = [](std::string_view callee) -> Agni::E
+    {
+        auto call = Agni::MakeExpr();
+        call->m_Kind = Agni::Expr::Kind::Call;
+        call->m_LinkName = callee;
+        return call;
+    };
+    const auto k_MakeFn = [&](bool inUpdateBase) -> std::unique_ptr<Agni::Function>
+    {
+        auto fn = MakeFunction(inUpdateBase ? "upd_base" : "upd_arg", false, false, {});
+        auto init = Agni::MakeExpr();
+        init->m_Kind = Agni::Expr::Kind::Initializer;
+        if (inUpdateBase)
+        {
+            init->m_UpdateBase = k_MakeCall("helper");
+        }
+        else
+        {
+            init->m_Args.push_back(k_MakeCall("helper"));
+        }
+        auto stmt = Agni::MakeStmt();
+        stmt->m_Kind = Agni::Stmt::Kind::Expression;
+        stmt->m_Expr = std::move(init);
+        fn->m_Body->m_Statements.push_back(std::move(stmt));
+        return fn;
+    };
+    const auto k_ArgFn = k_MakeFn(false);
+    const auto k_BaseFn = k_MakeFn(true);
+    const Agni::StructuralBodyScore k_ArgScore = Agni::EvaluateStructuralBodyScore(*k_ArgFn);
+    const Agni::StructuralBodyScore k_BaseScore = Agni::EvaluateStructuralBodyScore(*k_BaseFn);
+    return Require(k_BaseScore.m_DirectCalls == 1, "update base call must be counted once") &&
+           Require(k_BaseScore.m_DirectCalls == k_ArgScore.m_DirectCalls, "update base call count parity") &&
+           Require(k_BaseScore.m_MemOps == k_ArgScore.m_MemOps, "update base memop parity") &&
+           Require(k_BaseScore.m_TotalScore == k_ArgScore.m_TotalScore, "update base score parity");
+}
+
+auto TestExplicitInlineOnlyPolicy() -> bool
+{
+    Agni::Partition partition;
+    partition.m_CrossUnitInline = true;
+    partition.m_CrossUnitBudget.m_ExplicitInlineOnly = true;
+    partition.m_UnitOrigins = {Agni::CopyOrigin::Root, Agni::CopyOrigin::Dependency, Agni::CopyOrigin::Standard};
+
+    std::vector<std::unique_ptr<Agni::Function>> fns;
+    const auto k_Add = [&](std::string_view name, bool isInstance, std::string_view hint, size_t bytes, size_t unit)
+    {
+        auto fn = MakeFunction(name, isInstance, false, {}, hint, bytes);
+        RegisterFn(partition, *fn);
+        partition.m_FunctionUnits.emplace(fn.get(), unit);
+        fns.push_back(std::move(fn));
+    };
+    k_Add("root_plain", false, {}, 32, 0);
+    k_Add("dep_plain", false, {}, 32, 1);
+    k_Add("std_plain", false, {}, 32, 2);
+    k_Add("dep_inst_small", true, {}, 128, 1);
+    k_Add("dep_inst_big", true, {}, 4096, 1);
+    k_Add("dep_inline", false, "inline", 256, 1);
+    k_Add("dep_always", false, "always", 5000, 1);
+    k_Add("dep_noinline", true, "noinline", 32, 1);
+
+    const auto k_Shadow = Agni::BuildCrossUnitCostShadow(partition);
+    if (!Require(k_Shadow != nullptr, "explicit-only shadow missing"))
+    {
+        return false;
+    }
+    const auto k_Find = [&](std::string_view name) -> const Agni::CrossUnitCostEntry*
+    {
+        for (const auto& entry : k_Shadow->m_Entries)
+        {
+            if (entry.m_LinkName == name)
+            {
+                return &entry;
+            }
+        }
+        return nullptr;
+    };
+    for (const std::string_view k_Plain : {"root_plain", "dep_plain", "std_plain"})
+    {
+        const auto* e = k_Find(k_Plain);
+        if (!Require(e && !e->m_BytePolicyAccepts && !e->m_StructuralPolicyAccepts && !e->m_CombinedPolicyAccepts,
+                     "unhinted non-instance must be rejected in explicit-only mode"))
+        {
+            return false;
+        }
+    }
+    const auto* instSmall = k_Find("dep_inst_small");
+    const auto* instBig = k_Find("dep_inst_big");
+    const auto* explInline = k_Find("dep_inline");
+    const auto* explAlways = k_Find("dep_always");
+    return Require(instSmall && instSmall->m_BytePolicyAccepts && instSmall->m_StructuralPolicyAccepts,
+                   "small instance accepted in explicit-only mode") &&
+           Require(instBig && !instBig->m_BytePolicyAccepts && !instBig->m_CombinedPolicyAccepts,
+                   "oversize instance rejected by byte policy in explicit-only mode") &&
+           Require(explInline && explInline->m_BytePolicyAccepts && explInline->m_StructuralPolicyAccepts,
+                   "explicit inline accepted") &&
+           Require(explAlways && explAlways->m_BytePolicyAccepts && explAlways->m_StructuralPolicyAccepts,
+                   "explicit always accepted") &&
+           Require(k_Find("dep_noinline") == nullptr, "noinline excluded");
+}
+
 } // namespace
 
 auto main() -> int
 {
     if (!TestClosureDirectAndChains() || !TestNonTransferability() || !TestCyclicInstanceGraph() ||
-        !TestIsCalledByInline() || !TestModesAndCounters() || !TestCrossUnitCostModel() || !TestOptReportFormatting())
+        !TestIsCalledByInline() || !TestModesAndCounters() || !TestCrossUnitCostModel() || !TestOptReportFormatting() ||
+        !TestUpdateBaseScoring() || !TestExplicitInlineOnlyPolicy())
     {
         return 1;
     }

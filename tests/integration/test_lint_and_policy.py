@@ -103,7 +103,7 @@ def _section_safety_lint() -> list[tuple[str, type[unittest.TestCase]]]:
 
         def check_source(self, name: str, source: str, extra_args=(), extra_env=None):
             src = self.root / f"{name}.agni"
-            src.write_text(source, encoding="utf-8")
+            src.write_text(source, encoding="utf-8", newline="\n")
             env = dict(self.env)
             if extra_env:
                 env.update(extra_env)
@@ -2892,6 +2892,408 @@ if "--list-cases" in sys.argv[1:]:
     }, indent=2, sort_keys=True))
     sys.exit(0)
 
+def _section_lint_packet_e3() -> list[tuple[str, type[unittest.TestCase]]]:
+    """Regression tests for Wave 4 Lane 5 (Packet E3: CR-142..CR-155)."""
+
+    import json
+    import os
+    from pathlib import Path
+    import subprocess
+    import tempfile
+    import unittest
+
+    compiler = get_compiler()
+
+    class LintPacketE3Tests(unittest.TestCase):
+        def setUp(self):
+            work = tempfile.TemporaryDirectory(prefix="agni-e3-")
+            self.addCleanup(work.cleanup)
+            self.root = Path(work.name)
+            self.env = dict(
+                os.environ,
+                AGNI_DAEMON="off",
+                AGNI_STD_CACHE=str(self.root / "std-cache"),
+            )
+
+        def check_src(self, name: str, source: str, extra_args=(), config: str | None = None, expect_rc: int | None = 0):
+            cfg = self.root / "agni-lint.toml"
+            if config is None:
+                if cfg.exists():
+                    cfg.unlink()
+            else:
+                cfg.write_text(config, encoding="utf-8")
+            src = self.root / f"{name}.agni"
+            src.write_text(source, encoding="utf-8", newline="\n")
+            res = subprocess.run(
+                [
+                    str(compiler),
+                    "check",
+                    str(src),
+                    "--no-daemon",
+                    "--lint",
+                    "--format",
+                    "json",
+                    "--diagnostics-version",
+                    "1.2",
+                    *extra_args,
+                ],
+                cwd=self.root,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            data = json.loads(res.stdout) if res.stdout.strip() else {}
+            if expect_rc is not None:
+                self.assertEqual(res.returncode, expect_rc, (res.stdout[:1200], res.stderr[:400]))
+            return src, res, data
+
+        def apply_edits(self, text: str, diag: dict) -> str:
+            raw = text.encode("utf-8")
+            edits = sorted(diag["fixes"][0]["edits"], key=lambda e: e["start_byte"], reverse=True)
+            for edit in edits:
+                raw = raw[:edit["start_byte"]] + edit["replacement"].encode("utf-8") + raw[edit["end_byte"]:]
+            return raw.decode("utf-8")
+
+        def test_cr142_touched_traverses_count_and_update_base(self):
+            code = """module e3_cr142;
+struct Pair { a: i32; b: i32; }
+fn pick_base(n: &mut i32, base: Pair): Pair {
+    *n = 0;
+    return base;
+}
+pub fn in_update_base(mut_n: i32): i32 {
+    var n = mut_n;
+    let base = Pair { a: 1, b: 2 };
+    var acc = 0;
+    for (var i = 0; i < n; i += 1) {
+        let p = Pair { a: i, ..pick_base(&mut n, base) };
+        acc += p.a + p.b;
+    }
+    return acc;
+}
+fn main(): i32 { return 0; }
+"""
+            _, _, data = self.check_src("cr142", code)
+            w920 = [d for d in data.get("diagnostics", []) if d["code"] == "W0920"]
+            self.assertEqual(w920, [], data)
+
+        def test_cr143_source_index_skips_double_quoted_and_interpolated_strings(self):
+            code = """module e3_cr143;
+import std::string::StringView;
+const TAG: StringView = "ok";
+pub fn f(x: i32): i32 {
+    let msg = "don't as cast";
+    let interp = $"don't as {TAG}";
+    let real_cast = x as u8;
+    discard msg;
+    discard interp;
+    discard real_cast;
+    return x;
+}
+fn main(): i32 { return 0; }
+"""
+            _, _, data = self.check_src("cr143", code)
+            w925 = [d for d in data.get("diagnostics", []) if d["code"] == "W0925"]
+            self.assertEqual(len(w925), 1, data)
+
+        def test_cr144_stacked_directives_around_w0937(self):
+            good = """module e3_cr144_good;
+pub fn f(): i32 {
+    // agni:allow(constant_boolean_condition) - intentional test
+    // agni:allow(W0937)
+    if (false) { return 1; }
+    return 0;
+}
+fn main(): i32 { return 0; }
+"""
+            cfg = '[rules]\nconstant_boolean_condition = "warn"\n'
+            _, _, good_data = self.check_src("cr144_good", good, config=cfg)
+            self.assertEqual(
+                [d for d in good_data.get("diagnostics", []) if d["code"] in ("W0962", "W0942")],
+                [],
+                good_data,
+            )
+
+            bad = """module e3_cr144_bad;
+pub fn f(): i32 {
+    // agni:allow(constant_boolean_condition) - detached
+    // agni:allow(W0937)
+
+    if (false) { return 1; }
+    return 0;
+}
+fn main(): i32 { return 0; }
+"""
+            _, _, bad_data = self.check_src("cr144_bad", bad, config=cfg, expect_rc=1)
+            self.assertTrue(any(d["code"] == "W0942" for d in bad_data.get("diagnostics", [])), bad_data)
+
+        def test_cr145_counting_for_rejects_self_referential_stop(self):
+            code = """module e3_cr145;
+pub fn self_bound(): i32 {
+    var acc = 0;
+    for (var i = 0; i < i; i += 1) {
+        acc += i;
+    }
+    return acc;
+}
+pub fn invariant_bound(n: i32): i32 {
+    var acc = 0;
+    for (var i = 0; i < n; i += 1) {
+        acc += i;
+    }
+    return acc;
+}
+fn main(): i32 { return 0; }
+"""
+            _, _, data = self.check_src("cr145", code, config='[rules]\nmanual_index_loop = "off"\n')
+            w920 = [d for d in data.get("diagnostics", []) if d["code"] == "W0920"]
+            self.assertEqual(len(w920), 1, data)
+            self.assertGreater(w920[0]["primary_span"]["start_line"], 7, w920)
+
+        def test_cr146_counting_for_rejects_arbitrary_len_method(self):
+            code = """module e3_cr146;
+struct Growing { n: usize; }
+fn Growing.len(): usize { return self.n; }
+pub fn f(g: &Growing): usize {
+    var acc: usize = 0;
+    for (var i: usize = 0; i < g.len(); i += 1) {
+        acc += i;
+    }
+    return acc;
+}
+fn main(): i32 { return 0; }
+"""
+            _, _, data = self.check_src("cr146", code, config='[rules]\nmanual_index_loop = "off"\n')
+            self.assertEqual([d for d in data.get("diagnostics", []) if d["code"] == "W0920"], [], data)
+
+        def test_cr147_counting_for_preserves_trailing_comment_with_parens(self):
+            code = """module e3_cr147;
+pub fn f(n: i32): i32 {
+    var acc = 0;
+    for (var i = 0; i < n; i += 1) // keep (parens)
+    {
+        acc += i;
+    }
+    return acc;
+}
+fn main(): i32 { return 0; }
+"""
+            _, _, data = self.check_src("cr147", code, config='[rules]\nmanual_index_loop = "off"\n')
+            w920 = [d for d in data.get("diagnostics", []) if d["code"] == "W0920"]
+            self.assertEqual(len(w920), 1, data)
+            edited = self.apply_edits(code, w920[0])
+            self.assertIn("// keep (parens)", edited)
+            self.assertIn("for (i in 0..n)", edited)
+            self.check_src("cr147_fixed", edited, config='[rules]\nmanual_index_loop = "off"\n')
+
+        def test_cr148_deref_shadow_includes_inherited_and_diamond_requirements(self):
+            code = """module e3_cr148;
+import std::ops;
+pub interface Base { fn ping(): i32; }
+pub interface Left: Base {}
+pub interface Right: Base {}
+pub interface Child: Left, Right {}
+pub struct Wrap<T: Child>: ops::Deref {
+    inner: T;
+}
+type Wrap::Target = T;
+pub fn Wrap.deref(): &T from self { return &self.inner; }
+pub fn Wrap.ping(): i32 { return 1; }
+fn main(): i32 { return 0; }
+"""
+            _, _, data = self.check_src("cr148", code)
+            w936 = [d for d in data.get("diagnostics", []) if d["code"] == "W0936"]
+            self.assertEqual(len(w936), 1, data)
+
+        def test_cr149_deref_shadow_substitutes_generic_instance_args(self):
+            code = """module e3_cr149;
+import std::ops;
+pub struct LeafA { alpha: i32; }
+pub struct LeafB { beta: i32; }
+pub struct Mid<T>: ops::Deref {
+    inner: T;
+}
+type Mid::Target = T;
+pub fn Mid.deref(): &T from self { return &self.inner; }
+pub struct WrapA: ops::Deref {
+    mid: Mid<LeafA>;
+    alpha: i32;
+}
+type WrapA::Target = Mid<LeafA>;
+pub fn WrapA.deref(): &Mid<LeafA> from self { return &self.mid; }
+pub struct WrapB: ops::Deref {
+    mid: Mid<LeafB>;
+    alpha: i32;
+}
+type WrapB::Target = Mid<LeafB>;
+pub fn WrapB.deref(): &Mid<LeafB> from self { return &self.mid; }
+fn main(): i32 { return 0; }
+"""
+            _, _, data = self.check_src("cr149", code)
+            w936 = [d for d in data.get("diagnostics", []) if d["code"] == "W0936"]
+            self.assertEqual(len(w936), 1, data)
+            self.assertIn("WrapA.alpha", w936[0]["message"], w936)
+
+        def test_cr150_safety_comment_delimiter_classification(self):
+            code = """module e3_cr150;
+pub fn f(p: i32*): i32 {
+    var out = 0;
+    /*
+    /// SAFETY(raw-rw): fake doc inside block comment
+    */
+    unsafe { out = *p; }
+    /** SAFETY(raw-rw): fake javadoc block */
+    unsafe { out = *p; }
+    //// SAFETY(raw-rw): four slashes
+    unsafe { out = *p; }
+    /// SAFETY(raw-rw): real doc comment
+    unsafe { out = *p; }
+    return out;
+}
+fn main(): i32 { return 0; }
+"""
+            _, _, data = self.check_src("cr150", code)
+            w932 = [d for d in data.get("diagnostics", []) if d["code"] == "W0932"]
+            self.assertEqual(len(w932), 3, data)
+            self.assertTrue(all(d.get("rule") == "safety.missing-tag" for d in w932), w932)
+
+        def test_cr151_redundant_marker_removal_list_introducer_and_comments(self):
+            sole = """module e3_cr151_sole;
+/// Invariant: x is immutable.
+pub struct Only: unsafe Share { x: i32; }
+fn main(): i32 { return 0; }
+"""
+            _, _, sole_data = self.check_src("cr151_sole", sole)
+            w930_sole = [d for d in sole_data.get("diagnostics", []) if d["code"] == "W0930"]
+            self.assertEqual(len(w930_sole), 1, sole_data)
+            sole_fixed = self.apply_edits(sole, w930_sole[0])
+            self.assertNotIn(":", sole_fixed.splitlines()[2].split("{")[0])
+            self.check_src("cr151_sole_fixed", sole_fixed)
+
+            first = """module e3_cr151_first;
+/// Invariant: x is plain.
+pub struct First: unsafe Share, unsafe Transfer { x: i32; }
+fn main(): i32 { return 0; }
+"""
+            _, _, first_data = self.check_src("cr151_first", first)
+            share_first = [d for d in first_data.get("diagnostics", []) if d["code"] == "W0930" and "Share" in d["message"]]
+            self.assertEqual(len(share_first), 1, first_data)
+            first_fixed = self.apply_edits(first, share_first[0])
+            self.check_src("cr151_first_fixed", first_fixed)
+
+            last = """module e3_cr151_last;
+/// Invariant: x is plain.
+pub struct Last: unsafe Transfer, unsafe Share { x: i32; }
+fn main(): i32 { return 0; }
+"""
+            _, _, last_data = self.check_src("cr151_last", last)
+            share_last = [d for d in last_data.get("diagnostics", []) if d["code"] == "W0930" and "Share" in d["message"]]
+            self.assertEqual(len(share_last), 1, last_data)
+            last_fixed = self.apply_edits(last, share_last[0])
+            self.check_src("cr151_last_fixed", last_fixed)
+
+            commented = """module e3_cr151_comment;
+/// Invariant: x is plain.
+pub struct Keep: /* keep */ unsafe Share { x: i32; }
+fn main(): i32 { return 0; }
+"""
+            _, _, comment_data = self.check_src("cr151_comment", commented)
+            w930_comment = [d for d in comment_data.get("diagnostics", []) if d["code"] == "W0930"]
+            self.assertEqual(len(w930_comment), 1, comment_data)
+            self.assertEqual(w930_comment[0].get("fixes", []), [], w930_comment)
+
+        def test_cr152_w0934_sees_generic_instance_arg(self):
+            code = """module e3_cr152;
+pub fn wrapped<ref F: Fn(): i32>(pair: (F, i32)): i32 {
+    return pair.1;
+}
+pub fn in_result<ref F: Fn(): i32>(r: Result<F, i32>): i32 {
+    match (move r) {
+        ok(_) => { return 1; },
+        err(e) => { return e; },
+    }
+}
+fn main(): i32 { return 0; }
+"""
+            _, _, data = self.check_src("cr152", code)
+            self.assertEqual([d for d in data.get("diagnostics", []) if d["code"] == "W0934"], [], data)
+
+        def test_cr153_unused_import_keeps_name_after_double_dot(self):
+            (self.root / "defaults.agni").write_text(
+                "module defaults;\npub struct Cfg: Copy { pub x: i32; pub y: i32; }\npub const base: Cfg = Cfg { x: 1, y: 2 };\npub struct Boxed { pub other_mod: i32; }\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            (self.root / "other_mod.agni").write_text(
+                "module other_mod;\npub const UNUSED_VAL: i32 = 1;\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            code = """module e3_cr153;
+import defaults::Cfg;
+import defaults::base;
+pub fn make(): Cfg {
+    return Cfg { x: 9, ..base };
+}
+fn main(): i32 { return make().x; }
+"""
+            _, _, data = self.check_src("cr153", code)
+            w922 = [d for d in data.get("diagnostics", []) if d["code"] == "W0922"]
+            self.assertFalse(any("base" in d["message"] for d in w922), w922)
+
+            member = """module e3_cr153_member;
+import defaults::Boxed;
+import other_mod;
+pub fn read(h: Boxed): i32 { return h.other_mod; }
+fn main(): i32 { return 0; }
+"""
+            _, _, mdata = self.check_src("cr153_member", member)
+            mw922 = [d for d in mdata.get("diagnostics", []) if d["code"] == "W0922"]
+            self.assertTrue(any("other_mod" in d["message"] for d in mw922), mw922)
+
+        def test_cr154_lending_fn_bound_excludes_fnonce(self):
+            code = """module e3_cr154;
+pub fn lend<F: Fn(): &i32 from self>(f: F): i32 {
+    return *f();
+}
+pub fn plain<F: Fn(): i32>(f: F): i32 {
+    return f();
+}
+fn main(): i32 { return 0; }
+"""
+            _, _, data = self.check_src("cr154", code)
+            w934 = [d for d in data.get("diagnostics", []) if d["code"] == "W0934"]
+            self.assertFalse(any("FnOnce" in d["message"] and d["primary_span"]["start_line"] == 2 for d in w934), w934)
+            plain_hits = [d for d in w934 if "FnOnce" in d["message"] and d["primary_span"]["start_line"] == 5]
+            self.assertEqual(len(plain_hits), 1, w934)
+            self.check_src("cr154_fixed", self.apply_edits(code, plain_hits[0]))
+
+        def test_cr155_redundant_ref_skips_wrapped_callable(self):
+            code = """module e3_cr155;
+pub fn tup<ref F: Fn(): i32>(pair: (F, i32)): i32 {
+    return pair.1;
+}
+pub fn res<ref F: Fn(): i32>(r: Result<F, i32>): i32 {
+    match (move r) {
+        ok(_) => { return 1; },
+        err(e) => { return e; },
+    }
+}
+pub fn simple<ref F: Fn(): i32>(f: F): i32 {
+    return f();
+}
+fn main(): i32 { return 0; }
+"""
+            _, _, data = self.check_src("cr155", code)
+            w935 = [d for d in data.get("diagnostics", []) if d["code"] == "W0935"]
+            self.assertEqual(len(w935), 1, w935)
+            self.assertEqual(w935[0]["primary_span"]["start_line"], 11, w935)
+            self.check_src("cr155_fixed", self.apply_edits(code, w935[0]))
+
+    return [("LintPacketE3Tests", LintPacketE3Tests)]
+
+
 for _factory in (
     _section_safety_lint,
     _section_lint_and_fix,
@@ -2902,6 +3304,7 @@ for _factory in (
     _section_project_policy,
     _section_first_party,
     _section_first_party_audit,
+    _section_lint_packet_e3,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

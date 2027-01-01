@@ -1,3 +1,4 @@
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -37,6 +38,41 @@ void Require(bool cond, const std::string& msg)
         std::fprintf(stderr, "FAIL: %s\n", msg.c_str());
         std::exit(1);
     }
+}
+
+class ScopedEnvVar
+{
+public:
+    explicit ScopedEnvVar(const char* name) : m_Name(name)
+    {
+        const auto k_Prev = TryEnvironmentValue(name);
+        Require(k_Prev.has_value(), "could not inspect environment variable");
+        m_Previous = *k_Prev;
+    }
+
+    ScopedEnvVar(const ScopedEnvVar&) = delete;
+    auto operator=(const ScopedEnvVar&) -> ScopedEnvVar& = delete;
+
+    ~ScopedEnvVar()
+    {
+        if (m_Previous)
+        {
+            (void)ProcessVariable(m_Name, *m_Previous).Apply();
+        }
+        else
+        {
+            (void)ProcessVariable(m_Name).Apply();
+        }
+    }
+
+private:
+    std::string m_Name;
+    std::optional<std::string> m_Previous;
+};
+
+auto SameTask(const BodyTaskKey& a, const BodyTaskKey& b) noexcept -> bool
+{
+    return a.m_UnitIndex == b.m_UnitIndex && a.m_DeclIndex == b.m_DeclIndex && a.m_IsSynthesized == b.m_IsSynthesized;
 }
 
 struct BuiltFixture
@@ -184,8 +220,22 @@ void RunParityCheck(size_t jobs, std::string& outSerialized)
     std::vector<std::string> mergedEffects;
     std::vector<BodyResult> rawResults;
 
+    // Force an explicit enabled policy so ambient AGNI_PARALLEL_BODIES=off
+    // cannot silently turn the parallel parity check into serial-vs-serial.
+    const BodyWorkerPolicy k_Policy{true, jobs};
+    const size_t k_SelectedWorkers = k_Policy.Workers(keys.size());
+    Require(k_Policy.m_Enabled, "parity policy must be enabled");
+    if (jobs == 1)
+    {
+        Require(k_SelectedWorkers == 1, "serial parity run must select 1 worker");
+    }
+    else
+    {
+        Require(k_SelectedWorkers > 1, "parallel parity run must select multiple workers");
+    }
+
     const BodyMergeStats k_Stats = RunParallelBodyChecks(
-        fix.m_Program, keys, ReadBodyWorkerPolicy(jobs),
+        fix.m_Program, keys, k_Policy,
         [&](BodyResult& br)
         {
             // Reversed sleep jitter so later tasks often finish earlier under
@@ -317,54 +367,78 @@ static auto RunProbe() -> int
     Require(serialOut == parallelOut,
             "jobs=1 vs jobs=8 output diverged:\nSERIAL:\n" + serialOut + "\nPARALLEL:\n" + parallelOut);
 
-    // 3. Verify kill switch AGNI_PARALLEL_BODIES=off.
-    Require(ProcessVariable("AGNI_PARALLEL_BODIES", "off").Apply(), "could not disable parallel bodies");
-    const auto k_Disabled = ReadBodyWorkerPolicy(8);
-    Require(!k_Disabled.m_Enabled, "kill switch did not disable parallel bodies");
-    Require(k_Disabled.Workers(16) == 1, "kill switch did not clamp workers to 1");
-    Require(ProcessVariable("AGNI_PARALLEL_BODIES").Apply(), "could not restore parallel bodies");
+    // 3. Verify kill switch AGNI_PARALLEL_BODIES=off with RAII restore so
+    // inherited environment values are preserved after the probe check.
+    {
+        const ScopedEnvVar k_EnvGuard("AGNI_PARALLEL_BODIES");
+        Require(ProcessVariable("AGNI_PARALLEL_BODIES", "off").Apply(), "could not disable parallel bodies");
+        const auto k_Disabled = ReadBodyWorkerPolicy(8);
+        Require(!k_Disabled.m_Enabled, "kill switch did not disable parallel bodies");
+        Require(k_Disabled.Workers(16) == 1, "kill switch did not clamp workers to 1");
 
-    const auto k_Resumed = ReadBodyWorkerPolicy(8);
-    Require(k_Disabled.Workers(16) == 1 && k_Resumed.Workers(16) == 8 && k_Resumed.Workers(3) == 3 &&
-                k_Resumed.Workers(0) == 1,
-            "request worker selection changed after the environment was restored");
+        Require(ProcessVariable("AGNI_PARALLEL_BODIES").Apply(), "could not unset parallel bodies");
+        const auto k_Resumed = ReadBodyWorkerPolicy(8);
+        Require(k_Resumed.m_Enabled, "unsetting kill switch did not re-enable parallel bodies");
+        Require(k_Disabled.Workers(16) == 1 && k_Resumed.Workers(16) == 8 && k_Resumed.Workers(3) == 3 &&
+                    k_Resumed.Workers(0) == 1,
+                "request worker selection changed after the environment was restored");
+    }
     // 4. Verify non-throwing ThreadBail kinds (kStop, kDeferred, kCancelled)
     // propagate cleanly through RunParallelBodyChecks without throwing.
     BuiltFixture errFix = MakeProgram();
     auto errKeysRes = PlanBodyTasks(errFix.m_Program, {0}, 100, 16, false);
     Require(errKeysRes.has_value(), "PlanBodyTasks err_fix failed");
     const std::vector<BodyTaskKey> k_ErrKeys = std::move(*errKeysRes);
+    Require(k_ErrKeys.size() >= 3, "expected at least 3 live planned body tasks for bail test");
+    const BodyTaskKey k_StopKey = k_ErrKeys[0];
+    const BodyTaskKey k_DeferredKey = k_ErrKeys[1];
+    const BodyTaskKey k_CancelKey = k_ErrKeys[2];
+    const BodyWorkerPolicy k_BailPolicy{true, 4};
+    Require(k_BailPolicy.Workers(k_ErrKeys.size()) > 1, "bail test policy must select multiple workers");
     ClearThreadBail();
+    std::atomic<size_t> stopHits{0};
+    std::atomic<size_t> deferredHits{0};
+    std::atomic<size_t> cancelHits{0};
     std::vector<BodyResult> bailResults;
     const BodyMergeStats k_BailStats = RunParallelBodyChecks(
-        errFix.m_Program, k_ErrKeys, ReadBodyWorkerPolicy(4),
-        [](BodyResult& br)
+        errFix.m_Program, k_ErrKeys, k_BailPolicy,
+        [&](BodyResult& br)
         {
-            if (br.m_Key.m_DeclIndex == 0)
+            if (SameTask(br.m_Key, k_StopKey))
             {
+                stopHits.fetch_add(1, std::memory_order_relaxed);
                 SetThreadBail(ThreadBailKind::Stop);
             }
-            else if (br.m_Key.m_DeclIndex == 1)
+            else if (SameTask(br.m_Key, k_DeferredKey))
             {
+                deferredHits.fetch_add(1, std::memory_order_relaxed);
                 SetThreadBail(ThreadBailKind::Deferred);
             }
-            else if (br.m_Key.m_DeclIndex == 2)
+            else if (SameTask(br.m_Key, k_CancelKey))
             {
+                cancelHits.fetch_add(1, std::memory_order_relaxed);
                 SetThreadBail(ThreadBailKind::Cancelled);
             }
         },
         &bailResults);
     Require(CurrentThreadBail() == ThreadBailKind::None, "worker bail leaked onto caller thread");
+    Require(stopHits.load() == 1, "expected exactly 1 Stop bail observation");
+    Require(deferredHits.load() == 1, "expected exactly 1 Deferred bail observation");
+    Require(cancelHits.load() == 1, "expected exactly 1 Cancelled bail observation");
     Require(k_BailStats.m_StoppedCount == 2, "expected kStop and kCancelled tasks to record stopped");
     for (const auto& br : bailResults)
     {
-        if (br.m_Key.m_DeclIndex == 0 || br.m_Key.m_DeclIndex == 2)
+        if (SameTask(br.m_Key, k_StopKey) || SameTask(br.m_Key, k_CancelKey))
         {
             Require(br.m_Stopped, "expected kStop/kCancelled task to record stopped");
         }
-        else if (br.m_Key.m_DeclIndex == 1)
+        else if (SameTask(br.m_Key, k_DeferredKey))
         {
             Require(!br.m_Stopped, "expected kDeferred task to stay non-stopped");
+        }
+        else
+        {
+            Require(!br.m_Stopped, "unexpected stopped flag on unaffected task");
         }
     }
 

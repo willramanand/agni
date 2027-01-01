@@ -8,6 +8,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "Daemon.hpp"
 #include "daemon/DaemonCache.hpp"
@@ -18,11 +19,36 @@ namespace Agni
 {
 namespace
 {
+auto StringHeapBytes(const std::string& text) noexcept -> std::uint64_t
+{
+    static const std::size_t k_SsoCapacity = std::string{}.capacity();
+    const std::size_t k_Cap = text.capacity();
+    return k_Cap > k_SsoCapacity ? static_cast<std::uint64_t>(k_Cap) + 1ULL : 0ULL;
+}
+
+auto SymbolListBytes(const std::vector<std::string>& symbols) noexcept -> std::uint64_t
+{
+    std::uint64_t bytes =
+        static_cast<std::uint64_t>(symbols.capacity()) * static_cast<std::uint64_t>(sizeof(std::string));
+    for (const auto& symbol : symbols)
+    {
+        bytes += StringHeapBytes(symbol);
+    }
+    return bytes;
+}
+
+auto SummaryStorageBytes(const CoffSymbolSummary& summary) noexcept -> std::uint64_t
+{
+    return static_cast<std::uint64_t>(sizeof(CoffSymbolSummary)) + SymbolListBytes(summary.m_DefinedCode) +
+           SymbolListBytes(summary.m_DefinedData) + SymbolListBytes(summary.m_Undefined);
+}
+
 struct CoffSummaryCache
 {
     std::mutex m_Mu;
     std::unordered_map<std::string, CoffSymbolSummary> m_Entries;
     std::uint64_t m_KeyBytes = 0;
+    std::uint64_t m_EntryBytes = 0;
     static constexpr std::size_t k_MaxEntries = 512;
 
     auto Get(const std::string& key) -> std::optional<CoffSymbolSummary>
@@ -42,11 +68,13 @@ struct CoffSummaryCache
         {
             m_Entries.clear();
             m_KeyBytes = 0;
+            m_EntryBytes = 0;
         }
         const auto [k_It, k_Inserted] = m_Entries.emplace(key, summary);
         if (k_Inserted)
         {
-            m_KeyBytes += static_cast<std::uint64_t>(key.size());
+            m_KeyBytes += static_cast<std::uint64_t>(sizeof(std::string)) + StringHeapBytes(k_It->first);
+            m_EntryBytes += SummaryStorageBytes(k_It->second);
         }
     }
     void Evict()
@@ -54,12 +82,13 @@ struct CoffSummaryCache
         const std::lock_guard<std::mutex> k_Lock(m_Mu);
         m_Entries.clear();
         m_KeyBytes = 0;
+        m_EntryBytes = 0;
     }
     auto Stats() -> std::pair<std::uint64_t, std::uint64_t>
     {
         const std::lock_guard<std::mutex> k_Lock(m_Mu);
         const auto k_Count = static_cast<std::uint64_t>(m_Entries.size());
-        return {k_Count, k_Count * 512ULL + m_KeyBytes};
+        return {k_Count, m_EntryBytes + m_KeyBytes};
     }
 };
 

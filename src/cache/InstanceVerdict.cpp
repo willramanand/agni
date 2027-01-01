@@ -44,9 +44,22 @@ constexpr std::string_view k_InstanceVerdictMacDomain = "agni-instance-verdict-m
 
 auto InstanceVerdictSizeBound(size_t entries) -> size_t
 {
-    const uint64_t k_Floor = uint64_t{8} << 20U;
-    const uint64_t k_Scaled = k_Floor + static_cast<uint64_t>(entries) * 1024;
-    return static_cast<size_t>(std::min<uint64_t>(k_Scaled, k_InstanceVerdictMaxBytes));
+    constexpr uint64_t k_MaxU64Digits = 20;
+    constexpr uint64_t k_MacLine = 4 + 64 + 1;
+    constexpr uint64_t k_SlotLine = 5 + 64 + 1;
+    constexpr uint64_t k_EntriesLine = 8 + k_MaxU64Digits + 1;
+    constexpr uint64_t k_Overhead = k_InstanceVerdictHeader.size() + k_MacLine + k_SlotLine + k_EntriesLine;
+    // "e " + "<len>:<id>" + " 0 0" + 7 * (" " + 64 hex) + " <deps>\n" + deps * ("d " + 64 hex + "\n")
+    constexpr uint64_t k_EntryHeader =
+        2 + (k_MaxU64Digits + 1 + k_SummaryEffectStrLimit) + 4 + (uint64_t{7} * 65) + (1 + k_MaxU64Digits + 1);
+    constexpr uint64_t k_DepLine = 2 + 64 + 1;
+    constexpr uint64_t k_PerEntry = k_EntryHeader + static_cast<uint64_t>(k_InstanceVerdictDepLimit) * k_DepLine;
+    constexpr uint64_t k_Max = k_InstanceVerdictMaxBytes;
+    if (entries >= (k_Max - k_Overhead) / k_PerEntry)
+    {
+        return k_InstanceVerdictMaxBytes;
+    }
+    return static_cast<size_t>(std::min<uint64_t>(k_Overhead + static_cast<uint64_t>(entries) * k_PerEntry, k_Max));
 }
 
 auto InstanceVerdictCacheEnabled() -> bool
@@ -101,8 +114,11 @@ auto FormatInstanceVerdictCache(const Digest& secret, const InstanceVerdictCache
     {
         return std::nullopt;
     }
+    constexpr size_t k_HeaderPrefix = k_InstanceVerdictHeader.size() + 69;
+    static_assert(k_HeaderPrefix < k_InstanceVerdictMaxBytes);
+    constexpr size_t k_MaxBody = k_InstanceVerdictMaxBytes - k_HeaderPrefix;
     std::string body;
-    body.reserve(1024 + cache.m_Entries.size() * 640);
+    body.reserve(std::min<size_t>(1024 + cache.m_Entries.size() * 640, k_MaxBody));
     body += "slot " + ToHex(cache.m_SlotKey) + '\n';
     body += "entries " + std::to_string(cache.m_Entries.size()) + '\n';
     for (const auto& entry : cache.m_Entries)
@@ -129,8 +145,12 @@ auto FormatInstanceVerdictCache(const Digest& secret, const InstanceVerdictCache
         {
             body += "d " + ToHex(dep) + '\n';
         }
+        if (body.size() > k_MaxBody)
+        {
+            return std::nullopt;
+        }
     }
-    if (k_InstanceVerdictHeader.size() + 69 + body.size() > k_InstanceVerdictMaxBytes)
+    if (body.size() > k_MaxBody)
     {
         return std::nullopt;
     }

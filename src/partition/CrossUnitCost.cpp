@@ -236,6 +236,10 @@ auto BytePolicyAccepts(const Partition& partition, const Function& fn, CopyOrigi
     {
         return false;
     }
+    if (budget.m_ExplicitInlineOnly)
+    {
+        return fn.m_Instance && sourceBytes <= budget.m_StdCalleeMaxBytes;
+    }
     if (sourceBytes <= budget.CalleeMaxBytes(origin))
     {
         return true;
@@ -263,6 +267,18 @@ auto StructuralPolicyAccepts(const Partition& partition, const Function& fn, Cop
     if (fn.m_InlineHint == "noinline")
     {
         return false;
+    }
+    if (budget.m_ExplicitInlineOnly)
+    {
+        if (!fn.m_Instance)
+        {
+            return false;
+        }
+        if (score.m_IncompleteBody)
+        {
+            return byteAccepts;
+        }
+        return byteAccepts && score.m_TotalScore <= k_StdStructuralCap;
     }
     if (score.m_IncompleteBody)
     {
@@ -357,6 +373,10 @@ auto EvaluateStructuralBodyScore(const Function& fn) -> StructuralBodyScore
                 {
                     exprs.push_back(arg.Get());
                 }
+            }
+            if (expr->m_UpdateBase)
+            {
+                exprs.push_back(expr->m_UpdateBase.Get());
             }
             for (const auto& arm : expr->m_Arms)
             {

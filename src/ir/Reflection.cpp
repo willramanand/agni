@@ -154,6 +154,23 @@ auto ReflectDescriptor(const Program& program, const Type& t, std::string& why) 
             why = std::string(types.Error());
             return std::nullopt;
         }
+        if (k_Shape)
+        {
+            const uint64_t k_FieldAlign = types.Alignment(*k_Shape);
+            if (types.HasError())
+            {
+                why = std::string(types.Error());
+                return std::nullopt;
+            }
+            const TargetDescription& target = program.m_Target ? *program.m_Target : HostTarget();
+            const uint64_t k_PlaceAlign = Layout::FieldAlignment(k_FieldAlign, structure, field, target);
+            if (k_PlaceAlign < k_FieldAlign || (k_FieldAlign > 1 && (*k_FieldOffset % k_FieldAlign) != 0))
+            {
+                why = "reflect struct " + DisplayDiagnosticType(program, t) + " has unaligned field `" + field.m_Name +
+                      "`; v1 reflects naturally aligned fields";
+                return std::nullopt;
+            }
+        }
         text += std::to_string(*k_FieldOffset) + '\0';
         text += std::to_string(k_FieldSize) + '\0';
         text += std::to_string(ReflectKind(program, field.m_Type)) + '\0';

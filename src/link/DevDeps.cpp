@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -122,7 +123,7 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         const auto k_MetaRead = ReadBounded(k_MetaPath, k_DevDepsMaxMetaBytes);
         if (k_MetaRead.m_Status == BoundedRead::Status::Ok)
         {
-            if (const auto k_Expected = ParseDevDepsMeta(secret, k_MetaRead.m_Text);
+            if (const auto k_Expected = ParseDevDepsMeta(secret, k_Key32, k_MetaRead.m_Text);
                 k_Expected && k_VerifyPair(*k_Expected))
             {
                 std::error_code touchEc;
@@ -313,7 +314,8 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         }
     }
     const Fs::path k_StagedMeta = k_DepsDir / ("." + k_Key32 + ".sha.tmp-" + k_Suffix);
-    if (TryWriteWholeFile(k_StagedMeta, FormatDevDepsMeta(secret, k_Meta)))
+    const std::string k_MetaText = FormatDevDepsMeta(secret, k_Key32, k_Meta);
+    if (!k_MetaText.empty() && TryWriteWholeFile(k_StagedMeta, k_MetaText))
     {
         (void)LinkInternal::PublishBundleBestEffort(k_StagedMeta, k_MetaPath);
     }
@@ -352,6 +354,23 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
             return std::nullopt;
         }
     }
+    const std::size_t k_Count = shards.size();
+    std::size_t runtimeShardCount = 0;
+    std::size_t runtimeShardIndex = k_Count;
+    for (std::size_t s = 0; s < k_Count; ++s)
+    {
+        if (shards[s].m_IncludeRuntime)
+        {
+            ++runtimeShardCount;
+            runtimeShardIndex = s;
+        }
+    }
+    if ((combinedInput.m_IncludeRuntime && runtimeShardCount != 1U) ||
+        (!combinedInput.m_IncludeRuntime && runtimeShardCount != 0U))
+    {
+        return std::nullopt;
+    }
+
     if (!TryRequireNoLinks(cacheRoot, Fs::path("dev-deps"), "dev-deps cache directory"))
     {
         return std::nullopt;
@@ -377,8 +396,62 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
         return std::nullopt;
     }
 
-    const std::string k_Key32 = ToHex(DevDepsKey(secret, combinedInput)).substr(0, 32);
-    const std::size_t k_Count = shards.size();
+    const Digest k_BaseKey = DevDepsKey(secret, combinedInput);
+    Hasher shardKeyHasher(secret);
+    shardKeyHasher.Update("agni-dev-deps-shards-1\n");
+    shardKeyHasher.Update(k_BaseKey.data(), k_BaseKey.size());
+    shardKeyHasher.UpdateField(std::to_string(k_Count));
+    shardKeyHasher.UpdateField(combinedInput.m_IncludeRuntime ? std::to_string(runtimeShardIndex) : "none");
+    for (std::size_t s = 0; s < k_Count; ++s)
+    {
+        const auto& shard = shards[s];
+        shardKeyHasher.UpdateField(std::to_string(s));
+        shardKeyHasher.UpdateField(shard.m_IncludeRuntime ? "rt=1" : "rt=0");
+
+        std::vector<StdBundleMember> stdSorted = shard.m_StdMembers;
+        std::sort(stdSorted.begin(), stdSorted.end(),
+                  [](const StdBundleMember& a, const StdBundleMember& b)
+                  {
+                      if (a.m_CguKey != b.m_CguKey)
+                      {
+                          return a.m_CguKey < b.m_CguKey;
+                      }
+                      return a.m_ProductDigest < b.m_ProductDigest;
+                  });
+        shardKeyHasher.UpdateField("std:" + std::to_string(stdSorted.size()));
+        for (const auto& m : stdSorted)
+        {
+            shardKeyHasher.Update(m.m_CguKey.data(), m.m_CguKey.size());
+            shardKeyHasher.Update(m.m_ProductDigest.data(), m.m_ProductDigest.size());
+        }
+
+        std::vector<DevDepsVendorMember> vendorSorted = shard.m_VendorMembers;
+        std::sort(vendorSorted.begin(), vendorSorted.end(),
+                  [](const DevDepsVendorMember& a, const DevDepsVendorMember& b)
+                  {
+                      if (a.m_Name != b.m_Name)
+                      {
+                          return a.m_Name < b.m_Name;
+                      }
+                      return a.m_RawDigest < b.m_RawDigest;
+                  });
+        shardKeyHasher.UpdateField("vendor:" + std::to_string(vendorSorted.size()));
+        for (const auto& v : vendorSorted)
+        {
+            shardKeyHasher.UpdateField(v.m_Name);
+            shardKeyHasher.UpdateField(v.m_RawDigest);
+        }
+
+        std::vector<std::string_view> exportsSorted(shard.m_ExportSymbols.begin(), shard.m_ExportSymbols.end());
+        std::sort(exportsSorted.begin(), exportsSorted.end());
+        exportsSorted.erase(std::unique(exportsSorted.begin(), exportsSorted.end()), exportsSorted.end());
+        shardKeyHasher.UpdateField("exports:" + std::to_string(exportsSorted.size()));
+        for (const std::string_view k_Sym : exportsSorted)
+        {
+            shardKeyHasher.UpdateField(k_Sym);
+        }
+    }
+    const std::string k_Key32 = ToHex(shardKeyHasher.GetDigest()).substr(0, 32);
     std::vector<std::string> dllNames(k_Count);
     std::vector<Fs::path> dllPaths(k_Count);
     std::vector<Fs::path> libPaths(k_Count);
@@ -409,15 +482,8 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
         return MatchesCachedProduct(secret, statIndex, path, k_DevDepsMaxBytes, expected);
     };
 
-    std::string runtimeDllStem;
-    for (std::size_t s = 0; s < k_Count; ++s)
-    {
-        if (shards[s].m_IncludeRuntime)
-        {
-            runtimeDllStem = dllPaths[s].stem().string();
-            break;
-        }
-    }
+    const std::string k_RuntimeDllStem =
+        combinedInput.m_IncludeRuntime ? dllPaths[runtimeShardIndex].stem().string() : std::string();
 
     // Fast path: all shard metas and binaries match.
     bool allHit = true;
@@ -435,7 +501,8 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
             allHit = false;
             break;
         }
-        const auto k_Parsed = ParseDevDepsMeta(secret, k_Read.m_Text);
+        const std::string k_Tag = k_Key32 + "-s" + std::to_string(s);
+        const auto k_Parsed = ParseDevDepsMeta(secret, k_Tag, k_Read.m_Text);
         if (!k_Parsed || k_Parsed->m_Implib.m_Size == 0 || !k_VerifyFile(dllPaths[s], k_Parsed->m_Dll) ||
             !k_VerifyFile(libPaths[s], k_Parsed->m_Implib))
         {
@@ -452,8 +519,8 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
             std::error_code touchEc;
             Fs::last_write_time(metaPaths[s], k_Now, touchEc);
         }
-        DevDepsResult res{dllPaths[0], libPaths[0],   hitMetas[0].m_Dll, true, combinedInput.m_IncludeRuntime,
-                          {},          runtimeDllStem};
+        DevDepsResult res{dllPaths[0], libPaths[0],     hitMetas[0].m_Dll, true, combinedInput.m_IncludeRuntime,
+                          {},          k_RuntimeDllStem};
         res.m_ExtraShards.reserve(k_Count - 1U);
         for (std::size_t s = 1; s < k_Count; ++s)
         {
@@ -661,7 +728,9 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
         metaStem += ".sha.tmp-";
         metaStem += k_Suffix;
         const Fs::path k_StagedMeta = k_DepsDir / metaStem;
-        if (TryWriteWholeFile(k_StagedMeta, FormatDevDepsMeta(secret, builtMetas[s])))
+        const std::string k_Tag = k_Key32 + "-s" + std::to_string(s);
+        const std::string k_MetaText = FormatDevDepsMeta(secret, k_Tag, builtMetas[s]);
+        if (!k_MetaText.empty() && TryWriteWholeFile(k_StagedMeta, k_MetaText))
         {
             (void)LinkInternal::PublishBundleBestEffort(k_StagedMeta, metaPaths[s]);
         }
@@ -671,8 +740,9 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
         }
     }
 
-    DevDepsResult res{dllPaths[0], libPaths[0],   builtMetas[0].m_Dll, false, combinedInput.m_IncludeRuntime,
-                      {},          runtimeDllStem};
+    LinkInternal::TrimDevDepsCache(k_DepsDir, k_Key32);
+    DevDepsResult res{dllPaths[0], libPaths[0],     builtMetas[0].m_Dll, false, combinedInput.m_IncludeRuntime,
+                      {},          k_RuntimeDllStem};
     res.m_ExtraShards.reserve(k_Count - 1U);
     for (std::size_t s = 1; s < k_Count; ++s)
     {

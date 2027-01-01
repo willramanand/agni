@@ -28,6 +28,7 @@
 #include "syntax/Parser.hpp"
 #include "syntax/Token.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -118,9 +119,46 @@ auto Exercise(std::string_view bytes) -> bool
         return false;
     }
     Require(k_Parsed->m_Units.size() <= Agni::k_SummaryUnitLimit, "accepted over the unit bound");
-    if (!bytes.starts_with("agni-summary-3\n"))
+    const bool k_HasV5Section = std::any_of(k_Parsed->m_Units.begin(), k_Parsed->m_Units.end(),
+                                            [](const Agni::UnitSummary& unit)
+                                            {
+                                                return !unit.m_SurfaceDeps.empty() || !unit.m_InferredViews.empty();
+                                            });
+    const auto k_Formatted = Agni::FormatSummaries(k_Secret, *k_Parsed);
+    const bool k_IsV4 = bytes.starts_with("agni-summary-4\n");
+    const bool k_IsV5WithSection = bytes.starts_with("agni-summary-5\n") && k_HasV5Section;
+    if (k_IsV4 || k_IsV5WithSection)
     {
-        Require(Agni::FormatSummaries(k_Secret, *k_Parsed) == bytes, "accepted bytes are not the canonical encoding");
+        Require(k_Formatted == bytes, "accepted bytes are not the canonical encoding");
+    }
+    else
+    {
+        // Accepted noncanonical header (legacy v3, or v5 without sdep/irv): must normalize to v4
+        // with an identical body and round-trip idempotently.
+        const auto k_BodyOffset = [](std::string_view text) -> size_t
+        {
+            const auto k_FirstNl = text.find('\n');
+            if (k_FirstNl == std::string_view::npos)
+            {
+                return std::string_view::npos;
+            }
+            const auto k_SecondNl = text.find('\n', k_FirstNl + 1);
+            return k_SecondNl == std::string_view::npos ? std::string_view::npos : k_SecondNl + 1;
+        };
+        const size_t k_RawBody = k_BodyOffset(bytes);
+        const size_t k_FmtBody = k_BodyOffset(k_Formatted);
+        Require(k_RawBody != std::string_view::npos && k_FmtBody != std::string_view::npos &&
+                    bytes.substr(k_RawBody) == k_Formatted.substr(k_FmtBody),
+                "accepted noncanonical version changed the body on re-encode");
+        Require(k_Formatted.starts_with("agni-summary-4\n"),
+                "noncanonical version without v5 sections did not normalize to v4");
+        const auto k_Reparsed = Agni::ParseSummaries(k_Secret, k_Formatted, k_Formatted.size());
+        Require(k_Reparsed.has_value(), "canonical re-encoding did not re-parse");
+        if (k_Reparsed.has_value())
+        {
+            Require(Agni::FormatSummaries(k_Secret, *k_Reparsed) == k_Formatted,
+                    "canonical re-encoding is not idempotent");
+        }
     }
     Require(!Agni::ParseSummaries(k_Foreign, bytes, bytes.size()), "a foreign secret accepted it");
     Require(!bytes.empty() && !Agni::ParseSummaries(k_Secret, bytes, bytes.size() - 1), "accepted over the byte bound");

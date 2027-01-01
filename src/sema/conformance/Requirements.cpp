@@ -26,6 +26,7 @@
 #include "sema/generics/InterfaceBounds.hpp"
 #include "sema/generics/Parameters.hpp"
 #include "sema/generics/SelfTypes.hpp"
+#include "sema/generics/TypeParameters.hpp"
 #include "sema/InstanceTypes.hpp"
 #include "sema/ReceiverKind.hpp"
 #include "sema/passes/Signatures.hpp"
@@ -50,23 +51,119 @@ static auto InterfaceParameter(const Interface& interface, const Type& t) -> boo
     }
     return false;
 }
+static auto ResolveWithInterfaceScope(Program& program, Unit& unit, const Interface& interface, const Type& want,
+                                      Span span) -> Type
+{
+    std::vector<GenericParam> scope;
+    if (const auto* active = ActiveTypeParameters(program))
+    {
+        scope = *active;
+    }
+    for (const auto& g : interface.m_Generics)
+    {
+        if (std::ranges::any_of(scope,
+                                [&](const GenericParam& existing)
+                                {
+                                    return existing.m_Name == g.m_Name;
+                                }))
+        {
+            continue;
+        }
+        GenericParam gp = g;
+        if (gp.m_Type.m_Form != Type::Form::Parameter)
+        {
+            gp.m_Type = ScopedParameter(unit, interface.m_Span, gp.m_Name);
+        }
+        scope.push_back(std::move(gp));
+    }
+    const TypeParameters k_Guard(program, scope);
+    return ResolveSelfArgs(program, unit, &interface, want, ScopedParameter(unit, interface.m_Span, "Self"), span);
+}
+static auto LookupAssociatedType(Program& program, const RequirementBindings& c, const std::string& assocName,
+                                 Span span, SemaBailKind& bail) -> std::optional<Type>
+{
+    const auto k_Found = c.m_Types.find(assocName);
+    if (k_Found != c.m_Types.end())
+    {
+        return k_Found->second;
+    }
+    if (c.m_Interface && c.m_Self)
+    {
+        std::vector<Type> selfIargs;
+        selfIargs.reserve(c.m_Interface->m_Generics.size());
+        for (const auto& g : c.m_Interface->m_Generics)
+        {
+            if (const auto k_A = c.m_Arguments.find(g.m_Name); k_A != c.m_Arguments.end())
+            {
+                selfIargs.push_back(k_A->second);
+            }
+        }
+        const auto k_Parents = CollectTransitiveParents(*c.m_Interface, selfIargs, program, c.m_Self);
+        std::vector<std::tuple<const Interface*, std::string, Type>> matches;
+        for (const auto& reach : k_Parents)
+        {
+            if (!reach.m_Interface)
+            {
+                continue;
+            }
+            const auto k_ParentKey = ConformanceKey(program, *c.m_Self);
+            const std::string k_ArgsText = CanonicalInterfaceArgs(reach.m_Args);
+            const std::string k_WithArgs = std::string(k_ParentKey).append(1, '|').append(k_ArgsText);
+            auto table = program.m_AssociatedTypes.find({reach.m_Interface, k_WithArgs});
+            if (table == program.m_AssociatedTypes.end())
+            {
+                table = program.m_AssociatedTypes.find({reach.m_Interface, k_ParentKey});
+            }
+            if (table == program.m_AssociatedTypes.end())
+            {
+                continue;
+            }
+            if (const auto k_T = table->second.find(assocName); k_T != table->second.end())
+            {
+                if (std::ranges::none_of(matches,
+                                         [&](const auto& m)
+                                         {
+                                             return std::get<0>(m) == reach.m_Interface && std::get<1>(m) == k_ArgsText;
+                                         }))
+                {
+                    matches.emplace_back(reach.m_Interface, k_ArgsText, k_T->second);
+                }
+            }
+        }
+        if (matches.size() == 1)
+        {
+            return std::get<2>(matches[0]);
+        }
+        if (matches.size() > 1)
+        {
+            bail = FailNonThrowing(*c.m_Owner->m_Source, "E0416",
+                                   "associated type '" + assocName + "' is ambiguous for " + c.m_Interface->m_Name +
+                                       ": inherited from both " + std::get<0>(matches[0])->m_Name + " and " +
+                                       std::get<0>(matches[1])->m_Name,
+                                   span);
+            return std::nullopt;
+        }
+    }
+    bail = FailNonThrowing(*c.m_Owner->m_Source, "E0102", "interface has no associated type '" + assocName + "'", span);
+    return std::nullopt;
+}
 auto MentionsRequirementSelf(const Interface& interface, const Type& t) -> bool
 {
-    if (t.m_Form == Type::Form::Tuple && t.m_Params)
+    if (t.m_Params && std::ranges::any_of(*t.m_Params,
+                                          [&](const Type& p)
+                                          {
+                                              return MentionsRequirementSelf(interface, p);
+                                          }))
     {
-        return std::ranges::any_of(*t.m_Params,
-                                   [&](const Type& p)
-                                   {
-                                       return MentionsRequirementSelf(interface, p);
-                                   });
+        return true;
     }
     if (t.m_Form == Type::Form::Named)
     {
         return t.m_Name == "Self" || t.m_Name.StartsWith("Self.") || InterfaceParameter(interface, t) ||
                (t.m_Args && std::ranges::any_of(*t.m_Args,
-                                                [](const auto& a)
+                                                [&](const auto& a)
                                                 {
-                                                    return SpellsSelf(a.m_Type);
+                                                    return MentionsRequirementSelf(interface, a.m_Type);
                                                 }));
     }
     return (t.m_Element && MentionsRequirementSelf(interface, *t.m_Element)) ||
@@ -115,10 +212,12 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
             return SemaBailKind::None;
         }
         if (t.m_Args)
-        { // R9 step 1: `Poll<Self.Output>` (args name associated
-          // types)
-            static_cast<void>(
-                ResolveSelfArgs(m_Program, unit, &interface, t, ScopedParameter(unit, interface.m_Span, "Self"), span));
+        { // R9 step 1: `Poll<Self.Output>` (args name associated types or interface params)
+            static_cast<void>(ResolveWithInterfaceScope(m_Program, unit, interface, t, span));
+            if (HasThreadBail())
+            {
+                return CurrentThreadBail();
+            }
             return SemaBailKind::None;
         }
         const auto k_Name = std::string(t.m_Name).substr(5);
@@ -194,6 +293,17 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
         }
         return FailNonThrowing(*unit.m_Source, "E0102", "interface has no associated type '" + k_Name + "'", span);
     }
+    if (t.SignatureLeaf())
+    {
+        for (const auto& param : *t.m_Params)
+        {
+            if (const auto k_Bail = ResolveNonThrowing(unit, interface, param, span); k_Bail != SemaBailKind::None)
+            {
+                return k_Bail;
+            }
+        }
+        return t.m_Element ? ResolveNonThrowing(unit, interface, *t.m_Element, span) : SemaBailKind::None;
+    }
     if (t.m_Form == Type::Form::Tuple && t.m_Params)
     {
         for (const auto& elem : *t.m_Params)
@@ -261,20 +371,32 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
     }
     if (want.m_Form == Type::Form::Named && want.m_Args)
     {
-        // R9 step 1: `Poll<Self.Output>`: resolve over an opaque Self, then map
-        // Self and its projections to the impl's type and associated types.
-        const Type k_Parametric = ResolveSelfArgs(m_Program, *c.m_Owner, c.m_Interface, want,
-                                                  ScopedParameter(*c.m_Owner, c.m_Interface->m_Span, "Self"), span);
+        // R9 step 1: `Poll<Self.Output>` / `Box<T>`: resolve over opaque Self and interface params,
+        // then map Self, its (including inherited) projections, and interface params to the impl's types.
+        const Type k_Parametric = ResolveWithInterfaceScope(m_Program, *c.m_Owner, *c.m_Interface, want, span);
+        if (HasThreadBail())
+        {
+            bail = CurrentThreadBail();
+            return false;
+        }
         std::function<Type(const Type&)> map = [&](const Type& t) -> Type
         {
             if (t.m_Form == Type::Form::Parameter)
             {
                 if (const auto k_Parts = ProjectionParts(t); k_Parts && k_Parts->first == "Self")
                 {
-                    const auto k_Found = c.m_Types.find(k_Parts->second);
-                    return k_Found != c.m_Types.end() ? k_Found->second : t;
+                    const auto k_Resolved = LookupAssociatedType(m_Program, c, k_Parts->second, span, bail);
+                    return k_Resolved ? *k_Resolved : Type{};
                 }
-                return t.m_Name == "Self" ? *c.m_Self : t;
+                if (t.m_Name == "Self")
+                {
+                    return *c.m_Self;
+                }
+                if (const auto k_Arg = c.m_Arguments.find(t.m_Name.Str()); k_Arg != c.m_Arguments.end())
+                {
+                    return k_Arg->second;
+                }
+                return t;
             }
             if (t.m_Form == Type::Form::Named && NeedsSubstitution(t))
             {
@@ -285,14 +407,47 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
                 }
                 return mapped;
             }
-            if (t.m_Element && t.m_Form != Type::Form::Named && !t.SignatureLeaf())
+            if (t.m_Form == Type::Form::Tuple && t.m_Params)
+            {
+                std::vector<Type> elements;
+                elements.reserve(t.m_Params->size());
+                bool changed = false;
+                for (const auto& elem : *t.m_Params)
+                {
+                    Type mapped = map(elem);
+                    if (bail != SemaBailKind::None)
+                    {
+                        return Type{};
+                    }
+                    if (mapped != elem)
+                    {
+                        changed = true;
+                    }
+                    elements.push_back(std::move(mapped));
+                }
+                return changed ? Type::Tuple(std::move(elements)) : t;
+            }
+            if (t.SignatureLeaf())
+            {
+                Type mapped = t.MapSignature(
+                    [&](const Type& p)
+                    {
+                        return map(p);
+                    });
+                if (bail != SemaBailKind::None)
+                {
+                    return Type{};
+                }
+                return mapped;
+            }
+            if (t.m_Element && t.m_Form != Type::Form::Named)
             {
                 auto element = map(*t.m_Element);
                 if (bail != SemaBailKind::None)
                 {
                     return Type{};
                 }
-                if (t.m_Form == Type::Form::Result)
+                if (t.m_Form == Type::Form::Result && t.m_Error)
                 {
                     auto error = map(*t.m_Error);
                     if (bail != SemaBailKind::None)
@@ -331,74 +486,38 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
             return got == k_Argument->second;
         }
         const auto k_AssocName = std::string(want.m_Name).substr(5);
-        const auto k_Found = c.m_Types.find(k_AssocName);
-        if (k_Found != c.m_Types.end())
+        const auto k_Resolved = LookupAssociatedType(m_Program, c, k_AssocName, span, bail);
+        return k_Resolved.has_value() && got == *k_Resolved;
+    }
+    if (want.SignatureLeaf())
+    {
+        if (!got.SignatureLeaf() || got.m_Form != want.m_Form || got.m_Params->size() != want.m_Params->size() ||
+            (want.m_Form == Type::Form::FnPointer &&
+             (got.CFnPointer() != want.CFnPointer() || got.CVariadic() != want.CVariadic() ||
+              got.FnAbi() != want.FnAbi())))
         {
-            return got == k_Found->second;
+            return false;
         }
-        if (c.m_Interface && c.m_Self)
+        if (want.m_Form == Type::Form::Interface && (got.FnInterfaceTransfer() != want.FnInterfaceTransfer() ||
+                                                     got.m_Name.Str().substr(0, got.m_Name.Str().find('(')) !=
+                                                         want.m_Name.Str().substr(0, want.m_Name.Str().find('('))))
         {
-            std::vector<Type> selfIargs;
-            selfIargs.reserve(c.m_Interface->m_Generics.size());
-            for (const auto& g : c.m_Interface->m_Generics)
+            return false;
+        }
+        for (size_t i = 0; i < want.m_Params->size(); ++i)
+        {
+            if (!MatchesType((*want.m_Params)[i], (*got.m_Params)[i], c, span, bail))
             {
-                if (const auto k_A = c.m_Arguments.find(g.m_Name); k_A != c.m_Arguments.end())
-                {
-                    selfIargs.push_back(k_A->second);
-                }
-            }
-            const auto k_Parents = CollectTransitiveParents(*c.m_Interface, selfIargs, m_Program, c.m_Self);
-            std::vector<std::tuple<const Interface*, std::string, Type>> matches;
-            for (const auto& reach : k_Parents)
-            {
-                if (!reach.m_Interface)
-                {
-                    continue;
-                }
-                const auto k_ParentKey = ConformanceKey(m_Program, *c.m_Self);
-                const std::string k_ArgsText = CanonicalInterfaceArgs(reach.m_Args);
-                const std::string k_WithArgs = std::string(k_ParentKey).append(1, '|').append(k_ArgsText);
-                auto table = m_Program.m_AssociatedTypes.find({reach.m_Interface, k_WithArgs});
-                if (table == m_Program.m_AssociatedTypes.end())
-                {
-                    table = m_Program.m_AssociatedTypes.find({reach.m_Interface, k_ParentKey});
-                }
-                if (table == m_Program.m_AssociatedTypes.end())
-                {
-                    continue;
-                }
-                if (const auto k_T = table->second.find(k_AssocName); k_T != table->second.end())
-                {
-                    if (std::ranges::none_of(matches,
-                                             [&](const auto& m)
-                                             {
-                                                 return std::get<0>(m) == reach.m_Interface &&
-                                                        std::get<1>(m) == k_ArgsText;
-                                             }))
-                    {
-                        matches.emplace_back(reach.m_Interface, k_ArgsText, k_T->second);
-                    }
-                }
-            }
-            if (matches.size() == 1)
-            {
-                return got == std::get<2>(matches[0]);
-            }
-            if (matches.size() > 1)
-            {
-                bail = FailNonThrowing(*c.m_Owner->m_Source, "E0416",
-                                       "associated type '" + k_AssocName + "' is ambiguous for " +
-                                           c.m_Interface->m_Name + ": inherited from both " +
-                                           std::get<0>(matches[0])->m_Name + " and " + std::get<0>(matches[1])->m_Name,
-                                       span);
                 return false;
             }
         }
-        bail = FailNonThrowing(*c.m_Owner->m_Source, "E0102", "interface has no associated type '" + k_AssocName + "'",
-                               span);
-        return false;
+        if (!want.m_Element)
+        {
+            return !got.m_Element;
+        }
+        return got.m_Element && MatchesType(*want.m_Element, *got.m_Element, c, span, bail);
     }
-    if (want.m_Form == Type::Form::Tuple && want.m_Params)
+    if (want.IsTupleType())
     {
         if (!got.IsTupleType() || !got.m_Params || want.m_Params->size() != got.m_Params->size())
         {

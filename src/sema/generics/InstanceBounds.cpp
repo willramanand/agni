@@ -79,11 +79,12 @@ void CheckInstanceBoundParam(Program& program, const std::vector<GenericParam>& 
         RecordThreadStop(errSrc, code, std::move(message), span);
     };
     const bool k_DeferCopy = allowDefer && p.m_CopyBound && !declared && ReadsNominalCopy(argument);
+    const bool k_DeferNoDrop = allowDefer && p.m_NoDropBound && !declared && ReadsNominalCopy(argument);
     const bool k_DeferPlain = allowDefer && p.m_PlainBound && !declared && ReadsNominalPlain(argument);
     const bool k_DeferShare = allowDefer && p.m_ShareBound && !declared && ReadsNominalMarker(argument);
     const bool k_DeferTransfer = allowDefer && p.m_TransferBound && !declared && ReadsNominalMarker(argument);
     const bool k_DeferReload = allowDefer && p.m_ReloadSafeBound && !declared && ReadsNominalReloadSafe(argument);
-    if (k_DeferCopy || k_DeferPlain || k_DeferShare || k_DeferTransfer || k_DeferReload)
+    if (k_DeferCopy || k_DeferNoDrop || k_DeferPlain || k_DeferShare || k_DeferTransfer || k_DeferReload)
     {
         deferredOut = true;
         return;

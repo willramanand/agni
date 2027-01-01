@@ -246,20 +246,21 @@ void TextSink::EntryPoint(const Callee& main, const Attributes& attributes, cons
     }
     if (k_ReturnsStatus)
     {
-        m_Code << "  %status = call i32 " << FunctionName(SymbolOf(main)) << "()\n  ret i32 %status\n";
+        m_Code << "  %status = call " << ResultText(main) << ' ' << FunctionName(SymbolOf(main))
+               << "()\n  ret i32 %status\n";
     }
     else if (main.m_Result->m_Kind == IrTypeNode::Kind::Int)
     {
         // SO.2 (D-B4): any integer status, converted to the C `int` exit code.
         const auto k_Bits = main.m_Result->m_Bits;
         const char* convert = k_Bits > 32 ? "trunc" : hooks.m_SignedStatus ? "sext" : "zext";
-        m_Code << "  %result = call " << main.m_Result.Text() << ' ' << FunctionName(SymbolOf(main))
+        m_Code << "  %result = call " << ResultText(main) << ' ' << FunctionName(SymbolOf(main))
                << "()\n  %status = " << convert << ' ' << main.m_Result.Text()
                << " %result to i32\n  ret i32 %status\n";
     }
     else
     {
-        m_Code << "  call void " << FunctionName(SymbolOf(main)) << "()\n  ret i32 0\n";
+        m_Code << "  call " << ResultText(main) << ' ' << FunctionName(SymbolOf(main)) << "()\n  ret i32 0\n";
     }
     m_Code << "}\n";
 }

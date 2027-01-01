@@ -89,6 +89,61 @@ auto CommentHolding(const TextScan& scan, size_t at) -> size_t
     return token && token->m_Kind != ScanToken::Kind::String && at < token->m_Span.m_End ? token->m_Span.m_Start
                                                                                          : std::string::npos;
 }
+void SkipTriviaBack(const std::string& text, const TextScan& scan, size_t& at)
+{
+    while (true)
+    {
+        while (at > 0 && Blank(text[at - 1]))
+        {
+            --at;
+        }
+        if (scan.m_Truncated || at == 0)
+        {
+            return;
+        }
+        const auto k_Open = CommentHolding(scan, at - 1);
+        if (k_Open == std::string::npos)
+        {
+            return;
+        }
+        at = k_Open;
+    }
+}
+void SkipTriviaForward(const std::string& text, const TextScan& scan, size_t& at, size_t limit)
+{
+    while (true)
+    {
+        while (at < limit && Blank(text[at]))
+        {
+            ++at;
+        }
+        if (scan.m_Truncated || at >= limit)
+        {
+            return;
+        }
+        const auto* token = TokenFrom(scan, at);
+        if (!token || token->m_Kind == ScanToken::Kind::String || at < token->m_Span.m_Start ||
+            at >= token->m_Span.m_End)
+        {
+            return;
+        }
+        at = std::min(token->m_Span.m_End, limit);
+    }
+}
+auto SkipTokenBack(const TextScan& scan, size_t& pos) -> bool
+{
+    if (scan.m_Truncated || pos == 0)
+    {
+        return false;
+    }
+    const auto* token = TokenFrom(scan, pos - 1);
+    if (token && pos - 1 < token->m_Span.m_End)
+    {
+        pos = token->m_Span.m_Start;
+        return true;
+    }
+    return false;
+}
 // `m::name`: the site's own qualifier picks its module, so the bare new name
 // cannot capture it. A symbol import (`import m::name;`) binds `name` in the
 // module, so it stays a collision unless an alias (`as other`) binds another
@@ -694,6 +749,16 @@ auto Server::Rename(Document& document, const Json& params) -> Json
             }
         }
     }
+    std::unordered_map<const std::string*, TextScan> scans;
+    const auto k_ScanOf = [&](const std::string& text) -> const TextScan&
+    {
+        auto found = scans.find(&text);
+        if (found == scans.end())
+        {
+            found = scans.emplace(&text, ScanText(text)).first;
+        }
+        return found->second;
+    };
     auto sites = DeclarationSites(analysis, found, true, k_Index.get());
     // Edition 3 (§8.2): renaming a struct field also updates `Interface(field)`
     // delegation clauses on conformances of that struct.
@@ -773,16 +838,19 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                                 continue;
                             }
                             const auto& text = *file.m_Text;
+                            const auto& scan = k_ScanOf(text);
                             size_t pos = stSite.m_Span.m_End;
-                            while (pos < text.size() && Blank(text[pos]))
-                            {
-                                ++pos;
-                            }
+                            SkipTriviaForward(text, scan, pos, text.size());
                             if (pos < text.size() && text[pos] == '<')
                             {
                                 int angle = 0;
                                 while (pos < text.size())
                                 {
+                                    SkipTriviaForward(text, scan, pos, text.size());
+                                    if (pos >= text.size())
+                                    {
+                                        break;
+                                    }
                                     if (text[pos] == '<')
                                     {
                                         ++angle;
@@ -797,10 +865,7 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                                     }
                                     ++pos;
                                 }
-                                while (pos < text.size() && Blank(text[pos]))
-                                {
-                                    ++pos;
-                                }
+                                SkipTriviaForward(text, scan, pos, text.size());
                             }
                             if (pos >= text.size() || text[pos] != '{')
                             {
@@ -877,15 +942,9 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                                 {
                                     size_t trimStart = itemStart;
                                     size_t trimEnd = cur;
-                                    while (trimStart < trimEnd && Blank(text[trimStart]))
-                                    {
-                                        ++trimStart;
-                                    }
-                                    while (trimEnd > trimStart && Blank(text[trimEnd - 1]))
-                                    {
-                                        --trimEnd;
-                                    }
-                                    if (trimEnd - trimStart == k_Renamed->m_Name.size() &&
+                                    SkipTriviaForward(text, scan, trimStart, trimEnd);
+                                    SkipTriviaBack(text, scan, trimEnd);
+                                    if (trimEnd > trimStart && trimEnd - trimStart == k_Renamed->m_Name.size() &&
                                         text.compare(trimStart, trimEnd - trimStart, k_Renamed->m_Name) == 0)
                                     {
                                         sites.push_back(
@@ -1401,17 +1460,12 @@ auto Server::Rename(Document& document, const Json& params) -> Json
     };
     // One comment / text scan per file per request (c-debt-batch3), built on the
     // first site.
-    std::unordered_map<const std::string*, TextScan> scans;
     const auto k_QualifiedSite = [&](const std::string& text, Span span)
     {
-        auto found = scans.find(&text);
-        if (found == scans.end())
-        {
-            found = scans.emplace(&text, ScanText(text)).first;
-        }
+        const auto& scan = k_ScanOf(text);
         // A truncated scan reads past-cut comments as code (is1-c3 review): not
         // qualified, so the site counts as a collision and the rename refuses.
-        return !found->second.m_Truncated && Qualified(text, found->second, span);
+        return !scan.m_Truncated && Qualified(text, scan, span);
     };
     for (const auto& reference : analysis.m_Index.m_References)
     {
@@ -1472,16 +1526,11 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                     return false;
                 }
                 const auto& text = *site.m_Text;
+                const auto& scan = k_ScanOf(text);
                 size_t before = site.m_Span.m_Start;
-                while (before > 0 && Blank(text[before - 1]))
-                {
-                    --before;
-                }
+                SkipTriviaBack(text, scan, before);
                 size_t after = site.m_Span.m_End;
-                while (after < text.size() && Blank(text[after]))
-                {
-                    ++after;
-                }
+                SkipTriviaForward(text, scan, after, text.size());
                 if (before == 0 || after >= text.size() || (text[before - 1] != '{' && text[before - 1] != ',') ||
                     (text[after] != ',' && text[after] != '}'))
                 {
@@ -1490,9 +1539,14 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                 // Locate the enclosing `{` and check it opens a struct/value initializer.
                 int depth = 0;
                 size_t open = std::string::npos;
-                for (size_t pos = before; pos > 0; --pos)
+                for (size_t pos = before; pos > 0;)
                 {
+                    if (SkipTokenBack(scan, pos))
+                    {
+                        continue;
+                    }
                     const char k_Ch = text[pos - 1];
+                    --pos;
                     if (k_Ch == '}')
                     {
                         ++depth;
@@ -1501,7 +1555,7 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                     {
                         if (depth == 0)
                         {
-                            open = pos - 1;
+                            open = pos;
                             break;
                         }
                         --depth;
@@ -1512,10 +1566,7 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                     return false;
                 }
                 size_t prev = open;
-                while (prev > 0 && Blank(text[prev - 1]))
-                {
-                    --prev;
-                }
+                SkipTriviaBack(text, scan, prev);
                 if (prev == 0)
                 {
                     return false;
@@ -1544,6 +1595,10 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                 int parenDepth = 0;
                 while (hdrStart > 0)
                 {
+                    if (SkipTokenBack(scan, hdrStart))
+                    {
+                        continue;
+                    }
                     const char k_H = text[hdrStart - 1];
                     if (k_H == ')')
                     {
@@ -1586,12 +1641,9 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                     --hdrStart;
                 }
                 size_t scanWord = hdrStart;
-                for (int skip = 0; skip < 4; ++skip)
+                while (scanWord < prev)
                 {
-                    while (scanWord < prev && Blank(text[scanWord]))
-                    {
-                        ++scanWord;
-                    }
+                    SkipTriviaForward(text, scan, scanWord, prev);
                     size_t scanEnd = scanWord;
                     while (scanEnd < prev && Word(text[scanEnd]))
                     {
@@ -1606,7 +1658,51 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                     {
                         return false;
                     }
-                    if (k_First == "pub" || k_First == "async" || k_First == "mut" || k_First == "move")
+                    if (k_First == "pub")
+                    {
+                        // Consume balanced visibility arguments such as `pub(pkg)`
+                        // or `pub(in a::b)` before checking the next keyword (CR-258).
+                        scanWord = scanEnd;
+                        SkipTriviaForward(text, scan, scanWord, prev);
+                        if (scanWord < prev && text[scanWord] == '(')
+                        {
+                            int visDepth = 1;
+                            ++scanWord;
+                            while (scanWord < prev && visDepth > 0)
+                            {
+                                SkipTriviaForward(text, scan, scanWord, prev);
+                                if (scanWord >= prev)
+                                {
+                                    break;
+                                }
+                                if (!scan.m_Truncated)
+                                {
+                                    if (const auto* tok = TokenFrom(scan, scanWord);
+                                        tok && tok->m_Kind == ScanToken::Kind::String &&
+                                        scanWord >= tok->m_Span.m_Start && scanWord < tok->m_Span.m_End)
+                                    {
+                                        scanWord = std::min(tok->m_Span.m_End, prev);
+                                        continue;
+                                    }
+                                }
+                                if (text[scanWord] == '(')
+                                {
+                                    ++visDepth;
+                                }
+                                else if (text[scanWord] == ')')
+                                {
+                                    --visDepth;
+                                }
+                                ++scanWord;
+                            }
+                            if (visDepth != 0)
+                            {
+                                return false;
+                            }
+                        }
+                        continue;
+                    }
+                    if (k_First == "async" || k_First == "mut" || k_First == "move")
                     {
                         scanWord = scanEnd;
                         continue;

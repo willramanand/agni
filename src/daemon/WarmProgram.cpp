@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -171,6 +172,8 @@ auto DaemonDiffWarmProgram(const WarmProgramEntry& entry, const Source& rootSour
             ok.store(false, std::memory_order_relaxed);
             return false;
         }
+        int64_t safeStoredAtNs = std::numeric_limits<int64_t>::max();
+        bool embUnchecked = false;
         for (size_t e = 0; e < stamp.m_EmbeddedStats.size(); ++e)
         {
             const auto& [k_Epath, k_Estat, k_Edigest] = stamp.m_EmbeddedStats[e];
@@ -182,13 +185,20 @@ auto DaemonDiffWarmProgram(const WarmProgramEntry& entry, const Source& rootSour
             }
             if (!StatOutsideRacyWindow(*k_CurEstat, stamp.m_StoredAtNs) || !StatOutsideRacyWindow(*k_CurEstat, k_NowNs))
             {
+                const int64_t k_EmbReadStartNs = WallNowNs();
                 const auto k_Read = ReadBounded(Fs::path(k_Epath), EmbedSizeLimit());
-                if (k_Read.m_Status != BoundedRead::Status::Ok || HashBytes(k_Read.m_Text) != k_Edigest ||
-                    k_Read.m_Text != unit.m_Embedded[e].m_Bytes)
+                const auto k_PostEstat = QueryFileStat(Fs::path(k_Epath));
+                if (k_Read.m_Status != BoundedRead::Status::Ok || !k_PostEstat || *k_PostEstat != *k_CurEstat ||
+                    HashBytes(k_Read.m_Text) != k_Edigest || k_Read.m_Text != unit.m_Embedded[e].m_Bytes)
                 {
                     ok.store(false, std::memory_order_relaxed);
                     return false;
                 }
+                safeStoredAtNs = std::min(safeStoredAtNs, k_EmbReadStartNs);
+            }
+            else
+            {
+                embUnchecked = true;
             }
         }
 
@@ -220,11 +230,17 @@ auto DaemonDiffWarmProgram(const WarmProgramEntry& entry, const Source& rootSour
         {
             // Bytes unchanged (touch or racily-clean match): refresh stat +
             // stored_at_ns so this clean file can re-enter the zero-read stat fast
-            // path once outside the 2s window.
+            // path once outside the 2s window. Never advance stored_at_ns past an
+            // embedded input's verified observation timestamp.
             if (k_PostStat && *k_PostStat == *k_CurStat &&
                 (*k_CurStat != stamp.m_Stat || !StatOutsideRacyWindow(*k_CurStat, stamp.m_StoredAtNs)))
             {
-                refreshedSlots[idx] = std::pair<FileStatMeta, int64_t>{*k_CurStat, k_ReadStartNs};
+                const int64_t k_RefNs = embUnchecked ? std::min(stamp.m_StoredAtNs, k_ReadStartNs)
+                                                     : std::min(k_ReadStartNs, safeStoredAtNs);
+                if (*k_CurStat != stamp.m_Stat || k_RefNs > stamp.m_StoredAtNs)
+                {
+                    refreshedSlots[idx] = std::pair<FileStatMeta, int64_t>{*k_CurStat, k_RefNs};
+                }
             }
             return true;
         }

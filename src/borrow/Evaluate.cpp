@@ -826,7 +826,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                 return result;
             }
             rightState.TouchAll(rightPruned.begin(), rightPruned.end());
-            state = Unite(std::move(state), rightState);
+            state = e.m_Args[0]->m_Constant ? std::move(rightState) : Unite(std::move(state), rightState);
             auto result = Unknown(e.m_Type);
             result.m_Moves = std::move(right.m_Moves);
             return result;

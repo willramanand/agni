@@ -32,9 +32,10 @@ auto StdBundleKey(const Digest& secret, std::string_view triple, std::string_vie
                   const std::vector<StdBundleMember>& members) -> Digest;
 
 // MAC-verified sidecar metadata for a cached stdlib bundle
-// (`<bundle_key>.sha`).
-auto FormatStdBundleMeta(const Digest& secret, const FileDigest& digest) -> std::string;
-auto ParseStdBundleMeta(const Digest& secret, std::string_view bytes) -> std::optional<FileDigest>;
+// (`<bundle_key>.sha`), bound to the logical bundle key.
+auto FormatStdBundleMeta(const Digest& secret, std::string_view key, const FileDigest& digest) -> std::string;
+auto ParseStdBundleMeta(const Digest& secret, std::string_view key, std::string_view bytes)
+    -> std::optional<FileDigest>;
 
 // Writes a deterministic `!<arch>\n` archive in-process (no subprocess). When
 // `coff_indexed` is true (Windows COFF), emits the First Linker Member (`/`)

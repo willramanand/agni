@@ -550,6 +550,7 @@ auto Execute(const ProjectRequest& invocation, const ProjectEnvironment& environ
         .m_ProjectLinks = plan.m_ProjectLinks,
         .m_CsBuild = plan.m_CsBuild,
         .m_InteropLibraries = plan.m_InteropLibraries,
+        .m_InteropLibraryDirs = plan.m_InteropLibraryDirs,
         .m_InteropArchives = plan.m_InteropArchives,
         .m_Integration = plan.m_Integration ? &*plan.m_Integration : nullptr,
         .m_FuzzDirectory = fuzz.m_Directory,

@@ -20,14 +20,14 @@ namespace Agni::Lowering
 // wildcard's whole value, unbound fields) runs on the arm's exits, inside the statement.
 auto Backend::AllocateMatchSlot(const Expr& e, const Enumeration& enumeration) -> const Backend::MatchSlot&
 {
-    // Each match is lowered once; a second lowering could find its pooled slot handed back.
+    // Each match is lowered once per emission; deferred bodies clear m_Matches per exit path.
     if (m_Matches.count(&e) != 0)
     {
         FailInternal("internal error: match lowered twice");
         static const struct MatchSlot k_Empty{};
         return k_Empty;
     }
-    const auto k_Name = "%match" + std::to_string(m_Matches.size());
+    const auto k_Name = "%match" + std::to_string(m_OwnedTemporaryId++);
     struct MatchSlot storage{StatementSlot(enumeration.m_Type), m_Fn.Flag(k_Name + ".live"), {}};
     for (size_t v = 0; v < enumeration.m_Variants.size(); ++v)
     {
@@ -1100,7 +1100,8 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
                     {
                         continue; // generic path; this instance's type needs no drop
                     }
-                    const auto k_Df = m_Fn.Flag("%md" + std::to_string(armIndex) + "." + std::to_string(d));
+                    const auto k_Df = m_Fn.Flag("%md" + std::to_string(m_OwnedTemporaryId++) + "." +
+                                                std::to_string(armIndex) + "." + std::to_string(d));
                     m_Fn.Store(m_Fn.Boolean(true), k_Df);
                     const Addr k_Ptr =
                         MatchFieldPath(m_Fn.Field(storage->m_Pointer, arm.m_VariantIndex + 1, k_Dpath[0]), k_Dpath, 1);

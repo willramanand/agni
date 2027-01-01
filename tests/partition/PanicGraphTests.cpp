@@ -65,5 +65,41 @@ define void @indirect() {
     {
         return Fail("indirect call");
     }
+    graph.AddModule(R"ir(define void @drop_linear() {
+  call void @agni_panic(ptr @.panic.linear.0)
+}
+define void @align_check() {
+  call void @agni_panic(ptr @.panic.P0008.alignment)
+}
+define void @plain_panic() {
+  call void @agni_panic(ptr @msg)
+}
+define void @unknown_cat() {
+  call void @agni_panic(ptr @.panic.custom.1)
+}
+define void @linear_prefixed() {
+  call void @agni_panic(ptr @.panic.linear_extra)
+}
+)ir");
+    if (graph.ShortestPath("drop_linear", k_Names, {}) != "drop_linear -> agni_panic (P0009)")
+    {
+        return Fail("linear field panic code");
+    }
+    if (graph.ShortestPath("align_check", k_Names, {}) != "align_check -> agni_panic (P0008)")
+    {
+        return Fail("dotted panic category");
+    }
+    if (graph.ShortestPath("plain_panic", k_Names, {}) != "plain_panic -> agni_panic (panic)")
+    {
+        return Fail("fallback panic code");
+    }
+    if (graph.ShortestPath("unknown_cat", k_Names, {}) != "unknown_cat -> agni_panic (custom)")
+    {
+        return Fail("unknown panic category");
+    }
+    if (graph.ShortestPath("linear_prefixed", k_Names, {}) != "linear_prefixed -> agni_panic (linear)")
+    {
+        return Fail("linear_extra must not map to P0009");
+    }
     return 0;
 }

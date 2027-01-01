@@ -51,9 +51,9 @@ auto Instantiator::ScalarReceiver(const Expr& c) -> bool
     return type.m_Form == Type::Form::Named && (type.Numeric() || type.m_Name == "bool" || type.Character());
 }
 
-auto Instantiator::StatementConformance(const Expr& e, const Expr& c) -> bool
+auto Instantiator::StatementConformance(const Expr& e, const Expr& c) const -> bool
 {
-    if (!e.m_BoundArguments)
+    if (!e.m_BoundArguments || c.m_Args.empty() || !c.m_Args[0])
     {
         return false;
     }
@@ -65,7 +65,7 @@ auto Instantiator::StatementConformance(const Expr& e, const Expr& c) -> bool
     return std::ranges::any_of(*e.m_BoundArguments,
                                [&](const Type& a)
                                {
-                                   return a != self;
+                                   return Substitute(a) != self;
                                });
 }
 

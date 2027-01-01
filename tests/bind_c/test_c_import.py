@@ -807,6 +807,372 @@ def dylib_table_case(agni, work):
            ran.stdout + ran.stderr + text[-1500:])
 
 
+def cache_shadow_cases(agni, work):
+    """CR-001: introducing a higher-priority header without touching the old one invalidates cache."""
+    base = work / "shadow"
+    caller = base / "caller"
+    inc1 = base / "inc1"
+    inc2 = base / "inc2"
+    cache = base / "cache"
+    caller.mkdir(parents=True)
+    inc1.mkdir(parents=True)
+    inc2.mkdir(parents=True)
+    (caller / "top.h").write_text('#include "pick.h"\n#define TOP_VAL PICK_VAL\n', encoding="utf-8")
+    (inc2 / "pick.h").write_text("#define PICK_VAL 11\n", encoding="utf-8")
+
+    def run_bind(header_spec):
+        return subprocess.run(
+            [str(agni), "bind-c", "--cimport", "--header", header_spec, "--module", "c::shadow",
+             "--target", "windows-x64" if os.name == "nt" else "linux-x64",
+             "--caller-dir", str(caller), "--include", str(inc1), "--include", str(inc2),
+             "--cache-dir", str(cache)],
+            capture_output=True, text=True, timeout=120)
+
+    def cached_text():
+        files = list(cache.glob("*.agni"))
+        return files[0].read_text(encoding="utf-8") if files else ""
+
+    first = run_bind("top.h")
+    expect("shadow: initial include resolves from inc2",
+           first.returncode == 0 and "PICK_VAL: c_int = 11;" in cached_text(),
+           first.stdout + first.stderr + cached_text())
+    # Introduce a higher-priority header in inc1 without touching top.h or inc2/pick.h.
+    (inc1 / "pick.h").write_text("#define PICK_VAL 22\n", encoding="utf-8")
+    warm = run_bind("top.h")
+    warm_text = cached_text()
+    expect("shadow: higher-priority inc1/pick.h invalidates warm cache",
+           warm.returncode == 0 and "PICK_VAL: c_int = 22;" in warm_text,
+           warm.stdout + warm.stderr + warm_text)
+    # Introduce a caller-dir entry header shadowing inc1/entry.h.
+    (inc1 / "entry.h").write_text("#define ENTRY_VAL 33\n", encoding="utf-8")
+    entry_cache = base / "entry_cache"
+    def run_entry():
+        return subprocess.run(
+            [str(agni), "bind-c", "--cimport", "--header", "entry.h", "--module", "c::entry",
+             "--target", "windows-x64" if os.name == "nt" else "linux-x64",
+             "--caller-dir", str(caller), "--include", str(inc1),
+             "--cache-dir", str(entry_cache)],
+            capture_output=True, text=True, timeout=120)
+    r1 = run_entry()
+    before_entry_files = set(entry_cache.glob("*.agni"))
+    t1 = next(iter(before_entry_files)).read_text(encoding="utf-8") if len(before_entry_files) == 1 else ""
+    expect("shadow: initial entry resolves from inc1",
+           r1.returncode == 0 and "ENTRY_VAL: c_int = 33;" in t1, r1.stdout + r1.stderr + t1)
+    (caller / "entry.h").write_text("#define ENTRY_VAL 44\n", encoding="utf-8")
+    r2 = run_entry()
+    new_entry_files = set(entry_cache.glob("*.agni")) - before_entry_files
+    t2 = next(iter(new_entry_files)).read_text(encoding="utf-8") if len(new_entry_files) == 1 else ""
+    expect("shadow: caller-dir entry.h invalidates warm cache",
+           r2.returncode == 0 and len(new_entry_files) == 1 and "ENTRY_VAL: c_int = 44;" in t2,
+           r2.stdout + r2.stderr + t2)
+
+
+    # CR-001: failed __has_include lookup invalidated when the missing header appears.
+    target = "windows-x64" if os.name == "nt" else "linux-x64"
+    has_inc_root = work / "cr001_has_inc"
+    has_inc_dir1 = has_inc_root / "inc1"
+    has_inc_dir2 = has_inc_root / "inc2"
+    has_inc_cache = has_inc_root / "cache"
+    has_inc_dir1.mkdir(parents=True)
+    has_inc_dir2.mkdir(parents=True)
+    (has_inc_dir2 / "entry.h").write_text(
+        '#if __has_include("opt.h")\n'
+        '#include "opt.h"\n'
+        '#else\n'
+        '#define OPT_VAL 1\n'
+        '#endif\n',
+        encoding="utf-8",
+    )
+    def run_has_inc():
+        return subprocess.run(
+            [str(agni), "bind-c", "--cimport", "--header", "entry.h", "--module", "c::opt",
+             "--target", target, "--caller-dir", str(has_inc_root),
+             "--include", str(has_inc_dir1), "--include", str(has_inc_dir2),
+             "--cache-dir", str(has_inc_cache)],
+            capture_output=True, text=True, timeout=120,
+        )
+    hi1 = run_has_inc()
+    hi1_files = list(has_inc_cache.glob("*.agni"))
+    hi1_text = hi1_files[0].read_text(encoding="utf-8") if len(hi1_files) == 1 else ""
+    expect("CR-001: initial __has_include miss binds fallback OPT_VAL=1",
+           hi1.returncode == 0 and "OPT_VAL: c_int = 1;" in hi1_text, hi1.stdout + hi1.stderr + hi1_text)
+    hi1_hit = run_has_inc()
+    expect("CR-001: unchanged __has_include hits warm cache",
+           hi1_hit.returncode == 0 and "is up to date" in hi1_hit.stdout, hi1_hit.stdout + hi1_hit.stderr)
+    (has_inc_dir1 / "opt.h").write_text("#define OPT_VAL 2\n", encoding="utf-8")
+    hi2 = run_has_inc()
+    hi2_text = hi1_files[0].read_text(encoding="utf-8") if len(hi1_files) == 1 else ""
+    expect("CR-001: creating previously missing opt.h invalidates cache",
+           hi2.returncode == 0 and "is up to date" not in hi2.stdout and "OPT_VAL: c_int = 2;" in hi2_text,
+           hi2.stdout + hi2.stderr + hi2_text)
+
+    # CR-001: angled #include <sub.h> shadowed in inc1 when entry.h resides in inc2.
+    ang_root = work / "cr001_angled"
+    ang_dir1 = ang_root / "inc1"
+    ang_dir2 = ang_root / "inc2"
+    ang_cache = ang_root / "cache"
+    ang_dir1.mkdir(parents=True)
+    ang_dir2.mkdir(parents=True)
+    (ang_dir2 / "entry.h").write_text('#include <sub.h>\n', encoding="utf-8")
+    (ang_dir2 / "sub.h").write_text("#define ANG_SUB 10\n", encoding="utf-8")
+    def run_ang():
+        return subprocess.run(
+            [str(agni), "bind-c", "--cimport", "--header", "entry.h", "--module", "c::ang",
+             "--target", target, "--caller-dir", str(ang_root),
+             "--include", str(ang_dir1), "--include", str(ang_dir2),
+             "--cache-dir", str(ang_cache)],
+            capture_output=True, text=True, timeout=120,
+        )
+    a1 = run_ang()
+    a1_files = list(ang_cache.glob("*.agni"))
+    a1_text = a1_files[0].read_text(encoding="utf-8") if len(a1_files) == 1 else ""
+    expect("CR-001: initial angled <sub.h> resolves from inc2",
+           a1.returncode == 0 and "ANG_SUB: c_int = 10;" in a1_text, a1.stdout + a1.stderr + a1_text)
+    (ang_dir1 / "sub.h").write_text("#define ANG_SUB 20\n", encoding="utf-8")
+    a2 = run_ang()
+    a2_text = a1_files[0].read_text(encoding="utf-8") if len(a1_files) == 1 else ""
+    expect("CR-001: adding inc1/sub.h shadows angled <sub.h> from inc2",
+           a2.returncode == 0 and "is up to date" not in a2.stdout and "ANG_SUB: c_int = 20;" in a2_text,
+           a2.stdout + a2.stderr + a2_text)
+
+    # CR-001: nested includer dir shadows quoted #include "nest.h" previously found in inc1.
+    nest_root = work / "cr001_nested"
+    nest_dir1 = nest_root / "inc1"
+    nest_dir2 = nest_root / "inc2" / "sub"
+    nest_cache = nest_root / "cache"
+    nest_dir1.mkdir(parents=True)
+    nest_dir2.mkdir(parents=True)
+    (nest_dir1 / "nest.h").write_text("#define NEST_VAL 5\n", encoding="utf-8")
+    (nest_root / "inc2" / "entry.h").write_text('#include "sub/inner.h"\n', encoding="utf-8")
+    (nest_dir2 / "inner.h").write_text('#include "nest.h"\n', encoding="utf-8")
+    def run_nest():
+        return subprocess.run(
+            [str(agni), "bind-c", "--cimport", "--header", "entry.h", "--module", "c::nest",
+             "--target", target, "--caller-dir", str(nest_root),
+             "--include", str(nest_dir1), "--include", str(nest_root / "inc2"),
+             "--cache-dir", str(nest_cache)],
+            capture_output=True, text=True, timeout=120,
+        )
+    n1 = run_nest()
+    n1_files = list(nest_cache.glob("*.agni"))
+    n1_text = n1_files[0].read_text(encoding="utf-8") if len(n1_files) == 1 else ""
+    expect("CR-001: initial nested quoted nest.h resolves from inc1",
+           n1.returncode == 0 and "NEST_VAL: c_int = 5;" in n1_text, n1.stdout + n1.stderr + n1_text)
+    (nest_dir2 / "nest.h").write_text("#define NEST_VAL 6\n", encoding="utf-8")
+    n2 = run_nest()
+    n2_text = n1_files[0].read_text(encoding="utf-8") if len(n1_files) == 1 else ""
+    expect("CR-001: adding inc2/sub/nest.h shadows nested quoted include",
+           n2.returncode == 0 and "is up to date" not in n2.stdout and "NEST_VAL: c_int = 6;" in n2_text,
+           n2.stdout + n2.stderr + n2_text)
+
+    # CR-001: computed #include MACRO stays conservative miss and still builds cleanly in c-interop.
+    comp_root = work / "cr001_computed"
+    (comp_root / "src").mkdir(parents=True)
+    (comp_root / "inc").mkdir(parents=True)
+    (comp_root / "inc" / "dyn.h").write_text("#define DYN_VAL 7\n", encoding="utf-8")
+    (comp_root / "inc" / "entry.h").write_text('#define HDR "dyn.h"\n#include HDR\n', encoding="utf-8")
+    (comp_root / "agni.toml").write_text(
+        '[package]\nname = "cr001comp"\nversion = "0.1.0"\n\n'
+        '[c-interop]\ninclude_dirs = ["inc"]\nheaders = { dyn = "entry.h" }\n', encoding="utf-8")
+    (comp_root / "src" / "main.agni").write_text(
+        'module main;\nimport c::dyn;\nfn main(): i32 { return (dyn::DYN_VAL - 7) as i32; }\n',
+        encoding="utf-8")
+    c_build1 = agni_run(agni, "build", comp_root)
+    expect("CR-001: computed #include builds cleanly (no PKG0002)",
+           c_build1.returncode == 0, c_build1.stdout + c_build1.stderr)
+    c_build2 = agni_run(agni, "build", comp_root)
+    expect("CR-001: computed #include misses conservatively on rebuild",
+           c_build2.returncode == 0 and "is up to date" not in (c_build2.stdout + c_build2.stderr),
+           c_build2.stdout + c_build2.stderr)
+
+
+def shared_library_dirs_cases(agni, work):
+    """CR-054: shared libraries in library_dirs / --link-dir propagate -L or /LIBPATH: cleanly."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "scripts"))
+    import vendor_c
+    clang = vendor_c.find_tool(None, ["clang"])
+    if not clang:
+        print("skip CR-054 shared library_dirs cases (clang not found)")
+        return
+    base = work / "cr054_shared"
+    src_dir = base / "src"
+    inc_dir = base / "inc"
+    lib_dir = base / "extlib"
+    src_dir.mkdir(parents=True)
+    inc_dir.mkdir(parents=True)
+    lib_dir.mkdir(parents=True)
+    (inc_dir / "shdemo.h").write_text("int shdemo_val(void);\n", encoding="utf-8")
+    c_file = base / "shdemo.c"
+    c_file.write_text(
+        "#ifdef _WIN32\n__declspec(dllexport)\n#endif\n"
+        "int shdemo_val(void) { return 42; }\n",
+        encoding="utf-8",
+    )
+    if os.name == "nt":
+        dll_path = lib_dir / "shdemo.dll"
+        imp_path = lib_dir / "shdemo.lib"
+        subprocess.run(
+            [clang, "-shared", str(c_file), "-o", str(dll_path), f"-Wl,/IMPLIB:{imp_path}"],
+            check=True, env=vendor_c.msvc_environment(),
+        )
+    else:
+        so_path = lib_dir / "libshdemo.so"
+        subprocess.run([clang, "-shared", "-fPIC", str(c_file), "-o", str(so_path)], check=True)
+    (base / "agni.toml").write_text(
+        '[package]\nname = "cr054"\nversion = "0.1.0"\n\n'
+        '[c-interop]\ninclude_dirs = ["inc"]\nlibrary_dirs = ["extlib"]\n'
+        'libs = ["shdemo"]\nheaders = { shdemo = "shdemo.h" }\n',
+        encoding="utf-8",
+    )
+    (src_dir / "main.agni").write_text(
+        "module main;\nimport c::shdemo;\n"
+        "fn main(): i32 { unsafe { return shdemo::shdemo_val() - 42; } }\n",
+        encoding="utf-8",
+    )
+    link_line_file = base / "link_line.txt"
+    env = dict(os.environ, AGNI_INTERNAL_LINK_LINE=str(link_line_file))
+    built = agni_run(agni, "build", base, env=env)
+    link_text = link_line_file.read_text(encoding="utf-8") if link_line_file.is_file() else ""
+    if os.name == "nt":
+        expect("CR-054: [c-interop] shared import lib in library_dirs links cleanly",
+               built.returncode == 0 and "shdemo.lib" in link_text, built.stdout + built.stderr + link_text)
+    else:
+        expect("CR-054: [c-interop] shared-only lib in library_dirs emits -L and links cleanly",
+               built.returncode == 0 and f"-L{lib_dir.resolve()}" in link_text and "-lshdemo" in link_text,
+               built.stdout + built.stderr + link_text)
+
+    # Verify direct --link-dir= emits platform search-path flag and invalidates cache on change.
+    alt_dir = base / "altlib"
+    alt_dir.mkdir()
+    ll1 = base / "direct_ll1.txt"
+    ll2 = base / "direct_ll2.txt"
+    out_exe = base / ("direct" + EXE)
+    main_standalone = base / "standalone.agni"
+    main_standalone.write_text(
+        'module main;\nextern C fn shdemo_val(): i32;\n'
+        'fn main(): i32 { unsafe { return shdemo_val() - 42; } }\n',
+        encoding="utf-8",
+    )
+    cache_root = base / "direct_cache"
+    d1 = subprocess.run(
+        [str(agni), "build", str(main_standalone), "--cache-root", str(cache_root),
+         "-o", str(out_exe), f"--link-dir={lib_dir.resolve()}", "--link-lib=shdemo"],
+        capture_output=True, text=True, timeout=120,
+        env=dict(os.environ, AGNI_INTERNAL_LINK_LINE=str(ll1)),
+    )
+    ll1_text = ll1.read_text(encoding="utf-8") if ll1.is_file() else ""
+    expected_flag = f"/LIBPATH:{lib_dir.resolve()}" if os.name == "nt" else f"-L{lib_dir.resolve()}"
+    expect("CR-054: --link-dir emits platform linker search path flag",
+           d1.returncode == 0 and expected_flag in ll1_text, d1.stdout + d1.stderr + ll1_text)
+    d2 = subprocess.run(
+        [str(agni), "build", str(main_standalone), "--cache-root", str(cache_root),
+         "-o", str(out_exe), f"--link-dir={alt_dir.resolve()}", f"--link-dir={lib_dir.resolve()}",
+         "--link-lib=shdemo"],
+        capture_output=True, text=True, timeout=120,
+        env=dict(os.environ, AGNI_INTERNAL_LINK_LINE=str(ll2)),
+    )
+    ll2_text = ll2.read_text(encoding="utf-8") if ll2.is_file() else ""
+    alt_flag = f"/LIBPATH:{alt_dir.resolve()}" if os.name == "nt" else f"-L{alt_dir.resolve()}"
+    expect("CR-054: changing --link-dir order invalidates cache and preserves precedence",
+           d2.returncode == 0 and alt_flag in ll2_text and expected_flag in ll2_text
+           and ll2_text.find(alt_flag) < ll2_text.find(expected_flag),
+           d2.stdout + d2.stderr + ll2_text)
+
+
+def cinterop_dedup_and_vendor_symlink_cases(agni, work):
+    """CR-055 & CR-056: angled import deduplication across dirs and vendor symlink refusal."""
+    # CR-055: cross-dir unresolved angled <stddef.h> (not in include_dirs/system_includes) coalesces.
+    shared_root = work / "angled_shared"
+    (shared_root / "src" / "a").mkdir(parents=True)
+    (shared_root / "src" / "b").mkdir(parents=True)
+    (shared_root / "agni.toml").write_text(
+        '[package]\nname = "angshared"\nversion = "0.1.0"\n', encoding="utf-8")
+    (shared_root / "src" / "a" / "one.agni").write_text(
+        'module a::one;\nimport c "<stddef.h>" as cstd;\n'
+        'pub fn v1(): i32 { let x: cstd::size_t = 5 as cstd::size_t; return x as i32; }\n', encoding="utf-8")
+    (shared_root / "src" / "b" / "two.agni").write_text(
+        'module b::two;\nimport c "<stddef.h>" as cstd;\n'
+        'pub fn v2(): i32 { let x: cstd::size_t = 5 as cstd::size_t; return x as i32; }\n', encoding="utf-8")
+    (shared_root / "src" / "main.agni").write_text(
+        'module main;\nimport a::one;\nimport b::two;\n'
+        'fn main(): i32 { return (one::v1() + two::v2()) - 10; }\n', encoding="utf-8")
+    ok = agni_run(agni, "check", shared_root)
+    ok_out = ok.stdout + ok.stderr
+    expect("CR-055: cross-dir unresolved angled <stddef.h> coalesces cleanly",
+           "conflicting C import bindings" not in ok_out
+           and (ok.returncode == 0 or "--header not found inside declared roots" in ok_out),
+           ok_out)
+
+    # CR-055: shared angled import in include_dirs from two dirs coalesces and runs.
+    inc_root = work / "angled_inc_shared"
+    (inc_root / "src" / "a").mkdir(parents=True)
+    (inc_root / "src" / "b").mkdir(parents=True)
+    (inc_root / "inc").mkdir(parents=True)
+    (inc_root / "inc" / "common.h").write_text("#define COMMON_VAL 5\n", encoding="utf-8")
+    (inc_root / "agni.toml").write_text(
+        '[package]\nname = "angincshared"\nversion = "0.1.0"\n\n'
+        '[c-interop]\ninclude_dirs = ["inc"]\n', encoding="utf-8")
+    (inc_root / "src" / "a" / "one.agni").write_text(
+        'module a::one;\nimport c "<common.h>" as common;\n'
+        'pub fn v1(): i32 { return common::COMMON_VAL as i32; }\n', encoding="utf-8")
+    (inc_root / "src" / "b" / "two.agni").write_text(
+        'module b::two;\nimport c "<common.h>" as common;\n'
+        'pub fn v2(): i32 { return common::COMMON_VAL as i32; }\n', encoding="utf-8")
+    (inc_root / "src" / "main.agni").write_text(
+        'module main;\nimport a::one;\nimport b::two;\n'
+        'fn main(): i32 { return (one::v1() + two::v2()) - 10; }\n', encoding="utf-8")
+    ok_inc = agni_run(agni, "run", inc_root)
+    expect("CR-055: angled <common.h> from two dirs coalesces cleanly",
+           ok_inc.returncode == 0, ok_inc.stdout + ok_inc.stderr)
+
+    # CR-055: same alias and same resolved header with differing include_dirs must conflict.
+    diff_root = work / "angled_diff_inc"
+    (diff_root / "src").mkdir(parents=True)
+    (diff_root / "inc1").mkdir(parents=True)
+    (diff_root / "inc2").mkdir(parents=True)
+    (diff_root / "inc1" / "common.h").write_text('#include "cfg.h"\n#define CVAL CFG_X\n', encoding="utf-8")
+    (diff_root / "inc1" / "cfg.h").write_text("#define CFG_X 1\n", encoding="utf-8")
+    (diff_root / "inc2" / "cfg.h").write_text("#define CFG_X 2\n", encoding="utf-8")
+    (diff_root / "agni.toml").write_text(
+        '[package]\nname = "angdiff"\nversion = "0.1.0"\n\n'
+        '[c-interop]\ninclude_dirs = ["inc1"]\nheaders = { common = "<common.h>" }\n\n'
+        '[c-interop.alt]\ninclude_dirs = ["inc2"]\nheaders = { common = "<common.h>" }\n',
+        encoding="utf-8")
+    (diff_root / "src" / "main.agni").write_text("module main;\nfn main(): i32 { return 0; }\n", encoding="utf-8")
+    conflict = agni_run(agni, "build", diff_root)
+    expect("CR-055: same resolved header with differing include_dirs rejected",
+           conflict.returncode != 0 and "conflicting C import bindings" in (conflict.stdout + conflict.stderr),
+           conflict.stdout + conflict.stderr)
+
+    # CR-056: bind-c --vendor on [c-interop] refuses symlinked vendor directory and preserves outside files.
+    vroot = work / "cinterop_vendor_sym"
+    outside = work / "cinterop_outside"
+    (vroot / "src").mkdir(parents=True)
+    (vroot / "inc").mkdir(parents=True)
+    (vroot / "vendor").mkdir(parents=True)
+    (outside / "c").mkdir(parents=True)
+    sentinel_cx = outside / "c" / "demo.agni"
+    sentinel_man = outside / "c" / "demo.bind-c.toml"
+    sentinel_cx.write_text("// keep-cx\n", encoding="utf-8")
+    sentinel_man.write_text("# keep-man\n", encoding="utf-8")
+    (vroot / "inc" / "demo.h").write_text("#define DEMO_SYM 9\n", encoding="utf-8")
+    (vroot / "agni.toml").write_text(
+        '[package]\nname = "cinteropsym"\nversion = "0.1.0"\n\n'
+        '[c-interop]\ninclude_dirs = ["inc"]\nheaders = { demo = "demo.h" }\n', encoding="utf-8")
+    (vroot / "src" / "main.agni").write_text("module main;\nfn main(): i32 { return 0; }\n", encoding="utf-8")
+    if link_dir(vroot / "vendor" / "c-import", outside):
+        res = subprocess.run([str(agni), "bind-c", "--vendor", "--manifest-path", str(vroot / "agni.toml")],
+                             capture_output=True, text=True, timeout=300)
+        expect("CR-056: [c-interop] bind-c --vendor refuses symlinked vendor/c-import dir",
+               res.returncode != 0 and "PKG0002" in (res.stdout + res.stderr)
+               and sentinel_cx.read_text(encoding="utf-8") == "// keep-cx\n"
+               and sentinel_man.read_text(encoding="utf-8") == "# keep-man\n"
+               and not (vroot / ".agni" / "c-import" / "c" / "demo.agni").exists(),
+               res.stdout + res.stderr)
+    else:
+        print("skip CR-056 vendor dir symlink (no junction / symlink support)")
+
+
 def main():
     agni, work = (Path(arg).resolve() for arg in sys.argv[1:3])
     shutil.rmtree(work, ignore_errors=True)
@@ -824,6 +1190,9 @@ def main():
     vendor_no_options_case(agni, work)
     env_root_cases(agni, work)
     dylib_table_case(agni, work)
+    cache_shadow_cases(agni, work)
+    shared_library_dirs_cases(agni, work)
+    cinterop_dedup_and_vendor_symlink_cases(agni, work)
     lsp_case(agni, root)
     lsp_cold_case(agni, work)
     module_case(agni, work)

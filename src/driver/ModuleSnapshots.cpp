@@ -7,6 +7,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -107,11 +108,28 @@ auto SessionSnapshots::Read(bool isStd, const std::string& package, const Fs::pa
         return false;
     }
     const auto& unit = bundle->m_Units[*k_Index];
+    Fs::path canonical = path;
     if (directPath)
     {
-        *directPath = (root / Fs::path(unit.m_RelPath)).make_preferred();
+        const Fs::path k_Candidate = (root / Fs::path(unit.m_RelPath)).make_preferred();
+        std::error_code ec;
+        const Fs::path k_CanonRoot = Fs::canonical(root, ec);
+        if (ec)
+        {
+            return false;
+        }
+        const Fs::path k_CanonPath = Fs::canonical(k_Candidate, ec);
+        if (ec || !WithinRoot(k_CanonPath, k_CanonRoot))
+        {
+            return false;
+        }
+        const auto k_Status = Fs::status(k_CanonPath, ec);
+        if (ec || !Fs::is_regular_file(k_Status))
+        {
+            return false;
+        }
+        canonical = k_CanonPath;
     }
-    const auto& canonical = directPath ? *directPath : path;
     if (!VerifyStdSnapshotUnitFresh(unit, canonical, m_ReadTimeNs, destination.m_Stat))
     {
         destination.m_Stale = true;
@@ -128,6 +146,10 @@ auto SessionSnapshots::Read(bool isStd, const std::string& package, const Fs::pa
     {
         destination.m_Stale = true;
         return false;
+    }
+    if (directPath)
+    {
+        *directPath = std::move(canonical);
     }
     destination.m_Source = std::move(source);
     destination.m_Links = std::move(links);

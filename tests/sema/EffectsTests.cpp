@@ -1,3 +1,5 @@
+#include <cstddef>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -6,8 +8,10 @@
 #include "model/BodyEffects.hpp"
 #include "model/BodySummaries.hpp"
 #include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "sema/CheckProgram.hpp"
+#include "sema/effects/Record.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni
@@ -59,10 +63,41 @@ void TestBodies()
                  "missing;}",
                  {}, true, true);
 }
+
+void TestEncodeListBoundsAndTransfer()
+{
+    // CR-013: Nested tuple list length obeys decoder's k_SummaryEffectArgLimit (4096).
+    const Program k_Program;
+    const std::string k_FnName = "agni_fn_test$f";
+    for (const size_t k_Count : {k_SummaryEffectArgLimit - 1, k_SummaryEffectArgLimit, k_SummaryEffectArgLimit + 1})
+    {
+        std::vector<Type> elems(k_Count, Type{"u8"});
+        bool failed = false;
+        std::vector<RecordedEffect> pending;
+        EffectRecorder recorder(k_Program, k_FnName, failed, &pending, nullptr);
+        recorder.Tuple({Type::Tuple(std::move(elems)), Type{"u8"}});
+        const bool k_ExpectOk = k_Count <= k_SummaryEffectArgLimit;
+        Require(failed == !k_ExpectOk, "nested list bound mismatch during encoding");
+        Require(pending.size() == (k_ExpectOk ? 1u : 0u), "oversized list must not emit summary effect");
+    }
+
+    // CR-014: FnInterface encoding preserves `+Transfer` flag distinctly.
+    bool failed = false;
+    std::vector<RecordedEffect> pending;
+    EffectRecorder recorder(k_Program, k_FnName, failed, &pending, nullptr);
+    const Type k_PlainFn = Type::FnInterfaceType("FnOnce", {Type{"i64"}}, Type{"void"}, false);
+    const Type k_TransferFn = Type::FnInterfaceType("FnOnce", {Type{"i64"}}, Type{"void"}, true);
+    recorder.Tuple({k_PlainFn, k_TransferFn});
+    Require(!failed && pending.size() == 1 && pending[0].m_Args.size() == 2, "failed to encode FnOnce signatures");
+    Require(pending[0].m_Args[0].starts_with("f0") && pending[0].m_Args[1].starts_with("f1"),
+            "FnOnce encoding must distinguish +Transfer with f0/f1 flag");
+    Require(pending[0].m_Args[0] != pending[0].m_Args[1], "encoded FnOnce signatures collided");
+}
 } // namespace
 } // namespace Agni
 auto main() -> int
 {
     Agni::TestBodies();
+    Agni::TestEncodeListBoundsAndTransfer();
     return 0;
 }

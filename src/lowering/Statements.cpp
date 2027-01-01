@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -284,8 +285,16 @@ void Backend::CleanupDeferred(const Stmt& st)
     {
         auto savedTemps = std::move(m_OwnedTemporaries);
         auto savedPending = std::move(m_PendingTemporaries);
+        auto savedMatches = std::move(m_Matches);
+        std::unordered_set<int> savedLocalKeys;
+        savedLocalKeys.reserve(m_Locals.size());
+        for (const auto& [k_Sym, k_Local] : m_Locals)
+        {
+            savedLocalKeys.insert(k_Sym);
+        }
         m_OwnedTemporaries.clear();
         m_PendingTemporaries.clear();
+        m_Matches.clear();
         m_Scopes.emplace_back();
         Statement(*st.m_Body);
         if (!m_Fn.Ended())
@@ -298,6 +307,12 @@ void Backend::CleanupDeferred(const Stmt& st)
             m_Fn.SetEnded(false);
         }
         m_Scopes.pop_back();
+        std::erase_if(m_Locals,
+                      [&](const auto& entry)
+                      {
+                          return !savedLocalKeys.contains(entry.first);
+                      });
+        m_Matches = std::move(savedMatches);
         m_OwnedTemporaries = std::move(savedTemps);
         m_PendingTemporaries = std::move(savedPending);
     }
@@ -375,7 +390,7 @@ void Backend::StatementLocal(int symbol, const Type& type)
     }
     if (m_Locals.count(symbol) != 0)
     {
-        return; // may be re-emitted on another `defer` exit path
+        return; // already active in the current emission (deferred bodies clear introduced locals)
     }
     auto& local = m_Locals[symbol];
     local.m_Slot = StatementSlot(type);
@@ -535,6 +550,14 @@ auto StmtSafeForDualLoop(const Stmt& st) -> bool
         return false;
     }
     return true;
+}
+
+auto AlwaysPresentOptional(const Expr& cond) -> bool
+{
+    return cond.m_Kind == Expr::Kind::Present && !cond.m_Type.Reference() && cond.m_Args.size() == 1 &&
+           cond.m_Args[0] &&
+           !(cond.m_Args[0]->m_Kind == Expr::Kind::PointerMethod &&
+             (cond.m_Args[0]->m_Text == "with_exposed_provenance" || cond.m_Args[0]->m_Text == "without_provenance"));
 }
 
 auto ConstBool(const Expr& e) -> std::optional<bool>
@@ -937,8 +960,7 @@ void Backend::LowerStatement(const Stmt& st)
             }
             break;
         }
-        if (st.m_Kind == Stmt::Kind::IfLet && st.m_Condition && st.m_Condition->m_Kind == Expr::Kind::Present &&
-            !st.m_Condition->m_Type.Reference() && st.m_Condition->m_Args.size() == 1)
+        if (st.m_Kind == Stmt::Kind::IfLet && st.m_Condition && AlwaysPresentOptional(*st.m_Condition))
         {
             StatementLocal(st.m_Symbol, st.m_Type);
             if (Memory(st.m_Type))

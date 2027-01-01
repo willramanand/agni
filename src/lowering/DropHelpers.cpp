@@ -109,7 +109,8 @@ void Backend::EmitDrop(const Type& type)
             {
                 if (u->m_Module.m_Name + '.' + iface.m_Name == type.m_Element->m_Name)
                 {
-                    slots = iface.m_Requirements.size();
+                    slots =
+                        iface.m_EffectiveSlots.empty() ? iface.m_Requirements.size() : iface.m_EffectiveSlots.size();
                     break;
                 }
             }

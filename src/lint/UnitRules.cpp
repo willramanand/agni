@@ -83,6 +83,18 @@ void UnitRules::Directives()
         // Checked independently by the existing deprecation checker.
         if (k_Body == "agni:allow(W0937)")
         {
+            const size_t k_Line = LineStartOf(k_Text, k_Span.m_Start);
+            const size_t k_Pos = k_Span.m_End == k_Text.size() ? std::string_view::npos
+                                                               : k_Text.find_first_not_of(" \t\r", k_Span.m_End + 1);
+            if (LineIsBlank(k_Text.substr(k_Line, k_Span.m_Start - k_Line)) && k_Pos != std::string_view::npos &&
+                k_Text[k_Pos] != '\n')
+            {
+                if (k_Pos != next)
+                {
+                    target = k_Pos;
+                }
+                next = k_Span.m_Start;
+            }
             continue;
         }
         constexpr std::string_view k_Prefix = "agni:allow(";
