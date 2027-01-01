@@ -673,7 +673,9 @@ auto MakeNoopToolchain(const Fs::path& compiler, std::string_view buildId) -> No
     const auto k_Mode = NativeTools::ToolchainModeName();
     result.m_LlvmMissing = k_LlvmLibrary.empty() || static_cast<bool>(unreadable) || k_Missing == "llvm";
     result.m_Llvm = std::string(AGNI_LLVM_VERSION) + "\n" + k_LlvmLibrary.string() + "\n" + std::to_string(k_LlvmSize) +
-                    "\n" + std::to_string(k_LlvmTime.time_since_epoch().count());
+                    "\n" + std::to_string(k_LlvmTime.time_since_epoch().count()) +
+                    "\ntoolchain_mode=" + std::string(k_Mode) +
+                    "\nllvm_provider=" + (k_LlvmOverride ? std::string("custom") : std::string(k_Mode));
     std::string environment;
     for (const auto* name : {"CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH", "COMPILER_PATH",
                              "GCC_EXEC_PREFIX", "LIBRARY_PATH", "LIB", "LIBPATH", "INCLUDE", "CL", "_CL_",

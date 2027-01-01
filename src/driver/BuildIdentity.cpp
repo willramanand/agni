@@ -140,8 +140,6 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     const bool k_LlvmCustom = NativeTools::IsExplicitEnvSet("AGNI_LLVM_LIBRARY");
     const bool k_ClangCustom = NativeTools::IsExplicitEnvSet("AGNI_CLANG");
     const bool k_LldCustom = NativeTools::IsExplicitEnvSet("AGNI_LLD");
-    m_Request.m_Toolchain.m_Llvm += "\ntoolchain_mode=" + std::string(k_Mode) +
-                                    "\nllvm_provider=" + (k_LlvmCustom ? std::string("custom") : std::string(k_Mode));
     // D41: the code generator's identity keys every CGU object; the link-side
     // toolchain below (environment, linker, runtime, SDK, link flags) keys only
     // the executable record so linker-only changes never invalidate pure Agni CGUs.
