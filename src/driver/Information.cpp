@@ -1,9 +1,11 @@
 #include "driver/Information.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "cli/CliHelp.hpp"
@@ -14,10 +16,16 @@
 #include "driver/FileRequest.hpp"
 #include "language/feature_inventory.inc"
 #include "Noop.hpp"
+#include "platform/Environment.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "source/SourceFile.hpp"
 #include "syntax/Annotations.hpp"
 #include "Target.hpp"
+#include "toolchain/HostLayout.hpp"
+
+#ifndef AGNI_PORTABLE_FLAVOR
+#define AGNI_PORTABLE_FLAVOR 0
+#endif
 
 namespace Agni
 {
@@ -66,6 +74,41 @@ auto TargetCapabilities(const TargetDescription& selected, std::string_view expl
     }
     return result + ']';
 }
+auto ActiveToolchainMode() -> std::string
+{
+    constexpr bool k_PortableFlavor = AGNI_PORTABLE_FLAVOR != 0;
+    const auto k_Exe = TryExecutablePath();
+    if (!k_Exe)
+    {
+        return k_PortableFlavor ? "bundled" : "system";
+    }
+    std::filesystem::path devBuildDir;
+    const std::string_view k_ConfiguredDev = AGNI_DEVELOPMENT_BINARY_DIR;
+    if (!k_ConfiguredDev.empty())
+    {
+        std::error_code ec;
+        const auto k_DevCanon = std::filesystem::weakly_canonical(std::filesystem::path(k_ConfiguredDev), ec);
+        if (!ec)
+        {
+            const auto k_ExeCanon = std::filesystem::weakly_canonical(*k_Exe, ec);
+            if (!ec)
+            {
+                const auto k_Rel = k_ExeCanon.lexically_relative(k_DevCanon);
+                if (!k_Rel.empty() && *k_Rel.begin() != "..")
+                {
+                    devBuildDir = k_DevCanon;
+                }
+            }
+        }
+    }
+    const auto k_Layout = Toolchain::DetectHostLayout(*k_Exe, k_PortableFlavor, devBuildDir);
+    if (!k_Layout)
+    {
+        return k_PortableFlavor ? "bundled" : "system";
+    }
+    return std::string(Toolchain::ToolchainModeName(k_Layout->m_Mode));
+}
+
 void PrintCapabilities(const TargetDescription& selected, std::string_view explicitSdkPath)
 {
     bool anyCrossSdk = false;
@@ -79,6 +122,9 @@ void PrintCapabilities(const TargetDescription& selected, std::string_view expli
            "\",\"syntax_addendum_version\":\"" AGNI_SYNTAX_ADDENDUM_VERSION "\",\"llvm_version\":\"" AGNI_LLVM_VERSION
            "\",\"host\":"
         << Agni::Support::JsonString(HostTarget().m_Name)
+        << ",\"default_profile\":" << Agni::Support::JsonString(HostTarget().m_Name)
+        << ",\"portable_flavor\":" << (AGNI_PORTABLE_FLAVOR != 0 ? "true" : "false")
+        << ",\"toolchain_mode\":" << Agni::Support::JsonString(ActiveToolchainMode())
         << ",\"formatter\":{\"command\":\"agni "
            "fmt\",\"engine\":\"shared_frontend\","
            "\"syntax\":\"implemented_parser_subset\",\"semantic_checking\":"

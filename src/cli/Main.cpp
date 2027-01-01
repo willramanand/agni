@@ -14,6 +14,7 @@
 #include "cli/InspectCommand.hpp"
 #include "cli/ProjectRequest.hpp"
 #include "cli/SymbolizeCommand.hpp"
+#include "cli/TargetDoctor.hpp"
 #include "cli/TerminalMenu.hpp"
 #include "driver/FileInvocation.hpp"
 #include "driver/IdentityRecord.hpp"
@@ -100,6 +101,8 @@ auto main(int argc, char** argv) -> int
                 return Agni::Cli::RunAuditCommand(argc, argv);
             case CommandRoute::DebugProbe:
                 return Agni::Cli::RunDebugProbeCommand(argc, argv);
+            case CommandRoute::Doctor:
+                return Agni::Cli::RunDoctorCommand({argv, static_cast<std::size_t>(argc)});
             case CommandRoute::Project:
                 return Agni::Cli::RunProject({projectArgs, k_Started});
             }
