@@ -33,6 +33,7 @@
 #include "support/count/ParseCount.hpp"
 #include "support/ToolName.hpp"
 #include "Target.hpp"
+#include "target/AndroidTarget.hpp"
 
 namespace Agni
 {
@@ -176,6 +177,57 @@ auto ExtractDaemonTargetSelection(const std::vector<std::string>& argv,
             sel.m_TargetSdk = std::string(k_Val);
             sel.m_SdkFromCli = true;
         }
+        else if (k_Arg == "--android-ndk")
+        {
+            if (i + 1 >= argv.size() || argv[i + 1].empty())
+            {
+                sel.m_Error = "android_ndk_missing: missing value for --android-ndk";
+                return sel;
+            }
+            sel.m_AndroidNdk = argv[++i];
+            sel.m_NdkFromCli = true;
+        }
+        else if (k_Arg.starts_with("--android-ndk="))
+        {
+            const std::string_view k_Val = k_Arg.substr(14);
+            if (k_Val.empty())
+            {
+                sel.m_Error = "android_ndk_missing: empty value for --android-ndk";
+                return sel;
+            }
+            sel.m_AndroidNdk = std::string(k_Val);
+            sel.m_NdkFromCli = true;
+        }
+        else if (k_Arg == "--android-api" || k_Arg.starts_with("--android-api="))
+        {
+            std::string_view val;
+            if (k_Arg == "--android-api")
+            {
+                if (i + 1 >= argv.size() || argv[i + 1].empty())
+                {
+                    sel.m_Error = "android_api_conflict: missing value for --android-api";
+                    return sel;
+                }
+                val = argv[++i];
+            }
+            else
+            {
+                val = k_Arg.substr(14);
+            }
+            const auto k_Parsed = ParseAndroidApiLevel(val);
+            if (!k_Parsed)
+            {
+                sel.m_Error = "android_api_conflict: " + k_Parsed.error().m_Message;
+                return sel;
+            }
+            if (sel.m_AndroidApiExplicit && sel.m_AndroidApi != *k_Parsed)
+            {
+                sel.m_Error = "android_api_conflict: conflicting --android-api values in daemon request";
+                return sel;
+            }
+            sel.m_AndroidApi = *k_Parsed;
+            sel.m_AndroidApiExplicit = true;
+        }
     }
     // CLI > env > unset: only read AGNI_TARGET_SDK when --target-sdk was omitted.
     if (!sel.m_SdkFromCli)
@@ -185,6 +237,17 @@ auto ExtractDaemonTargetSelection(const std::vector<std::string>& argv,
             if (CanonicalEnvKey(k_Key) == CanonicalEnvKey("AGNI_TARGET_SDK") && !k_Val.empty())
             {
                 sel.m_TargetSdk = k_Val;
+                break;
+            }
+        }
+    }
+    if (!sel.m_NdkFromCli)
+    {
+        for (const auto& [k_Key, k_Val] : env)
+        {
+            if (CanonicalEnvKey(k_Key) == CanonicalEnvKey("AGNI_ANDROID_NDK") && !k_Val.empty())
+            {
+                sel.m_AndroidNdk = k_Val;
                 break;
             }
         }
@@ -362,6 +425,10 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
                 // Propagate CLI --target-sdk strictly within this RequestScope so it is cleared
                 // when the request ends and never leaks to subsequent requests for another target.
                 forwarded[CanonicalEnvKey("AGNI_TARGET_SDK")] = {"AGNI_TARGET_SDK", k_TargetSel.m_TargetSdk};
+            }
+            if (k_TargetSel.m_NdkFromCli && !k_TargetSel.m_AndroidNdk.empty())
+            {
+                forwarded[CanonicalEnvKey("AGNI_ANDROID_NDK")] = {"AGNI_ANDROID_NDK", k_TargetSel.m_AndroidNdk};
             }
 
             RequestScope scope(reusable);

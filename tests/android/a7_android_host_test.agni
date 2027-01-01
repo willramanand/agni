@@ -1,0 +1,264 @@
+// A7 comprehensive headless tests for Veyl Android host session, viewport, input, IME,
+// accessibility bridge, atomic batch rollback/no-op, 1,000-transition lifecycle stress,
+// and 25 process-death save/restore cycles.
+module a7_android_host_test;
+
+import a11y::tree::A11Y_DISABLED;
+import a11y::tree::A11Y_FOCUSABLE;
+import a11y::tree::A11ySnapshot;
+import a11y::tree::ACT_CLICK;
+import a11y::tree::ACT_FOCUS;
+import a11y::tree::LIVE_OFF;
+import a11y::tree::ROLE_BUTTON;
+import a11y::tree::ROLE_LIST_ITEM;
+import a11y::tree::SnapshotNode;
+import std::collection::ArrayList;
+import std::string::String;
+import veyl::A11yActionKind;
+import veyl::A11yActionResult;
+import veyl::A11yBridge;
+import veyl::AndroidHostSession;
+import veyl::AndroidInputTracker;
+import veyl::BackEdge;
+import veyl::HostEventHeader;
+import veyl::ImeEditorAction;
+import veyl::ImeEditorKey;
+import veyl::ImeMirror;
+import veyl::ImeStatus;
+import veyl::InsetOwner;
+import veyl::InsetsDp;
+import veyl::KeyEventData;
+import veyl::PointerAction;
+import veyl::PointerSample;
+import veyl::PointerTool;
+import veyl::RecoverySnapshot;
+import veyl::StatePatchBatch;
+import veyl::StatePatchEntry;
+import veyl::StateValue;
+import veyl::VIRTUAL_HOST_ROOT_ID;
+import veyl::ViewportTransform;
+import veyl::WindowInsetsState;
+import veyl::arbitrate_nested_scroll;
+import veyl::count_code_points;
+import veyl::decode_recovery_snapshot;
+import veyl::encode_recovery_snapshot;
+import veyl::prev_grapheme_byte;
+import veyl::sp_to_dp_nonlinear;
+import veyl::utf16_to_utf8_byte;
+import veyl::utf8_byte_to_utf16;
+
+test "a7_atomic_batch_rollback_and_noop" {
+    var s = AndroidHostSession::create(1024);
+    s.register_field("count", StateValue::i64(1));
+    s.register_field("ratio", StateValue::f64(1.0));
+    s.register_field("title", StateValue::str("init"));
+
+    // Valid batch changes state.
+    var p1 = ArrayList<StatePatchEntry>::new();
+    p1.push(StatePatchEntry { name: String::from("count"), value: StateValue::i64(5) });
+    p1.push(StatePatchEntry { name: String::from("title"), value: StateValue::str("updated") });
+    let r1 = s.apply_atomic_batch(&StatePatchBatch {
+        header: HostEventHeader { host_gen: s.host_gen, seq: 1, monotonic_ns: 100, coord_space_gen: s.coord_space_gen },
+        patches: move p1,
+    });
+    assert(r1.accepted && r1.changed && !r1.noop);
+    assert(s.get_field("count").expect("count").i == 5);
+
+    // Unchanged batch is a zero-work no-op.
+    var p2 = ArrayList<StatePatchEntry>::new();
+    p2.push(StatePatchEntry { name: String::from("count"), value: StateValue::i64(5) });
+    let r2 = s.apply_atomic_batch(&StatePatchBatch {
+        header: HostEventHeader { host_gen: s.host_gen, seq: 2, monotonic_ns: 200, coord_space_gen: s.coord_space_gen },
+        patches: move p2,
+    });
+    assert(r2.accepted && !r2.changed && r2.noop);
+    assert(s.noop_batches == 1);
+
+    // Invalid second field MUST roll back entire batch (count stays 5, NOT 99).
+    var p3 = ArrayList<StatePatchEntry>::new();
+    p3.push(StatePatchEntry { name: String::from("count"), value: StateValue::i64(99) });
+    p3.push(StatePatchEntry { name: String::from("missing"), value: StateValue::i64(1) });
+    let r3 = s.apply_atomic_batch(&StatePatchBatch {
+        header: HostEventHeader { host_gen: s.host_gen, seq: 3, monotonic_ns: 300, coord_space_gen: s.coord_space_gen },
+        patches: move p3,
+    });
+    assert(!r3.accepted && !r3.changed && s.get_field("count").expect("count").i == 5);
+
+    // Stale generation & stale seq rejected.
+    var p4 = ArrayList<StatePatchEntry>::new();
+    p4.push(StatePatchEntry { name: String::from("count"), value: StateValue::i64(7) });
+    assert(!s.apply_atomic_batch(&StatePatchBatch {
+        header: HostEventHeader { host_gen: s.host_gen + 10, seq: 4, monotonic_ns: 400, coord_space_gen: s.coord_space_gen },
+        patches: move p4,
+    }).accepted);
+
+    // Idempotent close.
+    s.close();
+    assert(!s.is_alive());
+    s.close();
+    assert(!s.is_alive());
+}
+
+test "a7_lifecycle_1000_transitions_and_25_restores" {
+    var s = AndroidHostSession::create(1024);
+    for (i in 0..200) {
+        let surf = s.attach_surface();
+        assert(surf != null);
+        s.on_start();
+        s.on_resume();
+        assert(s.frame_callbacks_enabled);
+        s.on_pause();
+        assert(!s.frame_callbacks_enabled);
+        s.on_stop();
+        s.on_surface_lost();
+        if let sh = surf {
+            discard s.handles.release(sh);
+        }
+    }
+    assert(s.transition_count >= 1000);
+    // Only the session handle remains live across 200 attach/destroy cycles.
+    assert(s.handles.live_count == 1);
+
+    // Memory pressure stops frame callbacks & produces valid checkpoint.
+    s.on_resume();
+    let ckpt = s.on_memory_pressure(20);
+    assert(!s.frame_callbacks_enabled && ckpt != null);
+
+    // 25 process-death save/restore cycles.
+    for (k in 0..25) {
+        var snap = RecoverySnapshot::empty();
+        snap.route = String::from("editor");
+        snap.editor_text = String::from("Cycle note \nline 2");
+        snap.selection_start = 4;
+        snap.selection_end = 9;
+        snap.scroll_offset_y = (k as f32) * 12.5;
+        snap.dark_theme = (k % 2) == 0;
+        snap.calc_qty = String::from("3");
+        snap.calc_price = String::from("199");
+        snap.selected_note_id = (k + 1) as i64;
+        let encoded = encode_recovery_snapshot(&snap).expect("encode");
+        assert(s.restore_from_bytes(encoded.view()));
+        assert(s.retained_snapshot.selected_note_id == (k + 1) as i64);
+    }
+    assert(s.restore_count == 25);
+    // Reject forged pointer/handle fields!
+    assert(decode_recovery_snapshot("fn_state/1\nschema=1\npointer=0xdeadbeef\n") == null);
+    s.close();
+}
+
+test "a7_viewport_nonlinear_sp_and_single_owner_insets" {
+    let body_1x = sp_to_dp_nonlinear(14.0, 1.0);
+    let body_2x = sp_to_dp_nonlinear(14.0, 2.0);
+    let disp_2x = sp_to_dp_nonlinear(30.0, 2.0);
+    assert(body_1x == 14.0);
+    // Android 14+ non-linear scaling: large display text scales by a smaller ratio than body text.
+    assert((disp_2x / 30.0) < (body_2x / 14.0));
+
+    var vp = ViewportTransform::new(1080, 2400, 2.5, 1.5);
+    var ins = WindowInsetsState::zero();
+    ins.status_bars = InsetsDp { left: 0.0, top: 24.0, right: 0.0, bottom: 0.0 };
+    ins.ime = InsetsDp { left: 0.0, top: 0.0, right: 0.0, bottom: 300.0 };
+    ins.owner = .veyl_content;
+    assert(vp.update_insets(ins));
+    assert(vp.safe_content_rect_dp().y == 24.0);
+
+    // Host-owned insets MUST produce zero Veyl content inset (never double-offset!).
+    ins.owner = .host_window;
+    assert(vp.update_insets(ins));
+    assert(vp.safe_content_rect_dp().y == 0.0);
+}
+
+test "a7_input_pointers_nested_scroll_and_predictive_back" {
+    var tr = AndroidInputTracker::new(8.0, 500);
+    assert(tr.on_pointer(.down, PointerSample { pointer_id: 42, tool: .finger, x_dp: 10.0, y_dp: 20.0, pressure: 1.0, tilt_rad: 0.0, event_time_ns: 1_000_000, historical: false }));
+    assert(tr.on_pointer(.down, PointerSample { pointer_id: 7, tool: .stylus, x_dp: 50.0, y_dp: 60.0, pressure: 0.5, tilt_rad: 0.3, event_time_ns: 2_000_000, historical: true }));
+    assert(tr.active.len() == 2 && tr.historical_samples_seen == 1);
+    assert(tr.on_pointer(.up, PointerSample { pointer_id: 42, tool: .finger, x_dp: 10.0, y_dp: 20.0, pressure: 0.0, tilt_rad: 0.0, event_time_ns: 3_000_000, historical: false }));
+    assert(tr.active.len() == 1 && tr.active[0].pointer_id == 7);
+
+    // Predictive back: preview -> cancel restores; preview -> commit advances.
+    assert(!tr.back.on_back_started(.left, 1));
+    assert(tr.back.on_back_started(.left, 2));
+    assert(tr.back.on_back_progressed(0.5));
+    assert(tr.back.on_back_cancelled() && tr.back.cancel_count == 1);
+    assert(tr.back.on_back_started(.right, 2));
+    assert(tr.back.on_back_invoked() && tr.back.commit_count == 1);
+
+    // Nested scroll arbitration.
+    let ns = arbitrate_nested_scroll(100.0, 80.0, 100.0, 10.0, 50.0);
+    assert(ns.consumed_inner_y == 20.0 && ns.consumed_outer_y == 40.0 && ns.overscroll_y == 40.0);
+}
+
+test "a7_ime_unicode_stale_rejection_and_redaction" {
+    let k0 = ImeEditorKey { session_gen: 1, editor_id: 10, editor_gen: 1, doc_revision: 0 };
+    var m = ImeMirror::new(k0, false);
+    assert(m.set_composing_text(m.key, "にほ") == .ok);
+    assert(m.commit_text(m.key, "日本\u{1F680}") == .ok);
+    assert(count_code_points(m.text.view()) == 3);
+    assert(utf8_byte_to_utf16(m.text.view(), utf16_to_utf8_byte(m.text.view(), 2, false)) == 2);
+
+    // Stale revision rejected and sets resync_required.
+    assert(m.commit_text(k0, "stale") == .stale_revision);
+    assert(m.resync_required && m.stale_rejections == 1);
+
+    // Surrogate-safe delete removes the entire rocket emoji in 1 backspace.
+    assert(m.delete_surrounding(m.key, 1, 0) == .ok);
+    assert(m.text == "日本");
+
+    // ZWJ sequence grapheme-safe delete.
+    assert(m.commit_text(m.key, "\u{1F469}\u{200D}\u{1F680}") == .ok);
+    assert(prev_grapheme_byte(m.text.view(), m.text.len()) == 6);
+    assert(m.perform_editor_action(m.key, .done) == .ok);
+
+    // Sensitive-field redaction: never exposes contents.
+    var secret = ImeMirror::new(k0, true);
+    assert(secret.commit_text(secret.key, "hunter2") == .ok);
+    assert(secret.get_surrounding_text(10, 10).redacted);
+    assert(secret.get_surrounding_text(10, 10).text_utf8.is_empty());
+    assert(secret.debug_summary() == "[REDACTED sensitive editor]");
+}
+
+test "a7_a11y_64bit_collision_free_and_incarnation_retirement" {
+    var bridge = A11yBridge::new();
+    let vp = ViewportTransform::new(1080, 2400, 2.0, 1.0);
+    // Two 64-bit IDs sharing IDENTICAL low 32 bits (would collide if truncated!).
+    let id_a: u64 = 0x0000_0001_0000_002A;
+    let id_b: u64 = 0x0000_0002_0000_002A;
+    var nodes = ArrayList<SnapshotNode>::new();
+    nodes.push(SnapshotNode {
+        a11y_id: id_a, incarnation: 1, depth: 0, role: ROLE_BUTTON, states: A11Y_FOCUSABLE,
+        actions: ACT_CLICK | ACT_FOCUS, live: LIVE_OFF,
+        name: String::from("Save"), value: String::new(), author_id: String::from("btn-save"),
+        description: String::new(), pos_in_set: 0, size_of_set: 0, x: 10.0, y: 20.0, w: 100.0, h: 48.0,
+    });
+    nodes.push(SnapshotNode {
+        a11y_id: id_b, incarnation: 1, depth: 0, role: ROLE_LIST_ITEM, states: A11Y_FOCUSABLE,
+        actions: ACT_CLICK, live: LIVE_OFF,
+        name: String::from("Note 1"), value: String::from("body"), author_id: String::new(),
+        description: String::new(), pos_in_set: 1, size_of_set: 10000, x: 10.0, y: 80.0, w: 200.0, h: 64.0,
+    });
+    let snap = A11ySnapshot { revision: 1, focus_id: id_a, nodes: move nodes };
+    discard bridge.sync_snapshot(&snap, &vp);
+    assert(bridge.nodes.len() == 2);
+    let vid_a = bridge.nodes[0].virtual_id;
+    let vid_b = bridge.nodes[1].virtual_id;
+    assert(vid_a != vid_b && vid_a > 0 && vid_b > 0);
+    assert(bridge.validate_action(vid_a, 1, .click) == .ok);
+    // Stale incarnation rejected!
+    assert(bridge.validate_action(vid_a, 99, .click) == .stale_incarnation);
+    // Hit test maps screen pixels through unified ViewportTransform (x=25dp -> 50px).
+    assert(bridge.hit_test_screen_px(50, 60) == vid_a);
+    // Retire node A with incarnation 2 -> old vid_a permanently rejected, focus repaired.
+    var nodes2 = ArrayList<SnapshotNode>::new();
+    nodes2.push(SnapshotNode {
+        a11y_id: id_a, incarnation: 2, depth: 0, role: ROLE_BUTTON, states: A11Y_DISABLED,
+        actions: ACT_CLICK, live: LIVE_OFF,
+        name: String::from("Save"), value: String::new(), author_id: String::new(),
+        description: String::new(), pos_in_set: 0, size_of_set: 0, x: 10.0, y: 20.0, w: 100.0, h: 48.0,
+    });
+    let snap2 = A11ySnapshot { revision: 2, focus_id: 0, nodes: move nodes2 };
+    discard bridge.sync_snapshot(&snap2, &vp);
+    assert(bridge.nodes[0].virtual_id != vid_a);
+    assert(bridge.validate_action(vid_a, 1, .click) == .stale_virtual_id);
+    assert(bridge.focus_repairs == 1);
+}

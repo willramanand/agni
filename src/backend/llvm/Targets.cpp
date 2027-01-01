@@ -23,7 +23,7 @@ struct TripleDefaults
     std::string_view m_Datalayout;
 };
 
-constexpr std::array<TripleDefaults, 6> k_KnownTriples = {{
+constexpr std::array<TripleDefaults, 8> k_KnownTriples = {{
     {"x86_64-pc-windows-msvc", "x86-64",
      "e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"},
     {"x86_64-unknown-linux-gnu", "x86-64",
@@ -35,6 +35,10 @@ constexpr std::array<TripleDefaults, 6> k_KnownTriples = {{
      "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"},
     {"x86_64-apple-darwin", "x86-64",
      "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"},
+    {"aarch64-linux-android", "generic",
+     "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32"},
+    {"x86_64-linux-android", "x86-64",
+     "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"},
 }};
 
 auto TripleArch(std::string_view triple) noexcept -> std::string_view
@@ -62,6 +66,14 @@ auto FindKnownTriple(std::string_view triple) noexcept -> const TripleDefaults*
     if (triple.starts_with("arm64-unknown-linux-gnu"))
     {
         return &k_KnownTriples[4];
+    }
+    if (triple.starts_with("aarch64-linux-android") || triple.starts_with("arm64-linux-android"))
+    {
+        return &k_KnownTriples[6];
+    }
+    if (triple.starts_with("x86_64-linux-android"))
+    {
+        return &k_KnownTriples[7];
     }
     return nullptr;
 }

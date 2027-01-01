@@ -1,0 +1,10 @@
+[package]
+name = "field-notes"
+version = "1.0.0"
+edition = "2024"
+entry = "src/main.agni"
+
+[veyl]
+project = "ui/veyl.json"
+module = "ui"
+assets = "embed"

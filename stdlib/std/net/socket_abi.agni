@@ -19,6 +19,8 @@ pub(pkg) c struct SockAddrRaw {
 
 @target::os("linux")
 const AF_INET6: u8 = 10;
+@target::os("android")
+const AF_INET6: u8 = 10;
 @target::os("macos")
 const AF_INET6: u8 = 30;
 @target::os("windows")
@@ -53,6 +55,9 @@ pub(pkg) fn fill_sockaddr(
         out.data[1] = family;
     }
     @target::os("linux") {
+        out.data[0] = family;
+    }
+    @target::os("android") {
         out.data[0] = family;
     }
     @target::os("windows") {
@@ -154,6 +159,8 @@ const POSIX_F_SETFL: c_int = 4;
 const POSIX_FD_CLOEXEC: c_int = 1;
 @target::os("linux")
 const POSIX_O_NONBLOCK: c_int = 0x800;
+@target::os("android")
+const POSIX_O_NONBLOCK: c_int = 0x800;
 @target::os("macos")
 const POSIX_O_NONBLOCK: c_int = 0x4;
 
@@ -170,6 +177,8 @@ extern C fn sys_socket(domain: c_int, sock_type: c_int, proto: c_int): c_int;
 extern C fn sys_fcntl(fd: c_int, cmd: c_int, ...): c_int;
 @target::os("linux")
 extern C fn __errno_location(): i32*?;
+@target::os("android")
+extern C fn __errno(): i32*?;
 @target::os("macos")
 extern C fn __error(): i32*?;
 
@@ -180,6 +189,14 @@ pub(pkg) fn posix_errno(): i32 {
         /// SAFETY(ffi): `__errno_location()` returns libc's valid thread-local `errno` pointer on Linux.
         unsafe {
             if let p = __errno_location() {
+                return *p;
+            }
+        }
+    }
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno()` returns libc's valid thread-local `errno` pointer on Android.
+        unsafe {
+            if let p = __errno() {
                 return *p;
             }
         }

@@ -282,6 +282,11 @@ auto IsGnuElfLinkerPath(const Fs::path& linkerPath) -> bool
            k_Leaf.starts_with("lld-");
 }
 
+auto IsWindowsCoffLinkerArg(std::string_view arg) -> bool
+{
+    return IsWindowsCoffLinkerFlag(arg);
+}
+
 auto PlanCrossLink(const CrossLinkOptions& options) -> std::expected<CrossLinkInvocation, std::string>
 {
     if (options.m_Target.m_Os != "linux")

@@ -201,11 +201,30 @@ auto LinkLibraryRows(const toml::table& data) -> std::expected<std::vector<LinkL
 namespace Agni::Project
 {
 
+auto IsAndroidPlatformStubStem(std::string_view name) -> bool
+{
+    static constexpr std::string_view k_Stubs[] = {
+        "android",   "log",         "c",           "m",           "dl",           "vulkan",
+        "jnigraphics", "EGL",       "GLESv1_CM",   "GLESv2",      "GLESv3",       "OpenSLES",
+        "aaudio",    "camera2ndk",  "mediandk",    "neuralnetworks", "z",         "amidi",
+        "binder_ndk", "nativewindow", "nativehelper", "sync",
+    };
+    for (const auto k_Stub : k_Stubs)
+    {
+        if (name == k_Stub)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 auto TryResolveLinkInputs(const Graph& graph, const TargetDescription& target, const Fs::path& cacheRoot)
     -> std::expected<LinkInputs, Error>
 {
     LinkInputs out;
     const bool k_Windows = std::string_view(target.m_Os) == "windows";
+    const bool k_Android = std::string_view(target.m_Os) == "android";
     const std::string k_TargetName(target.m_Name);
     // CI.2 review (no-op cost): with a cache root, an unchanged library's digest
     // comes from a MAC'd stat index (device, file id, size, mtime, ctime; 2 s
@@ -364,6 +383,13 @@ auto TryResolveLinkInputs(const Graph& graph, const TargetDescription& target, c
                     }
                     if (*k_Exists)
                     {
+                        if (k_Android && IsAndroidPlatformStubStem(name))
+                        {
+                            return Internal::PackageError(
+                                "PKG0001", k_At + " attempts to override Android NDK platform stub '" + name +
+                                               "' with a local archive in library-dirs; link platform stubs from "
+                                               "the NDK sysroot instead");
+                        }
                         found = k_Candidate;
                         break;
                     }

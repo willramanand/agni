@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "requirement_id": "ISO-02",
+  "state_root": "C:\\repos\\android-work\\state",
+  "roots": {
+    "gradle_user_home": "C:\\repos\\android-work\\state\\gradle",
+    "android_avd_home": "C:\\repos\\android-work\\state\\emulator",
+    "cache": "C:\\repos\\android-work\\state\\cache",
+    "evidence": "C:\\repos\\android-work\\state\\evidence",
+    "sdk": "C:\\repos\\android-work\\state\\sdk",
+    "out": "C:\\repos\\android-work\\state\\out",
+    "build_base": "C:\\repos\\android-work\\state\\build-base",
+    "agni_base_src": "C:\\repos\\android-work\\state\\agni-base"
+  },
+  "env": {
+    "GRADLE_USER_HOME": "C:\\repos\\android-work\\state\\gradle",
+    "ANDROID_AVD_HOME": "C:\\repos\\android-work\\state\\emulator",
+    "AGNI_DAEMON": "0",
+    "AGNI_ANDROID_NDK": "C:\\repos\\android-work\\state\\sdk\\ndk\\30.0.16248370"
+  },
+  "shared_user_paths_modified": false,
+  "remediation_worktrees_modified": false,
+  "two_job_isolation_test": {
+    "jobs": [
+      {
+        "job_id": "job1",
+        "build_exit": 0,
+        "run_exit": 11,
+        "expected_run_exit": 11,
+        "exe_exists": true,
+        "exe_sha256": "59f2e121cf94e16097bf8c30c6af890f8476701e74f310b6e5de66e7951c317b",
+        "passed": true
+      },
+      {
+        "job_id": "job2",
+        "build_exit": 0,
+        "run_exit": 12,
+        "expected_run_exit": 12,
+        "exe_exists": true,
+        "exe_sha256": "cb2f721ed159d6932950f52d15508f8dff3d2dc5a531de98028dbf14b133d932",
+        "passed": true
+      }
+    ],
+    "passed": true
+  }
+}

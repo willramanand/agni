@@ -1,0 +1,55 @@
+module kotlin_sample;
+
+// Status codes shared with Kotlin facade and JNI bridge:
+//   0 = ok
+//   1 = invalid argument (negative or null pointer)
+//   2 = integer overflow
+//   3 = buffer too small (caller must resize to *out_len)
+//   4 = cancelled
+
+// Checked quantity * price_cents calculation (no silent wraparound, panic-free).
+export C fn ks_total(quantity: i64, price_cents: i64, out_total: i64*): i32 {
+    if (quantity < 0 || price_cents < 0) {
+        return 1;
+    }
+    if (quantity > 0 && price_cents > 9223372036854775807 / quantity) {
+        return 2;
+    }
+    unsafe {
+        *out_total = quantity *% price_cents;
+    }
+    return 0;
+}
+
+// Byte-exact UTF-8 transform preserving emoji, combining marks, and embedded NUL bytes.
+// Uppercases ASCII [a-z] bytes only so multibyte UTF-8 sequences and NULs pass through intact.
+export C fn ks_transform(
+    in_ptr: const u8*,
+    in_len: usize,
+    out_ptr: u8*,
+    out_cap: usize,
+    out_len: usize*
+): i32 {
+    unsafe {
+        *out_len = in_len;
+    }
+    if (out_cap < in_len) {
+        return 3;
+    }
+    if (in_len == 0) {
+        return 0;
+    }
+    unsafe {
+        var i: usize = 0;
+        while (i < in_len) {
+            let b: u8 = *(in_ptr.add(i));
+            if (b >= 97 && b <= 122) {
+                *(out_ptr.add(i)) = b -% 32;
+            } else {
+                *(out_ptr.add(i)) = b;
+            }
+            i = i +% 1;
+        }
+    }
+    return 0;
+}

@@ -27,7 +27,17 @@ enum class TargetErrorReason : uint8_t
     UnsupportedMode,
     RunnerMissing,
     SdkChanged,
-    OutputConflict
+    OutputConflict,
+    AndroidNdkMissing,
+    AndroidNdkRevision,
+    AndroidApiConflict,
+    AndroidAbiMismatch,
+    AndroidRuntimeMissing,
+    AndroidRuntimeAbi,
+    AndroidLinkInput,
+    AndroidPageAlignment,
+    AndroidOperationUnsupported,
+    AndroidRunnerRequired
 };
 
 [[nodiscard]]

@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "format": "agni-android-bench-machine-manifest/1",
+  "captured_utc": "2027-01-01T02:27:21+00:00",
+  "host": {
+    "os": "Windows",
+    "os_version": "10.0.26300",
+    "architecture": "x86_64",
+    "cpu_model": "13th Gen Intel(R) Core(TM) i9-13900K",
+    "cpu_family": "intel64 family 6 model 183 stepping 1, genuineintel",
+    "ram_gb": 63.7
+  },
+  "toolchain": {
+    "ndk_revision": "r30 (30.0.16248370)",
+    "ndk_path": "C:\\Users\\willr\\AppData\\Local\\Android\\Sdk\\ndk\\30.0.16248370",
+    "runtime_pack": "C:\\repos\\android-work\\state\\out\\a2-pack-a\\android-arm64",
+    "agni_daemon": "0"
+  },
+  "binaries": {
+    "baseline_exe": "C:\\repos\\android-work\\state\\build-base\\agni.exe",
+    "baseline_base_sha": "c010017ad7a1dd35f4318eb481f5227217f71c46",
+    "baseline_build_type": "Debug (-O0)",
+    "candidate_exe": "C:\\repos\\android-work\\state\\build-a1\\agni.exe",
+    "candidate_branch": "feat-android-platform",
+    "candidate_build_type": "Debug (-O0)"
+  },
+  "methodology": {
+    "schedule": "interleaved AB/BA paired whole-run",
+    "warmups": 1,
+    "measured_pairs": 5,
+    "bootstrap_resamples": 10000,
+    "bootstrap_seed": 20261231,
+    "fixture_generator": "scripts/gen_project.py",
+    "fixture_scale": "10k",
+    "fixture_seed": 620,
+    "fixture_sha256": "ba03b572c7ed7c0076a2fda4af13f4e6babe3c0259ab291d4b93841da4649123",
+    "budgets_measured": ["B01", "B02", "B03", "B04", "B05", "B07"],
+    "budgets_skipped": [],
+    "caveats": [
+      "Both baseline and candidate compilers are Debug (-O0) builds; Release (-O2) quiet paired rerun on merged fix-native-audit-remediation baseline is required before final ISO-05/B01/B02/B04/B05/B07 promotion.",
+      "B04 measured full Debug CLI subprocess (`agni target doctor --json`) rather than in-process warm provider lookup (0 full NDK scans, 0 external discovery processes passed).",
+      "B01 100k scale and physical ARM64 device budgets (B06, B08-B18, B20-B22) were not executed on this Windows workstation."
+    ]
+  },
+  "artifacts": {
+    "baseline_json": "evidence/android/benchmarks/windows-x64/baseline.json",
+    "candidate_json": "evidence/android/benchmarks/windows-x64/candidate.json",
+    "samples_csv": "evidence/android/benchmarks/windows-x64/samples.csv",
+    "comparison_json": "evidence/android/benchmarks/windows-x64/comparison.json",
+    "comparison_md": "evidence/android/benchmarks/windows-x64/comparison.md"
+  }
+}

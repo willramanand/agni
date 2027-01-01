@@ -25,6 +25,27 @@ inline constexpr std::string_view k_ReasonUnsupportedMode = "unsupported_mode";
 inline constexpr std::string_view k_ReasonRunnerMissing = "runner_missing";
 inline constexpr std::string_view k_ReasonSdkChanged = "sdk_changed";
 inline constexpr std::string_view k_ReasonOutputConflict = "output_conflict";
+inline constexpr std::string_view k_ReasonAndroidNdkMissing = "android_ndk_missing";
+inline constexpr std::string_view k_ReasonAndroidNdkRevision = "android_ndk_revision";
+inline constexpr std::string_view k_ReasonAndroidApiConflict = "android_api_conflict";
+inline constexpr std::string_view k_ReasonAndroidAbiMismatch = "android_abi_mismatch";
+inline constexpr std::string_view k_ReasonAndroidRuntimeMissing = "android_runtime_missing";
+inline constexpr std::string_view k_ReasonAndroidRuntimeAbi = "android_runtime_abi";
+inline constexpr std::string_view k_ReasonAndroidLinkInput = "android_link_input";
+inline constexpr std::string_view k_ReasonAndroidPageAlignment = "android_page_alignment";
+inline constexpr std::string_view k_ReasonAndroidOperationUnsupported = "android_operation_unsupported";
+inline constexpr std::string_view k_ReasonAndroidRunnerRequired = "android_runner_required";
+
+enum class CapabilityStatus
+{
+    Unprobed,
+    Installed,
+    Verified,
+    Unsupported
+};
+
+[[nodiscard]]
+auto CapabilityStatusName(CapabilityStatus status) noexcept -> std::string_view;
 
 enum class SdkSource
 {
@@ -110,12 +131,19 @@ struct TargetVerifyStatus
 
 struct TargetDoctorReport
 {
-    int m_Schema = 1;
+    int m_Schema = 2;
     std::string m_Host;
     std::string m_HostOs;
     std::string m_Target;
     std::string m_Triple;
     TargetProvider m_Provider = TargetProvider::Unavailable;
+    CapabilityStatus m_CapabilityStatus = CapabilityStatus::Unprobed;
+    int m_AndroidApi = 0;
+    std::string m_NdkSource = "none";
+    std::filesystem::path m_NdkPath;
+    std::string m_NdkRevision;
+    std::string m_NdkHostTag;
+    bool m_NdkVerified = false;
     bool m_Check = false;
     bool m_Objects = false;
     TargetLinkSupport m_Link;
@@ -156,9 +184,11 @@ auto ResolveSdkSelection(const TargetDescription& target, std::string_view expli
 
 // Full target inspection aligned with §4.2 doctor output. When `verify` is true,
 // checks `files.json` SHA256 digests and runs a real link probe in a private temp dir.
+// For Android targets, performs a shared-only PIC probe (no main / no executable test).
 [[nodiscard]]
 auto InspectTarget(const TargetDescription& target, std::string_view explicitSdkPath, bool verify,
-                   bool probeVersions = true) -> TargetDoctorReport;
+                   bool probeVersions = true, std::string_view explicitNdkPath = {}, int androidApi = 0)
+    -> TargetDoctorReport;
 
 // Builds a §4.2 JSON report for an unknown target profile.
 [[nodiscard]]

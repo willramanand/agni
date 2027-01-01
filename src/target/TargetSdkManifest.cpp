@@ -717,6 +717,27 @@ auto ParseTargetSdkManifest(std::string_view jsonText) -> std::expected<TargetSd
     {
         manifest.m_SdkVersion = *version;
     }
+    if (root.Get("minApi") != nullptr)
+    {
+        const auto k_Val = root.IntegerAt("minApi");
+        if (!k_Val || *k_Val < 1)
+        {
+            return MakeManifestError(TargetErrorReason::SysrootIncomplete,
+                                     "target-sdk.json optional field 'minApi' must be a positive integer",
+                                     manifest.m_Profile, "minApi");
+        }
+        manifest.m_MinApi = *k_Val;
+    }
+    if (const auto* ndkRev = root.Get("ndkRevision"))
+    {
+        if (!ndkRev->IsString() || ndkRev->Text().empty())
+        {
+            return MakeManifestError(TargetErrorReason::SysrootIncomplete,
+                                     "target-sdk.json optional field 'ndkRevision' must be a non-empty string",
+                                     manifest.m_Profile, "ndkRevision");
+        }
+        manifest.m_NdkRevision = ndkRev->Text();
+    }
 
     return manifest;
 }

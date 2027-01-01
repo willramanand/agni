@@ -1,0 +1,1155 @@
+{
+  "schema": 1,
+  "ndk": "C:\\repos\\android-work\\state\\sdk\\ndk\\30.0.16248370",
+  "probes": {
+    "arm64-v8a": {
+      "abi_probe": {
+        "file": "abi_probe",
+        "bytes": 12224,
+        "sha256": "7e5546e1205616d160940bcbe93cdf4983951c63ede9696f32f99c47beb0ed08",
+        "elf64": true,
+        "machine_match": true,
+        "no_glibc": true,
+        "no_textrel": true,
+        "dt_needed": [
+          "libdl.so",
+          "libc.so"
+        ],
+        "pt_load_aligns": [
+          "0x4000",
+          "0x4000",
+          "0x4000"
+        ],
+        "align_16kb_ok": true,
+        "passed": true,
+        "compile_ok": true,
+        "x18_check": {
+          "checked_prefix": "agni_probe_",
+          "x18_hits": [],
+          "passed": true
+        }
+      },
+      "page_size_probe": {
+        "file": "page_size_probe",
+        "bytes": 7928,
+        "sha256": "372945a899dfa850c600b00236b7990fa49025acf07653992bf9633e5f2f7285",
+        "elf64": true,
+        "machine_match": true,
+        "no_glibc": true,
+        "no_textrel": true,
+        "dt_needed": [
+          "libdl.so",
+          "libc.so"
+        ],
+        "pt_load_aligns": [
+          "0x4000",
+          "0x4000",
+          "0x4000"
+        ],
+        "align_16kb_ok": true,
+        "passed": true,
+        "compile_ok": true
+      },
+      "vulkan_probe": {
+        "file": "vulkan_probe",
+        "bytes": 11032,
+        "sha256": "a418a9bc3e6f203c9f425f8981f5a6cc9f9d0aaaa1c51d075055acba376e0dae",
+        "elf64": true,
+        "machine_match": true,
+        "no_glibc": true,
+        "no_textrel": true,
+        "dt_needed": [
+          "libvulkan.so",
+          "libdl.so",
+          "libc.so"
+        ],
+        "pt_load_aligns": [
+          "0x4000",
+          "0x4000",
+          "0x4000"
+        ],
+        "align_16kb_ok": true,
+        "passed": true,
+        "compile_ok": true
+      }
+    },
+    "x86_64": {
+      "abi_probe": {
+        "file": "abi_probe",
+        "bytes": 12208,
+        "sha256": "a7c781a3f946fc57a905b1e16bec84f8cc7d1a2cbc186a1756e3b8bdf2faf2dc",
+        "elf64": true,
+        "machine_match": true,
+        "no_glibc": true,
+        "no_textrel": true,
+        "dt_needed": [
+          "libdl.so",
+          "libc.so"
+        ],
+        "pt_load_aligns": [
+          "0x4000",
+          "0x4000",
+          "0x4000"
+        ],
+        "align_16kb_ok": true,
+        "passed": true,
+        "compile_ok": true
+      },
+      "page_size_probe": {
+        "file": "page_size_probe",
+        "bytes": 7304,
+        "sha256": "628965f772fb30755bda220242cfc6215e7f4e66b1a6e82c0fa3a63e5083638a",
+        "elf64": true,
+        "machine_match": true,
+        "no_glibc": true,
+        "no_textrel": true,
+        "dt_needed": [
+          "libdl.so",
+          "libc.so"
+        ],
+        "pt_load_aligns": [
+          "0x4000",
+          "0x4000",
+          "0x4000"
+        ],
+        "align_16kb_ok": true,
+        "passed": true,
+        "compile_ok": true
+      },
+      "vulkan_probe": {
+        "file": "vulkan_probe",
+        "bytes": 10752,
+        "sha256": "c6d437af58153af88d0ed109ef92e2223e8e17ebe9209e520e9fa5a6d3389247",
+        "elf64": true,
+        "machine_match": true,
+        "no_glibc": true,
+        "no_textrel": true,
+        "dt_needed": [
+          "libvulkan.so",
+          "libdl.so",
+          "libc.so"
+        ],
+        "pt_load_aligns": [
+          "0x4000",
+          "0x4000",
+          "0x4000"
+        ],
+        "align_16kb_ok": true,
+        "passed": true,
+        "compile_ok": true
+      }
+    }
+  },
+  "host_self_tests": {
+    "vulkan_non_short_circuit": {
+      "exit_code": 0,
+      "result": {
+        "schema": 1,
+        "device_name": "SyntheticPartial3Missing",
+        "loader_api": "1.3.0",
+        "device_api": "1.3.0",
+        "is_software_or_virtual": false,
+        "compatible": false,
+        "missing_features": [
+          "VK_KHR_android_surface",
+          "dynamicRendering",
+          "synchronization2"
+        ],
+        "missing_count": 3
+      },
+      "passed": true
+    }
+  },
+  "negative_controls": {
+    "wrong_machine_detection": {
+      "expected_failure": true,
+      "actually_rejected": true,
+      "passed": true
+    }
+  },
+  "device_runs": {
+    "emulator-5556": {
+      "serial": "emulator-5556",
+      "device_abi": "x86_64",
+      "api_level": "35",
+      "getconf_page_size": "4096",
+      "runs": {
+        "abi_probe": {
+          "exit_code": 0,
+          "parsed": {
+            "schema": 1,
+            "abi": "x86_64",
+            "triple": "x86_64-linux-android",
+            "api_level": 28,
+            "pointer_size": 8,
+            "long_size": 8,
+            "char_is_signed": true,
+            "runtime_page_size": 4096,
+            "structs": {
+              "stat": {
+                "size": 144,
+                "align": 8,
+                "fields": {
+                  "st_dev": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "st_ino": {
+                    "offset": 8,
+                    "size": 8
+                  },
+                  "st_mode": {
+                    "offset": 24,
+                    "size": 4
+                  },
+                  "st_nlink": {
+                    "offset": 16,
+                    "size": 8
+                  },
+                  "st_uid": {
+                    "offset": 28,
+                    "size": 4
+                  },
+                  "st_gid": {
+                    "offset": 32,
+                    "size": 4
+                  },
+                  "st_rdev": {
+                    "offset": 40,
+                    "size": 8
+                  },
+                  "st_size": {
+                    "offset": 48,
+                    "size": 8
+                  },
+                  "st_blksize": {
+                    "offset": 56,
+                    "size": 8
+                  },
+                  "st_blocks": {
+                    "offset": 64,
+                    "size": 8
+                  },
+                  "st_atim": {
+                    "offset": 72,
+                    "size": 16
+                  },
+                  "st_mtim": {
+                    "offset": 88,
+                    "size": 16
+                  },
+                  "st_ctim": {
+                    "offset": 104,
+                    "size": 16
+                  }
+                }
+              },
+              "dirent": {
+                "size": 280,
+                "align": 8,
+                "fields": {
+                  "d_ino": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "d_off": {
+                    "offset": 8,
+                    "size": 8
+                  },
+                  "d_reclen": {
+                    "offset": 16,
+                    "size": 2
+                  },
+                  "d_type": {
+                    "offset": 18,
+                    "size": 1
+                  },
+                  "d_name": {
+                    "offset": 19,
+                    "size": 256
+                  }
+                }
+              },
+              "timespec": {
+                "size": 16,
+                "align": 8,
+                "fields": {
+                  "tv_sec": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "tv_nsec": {
+                    "offset": 8,
+                    "size": 8
+                  }
+                }
+              },
+              "sockaddr_in": {
+                "size": 16,
+                "align": 4,
+                "fields": {
+                  "sin_family": {
+                    "offset": 0,
+                    "size": 2
+                  },
+                  "sin_port": {
+                    "offset": 2,
+                    "size": 2
+                  },
+                  "sin_addr": {
+                    "offset": 4,
+                    "size": 4
+                  }
+                }
+              },
+              "sockaddr_in6": {
+                "size": 28,
+                "align": 4,
+                "fields": {
+                  "sin6_family": {
+                    "offset": 0,
+                    "size": 2
+                  },
+                  "sin6_port": {
+                    "offset": 2,
+                    "size": 2
+                  },
+                  "sin6_flowinfo": {
+                    "offset": 4,
+                    "size": 4
+                  },
+                  "sin6_addr": {
+                    "offset": 8,
+                    "size": 16
+                  },
+                  "sin6_scope_id": {
+                    "offset": 24,
+                    "size": 4
+                  }
+                }
+              },
+              "sockaddr_un": {
+                "size": 110,
+                "align": 2,
+                "fields": {
+                  "sun_family": {
+                    "offset": 0,
+                    "size": 2
+                  },
+                  "sun_path": {
+                    "offset": 2,
+                    "size": 108
+                  }
+                }
+              },
+              "pthread_mutex_t": {
+                "size": 40,
+                "align": 4,
+                "fields": {}
+              },
+              "pthread_cond_t": {
+                "size": 48,
+                "align": 4,
+                "fields": {}
+              },
+              "pthread_attr_t": {
+                "size": 56,
+                "align": 8,
+                "fields": {}
+              },
+              "epoll_event": {
+                "size": 12,
+                "align": 1,
+                "fields": {
+                  "events": {
+                    "offset": 0,
+                    "size": 4
+                  },
+                  "data": {
+                    "offset": 4,
+                    "size": 8
+                  }
+                }
+              },
+              "pollfd": {
+                "size": 8,
+                "align": 4,
+                "fields": {
+                  "fd": {
+                    "offset": 0,
+                    "size": 4
+                  },
+                  "events": {
+                    "offset": 4,
+                    "size": 2
+                  },
+                  "revents": {
+                    "offset": 6,
+                    "size": 2
+                  }
+                }
+              },
+              "iovec": {
+                "size": 16,
+                "align": 8,
+                "fields": {
+                  "iov_base": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "iov_len": {
+                    "offset": 8,
+                    "size": 8
+                  }
+                }
+              },
+              "rlimit": {
+                "size": 16,
+                "align": 8,
+                "fields": {
+                  "rlim_cur": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "rlim_max": {
+                    "offset": 8,
+                    "size": 8
+                  }
+                }
+              }
+            },
+            "constants": {
+              "O_RDONLY": 0,
+              "O_WRONLY": 1,
+              "O_RDWR": 2,
+              "O_CREAT": 64,
+              "O_TRUNC": 512,
+              "O_CLOEXEC": 524288,
+              "O_DIRECTORY": 65536,
+              "O_NOFOLLOW": 131072,
+              "O_NONBLOCK": 2048,
+              "EINTR": 4,
+              "EAGAIN": 11,
+              "ENOENT": 2,
+              "EINVAL": 22,
+              "ENOSYS": 38,
+              "EPOLL_CLOEXEC": 524288,
+              "EPOLL_CTL_ADD": 1,
+              "EPOLLIN": 1,
+              "EPOLLOUT": 4,
+              "CLOCK_MONOTONIC": 1,
+              "CLOCK_REALTIME": 0,
+              "AF_INET": 2,
+              "AF_INET6": 10,
+              "AF_UNIX": 1,
+              "SOCK_STREAM": 1,
+              "SOCK_DGRAM": 2,
+              "_SC_PAGESIZE": 39
+            },
+            "twin_checks": {
+              "char_minus_one": -1,
+              "hfa4f_sum_d": 44.0,
+              "hfa2d_scaled_y": 10.0,
+              "varargs_sum": 150,
+              "stack_pressure_hash": 381,
+              "passed": true
+            }
+          },
+          "stderr": ""
+        },
+        "page_size_probe": {
+          "exit_code": 0,
+          "parsed": {
+            "schema": 1,
+            "sysconf_sc_pagesize": 4096,
+            "getpagesize": 4096,
+            "getauxval_at_pagesz": 4096,
+            "page_size_consistent": true,
+            "is_16kb": false,
+            "mmap_rw_ok": true,
+            "mprotect_ro_ok": true,
+            "passed": true
+          },
+          "stderr": ""
+        },
+        "vulkan_probe": {
+          "exit_code": 1,
+          "parsed": {
+            "schema": 1,
+            "device_name": "SwiftShader Device (LLVM 10.0.0)",
+            "loader_api": "1.3.0",
+            "device_api": "1.2.0",
+            "is_software_or_virtual": true,
+            "compatible": false,
+            "missing_features": [
+              "device_vulkan_1_3",
+              "dynamicRendering",
+              "synchronization2",
+              "shaderDrawParameters",
+              "surface_present_support"
+            ],
+            "missing_count": 5
+          },
+          "stderr": ""
+        }
+      }
+    },
+    "emulator-5558": {
+      "serial": "emulator-5558",
+      "device_abi": "x86_64",
+      "api_level": "28",
+      "getconf_page_size": "",
+      "runs": {
+        "abi_probe": {
+          "exit_code": 0,
+          "parsed": {
+            "schema": 1,
+            "abi": "x86_64",
+            "triple": "x86_64-linux-android",
+            "api_level": 28,
+            "pointer_size": 8,
+            "long_size": 8,
+            "char_is_signed": true,
+            "runtime_page_size": 4096,
+            "structs": {
+              "stat": {
+                "size": 144,
+                "align": 8,
+                "fields": {
+                  "st_dev": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "st_ino": {
+                    "offset": 8,
+                    "size": 8
+                  },
+                  "st_mode": {
+                    "offset": 24,
+                    "size": 4
+                  },
+                  "st_nlink": {
+                    "offset": 16,
+                    "size": 8
+                  },
+                  "st_uid": {
+                    "offset": 28,
+                    "size": 4
+                  },
+                  "st_gid": {
+                    "offset": 32,
+                    "size": 4
+                  },
+                  "st_rdev": {
+                    "offset": 40,
+                    "size": 8
+                  },
+                  "st_size": {
+                    "offset": 48,
+                    "size": 8
+                  },
+                  "st_blksize": {
+                    "offset": 56,
+                    "size": 8
+                  },
+                  "st_blocks": {
+                    "offset": 64,
+                    "size": 8
+                  },
+                  "st_atim": {
+                    "offset": 72,
+                    "size": 16
+                  },
+                  "st_mtim": {
+                    "offset": 88,
+                    "size": 16
+                  },
+                  "st_ctim": {
+                    "offset": 104,
+                    "size": 16
+                  }
+                }
+              },
+              "dirent": {
+                "size": 280,
+                "align": 8,
+                "fields": {
+                  "d_ino": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "d_off": {
+                    "offset": 8,
+                    "size": 8
+                  },
+                  "d_reclen": {
+                    "offset": 16,
+                    "size": 2
+                  },
+                  "d_type": {
+                    "offset": 18,
+                    "size": 1
+                  },
+                  "d_name": {
+                    "offset": 19,
+                    "size": 256
+                  }
+                }
+              },
+              "timespec": {
+                "size": 16,
+                "align": 8,
+                "fields": {
+                  "tv_sec": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "tv_nsec": {
+                    "offset": 8,
+                    "size": 8
+                  }
+                }
+              },
+              "sockaddr_in": {
+                "size": 16,
+                "align": 4,
+                "fields": {
+                  "sin_family": {
+                    "offset": 0,
+                    "size": 2
+                  },
+                  "sin_port": {
+                    "offset": 2,
+                    "size": 2
+                  },
+                  "sin_addr": {
+                    "offset": 4,
+                    "size": 4
+                  }
+                }
+              },
+              "sockaddr_in6": {
+                "size": 28,
+                "align": 4,
+                "fields": {
+                  "sin6_family": {
+                    "offset": 0,
+                    "size": 2
+                  },
+                  "sin6_port": {
+                    "offset": 2,
+                    "size": 2
+                  },
+                  "sin6_flowinfo": {
+                    "offset": 4,
+                    "size": 4
+                  },
+                  "sin6_addr": {
+                    "offset": 8,
+                    "size": 16
+                  },
+                  "sin6_scope_id": {
+                    "offset": 24,
+                    "size": 4
+                  }
+                }
+              },
+              "sockaddr_un": {
+                "size": 110,
+                "align": 2,
+                "fields": {
+                  "sun_family": {
+                    "offset": 0,
+                    "size": 2
+                  },
+                  "sun_path": {
+                    "offset": 2,
+                    "size": 108
+                  }
+                }
+              },
+              "pthread_mutex_t": {
+                "size": 40,
+                "align": 4,
+                "fields": {}
+              },
+              "pthread_cond_t": {
+                "size": 48,
+                "align": 4,
+                "fields": {}
+              },
+              "pthread_attr_t": {
+                "size": 56,
+                "align": 8,
+                "fields": {}
+              },
+              "epoll_event": {
+                "size": 12,
+                "align": 1,
+                "fields": {
+                  "events": {
+                    "offset": 0,
+                    "size": 4
+                  },
+                  "data": {
+                    "offset": 4,
+                    "size": 8
+                  }
+                }
+              },
+              "pollfd": {
+                "size": 8,
+                "align": 4,
+                "fields": {
+                  "fd": {
+                    "offset": 0,
+                    "size": 4
+                  },
+                  "events": {
+                    "offset": 4,
+                    "size": 2
+                  },
+                  "revents": {
+                    "offset": 6,
+                    "size": 2
+                  }
+                }
+              },
+              "iovec": {
+                "size": 16,
+                "align": 8,
+                "fields": {
+                  "iov_base": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "iov_len": {
+                    "offset": 8,
+                    "size": 8
+                  }
+                }
+              },
+              "rlimit": {
+                "size": 16,
+                "align": 8,
+                "fields": {
+                  "rlim_cur": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "rlim_max": {
+                    "offset": 8,
+                    "size": 8
+                  }
+                }
+              }
+            },
+            "constants": {
+              "O_RDONLY": 0,
+              "O_WRONLY": 1,
+              "O_RDWR": 2,
+              "O_CREAT": 64,
+              "O_TRUNC": 512,
+              "O_CLOEXEC": 524288,
+              "O_DIRECTORY": 65536,
+              "O_NOFOLLOW": 131072,
+              "O_NONBLOCK": 2048,
+              "EINTR": 4,
+              "EAGAIN": 11,
+              "ENOENT": 2,
+              "EINVAL": 22,
+              "ENOSYS": 38,
+              "EPOLL_CLOEXEC": 524288,
+              "EPOLL_CTL_ADD": 1,
+              "EPOLLIN": 1,
+              "EPOLLOUT": 4,
+              "CLOCK_MONOTONIC": 1,
+              "CLOCK_REALTIME": 0,
+              "AF_INET": 2,
+              "AF_INET6": 10,
+              "AF_UNIX": 1,
+              "SOCK_STREAM": 1,
+              "SOCK_DGRAM": 2,
+              "_SC_PAGESIZE": 39
+            },
+            "twin_checks": {
+              "char_minus_one": -1,
+              "hfa4f_sum_d": 44.0,
+              "hfa2d_scaled_y": 10.0,
+              "varargs_sum": 150,
+              "stack_pressure_hash": 381,
+              "passed": true
+            }
+          },
+          "stderr": ""
+        },
+        "page_size_probe": {
+          "exit_code": 0,
+          "parsed": {
+            "schema": 1,
+            "sysconf_sc_pagesize": 4096,
+            "getpagesize": 4096,
+            "getauxval_at_pagesz": 4096,
+            "page_size_consistent": true,
+            "is_16kb": false,
+            "mmap_rw_ok": true,
+            "mprotect_ro_ok": true,
+            "passed": true
+          },
+          "stderr": ""
+        },
+        "vulkan_probe": {
+          "exit_code": 1,
+          "parsed": {
+            "schema": 1,
+            "device_name": "NoVulkanDevice",
+            "loader_api": "1.1.0",
+            "device_api": "0.0.0",
+            "is_software_or_virtual": false,
+            "compatible": false,
+            "missing_features": [
+              "loader_vulkan_1_3",
+              "device_vulkan_1_3",
+              "VK_KHR_swapchain",
+              "dynamicRendering",
+              "synchronization2",
+              "timelineSemaphore",
+              "shaderDrawParameters",
+              "graphics_queue",
+              "surface_present_support"
+            ],
+            "missing_count": 9
+          },
+          "stderr": ""
+        }
+      }
+    },
+    "emulator-5560": {
+      "serial": "emulator-5560",
+      "device_abi": "x86_64",
+      "api_level": "35",
+      "getconf_page_size": "16384",
+      "runs": {
+        "abi_probe": {
+          "exit_code": 0,
+          "parsed": {
+            "schema": 1,
+            "abi": "x86_64",
+            "triple": "x86_64-linux-android",
+            "api_level": 28,
+            "pointer_size": 8,
+            "long_size": 8,
+            "char_is_signed": true,
+            "runtime_page_size": 16384,
+            "structs": {
+              "stat": {
+                "size": 144,
+                "align": 8,
+                "fields": {
+                  "st_dev": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "st_ino": {
+                    "offset": 8,
+                    "size": 8
+                  },
+                  "st_mode": {
+                    "offset": 24,
+                    "size": 4
+                  },
+                  "st_nlink": {
+                    "offset": 16,
+                    "size": 8
+                  },
+                  "st_uid": {
+                    "offset": 28,
+                    "size": 4
+                  },
+                  "st_gid": {
+                    "offset": 32,
+                    "size": 4
+                  },
+                  "st_rdev": {
+                    "offset": 40,
+                    "size": 8
+                  },
+                  "st_size": {
+                    "offset": 48,
+                    "size": 8
+                  },
+                  "st_blksize": {
+                    "offset": 56,
+                    "size": 8
+                  },
+                  "st_blocks": {
+                    "offset": 64,
+                    "size": 8
+                  },
+                  "st_atim": {
+                    "offset": 72,
+                    "size": 16
+                  },
+                  "st_mtim": {
+                    "offset": 88,
+                    "size": 16
+                  },
+                  "st_ctim": {
+                    "offset": 104,
+                    "size": 16
+                  }
+                }
+              },
+              "dirent": {
+                "size": 280,
+                "align": 8,
+                "fields": {
+                  "d_ino": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "d_off": {
+                    "offset": 8,
+                    "size": 8
+                  },
+                  "d_reclen": {
+                    "offset": 16,
+                    "size": 2
+                  },
+                  "d_type": {
+                    "offset": 18,
+                    "size": 1
+                  },
+                  "d_name": {
+                    "offset": 19,
+                    "size": 256
+                  }
+                }
+              },
+              "timespec": {
+                "size": 16,
+                "align": 8,
+                "fields": {
+                  "tv_sec": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "tv_nsec": {
+                    "offset": 8,
+                    "size": 8
+                  }
+                }
+              },
+              "sockaddr_in": {
+                "size": 16,
+                "align": 4,
+                "fields": {
+                  "sin_family": {
+                    "offset": 0,
+                    "size": 2
+                  },
+                  "sin_port": {
+                    "offset": 2,
+                    "size": 2
+                  },
+                  "sin_addr": {
+                    "offset": 4,
+                    "size": 4
+                  }
+                }
+              },
+              "sockaddr_in6": {
+                "size": 28,
+                "align": 4,
+                "fields": {
+                  "sin6_family": {
+                    "offset": 0,
+                    "size": 2
+                  },
+                  "sin6_port": {
+                    "offset": 2,
+                    "size": 2
+                  },
+                  "sin6_flowinfo": {
+                    "offset": 4,
+                    "size": 4
+                  },
+                  "sin6_addr": {
+                    "offset": 8,
+                    "size": 16
+                  },
+                  "sin6_scope_id": {
+                    "offset": 24,
+                    "size": 4
+                  }
+                }
+              },
+              "sockaddr_un": {
+                "size": 110,
+                "align": 2,
+                "fields": {
+                  "sun_family": {
+                    "offset": 0,
+                    "size": 2
+                  },
+                  "sun_path": {
+                    "offset": 2,
+                    "size": 108
+                  }
+                }
+              },
+              "pthread_mutex_t": {
+                "size": 40,
+                "align": 4,
+                "fields": {}
+              },
+              "pthread_cond_t": {
+                "size": 48,
+                "align": 4,
+                "fields": {}
+              },
+              "pthread_attr_t": {
+                "size": 56,
+                "align": 8,
+                "fields": {}
+              },
+              "epoll_event": {
+                "size": 12,
+                "align": 1,
+                "fields": {
+                  "events": {
+                    "offset": 0,
+                    "size": 4
+                  },
+                  "data": {
+                    "offset": 4,
+                    "size": 8
+                  }
+                }
+              },
+              "pollfd": {
+                "size": 8,
+                "align": 4,
+                "fields": {
+                  "fd": {
+                    "offset": 0,
+                    "size": 4
+                  },
+                  "events": {
+                    "offset": 4,
+                    "size": 2
+                  },
+                  "revents": {
+                    "offset": 6,
+                    "size": 2
+                  }
+                }
+              },
+              "iovec": {
+                "size": 16,
+                "align": 8,
+                "fields": {
+                  "iov_base": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "iov_len": {
+                    "offset": 8,
+                    "size": 8
+                  }
+                }
+              },
+              "rlimit": {
+                "size": 16,
+                "align": 8,
+                "fields": {
+                  "rlim_cur": {
+                    "offset": 0,
+                    "size": 8
+                  },
+                  "rlim_max": {
+                    "offset": 8,
+                    "size": 8
+                  }
+                }
+              }
+            },
+            "constants": {
+              "O_RDONLY": 0,
+              "O_WRONLY": 1,
+              "O_RDWR": 2,
+              "O_CREAT": 64,
+              "O_TRUNC": 512,
+              "O_CLOEXEC": 524288,
+              "O_DIRECTORY": 65536,
+              "O_NOFOLLOW": 131072,
+              "O_NONBLOCK": 2048,
+              "EINTR": 4,
+              "EAGAIN": 11,
+              "ENOENT": 2,
+              "EINVAL": 22,
+              "ENOSYS": 38,
+              "EPOLL_CLOEXEC": 524288,
+              "EPOLL_CTL_ADD": 1,
+              "EPOLLIN": 1,
+              "EPOLLOUT": 4,
+              "CLOCK_MONOTONIC": 1,
+              "CLOCK_REALTIME": 0,
+              "AF_INET": 2,
+              "AF_INET6": 10,
+              "AF_UNIX": 1,
+              "SOCK_STREAM": 1,
+              "SOCK_DGRAM": 2,
+              "_SC_PAGESIZE": 39
+            },
+            "twin_checks": {
+              "char_minus_one": -1,
+              "hfa4f_sum_d": 44.0,
+              "hfa2d_scaled_y": 10.0,
+              "varargs_sum": 150,
+              "stack_pressure_hash": 381,
+              "passed": true
+            }
+          },
+          "stderr": ""
+        },
+        "page_size_probe": {
+          "exit_code": 0,
+          "parsed": {
+            "schema": 1,
+            "sysconf_sc_pagesize": 16384,
+            "getpagesize": 16384,
+            "getauxval_at_pagesz": 16384,
+            "page_size_consistent": true,
+            "is_16kb": true,
+            "mmap_rw_ok": true,
+            "mprotect_ro_ok": true,
+            "passed": true
+          },
+          "stderr": ""
+        },
+        "vulkan_probe": {
+          "exit_code": 1,
+          "parsed": {
+            "schema": 1,
+            "device_name": "SwiftShader Device (LLVM 10.0.0)",
+            "loader_api": "1.3.0",
+            "device_api": "1.2.0",
+            "is_software_or_virtual": true,
+            "compatible": false,
+            "missing_features": [
+              "device_vulkan_1_3",
+              "dynamicRendering",
+              "synchronization2",
+              "shaderDrawParameters",
+              "surface_present_support"
+            ],
+            "missing_count": 5
+          },
+          "stderr": ""
+        }
+      }
+    }
+  },
+  "overall_passed": true
+}

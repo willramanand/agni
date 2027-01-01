@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "library": "agni_a4_test",
+  "class": "dev.agni.a4.AgniA4Native",
+  "namespace": "dev.agni.a4",
+  "application_id": "dev.agni.a4.app",
+  "expected_abi_symbol": "A4_AGNI_ABI_CAFEBABE01234567",
+  "emit_on_unload": true,
+  "methods": [
+    {
+      "name": "nativeTotal",
+      "descriptor": "(JJ)J",
+      "c_export": "a4_total",
+      "adapter": "direct_scalar",
+      "parameters": [
+        { "name": "qty", "role": "scalar" },
+        { "name": "priceCents", "role": "scalar" }
+      ]
+    },
+    {
+      "name": "nativeTotalChecked",
+      "descriptor": "(JJ)J",
+      "c_export": "a4_total_checked",
+      "adapter": "scalar_checked",
+      "is_static": true,
+      "parameters": [
+        { "name": "qty", "role": "scalar" },
+        { "name": "priceCents", "role": "scalar" }
+      ]
+    },
+    {
+      "name": "nativeUtf8Len",
+      "descriptor": "(Ljava/lang/String;)I",
+      "c_export": "a4_utf8_len",
+      "adapter": "utf8_strict",
+      "parameters": [
+        { "name": "text", "role": "utf8_strict", "max_bytes": 131072 }
+      ]
+    },
+    {
+      "name": "nativeUtf8Echo",
+      "descriptor": "(Ljava/lang/String;)Ljava/lang/String;",
+      "c_export": "a4_utf8_echo",
+      "adapter": "utf8_strict",
+      "parameters": [
+        { "name": "text", "role": "utf8_strict", "max_bytes": 131072 }
+      ]
+    },
+    {
+      "name": "nativeUtf8ImeEcho",
+      "descriptor": "(Ljava/lang/String;)Ljava/lang/String;",
+      "c_export": "a4_utf8_ime_echo",
+      "adapter": "utf8_ime",
+      "allow_ime_wtf8": true,
+      "parameters": [
+        { "name": "text", "role": "utf8_ime", "max_bytes": 131072 }
+      ]
+    },
+    {
+      "name": "nativeByteSum",
+      "descriptor": "([B)J",
+      "c_export": "a4_byte_sum",
+      "adapter": "byte_array_region",
+      "parameters": [
+        { "name": "bytes", "role": "byte_array", "max_bytes": 1048576 }
+      ]
+    },
+    {
+      "name": "nativeBufXor",
+      "descriptor": "(Ljava/nio/ByteBuffer;I)I",
+      "c_export": "a4_buf_xor",
+      "adapter": "direct_buffer_sync",
+      "parameters": [
+        { "name": "buffer", "role": "direct_buffer", "alignment": 4, "endian": "native" },
+        { "name": "key", "role": "scalar" }
+      ]
+    },
+    {
+      "name": "nativeInvert",
+      "descriptor": "(Z)Z",
+      "c_export": "a4_flag_invert",
+      "adapter": "direct_scalar",
+      "parameters": [
+        { "name": "value", "role": "flag" }
+      ]
+    }
+  ]
+}

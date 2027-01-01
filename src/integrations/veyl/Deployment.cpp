@@ -213,14 +213,17 @@ auto Deployment(const ProjectArtifacts& build, const Fs::path& binary, const Fs:
     };
     const auto k_Beside = [&](const Fs::path& app, bool copy) -> std::expected<void, Error>
     {
-        const auto k_Library = app.parent_path() / build.m_Runtime.filename();
-        if (SamePath(app, k_Library))
+        if (!build.m_SingleGraph && build.m_LinkMode == VeylLinkMode::Shared)
         {
-            return Internal::PackageError("PKG0003", "output conflicts with Veyl runtime " + k_Library.string());
-        }
-        if (auto ok = inspect(runtime, k_Library, copy); !ok)
-        {
-            return ok;
+            const auto k_Library = app.parent_path() / build.m_Runtime.filename();
+            if (SamePath(app, k_Library))
+            {
+                return Internal::PackageError("PKG0003", "output conflicts with Veyl runtime " + k_Library.string());
+            }
+            if (auto ok = inspect(runtime, k_Library, copy); !ok)
+            {
+                return ok;
+            }
         }
         return inspect(bundle, app.string() + ".uib", copy);
     };

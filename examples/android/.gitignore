@@ -1,0 +1,12 @@
+# Transient build and tool caches for Android examples
+build/
+.gradle/
+.kotlin/
+.cxx/
+.agni/
+__pycache__/
+*.pyc
+local.properties
+*.apk
+*.aab
+*.aar

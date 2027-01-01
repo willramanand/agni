@@ -26,6 +26,7 @@
 #include "Progress.hpp"
 #include "support/count/ParseCount.hpp"
 #include "Target.hpp"
+#include "target/AndroidTarget.hpp"
 
 namespace Agni::Cli
 {
@@ -409,6 +410,55 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             {
                 return k_Fail("--target-sdk takes a directory path");
             }
+        }
+        else if (k_Arg == "--android-ndk" || k_Arg.starts_with("--android-ndk="))
+        {
+            if (k_Arg == "--android-ndk")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Build.m_AndroidNdk = *k_Val;
+            }
+            else
+            {
+                opts.m_Build.m_AndroidNdk = k_Arg.substr(14);
+            }
+            if (opts.m_Build.m_AndroidNdk.empty())
+            {
+                return k_Fail("--android-ndk takes a directory path (reason: android_ndk_missing)");
+            }
+        }
+        else if (k_Arg == "--android-api" || k_Arg.starts_with("--android-api="))
+        {
+            std::string raw;
+            if (k_Arg == "--android-api")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                raw = *k_Val;
+            }
+            else
+            {
+                raw = k_Arg.substr(14);
+            }
+            const auto k_Parsed = Agni::ParseAndroidApiLevel(raw);
+            if (!k_Parsed)
+            {
+                return k_Fail(k_Parsed.error().m_Message +
+                              " (reason: " + std::string(k_Parsed.error().ReasonCode()) + ")");
+            }
+            if (opts.m_Build.m_AndroidApiExplicit && opts.m_Build.m_AndroidApi != *k_Parsed)
+            {
+                return k_Fail("conflicting --android-api flags (reason: android_api_conflict)");
+            }
+            opts.m_Build.m_AndroidApi = *k_Parsed;
+            opts.m_Build.m_AndroidApiExplicit = true;
         }
         else if (k_Arg == "--runner" || k_Arg.starts_with("--runner="))
         {

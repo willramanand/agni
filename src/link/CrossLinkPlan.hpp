@@ -98,6 +98,10 @@ auto SanitizedCrossLinkEnv(const std::vector<std::string>& ambientNames = {}) ->
 [[nodiscard]]
 auto IsGnuElfLinkerPath(const std::filesystem::path& linkerPath) -> bool;
 
+// Returns true for Windows COFF linker flags or `.lib` / Windows SDK library arguments.
+[[nodiscard]]
+auto IsWindowsCoffLinkerArg(std::string_view arg) -> bool;
+
 // Builds a real GNU/Linux ELF cross-link or deterministic static-archive command.
 // Always uses GNU response-file quoting (even on Windows hosts) and never replays
 // host captured link lines or leaks host include/library/pkg-config env vars.

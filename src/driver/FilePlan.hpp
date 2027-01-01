@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "backend/llvm/Emit.hpp"
+#include "driver/link/AndroidNdkResolver.hpp"
 #include "driver/link/ToolchainResolver.hpp"
 #include "link/CrossLinkPlan.hpp"
 #include "source/PackagePlan.hpp"
@@ -52,6 +53,10 @@ struct FilePlan
     std::filesystem::path m_ExternalBuiltinsPath;
     bool m_HasExternalSdk = false;
     std::optional<VerifiedTargetSdk> m_VerifiedSdk;
+    std::optional<AndroidProvider> m_AndroidProvider;
+    int m_AndroidApi = 0;
+    bool m_AndroidApiExplicit = false;
+    std::string m_AndroidNdk;
     std::optional<CrossLinkSdk> m_CrossSdk;
     std::optional<CrossLinkTools> m_CrossTools;
     const char* m_Triple = nullptr;
@@ -72,5 +77,36 @@ private:
     auto SelectRuntime(const FileRequest& request, Source& source) -> bool;
     auto ReadSourcePlan(FileRequest& request, Source& source) -> bool;
 };
+
+struct AndroidDoctorProbeResult
+{
+    std::string m_NdkSource;
+    std::filesystem::path m_NdkRoot;
+    std::string m_NdkRevision;
+    std::string m_HostTag;
+    std::filesystem::path m_Sysroot;
+    std::filesystem::path m_Clang;
+    std::filesystem::path m_Lld;
+    std::filesystem::path m_Archiver;
+    std::filesystem::path m_Readelf;
+    std::string m_ClangTriple;
+    bool m_HasRuntimePack = false;
+    std::filesystem::path m_RuntimeRoot;
+    std::int64_t m_RuntimeSchema = 0;
+    std::string m_RuntimeProfile;
+    std::string m_RuntimeTriple;
+    std::string m_RuntimeAbiName;
+    std::string m_RuntimeLibc;
+    std::string m_RuntimeAbiVersion;
+    std::vector<std::string> m_RuntimeVariants;
+};
+
+// Layer-clean wrapper allowing `cli` (TargetDoctor) to invoke `driver/link::ResolveAndroidProvider`
+// without violating scripts/compiler_layers.toml.
+[[nodiscard]]
+auto ProbeAndroidProviderForDoctor(const TargetDescription& target, int apiLevel, bool apiExplicit,
+                                   const std::filesystem::path& explicitNdkPath,
+                                   const std::filesystem::path& explicitRuntimeSdkPath)
+    -> std::expected<AndroidDoctorProbeResult, TargetError>;
 
 } // namespace Agni

@@ -17,12 +17,14 @@
 
 #include "DiagnosticRender.hpp"
 #include "config.hpp"
+#include "driver/FilePlan.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "Target.hpp"
+#include "target/AndroidTarget.hpp"
 
 namespace Agni::Cli
 {
@@ -228,7 +230,7 @@ auto ExpectedElfMachine(const TargetDescription& target) -> std::optional<std::u
 {
     const std::string_view k_Os = target.m_Os;
     const std::string_view k_Arch = target.m_Arch;
-    if (k_Os != "linux")
+    if (k_Os != "linux" && k_Os != "android")
     {
         return std::nullopt;
     }
@@ -795,9 +797,204 @@ void RunVerifyLinkProbe(TargetDoctorReport& report, const TargetDescription& tar
     report.m_Verify.m_LinkProbe = allPassed ? "passed" : "failed";
 }
 
+auto ReadLe16(std::string_view bytes, std::size_t off) noexcept -> std::uint16_t
+{
+    const auto k_Lo = static_cast<std::uint16_t>(static_cast<unsigned char>(bytes[off]));
+    const auto k_Hi = static_cast<std::uint16_t>(static_cast<unsigned char>(bytes[off + 1]));
+    return static_cast<std::uint16_t>(k_Lo | static_cast<std::uint16_t>(k_Hi << 8U));
+}
+
+auto ReadLe32(std::string_view bytes, std::size_t off) noexcept -> std::uint32_t
+{
+    return static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[off])) |
+           (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[off + 1])) << 8U) |
+           (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[off + 2])) << 16U) |
+           (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[off + 3])) << 24U);
+}
+
+auto ReadLe64(std::string_view bytes, std::size_t off) noexcept -> std::uint64_t
+{
+    return static_cast<std::uint64_t>(ReadLe32(bytes, off)) |
+           (static_cast<std::uint64_t>(ReadLe32(bytes, off + 4)) << 32U);
+}
+
+auto CheckAndroidDsoProbe(const Fs::path& path, const TargetDescription& target, std::string& detail) -> bool
+{
+    if (!CheckElfMachineFile(path, target, detail))
+    {
+        return false;
+    }
+    const auto k_Read = ReadBounded(path, k_MaxProbeObjectBytes);
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        detail = "cannot read Android probe DSO: " + path.string();
+        return false;
+    }
+    const std::string_view k_Bytes = k_Read.m_Text;
+    if (k_Bytes.size() < 64)
+    {
+        detail = "truncated ELF64 header in Android probe DSO: " + path.string();
+        return false;
+    }
+    const std::uint16_t k_Type = ReadLe16(k_Bytes, 16);
+    if (k_Type != 3U) // ET_DYN
+    {
+        detail = "Android probe DSO must be ET_DYN, got e_type=" + std::to_string(k_Type);
+        return false;
+    }
+    const std::uint64_t k_PhOff = ReadLe64(k_Bytes, 32);
+    const std::uint16_t k_PhEntSize = ReadLe16(k_Bytes, 54);
+    const std::uint16_t k_PhNum = ReadLe16(k_Bytes, 56);
+    if (k_PhEntSize < 56 || k_PhOff > k_Bytes.size() ||
+        static_cast<std::uint64_t>(k_PhNum) > (k_Bytes.size() - k_PhOff) / k_PhEntSize)
+    {
+        detail = "invalid ELF program header table in Android probe DSO";
+        return false;
+    }
+    bool sawLoad = false;
+    for (std::uint16_t i = 0; i < k_PhNum; ++i)
+    {
+        const std::size_t k_Off = static_cast<std::size_t>(k_PhOff) + static_cast<std::size_t>(i) * k_PhEntSize;
+        const std::uint32_t k_PType = ReadLe32(k_Bytes, k_Off);
+        if (k_PType == 3U) // PT_INTERP
+        {
+            detail = "Android shared library probe must not contain PT_INTERP";
+            return false;
+        }
+        if (k_PType == 1U) // PT_LOAD
+        {
+            sawLoad = true;
+            const std::uint64_t k_Align = ReadLe64(k_Bytes, k_Off + 48);
+            if (k_Align < k_AndroidPageSizeBytes || (k_Align % k_AndroidPageSizeBytes) != 0)
+            {
+                detail = "Android probe DSO PT_LOAD alignment " + std::to_string(k_Align) +
+                         " is not 16 KB aligned (required >= 16384)";
+                return false;
+            }
+        }
+    }
+    if (!sawLoad)
+    {
+        detail = "Android probe DSO contains no PT_LOAD segments";
+        return false;
+    }
+    return true;
+}
+
+void RunVerifyAndroidProbe(TargetDoctorReport& report, const TargetDescription& target,
+                           const AndroidDoctorProbeResult& provider)
+{
+    const Fs::path k_ProbeDir = MakeTempProbeDir();
+    if (k_ProbeDir.empty())
+    {
+        report.m_Verify.m_LinkProbe = "failed";
+        report.m_Verify.m_Detail = "failed to create private temp directory for Android probe";
+        AddReason(report, "verify", k_ReasonAndroidOperationUnsupported, report.m_Verify.m_Detail);
+        return;
+    }
+    const TempDirGuard k_Cleanup(k_ProbeDir);
+    const Fs::path k_Src = k_ProbeDir / "android_probe.c";
+    const Fs::path k_Obj = k_ProbeDir / "android_probe.o";
+    const Fs::path k_Lib = k_ProbeDir / "libagni_probe.a";
+    const Fs::path k_Dso = k_ProbeDir / "libagni_probe.so";
+    // Shared-only PIC probe: deliberately NO main() and NO executable link test for Android.
+    const std::string k_Source = "int agni_android_probe(void) { return 42; }\n";
+    if (const auto k_Wr = TryWriteWholeFile(k_Src, k_Source); !k_Wr)
+    {
+        report.m_Verify.m_LinkProbe = "failed";
+        report.m_Verify.m_Detail = "cannot write Android probe source: " + k_Wr.error();
+        return;
+    }
+
+    const std::vector<std::string> k_CompileArgs = {provider.m_Clang.string(),
+                                                    "--target=" + provider.m_ClangTriple,
+                                                    "--sysroot=" + provider.m_Sysroot.string(),
+                                                    "-fPIC",
+                                                    "-fvisibility=hidden",
+                                                    "-c",
+                                                    k_Src.string(),
+                                                    "-o",
+                                                    k_Obj.string()};
+    const auto k_CompileRes = TryCaptureProcess(k_CompileArgs, 65536, false, 30000);
+    if (!k_CompileRes || k_CompileRes->m_ExitCode != 0)
+    {
+        report.m_Objects = false;
+        report.m_Link = {false, false, false};
+        report.m_Verify.m_LinkProbe = "failed";
+        report.m_Verify.m_Detail = k_CompileRes ? TrimLine(k_CompileRes->m_Err) : k_CompileRes.error();
+        AddReason(report, "objects", k_ReasonAndroidNdkMissing,
+                  "Android PIC compile probe failed: " + report.m_Verify.m_Detail);
+        return;
+    }
+    std::string checkDetail;
+    if (!CheckElfMachineFile(k_Obj, target, checkDetail))
+    {
+        report.m_Objects = false;
+        report.m_Link = {false, false, false};
+        report.m_Verify.m_LinkProbe = "failed";
+        report.m_Verify.m_Detail = checkDetail;
+        AddReason(report, "objects", k_ReasonWrongMachine, checkDetail);
+        return;
+    }
+
+    bool allPassed = true;
+    const auto k_ArRes =
+        TryCaptureProcess({provider.m_Archiver.string(), "rcsD", k_Lib.string(), k_Obj.string()}, 65536, false, 30000);
+    if (!k_ArRes || k_ArRes->m_ExitCode != 0)
+    {
+        report.m_Link.m_Static = false;
+        allPassed = false;
+        AddReason(report, "link.static", k_ReasonAndroidNdkMissing,
+                  "Android llvm-ar probe failed: " + (k_ArRes ? TrimLine(k_ArRes->m_Err) : k_ArRes.error()));
+    }
+    else
+    {
+        report.m_Link.m_Static = true;
+    }
+
+    const std::vector<std::string> k_DsoArgs = {provider.m_Clang.string(),
+                                                "--target=" + provider.m_ClangTriple,
+                                                "--sysroot=" + provider.m_Sysroot.string(),
+                                                "-fuse-ld=lld",
+                                                "-shared",
+                                                "-Wl,-soname,libagni_probe.so",
+                                                "-Wl,-z,defs",
+                                                "-Wl,-z,max-page-size=16384",
+                                                "-Wl,--build-id=sha1",
+                                                k_Obj.string(),
+                                                "-o",
+                                                k_Dso.string()};
+    const auto k_DsoRes = TryCaptureProcess(k_DsoArgs, 65536, false, 30000);
+    if (!k_DsoRes || k_DsoRes->m_ExitCode != 0)
+    {
+        report.m_Link.m_Shared = false;
+        allPassed = false;
+        AddReason(report, "link.shared", k_ReasonAndroidLinkInput,
+                  "Android shared-only probe failed: " + (k_DsoRes ? TrimLine(k_DsoRes->m_Err) : k_DsoRes.error()));
+    }
+    else if (!CheckAndroidDsoProbe(k_Dso, target, checkDetail))
+    {
+        report.m_Link.m_Shared = false;
+        allPassed = false;
+        AddReason(report, "link.shared", k_ReasonAndroidPageAlignment, checkDetail);
+    }
+    else
+    {
+        report.m_Link.m_Shared = true;
+    }
+
+    report.m_Verify.m_LinkProbe = allPassed ? "passed" : "failed";
+    if (!allPassed && report.m_Verify.m_Detail.empty())
+    {
+        report.m_Verify.m_Detail = checkDetail;
+    }
+}
+
 auto TargetCapabilitiesSummaryJson(const TargetDoctorReport& r) -> std::string
 {
-    std::string out = "{\"check\":";
+    std::string out = "{\"schema\":" + std::to_string(r.m_Schema) +
+                      ",\"capability_status\":" + Agni::Support::JsonString(CapabilityStatusName(r.m_CapabilityStatus)) +
+                      ",\"check\":";
     out += r.m_Check ? "true" : "false";
     out += ",\"objects\":";
     out += r.m_Objects ? "true" : "false";
@@ -831,7 +1028,120 @@ auto TargetCapabilitiesSummaryJson(const TargetDoctorReport& r) -> std::string
     return out;
 }
 
+auto InspectAndroidTarget(const TargetDescription& target, std::string_view explicitSdkPath, bool verify,
+                          bool probeVersions, std::string_view explicitNdkPath, int androidApi) -> TargetDoctorReport
+{
+    TargetDoctorReport report;
+    report.m_Schema = 2;
+    report.m_Host = HostTarget().m_Name;
+    report.m_HostOs = std::string(HostOsName());
+    report.m_Target = target.m_Name;
+    report.m_Triple = target.m_LlvmTriple;
+    report.m_Verify.m_Requested = verify;
+    report.m_Check = true;
+    report.m_Objects = true;
+    report.m_Provider = TargetProvider::Unavailable;
+    report.m_CapabilityStatus = CapabilityStatus::Unprobed;
+    report.m_AndroidApi = androidApi > 0 ? androidApi : k_DefaultAndroidMinApi;
+    report.m_Execution = {false, "none"};
+    AddReason(report, "link.executable", k_ReasonAndroidOperationUnsupported,
+              "Android targets produce shared/static native libraries only; executable linking is unsupported");
+    AddReason(report, "execution", k_ReasonAndroidRunnerRequired,
+              "use `agni android run --device <serial>` to execute on an Android device or emulator");
+
+    auto resolved =
+        ProbeAndroidProviderForDoctor(target, report.m_AndroidApi, androidApi > 0, Fs::path(explicitNdkPath),
+                                      Fs::path(explicitSdkPath));
+    if (!resolved)
+    {
+        const std::string_view k_Reason = resolved.error().ReasonCode();
+        report.m_CapabilityStatus = CapabilityStatus::Unsupported;
+        if (!explicitNdkPath.empty())
+        {
+            report.m_NdkSource = "cli";
+            report.m_NdkPath = Fs::path(explicitNdkPath);
+        }
+        AddReason(report, "link.static", k_Reason, resolved.error().m_Message);
+        AddReason(report, "link.shared", k_Reason, resolved.error().m_Message);
+        if (verify)
+        {
+            report.m_Verify.m_FilesVerified = false;
+            report.m_Verify.m_LinkProbe = "skipped";
+            report.m_Verify.m_Detail = resolved.error().m_Message;
+            report.m_Verify.m_Passed = false;
+        }
+        return report;
+    }
+
+    report.m_Provider = TargetProvider::ExternalSdk;
+    report.m_CapabilityStatus = CapabilityStatus::Installed;
+    report.m_NdkSource = resolved->m_NdkSource;
+    report.m_NdkPath = resolved->m_NdkRoot;
+    report.m_NdkRevision = resolved->m_NdkRevision;
+    report.m_NdkHostTag = resolved->m_HostTag;
+    report.m_Link.m_Executable = false;
+    report.m_Link.m_Static = true;
+    report.m_Link.m_Shared = true;
+    auto addTool = [&](std::string name, const Fs::path& path)
+    {
+        TargetToolInfo info;
+        info.m_Name = std::move(name);
+        info.m_Path = path.string();
+        info.m_Provenance = path.empty() ? "missing" : "android_ndk";
+        if (probeVersions && !path.empty())
+        {
+            info.m_Version = ProbeToolVersion(info.m_Path);
+        }
+        report.m_Tools.push_back(std::move(info));
+    };
+    addTool("clang", resolved->m_Clang);
+    addTool("ld.lld", resolved->m_Lld);
+    addTool("llvm-ar", resolved->m_Archiver);
+    addTool("llvm-readelf", resolved->m_Readelf);
+    if (resolved->m_HasRuntimePack)
+    {
+        report.m_Sdk.m_Source = explicitSdkPath.empty() ? SdkSource::Env : SdkSource::Cli;
+        report.m_Sdk.m_Path = resolved->m_RuntimeRoot;
+        report.m_Sdk.m_Schema = resolved->m_RuntimeSchema;
+        report.m_Sdk.m_Profile = resolved->m_RuntimeProfile;
+        report.m_Sdk.m_Triple = resolved->m_RuntimeTriple;
+        report.m_Sdk.m_Abi = resolved->m_RuntimeAbiName;
+        report.m_Sdk.m_Libc = resolved->m_RuntimeLibc;
+        report.m_Sdk.m_RuntimeAbi = resolved->m_RuntimeAbiVersion;
+        report.m_Sdk.m_Verified = true;
+        report.m_Sdk.m_RuntimeVariants = resolved->m_RuntimeVariants;
+        report.m_RuntimeVariants = report.m_Sdk.m_RuntimeVariants;
+    }
+
+    if (verify)
+    {
+        report.m_Verify.m_FilesVerified = true;
+        RunVerifyAndroidProbe(report, target, *resolved);
+        report.m_Verify.m_Passed = report.m_Verify.m_LinkProbe == "passed";
+        report.m_NdkVerified = report.m_Verify.m_Passed;
+        report.m_CapabilityStatus =
+            report.m_Verify.m_Passed ? CapabilityStatus::Verified : CapabilityStatus::Unsupported;
+    }
+    return report;
+}
+
 } // namespace
+
+auto CapabilityStatusName(CapabilityStatus status) noexcept -> std::string_view
+{
+    switch (status)
+    {
+    case CapabilityStatus::Unprobed:
+        return "unprobed";
+    case CapabilityStatus::Installed:
+        return "installed";
+    case CapabilityStatus::Verified:
+        return "verified";
+    case CapabilityStatus::Unsupported:
+        return "unsupported";
+    }
+    return "unprobed";
+}
 
 auto SdkSourceName(SdkSource source) noexcept -> std::string_view
 {
@@ -902,7 +1212,9 @@ auto TargetDoctorReport::FirstReason(std::string_view operation) const -> std::s
 
 auto TargetDoctorReport::Ok(bool requireVerify) const -> bool
 {
-    const bool k_LinkOk = m_Link.m_Executable && m_Link.m_Static && m_Link.m_Shared;
+    const bool k_Android = m_Target == "android-arm64" || m_Target == "android-x64";
+    const bool k_LinkOk = k_Android ? (m_Link.m_Static && m_Link.m_Shared)
+                                    : (m_Link.m_Executable && m_Link.m_Static && m_Link.m_Shared);
     if (!m_Check || !m_Objects || !k_LinkOk)
     {
         return false;
@@ -1008,15 +1320,21 @@ auto UnknownTargetDoctorReport(std::string_view targetName, std::string_view exp
     return report;
 }
 
-auto InspectTarget(const TargetDescription& target, std::string_view explicitSdkPath, bool verify, bool probeVersions)
-    -> TargetDoctorReport
+auto InspectTarget(const TargetDescription& target, std::string_view explicitSdkPath, bool verify, bool probeVersions,
+                   std::string_view explicitNdkPath, int androidApi) -> TargetDoctorReport
 {
+    if (IsAndroidTarget(target))
+    {
+        return InspectAndroidTarget(target, explicitSdkPath, verify, probeVersions, explicitNdkPath, androidApi);
+    }
     TargetDoctorReport report;
+    report.m_Schema = 2;
     report.m_Host = HostTarget().m_Name;
     report.m_HostOs = std::string(HostOsName());
     report.m_Target = target.m_Name;
     report.m_Triple = target.m_LlvmTriple;
     report.m_Verify.m_Requested = verify;
+    report.m_CapabilityStatus = CapabilityStatus::Unprobed;
     report.m_Sdk = ResolveSdkSelection(target, explicitSdkPath);
 
     // Host native path when no explicit --target-sdk overrides it.
@@ -1024,6 +1342,9 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     {
         const bool k_NativeOk = NativeTargetAvailable(target);
         report.m_Provider = k_NativeOk ? TargetProvider::HostNative : TargetProvider::Unavailable;
+        report.m_CapabilityStatus =
+            k_NativeOk ? (verify ? CapabilityStatus::Verified : CapabilityStatus::Installed)
+                       : CapabilityStatus::Unsupported;
         report.m_Check = true;
         report.m_Objects = true;
         report.m_Link = {k_NativeOk, k_NativeOk, k_NativeOk};
@@ -1319,6 +1640,7 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     const bool k_HasAr = arTool && !arTool->m_Path.empty();
 
     report.m_Provider = TargetProvider::ExternalSdk;
+    report.m_CapabilityStatus = CapabilityStatus::Installed;
     report.m_Link.m_Static = k_HasAr && k_BuiltinsOk && !report.m_RuntimeVariants.empty();
     report.m_Link.m_Executable =
         k_HasClang && k_HasLld && sysrootOk && k_BuiltinsOk && !report.m_RuntimeVariants.empty();
@@ -1391,6 +1713,8 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
             report.m_Verify.m_Detail = "missing clang or incomplete sysroot";
         }
         report.m_Verify.m_Passed = report.m_Verify.m_FilesVerified && report.m_Verify.m_LinkProbe == "passed";
+        report.m_CapabilityStatus =
+            report.m_Verify.m_Passed ? CapabilityStatus::Verified : CapabilityStatus::Unsupported;
     }
     return report;
 }
@@ -1398,7 +1722,15 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
 auto FormatTargetDoctorJson(const TargetDoctorReport& report) -> std::string
 {
     std::string out =
-        "{\"schema\":" + std::to_string(report.m_Schema) + ",\"host\":" + Agni::Support::JsonString(report.m_Host) +
+        "{\"schema\":" + std::to_string(report.m_Schema) +
+        ",\"capability_status\":" + Agni::Support::JsonString(CapabilityStatusName(report.m_CapabilityStatus)) +
+        ",\"android_api\":" + std::to_string(report.m_AndroidApi) +
+        ",\"ndk\":{\"source\":" + Agni::Support::JsonString(report.m_NdkSource) +
+        ",\"path\":" + Agni::Support::JsonString(report.m_NdkPath.generic_string()) +
+        ",\"revision\":" + Agni::Support::JsonString(report.m_NdkRevision) +
+        ",\"host_tag\":" + Agni::Support::JsonString(report.m_NdkHostTag) +
+        ",\"verified\":" + (report.m_NdkVerified ? "true" : "false") + "}" +
+        ",\"host\":" + Agni::Support::JsonString(report.m_Host) +
         ",\"host_os\":" + Agni::Support::JsonString(report.m_HostOs) +
         ",\"target\":" + Agni::Support::JsonString(report.m_Target) +
         ",\"triple\":" + Agni::Support::JsonString(report.m_Triple) +
@@ -1531,6 +1863,8 @@ auto RunTargetCommand(std::span<const char* const> arguments) -> int
     bool verify = false;
     std::string targetName;
     std::string sdkPath;
+    std::string ndkPath;
+    int androidApi = 0;
     std::string parseError;
     const std::string_view k_Sub = arguments.size() > 2 ? std::string_view(arguments[2]) : std::string_view();
     // Pre-scan for JSON preference so even malformed option parsing emits valid JSON on stdout.
@@ -1648,6 +1982,76 @@ auto RunTargetCommand(std::span<const char* const> arguments) -> int
                 sdkPath = std::string(val);
             }
         }
+        else if (k_Arg == "--android-ndk" || k_Arg.starts_with("--android-ndk="))
+        {
+            std::string_view val;
+            if (k_Arg == "--android-ndk")
+            {
+                if (i + 1 >= arguments.size())
+                {
+                    if (parseError.empty())
+                    {
+                        parseError = "missing value after --android-ndk";
+                    }
+                    break;
+                }
+                val = arguments[++i];
+            }
+            else
+            {
+                val = k_Arg.substr(14);
+            }
+            if (val.empty())
+            {
+                if (parseError.empty())
+                {
+                    parseError = "--android-ndk requires a non-empty directory path";
+                }
+            }
+            else
+            {
+                ndkPath = std::string(val);
+            }
+        }
+        else if (k_Arg == "--android-api" || k_Arg.starts_with("--android-api="))
+        {
+            std::string_view val;
+            if (k_Arg == "--android-api")
+            {
+                if (i + 1 >= arguments.size())
+                {
+                    if (parseError.empty())
+                    {
+                        parseError = "missing value after --android-api";
+                    }
+                    break;
+                }
+                val = arguments[++i];
+            }
+            else
+            {
+                val = k_Arg.substr(14);
+            }
+            const auto k_Parsed = ParseAndroidApiLevel(val);
+            if (!k_Parsed)
+            {
+                if (parseError.empty())
+                {
+                    parseError = k_Parsed.error().m_Message;
+                }
+            }
+            else if (androidApi > 0 && androidApi != *k_Parsed)
+            {
+                if (parseError.empty())
+                {
+                    parseError = "conflicting --android-api flags (reason: android_api_conflict)";
+                }
+            }
+            else
+            {
+                androidApi = *k_Parsed;
+            }
+        }
         else if (parseError.empty())
         {
             parseError = "unknown target doctor option: " + std::string(k_Arg);
@@ -1706,7 +2110,7 @@ auto RunTargetCommand(std::span<const char* const> arguments) -> int
         }
         return 1;
     }
-    const auto k_Report = InspectTarget(*selected, sdkPath, verify);
+    const auto k_Report = InspectTarget(*selected, sdkPath, verify, true, ndkPath, androidApi);
     if (json)
     {
         std::cout << FormatTargetDoctorJson(k_Report);

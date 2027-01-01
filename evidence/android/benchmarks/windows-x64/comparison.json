@@ -1,0 +1,405 @@
+{
+  "schema_version": 1,
+  "format": "agni-android-bench-compare/1",
+  "created_utc": "2027-01-01T02:27:21.357040+00:00",
+  "architecture": "x86_64",
+  "cpu_family": "intel64 family 6 model 183 stepping 1, genuineintel",
+  "fixture_sha256": "ba03b572c7ed7c0076a2fda4af13f4e6babe3c0259ab291d4b93841da4649123",
+  "baseline_revision": "baseline-c010017ad7a1",
+  "candidate_revision": "candidate-c010017ad7a1",
+  "settings": {
+    "resamples": 10000,
+    "seed": 20261231,
+    "budget_count": 22
+  },
+  "overall_verdict": "fail",
+  "summary": {
+    "total": 9,
+    "pass": 1,
+    "fail": 5,
+    "inconclusive": 3,
+    "pending": 0
+  },
+  "results": [
+    {
+      "id": "B01-check-10k",
+      "budget_id": "B01",
+      "budget_name": "desktop-compiler-regression",
+      "gate": "hard",
+      "eval_mode": "paired_ratio",
+      "unit": "ms",
+      "n_pairs": 5,
+      "baseline_p50": 3965.2031,
+      "candidate_p50": 3808.5953,
+      "baseline_p95": 4000.1949,
+      "candidate_p95": 3949.9895,
+      "paired_ratio_p50": 0.9828255086074462,
+      "paired_ratio_p95": 1.009813871844019,
+      "geometric_mean": 0.9765281438409826,
+      "ci95_low": 0.9462808348959477,
+      "ci95_high": 1.009813871844019,
+      "effective_upper_bound": 1.02,
+      "p95_gate": {
+        "p95_ratio": 1.009813871844019,
+        "p95_ci95": [
+          0.9828255086074462,
+          1.009813871844019
+        ],
+        "effective_p95_upper": 1.05,
+        "verdict": "pass"
+      },
+      "count_checks": [],
+      "improvement_detected": false,
+      "verdict": "pass",
+      "reason": "p50: ci95_high (1.009814) <= limit (1.020000) (within budget); p95: ci95_high (1.009814) <= limit (1.050000) (within budget)",
+      "resamples": 10000,
+      "seed": 20261231
+    },
+    {
+      "id": "B01-clean-dev-10k",
+      "budget_id": "B01",
+      "budget_name": "desktop-compiler-regression",
+      "gate": "hard",
+      "eval_mode": "paired_ratio",
+      "unit": "ms",
+      "n_pairs": 5,
+      "baseline_p50": 4880.2618,
+      "candidate_p50": 4810.6622,
+      "baseline_p95": 4937.4602,
+      "candidate_p95": 4928.0994,
+      "paired_ratio_p50": 1.0068821088033904,
+      "paired_ratio_p95": 1.0269331105159656,
+      "geometric_mean": 0.9944358249425332,
+      "ci95_low": 0.9301999234343195,
+      "ci95_high": 1.0269331105159656,
+      "effective_upper_bound": 1.02,
+      "p95_gate": {
+        "p95_ratio": 1.0269331105159656,
+        "p95_ci95": [
+          1.0068821088033904,
+          1.0269331105159656
+        ],
+        "effective_p95_upper": 1.05,
+        "verdict": "pass"
+      },
+      "count_checks": [],
+      "improvement_detected": false,
+      "verdict": "inconclusive",
+      "reason": "p50: ci95 [0.930200, 1.026933] straddles limit (1.020000); p95: ci95_high (1.026933) <= limit (1.050000) (within budget)",
+      "resamples": 10000,
+      "seed": 20262240
+    },
+    {
+      "id": "B01-clean-o2-10k",
+      "budget_id": "B01",
+      "budget_name": "desktop-compiler-regression",
+      "gate": "hard",
+      "eval_mode": "paired_ratio",
+      "unit": "ms",
+      "n_pairs": 5,
+      "baseline_p50": 4762.661,
+      "candidate_p50": 4593.4622,
+      "baseline_p95": 5337.8591,
+      "candidate_p95": 4941.9503,
+      "paired_ratio_p50": 0.9615042935031488,
+      "paired_ratio_p95": 1.0794658812412203,
+      "geometric_mean": 0.9903347613706631,
+      "ci95_low": 0.925830039238016,
+      "ci95_high": 1.0794658812412203,
+      "effective_upper_bound": 1.02,
+      "p95_gate": {
+        "p95_ratio": 1.0794658812412203,
+        "p95_ci95": [
+          0.9615042935031488,
+          1.0794658812412203
+        ],
+        "effective_p95_upper": 1.05,
+        "verdict": "inconclusive"
+      },
+      "count_checks": [],
+      "improvement_detected": false,
+      "verdict": "inconclusive",
+      "reason": "p50: ci95 [0.925830, 1.079466] straddles limit (1.020000); p95: ci95 [0.961504, 1.079466] straddles limit (1.050000)",
+      "resamples": 10000,
+      "seed": 20263249
+    },
+    {
+      "id": "B01-leaf-edit-10k",
+      "budget_id": "B01",
+      "budget_name": "desktop-compiler-regression",
+      "gate": "hard",
+      "eval_mode": "paired_ratio",
+      "unit": "ms",
+      "n_pairs": 5,
+      "baseline_p50": 898.7603,
+      "candidate_p50": 954.0094,
+      "baseline_p95": 990.8594,
+      "candidate_p95": 991.8487,
+      "paired_ratio_p50": 1.0676989464553355,
+      "paired_ratio_p95": 1.1035742232940196,
+      "geometric_mean": 1.0438523483411717,
+      "ci95_low": 0.9244152096654682,
+      "ci95_high": 1.1035742232940196,
+      "effective_upper_bound": 1.02,
+      "p95_gate": {
+        "p95_ratio": 1.1035742232940196,
+        "p95_ci95": [
+          1.0676989464553355,
+          1.1035742232940196
+        ],
+        "effective_p95_upper": 1.05,
+        "verdict": "fail"
+      },
+      "count_checks": [],
+      "improvement_detected": false,
+      "verdict": "fail",
+      "reason": "p50: ci95 [0.924415, 1.103574] straddles limit (1.020000); p95: ci95_low (1.067699) > limit (1.050000)",
+      "resamples": 10000,
+      "seed": 20264258
+    },
+    {
+      "id": "B02-desktop-noop-10k",
+      "budget_id": "B02",
+      "budget_name": "desktop-warm-noop",
+      "gate": "hard",
+      "eval_mode": "paired_delta",
+      "unit": "ms",
+      "n_pairs": 5,
+      "baseline_p50": 371.4693,
+      "candidate_p50": 371.4204,
+      "baseline_p95": 454.5413,
+      "candidate_p95": 464.924,
+      "paired_delta_p50": 8.65379999999999,
+      "paired_delta_p95": 32.88889999999998,
+      "geometric_mean": 1.0290405738763182,
+      "ci95_low": -0.048900000000003274,
+      "ci95_high": 32.88889999999998,
+      "p95_gate": {
+        "p95_delta": 32.88889999999998,
+        "p95_ci95": [
+          8.65379999999999,
+          32.88889999999998
+        ],
+        "limit": 3.0,
+        "verdict": "fail"
+      },
+      "count_checks": [
+        {
+          "metric": "extra_processes",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        },
+        {
+          "metric": "extra_cgus",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        },
+        {
+          "metric": "extra_sdk_scans",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        },
+        {
+          "metric": "llvm_loaded",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        }
+      ],
+      "verdict": "fail",
+      "reason": "p50_delta: ci95 [-0.048900, 32.888900] straddles limit (1.000000); p95_delta: ci95_low (8.653800) > limit (3.000000)",
+      "resamples": 10000,
+      "seed": 20265267
+    },
+    {
+      "id": "B03-android-arm64-emit-obj",
+      "budget_id": "B03",
+      "budget_name": "android-object-generation",
+      "gate": "target",
+      "eval_mode": "paired_ratio",
+      "unit": "ms",
+      "n_pairs": 5,
+      "baseline_p50": 53.5129,
+      "candidate_p50": 52.0688,
+      "baseline_p95": 62.9653,
+      "candidate_p95": 58.5042,
+      "paired_ratio_p50": 0.9700816017725418,
+      "paired_ratio_p95": 1.139051676135368,
+      "geometric_mean": 0.9614228484535998,
+      "ci95_low": 0.8000867144284233,
+      "ci95_high": 1.139051676135368,
+      "effective_upper_bound": 1.0560612487830037,
+      "p95_gate": null,
+      "count_checks": [],
+      "improvement_detected": false,
+      "verdict": "inconclusive",
+      "reason": "p50: ci95 [0.800087, 1.139052] straddles limit (1.056061)",
+      "resamples": 10000,
+      "seed": 20266276
+    },
+    {
+      "id": "B04-warm-provider-resolution",
+      "budget_id": "B04",
+      "budget_name": "provider-resolution-warm",
+      "gate": "mixed",
+      "eval_mode": "absolute",
+      "unit": "ms",
+      "thresholds": [
+        {
+          "metric": "primary",
+          "stat": "p95",
+          "op": "le",
+          "limit": 5.0,
+          "unit": "ms",
+          "observed": 543.5501,
+          "ci95_low": 433.4372,
+          "ci95_high": 543.5501,
+          "n_samples": 5,
+          "verdict": "fail",
+          "reason": "ci95_low (433.437200) > limit (5.000000)"
+        }
+      ],
+      "count_checks": [
+        {
+          "metric": "full_ndk_scans",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        },
+        {
+          "metric": "external_discovery_processes",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        }
+      ],
+      "verdict": "fail",
+      "reason": "primary.p95=543.5501: ci95_low (433.437200) > limit (5.000000)",
+      "resamples": 10000,
+      "seed": 20267285
+    },
+    {
+      "id": "B05-android-native-noop",
+      "budget_id": "B05",
+      "budget_name": "android-native-noop",
+      "gate": "mixed",
+      "eval_mode": "paired_delta",
+      "unit": "ms",
+      "n_pairs": 5,
+      "baseline_p50": 36.3467,
+      "candidate_p50": 96.59,
+      "baseline_p95": 39.0773,
+      "candidate_p95": 100.9522,
+      "paired_delta_p50": 61.874900000000004,
+      "paired_delta_p95": 63.665000000000006,
+      "geometric_mean": 2.6740995642236367,
+      "ci95_low": 61.874900000000004,
+      "ci95_high": 63.665000000000006,
+      "p95_gate": {
+        "p95_delta": 63.665000000000006,
+        "p95_ci95": [
+          61.874900000000004,
+          63.665000000000006
+        ],
+        "limit": 10.0,
+        "verdict": "fail"
+      },
+      "count_checks": [
+        {
+          "metric": "cgu_count",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        },
+        {
+          "metric": "c_compile_count",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        },
+        {
+          "metric": "archive_count",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        },
+        {
+          "metric": "link_count",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        },
+        {
+          "metric": "vendor_stage_count",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        },
+        {
+          "metric": "uix_regen_count",
+          "op": "eq",
+          "limit": 0,
+          "observed": 0.0,
+          "passed": true,
+          "reason": "ok"
+        }
+      ],
+      "verdict": "fail",
+      "reason": "p95_delta: ci95_low (61.874900) > limit (10.000000)",
+      "resamples": 10000,
+      "seed": 20268294
+    },
+    {
+      "id": "B07-cross-link-orchestration",
+      "budget_id": "B07",
+      "budget_name": "cross-link-orchestration",
+      "gate": "target",
+      "eval_mode": "paired_ratio",
+      "unit": "ms",
+      "n_pairs": 5,
+      "baseline_p50": 117.4104,
+      "candidate_p50": 265.6477,
+      "baseline_p95": 128.1206,
+      "candidate_p95": 282.4587,
+      "paired_ratio_p50": 2.2781806253494503,
+      "paired_ratio_p95": 2.4167582236671095,
+      "geometric_mean": 2.2646731292841213,
+      "ci95_low": 2.023170356679566,
+      "ci95_high": 2.4167582236671095,
+      "effective_upper_bound": 1.170342661297466,
+      "p95_gate": null,
+      "count_checks": [],
+      "improvement_detected": false,
+      "verdict": "fail",
+      "reason": "p50: ci95_low (2.023170) > limit (1.170343)",
+      "resamples": 10000,
+      "seed": 20269303
+    }
+  ],
+  "skipped_budgets": []
+}

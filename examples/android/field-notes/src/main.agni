@@ -1,0 +1,14 @@
+module main;
+
+import calc::compute_total_cents;
+import notes::FieldNotesState;
+import std::io;
+
+fn main() {
+    var app = FieldNotesState::new();
+    let total = compute_total_cents(app.calc_qty.view(), app.calc_price.view());
+    let win = app.visible_window();
+    if (total.ok && win.rows.len() <= 32) {
+        discard io::println("Field Notes ready (offline)");
+    }
+}

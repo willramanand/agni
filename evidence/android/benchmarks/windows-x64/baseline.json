@@ -1,0 +1,97 @@
+{
+  "architecture": "AMD64",
+  "cpu_family": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "os": "windows",
+  "revision": "baseline-c010017ad7a1",
+  "fixture_sha256": "ba03b572c7ed7c0076a2fda4af13f4e6babe3c0259ab291d4b93841da4649123",
+  "benchmarks": {
+    "B01-check-10k": {
+      "budget_id": "B01",
+      "unit": "ms",
+      "samples": [
+        3794.4588,
+        3896.1381,
+        3977.348,
+        3965.2031,
+        4000.1949
+      ]
+    },
+    "B01-clean-dev-10k": {
+      "budget_id": "B01",
+      "unit": "ms",
+      "samples": [
+        4880.2618,
+        4937.4602,
+        4567.6139,
+        4894.4155,
+        4684.4942
+      ]
+    },
+    "B01-clean-o2-10k": {
+      "budget_id": "B01",
+      "unit": "ms",
+      "samples": [
+        4914.6513,
+        4762.661,
+        5337.8591,
+        4227.8912,
+        4373.868
+      ]
+    },
+    "B01-leaf-edit-10k": {
+      "budget_id": "B01",
+      "unit": "ms",
+      "samples": [
+        878.8701,
+        884.7991,
+        898.7603,
+        910.735,
+        990.8594
+      ]
+    },
+    "B02-desktop-noop-10k": {
+      "budget_id": "B02",
+      "unit": "ms",
+      "samples": [
+        454.5413,
+        374.8123,
+        352.4359,
+        316.9287,
+        371.4693
+      ]
+    },
+    "B03-android-arm64-emit-obj": {
+      "budget_id": "B03",
+      "unit": "ms",
+      "samples": [
+        51.3622,
+        50.0446,
+        53.5129,
+        62.9653,
+        59.2144
+      ]
+    },
+    "B05-android-native-noop": {
+      "budget_id": "B05",
+      "unit": "ms",
+      "samples": [
+        33.9188,
+        39.0773,
+        36.3467,
+        36.7509,
+        36.1124
+      ]
+    },
+    "B07-cross-link-orchestration": {
+      "budget_id": "B07",
+      "unit": "ms",
+      "samples": [
+        128.1206,
+        119.5035,
+        115.5386,
+        117.4104,
+        115.4108
+      ]
+    }
+  }
+}

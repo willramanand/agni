@@ -64,15 +64,22 @@ extern C fn sysconf(name: c_int): c_long;
 @target::os("linux")
 extern C fn __errno_location(): c_int*;
 
+@target::os("android")
+extern C fn __errno(): c_int*;
+
 @target::os("macos")
 extern C fn __error(): c_int*;
 
 @target::os("linux")
 const SC_PAGESIZE: c_int = 30;
+@target::os("android")
+const SC_PAGESIZE: c_int = 39;
 @target::os("macos")
 const SC_PAGESIZE: c_int = 29;
 
 @target::os("linux")
+const ERRNO_ENOSYS: i32 = 38;
+@target::os("android")
 const ERRNO_ENOSYS: i32 = 38;
 @target::os("macos")
 const ERRNO_ENOSYS: i32 = 78;
@@ -119,6 +126,12 @@ fn posix_errno(): i32 {
             code = *__errno_location();
         }
     }
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno()` returns this thread's live `errno` slot.
+        unsafe {
+            code = *__errno();
+        }
+    }
     @target::os("macos") {
         /// SAFETY(ffi): `__error()` returns this thread's live `errno` slot.
         unsafe {
@@ -134,6 +147,12 @@ fn posix_clear_errno() {
         /// SAFETY(ffi): `__errno_location()` returns this thread's live writable `errno` slot.
         unsafe {
             *__errno_location() = 0;
+        }
+    }
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno()` returns this thread's live writable `errno` slot.
+        unsafe {
+            *__errno() = 0;
         }
     }
     @target::os("macos") {
@@ -254,6 +273,21 @@ fn os_exclude_from_dumps(base: u8*, mapped_len: usize): ProtectionOutcome {
         posix_clear_errno();
         var status: c_int = 0;
         /// SAFETY(ffi): `base` and `mapped_len` cover a live page-aligned `mmap` range on Linux.
+        unsafe {
+            status = sys::madvise(base.cast<void>(), mapped_len, sys::MADV_DONTDUMP);
+        }
+        if (status == 0) {
+            return .applied;
+        }
+        if (posix_errno() == ERRNO_ENOSYS) {
+            return .unsupported;
+        }
+        return .denied;
+    }
+    @target::os("android") {
+        posix_clear_errno();
+        var status: c_int = 0;
+        /// SAFETY(ffi): `base` and `mapped_len` cover a live page-aligned `mmap` range on Android Bionic.
         unsafe {
             status = sys::madvise(base.cast<void>(), mapped_len, sys::MADV_DONTDUMP);
         }

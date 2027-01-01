@@ -164,6 +164,7 @@ add_executable(agni src/cli/Main.cpp src/cli/DaemonCommand.cpp src/cli/Symbolize
   src/cli/TestImpact.cpp
   src/cli/TestCommand.cpp
   src/cli/CoverageReport.cpp
+  src/cli/AndroidCommand.cpp
   src/cli/InspectCommand.cpp
   src/cli/AuditCommand.cpp
   src/cli/DebugProbeCommand.cpp

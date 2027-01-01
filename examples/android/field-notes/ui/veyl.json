@@ -1,0 +1,6 @@
+{
+  "format": 2,
+  "name": "field-notes",
+  "entry": "FieldNotes.uix",
+  "sources": ["FieldNotes.uix", "NoteRow.uix", "Calculator.uix", "theme.uix"]
+}

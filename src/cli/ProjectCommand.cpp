@@ -148,7 +148,8 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
     {
         if (!cachedDoctor)
         {
-            cachedDoctor = InspectTarget(*selected, options.m_Build.m_TargetSdk, false, false);
+            cachedDoctor = InspectTarget(*selected, options.m_Build.m_TargetSdk, false, false,
+                                         options.m_Build.m_AndroidNdk, options.m_Build.m_AndroidApi);
             if (cachedDoctor->m_Provider == TargetProvider::ExternalSdk && !cachedDoctor->m_Sdk.m_Sysroot.empty())
             {
                 report.m_TargetSdkSysroot = cachedDoctor->m_Sdk.m_Path / cachedDoctor->m_Sdk.m_Sysroot;

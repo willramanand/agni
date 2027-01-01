@@ -30,6 +30,8 @@ extern C fn getpid(): c_int;
 extern C fn kill(pid: c_int, sig: c_int): c_int;
 @target::os("linux")
 extern C fn __errno_location(): c_int*;
+@target::os("android")
+extern C fn __errno(): c_int*;
 @target::os("macos")
 extern C fn __error(): c_int*;
 @target::os("windows")
@@ -276,6 +278,12 @@ fn last_errno(): c_int {
         /// SAFETY(ffi): Linux `__errno_location` returns a valid thread-local `c_int*` errno slot.
         unsafe {
             code = *__errno_location();
+        }
+    }
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno` returns a valid thread-local `c_int*` errno slot.
+        unsafe {
+            code = *__errno();
         }
     }
     @target::os("macos") {

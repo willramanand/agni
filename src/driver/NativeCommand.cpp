@@ -23,9 +23,11 @@
 #include "diagnostics/Recovery.hpp"
 #include "driver/FilePlan.hpp"
 #include "driver/FileRequest.hpp"
+#include "driver/link/AndroidNdkResolver.hpp"
 #include "driver/LinkRuntime.hpp"
 #include "driver/LinkStaging.hpp"
 #include "driver/SharedDependencies.hpp"
+#include "link/AndroidLinkPlan.hpp"
 #include "link/CrossLinkPlan.hpp"
 #include "link/DevDeps.hpp"
 #include "link/LinkOptions.hpp"
@@ -51,6 +53,56 @@
 namespace Agni
 {
 namespace Fs = std::filesystem;
+
+namespace
+{
+auto ParseAndroidApiFromTriple(std::string_view triple) -> int
+{
+    for (const std::string_view k_Prefix : {"aarch64-linux-android", "x86_64-linux-android"})
+    {
+        if (triple.starts_with(k_Prefix) && triple.size() > k_Prefix.size())
+        {
+            const std::string_view k_Suffix = triple.substr(k_Prefix.size());
+            int api = 0;
+            for (const char k_C : k_Suffix)
+            {
+                if (k_C < '0' || k_C > '9')
+                {
+                    return 0;
+                }
+                api = api * 10 + (k_C - '0');
+                if (api > k_MaxSupportedAndroidApi)
+                {
+                    return 0;
+                }
+            }
+            return api;
+        }
+    }
+    return 0;
+}
+
+auto ResolveAndroidProductKind(const FileRequest& request) -> AndroidProductKind
+{
+    if (request.m_LibraryKind == "static")
+    {
+        return AndroidProductKind::StaticArchive;
+    }
+    if (request.m_LibraryKind == "shared")
+    {
+        return AndroidProductKind::SharedLibrary;
+    }
+    if (request.m_LibraryKind == "reloadable")
+    {
+        return AndroidProductKind::ReloadableLibrary;
+    }
+    if (request.m_TestBuild)
+    {
+        return AndroidProductKind::TestExecutable;
+    }
+    return AndroidProductKind::Executable;
+}
+} // namespace
 
 auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) const -> std::expected<void, std::string>
 {
@@ -97,6 +149,12 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
     }
     if (!m_FileRequest.m_Sanitize.empty())
     {
+        if (std::string_view(m_FilePlan.m_Selected->m_Os) == "android")
+        {
+            return std::unexpected("sanitizers ('" + m_FileRequest.m_Sanitize +
+                                   "') are explicitly disabled for Android builds (reason: "
+                                   "android_operation_unsupported)");
+        }
         // H1.5 (D82): the runtime libs the driver's -fsanitize=<set> line would
         // add.
         const auto k_Extra = SanitizerLinkArguments(m_FileRequest.m_Sanitize);
@@ -109,6 +167,11 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
     if ((m_FilePlan.m_PgoMode == PgoMode::Generate || m_FileRequest.m_Coverage) &&
         m_FileRequest.m_LibraryKind != "static")
     {
+        if (std::string_view(m_FilePlan.m_Selected->m_Os) == "android")
+        {
+            return std::unexpected("PGO/coverage instrumentation is explicitly disabled for Android builds (reason: "
+                                   "android_operation_unsupported)");
+        }
         const auto k_Extra = ProfileRuntimeLinkArguments(m_FilePlan.m_Selected->m_Os);
         if (!k_Extra)
         {
@@ -131,6 +194,10 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
         else if (std::string_view(m_FilePlan.m_Selected->m_Os) == "macos")
         {
             linkExtra.emplace_back("-lc++");
+        }
+        else if (std::string_view(m_FilePlan.m_Selected->m_Os) == "android")
+        {
+            linkExtra.emplace_back("-lc++_static");
         }
         else
         {
@@ -181,7 +248,7 @@ void NativeCommandPlan::AddSharedDependencies(const SharedDependencies& shared,
                 }
             }
         }
-        else
+        else if (std::string_view(m_FilePlan.m_Selected->m_Os) != "android")
         {
             linkExtra.emplace_back("-rpath=$ORIGIN");
             if (m_IsReloadable)
@@ -276,7 +343,9 @@ auto NativeCommandPlan::AddExports(Source& source, const SharedDependencies& sha
                 return k_Fail("E9000", wr.error());
             }
             linkExtra.push_back("-soname=" + m_FileRequest.m_Output.filename().string());
-            linkExtra.push_back("--version-script=" + k_Exports.string());
+            linkExtra.push_back("--version-script=" + (std::string_view(m_FilePlan.m_Selected->m_Os) == "android"
+                                                           ? k_Exports.generic_string()
+                                                           : k_Exports.string()));
         }
     }
     return true;
@@ -309,6 +378,20 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
 #endif
         return {0, k_EffectiveLinkThreads};
     }();
+    if (std::string_view(m_FilePlan.m_Selected->m_Os) == "android")
+    {
+        if (m_FilePlan.m_ThinLto)
+        {
+            return std::unexpected("ThinLTO is explicitly disabled for Android cross-toolchain links (reason: "
+                                   "android_operation_unsupported)");
+        }
+        linkExtra.emplace_back(m_FileRequest.m_OptLevel >= 2 ? "--icf=safe" : "--icf=none");
+        if (k_FinalLinkThreads > 0)
+        {
+            linkExtra.push_back("--threads=" + std::to_string(k_FinalLinkThreads));
+        }
+        return k_CpuBudget;
+    }
     const auto k_Tuned = ReleaseLinkArguments(m_FilePlan.m_Selected->m_Os, m_FileRequest.m_OptLevel);
     linkExtra.insert(linkExtra.end(), k_Tuned.begin(), k_Tuned.end());
     const auto k_GcArgs =
@@ -318,6 +401,11 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
     linkExtra.insert(linkExtra.end(), k_ThreadArgs.begin(), k_ThreadArgs.end());
     if (m_FilePlan.m_ThinLto)
     {
+        if (std::string_view(m_FilePlan.m_Selected->m_Os) == "android")
+        {
+            return std::unexpected("ThinLTO is explicitly disabled for Android cross-toolchain links (reason: "
+                                   "android_operation_unsupported)");
+        }
         const auto k_ThinltoCache = m_Cache / "thinlto-cache";
         std::error_code dirEc;
         Fs::create_directories(k_ThinltoCache, dirEc);
@@ -333,11 +421,145 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
 
     return k_CpuBudget;
 }
+auto NativeCommandPlan::PrepareAndroidCross(Source& source, const SharedDependencies& shared,
+                                            const std::vector<std::string>& linkInputs, size_t linkThreads,
+                                            const AndroidLinkSdk& sdk, const AndroidLinkTools& tools, int apiLevel,
+                                            std::string_view apiLevelOrigin, bool explicitApiRequired) const
+    -> std::expected<NativeCommand, std::string>
+{
+    std::vector<std::string> linkExtra;
+    if (auto common = AddCommonOptions(linkExtra); !common)
+    {
+        return std::unexpected(common.error());
+    }
+    AddSharedDependencies(shared, linkExtra);
+    if (!AddExports(source, shared, linkExtra, true))
+    {
+        return std::unexpected(std::string{});
+    }
+    auto linkerCpuBudget = AddTuning(linkThreads, linkExtra);
+    if (!linkerCpuBudget)
+    {
+        return std::unexpected(linkerCpuBudget.error());
+    }
+
+    AndroidLinkOptions androidOpts;
+    androidOpts.m_Target.m_Profile = m_FilePlan.m_Selected->m_Name;
+    androidOpts.m_Target.m_Os = m_FilePlan.m_Selected->m_Os;
+    androidOpts.m_Target.m_Arch = m_FilePlan.m_Selected->m_Arch;
+    androidOpts.m_Target.m_Abi = std::string(AndroidAbiForArch(m_FilePlan.m_Selected->m_Arch));
+    androidOpts.m_Target.m_ApiLevel = apiLevel;
+    androidOpts.m_Target.m_ApiLevelOrigin = std::string(apiLevelOrigin);
+    androidOpts.m_Kind = ResolveAndroidProductKind(m_FileRequest);
+    androidOpts.m_Tools = tools;
+    androidOpts.m_Sdk = sdk;
+    androidOpts.m_Objects = linkInputs;
+    androidOpts.m_Output = m_StagedOutput.m_Path;
+    androidOpts.m_ResponseFile = m_Staging.m_Path / "link.rsp";
+    androidOpts.m_Soname = m_FileRequest.m_Output.filename().string();
+    androidOpts.m_EmitHeader = m_FileRequest.m_HeaderPath;
+    androidOpts.m_AbiFingerprint = m_LibraryHeader.m_AbiSymbol;
+    androidOpts.m_ExtraLinkerArgs = std::move(linkExtra);
+    androidOpts.m_Sanitize = m_FileRequest.m_Sanitize;
+    androidOpts.m_LtoEnabled = m_FilePlan.m_ThinLto;
+    androidOpts.m_PgoEnabled = m_FilePlan.m_PgoMode != PgoMode::Off;
+    androidOpts.m_CoverageEnabled = m_FileRequest.m_Coverage;
+    androidOpts.m_ValidateInputMachines = true;
+    androidOpts.m_ExplicitApiRequired = explicitApiRequired;
+    androidOpts.m_AmbientEnvNames = CollectAmbientCrossEnvNames();
+    if (androidOpts.m_Kind == AndroidProductKind::StaticArchive)
+    {
+        androidOpts.m_ArchiveStagingDir = m_Staging.m_Path / "ar-flat";
+        androidOpts.m_CheckNoMainInStatic = true;
+    }
+
+    auto planned = PlanAndroidLink(androidOpts);
+    if (!planned)
+    {
+        return std::unexpected(planned.error().Format());
+    }
+    auto linkArgs = std::move(planned->m_Arguments);
+    if (const auto k_LineEnv = TryEnvironmentValue("AGNI_INTERNAL_LINK_LINE"); k_LineEnv && *k_LineEnv)
+    {
+        const auto& lineFile = *k_LineEnv;
+        std::string line;
+        for (const auto& argument : linkArgs)
+        {
+            line += argument + "\n";
+        }
+        if (auto wr = TryWriteWholeFile(*lineFile, line); !wr)
+        {
+            return std::unexpected(wr.error());
+        }
+    }
+    if (m_FileRequest.m_Verbose && !m_FileRequest.m_Json)
+    {
+        const Progress::Hold k_Quiet;
+        std::cerr << '[' << k_ToolName << "] android-link:";
+        for (const auto& argument : linkArgs)
+        {
+            std::cerr << ' ' << argument;
+        }
+        std::cerr << '\n';
+    }
+    return NativeCommand{std::move(linkArgs), *linkerCpuBudget, std::move(planned->m_Environment.m_UnsetVars)};
+}
+
 auto NativeCommandPlan::PrepareCross(Source& source, const SharedDependencies& shared,
                                      const std::vector<std::string>& linkInputs, size_t linkThreads,
                                      const CrossLinkSdk& sdk, const CrossLinkTools& tools) const
     -> std::expected<NativeCommand, std::string>
 {
+    if (std::string_view(m_FilePlan.m_Selected->m_Os) == "android")
+    {
+        AndroidLinkSdk androidSdk;
+        AndroidLinkTools androidTools;
+        int apiLevel = m_FilePlan.m_AndroidApi;
+        std::string apiOrigin = m_FilePlan.m_AndroidApiExplicit ? "cli" : "default";
+        if (m_FilePlan.m_AndroidProvider)
+        {
+            const auto& prov = *m_FilePlan.m_AndroidProvider;
+            androidSdk.m_Sysroot = prov.m_Sysroot;
+            androidSdk.m_LibraryRoots = prov.m_LibraryRoots;
+            androidSdk.m_NdkRevision = prov.m_NdkRevision;
+            androidTools.m_NdkRoot = prov.m_NdkRoot;
+            androidTools.m_Clang = prov.m_Clang;
+            androidTools.m_Lld = prov.m_Lld;
+            androidTools.m_Archiver = prov.m_Archiver;
+            androidTools.m_Strip = prov.m_Strip;
+            androidTools.m_Readelf = prov.m_Readelf;
+            androidTools.m_Nm = prov.m_Nm;
+            if (prov.m_ApiLevel > 0)
+            {
+                apiLevel = prov.m_ApiLevel;
+            }
+            if (!prov.m_NdkSource.empty())
+            {
+                apiOrigin = prov.m_NdkSource;
+            }
+        }
+        else
+        {
+            androidSdk.m_Sysroot = sdk.m_Sysroot;
+            androidSdk.m_LibraryRoots = sdk.m_LibraryRoots;
+            androidTools.m_Clang = tools.m_Clang;
+            androidTools.m_Lld = tools.m_Lld;
+            androidTools.m_Archiver = tools.m_Archiver;
+            if (apiLevel == 0)
+            {
+                const std::string_view k_Triple = m_FilePlan.m_Triple
+                                                      ? std::string_view(m_FilePlan.m_Triple)
+                                                      : std::string_view(m_FilePlan.m_Selected->m_LlvmTriple);
+                apiLevel = ParseAndroidApiFromTriple(k_Triple);
+                if (apiLevel > 0)
+                {
+                    apiOrigin = "target-triple";
+                }
+            }
+        }
+        return PrepareAndroidCross(source, shared, linkInputs, linkThreads, androidSdk, androidTools, apiLevel,
+                                   apiOrigin, m_FilePlan.m_AndroidApiExplicit);
+    }
     std::vector<std::string> linkExtra;
     if (auto common = AddCommonOptions(linkExtra); !common)
     {
@@ -421,6 +643,13 @@ auto NativeCommandPlan::Prepare(Source& source, const SharedDependencies& shared
                                 const std::vector<std::string>& linkInputs, size_t linkThreads) const
     -> std::expected<NativeCommand, std::string>
 {
+    if (m_FilePlan.m_AndroidProvider)
+    {
+        const CrossLinkSdk k_EmptySdk{};
+        const CrossLinkTools k_EmptyTools{};
+        return PrepareCross(source, shared, linkInputs, linkThreads, m_CrossSdk ? *m_CrossSdk : k_EmptySdk,
+                            m_CrossTools ? *m_CrossTools : k_EmptyTools);
+    }
     if (m_CrossSdk != nullptr && m_CrossTools != nullptr)
     {
         return PrepareCross(source, shared, linkInputs, linkThreads, *m_CrossSdk, *m_CrossTools);

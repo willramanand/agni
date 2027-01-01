@@ -4,6 +4,7 @@
 #include "package/Features.hpp"
 #include "package/PackageGraph.hpp"
 #include "Target.hpp"
+#include "target/AndroidTarget.hpp"
 #include <filesystem>
 
 #include "base/concurrency/WorkerLimits.hpp"
@@ -326,6 +327,104 @@ auto IsCrossTarget(const TargetDescription& target) -> bool
     return std::string_view(target.m_Name) != std::string_view(HostTarget().m_Name);
 }
 
+auto AndroidMultiarchSubdir(const TargetDescription& target) -> std::string
+{
+    if (std::string_view(target.m_Os) != "android")
+    {
+        return {};
+    }
+    const std::string_view k_Arch(target.m_Arch ? target.m_Arch : "");
+    if (k_Arch == "arm64" || k_Arch == "aarch64")
+    {
+        return "aarch64-linux-android";
+    }
+    if (k_Arch == "x64" || k_Arch == "x86_64")
+    {
+        return "x86_64-linux-android";
+    }
+    return {};
+}
+
+auto ParseAndroidApiSuffix(std::string_view text) -> int
+{
+    if (text.empty())
+    {
+        return 0;
+    }
+    int api = 0;
+    for (const char k_C : text)
+    {
+        if (k_C < '0' || k_C > '9')
+        {
+            return 0;
+        }
+        api = api * 10 + (k_C - '0');
+        if (api > 99)
+        {
+            return 0;
+        }
+    }
+    return api;
+}
+
+auto EffectiveAndroidTriple(const TargetDescription& target, int explicitApi) -> std::string
+{
+    const std::string_view k_Base = target.m_LlvmTriple ? std::string_view(target.m_LlvmTriple) : std::string_view{};
+    if (!IsAndroidTarget(target))
+    {
+        return std::string(k_Base);
+    }
+    for (const std::string_view k_Prefix : {"aarch64-linux-android", "x86_64-linux-android"})
+    {
+        if (k_Base.starts_with(k_Prefix))
+        {
+            const std::string_view k_Suffix = k_Base.substr(k_Prefix.size());
+            if (!k_Suffix.empty() && ParseAndroidApiSuffix(k_Suffix) > 0)
+            {
+                return std::string(k_Base);
+            }
+            break;
+        }
+    }
+    int api = k_DefaultAndroidMinApi;
+    if (explicitApi > 0)
+    {
+        api = explicitApi;
+    }
+    else if (const auto k_Env = TryEnvironmentValue("AGNI_ANDROID_API"); k_Env && *k_Env && !(*k_Env)->empty())
+    {
+        if (const auto k_Parsed = ParseAndroidApiLevel(**k_Env); k_Parsed)
+        {
+            api = *k_Parsed;
+        }
+    }
+    if (auto qual = AndroidClangTriple(target, api); qual)
+    {
+        return std::move(*qual);
+    }
+    return std::string(k_Base);
+}
+
+auto AndroidBaseTriplesMatch(std::string_view lhs, std::string_view rhs) -> bool
+{
+    if (lhs == rhs)
+    {
+        return true;
+    }
+    for (const std::string_view k_Prefix : {"aarch64-linux-android", "x86_64-linux-android"})
+    {
+        if (lhs.starts_with(k_Prefix) && rhs.starts_with(k_Prefix))
+        {
+            const auto k_LSuf = lhs.substr(k_Prefix.size());
+            const auto k_RSuf = rhs.substr(k_Prefix.size());
+            const bool k_LOk = k_LSuf.empty() || ParseAndroidApiSuffix(k_LSuf) > 0;
+            const bool k_ROk = k_RSuf.empty() || ParseAndroidApiSuffix(k_RSuf) > 0;
+            return k_LOk && k_ROk;
+        }
+    }
+    return false;
+}
+
 auto GnuMultiarchSubdir(const TargetDescription& target) -> std::string
 {
     if (std::string_view(target.m_Os) != "linux")
@@ -354,6 +453,7 @@ struct ValidatedSysroot
     Fs::path m_Path;
     std::vector<Fs::path> m_IncludeDirs;
     std::string m_Identity;
+    int m_AndroidApi = 0;
 };
 
 auto ValidateSysrootForTarget(const Fs::path& rawSysroot, const TargetDescription& target, const std::string& where)
@@ -366,6 +466,8 @@ auto ValidateSysrootForTarget(const Fs::path& rawSysroot, const TargetDescriptio
         return MakeCsError("PKG0002", where + ": --sysroot directory is unavailable: " + rawSysroot.string());
     }
     std::string sdkDigest;
+    int manifestAndroidApi = 0;
+    const bool k_IsAndroid = std::string_view(target.m_Os) == "android";
     for (const Fs::path& manifest : {k_Canon / "target-sdk.json", k_Canon.parent_path() / "target-sdk.json"})
     {
         if (!Fs::is_regular_file(manifest, ec))
@@ -390,18 +492,33 @@ auto ValidateSysrootForTarget(const Fs::path& rawSysroot, const TargetDescriptio
                                               "' does not match target '" + target.m_Name + "'");
         }
         const auto* triple = parsed.m_Value->StringAt("triple");
-        if (!triple || *triple != std::string_view(target.m_LlvmTriple))
+        const bool k_TripleMatch = triple && (k_IsAndroid
+                                                  ? AndroidBaseTriplesMatch(*triple, target.m_LlvmTriple)
+                                                  : (*triple == std::string_view(target.m_LlvmTriple)));
+        if (!k_TripleMatch)
         {
             return MakeCsError("PKG0001", where + ": --sysroot target-sdk.json triple '" + (triple ? *triple : "") +
                                               "' does not match target '" + target.m_LlvmTriple + "'");
+        }
+        if (k_IsAndroid)
+        {
+            if (const auto k_MinApi = parsed.m_Value->IntegerAt("min_api"); k_MinApi && *k_MinApi >= 21 && *k_MinApi <= 99)
+            {
+                manifestAndroidApi = static_cast<int>(*k_MinApi);
+            }
+            else if (const auto k_Api = parsed.m_Value->IntegerAt("android_api"); k_Api && *k_Api >= 21 && *k_Api <= 99)
+            {
+                manifestAndroidApi = static_cast<int>(*k_Api);
+            }
         }
         sdkDigest = Fingerprint(k_Read.m_Text);
         break;
     }
     ValidatedSysroot out;
     out.m_Path = k_Canon;
+    out.m_AndroidApi = manifestAndroidApi;
     out.m_Identity = k_Canon.generic_string() + (sdkDigest.empty() ? "" : (":" + sdkDigest));
-    const std::string k_Multiarch = GnuMultiarchSubdir(target);
+    const std::string k_Multiarch = k_IsAndroid ? AndroidMultiarchSubdir(target) : GnuMultiarchSubdir(target);
     if (!k_Multiarch.empty())
     {
         const Fs::path k_MultiInc = k_Canon / "usr" / "include" / k_Multiarch;
@@ -422,10 +539,10 @@ auto ValidateSysrootForTarget(const Fs::path& rawSysroot, const TargetDescriptio
             }
         }
     }
-    if (std::string_view(target.m_Os) == "linux" && out.m_IncludeDirs.empty())
+    if ((std::string_view(target.m_Os) == "linux" || k_IsAndroid) && out.m_IncludeDirs.empty())
     {
-        return MakeCsError("PKG0002",
-                           where + ": --sysroot for Linux target contains no usr/include or include directory");
+        return MakeCsError("PKG0002", where + ": --sysroot for " + std::string(target.m_Os) +
+                                          " target contains no usr/include or include directory");
     }
     return out;
 }
@@ -757,6 +874,10 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
     const bool k_IsCross = IsCrossTarget(target);
     const bool k_StrictIncludes = k_IsCross || validSysroot.has_value();
     const bool k_TargetLinux = std::string_view(target.m_Os) == "linux";
+    const bool k_TargetAndroid = std::string_view(target.m_Os) == "android";
+    const bool k_TargetPic = k_TargetLinux || k_TargetAndroid;
+    const std::string k_EffectiveTriple =
+        EffectiveAndroidTriple(target, validSysroot ? validSysroot->m_AndroidApi : 0);
     const auto k_BuiltinInc = ClangBuiltinInclude();
     const auto k_SysRoots = TargetSystemIncludeRoots(target, validSysroot, k_BuiltinInc);
     const bool k_CustomCache = cacheDir != nullptr && !cacheDir->empty();
@@ -1100,7 +1221,7 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
             }
             const auto k_Tools = Fingerprint(compilerKey);
             const std::string k_SysrootKey = validSysroot ? validSysroot->m_Identity : std::string("no-sysroot");
-            const std::string k_PicKey = k_TargetLinux ? "pic" : "nopic";
+            const std::string k_PicKey = k_TargetPic ? "pic" : "nopic";
             const std::string k_CppKey = k_Cs.m_Lang == "c++" ? "cpp-noexc-nortti" : "c";
             std::string archiveInputs;
 
@@ -1115,7 +1236,7 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                 const auto& srcDigest = *k_SrcDigestRes;
                 std::ostringstream keyBuf;
                 keyBuf << "agni-cobj-3|" << k_Tools << "|" << profile << "|" << target.m_Name << "|"
-                       << target.m_LlvmTriple << "|" << target.m_LlvmDatalayout << "|" << k_SysrootKey << "|"
+                       << k_EffectiveTriple << "|" << target.m_LlvmDatalayout << "|" << k_SysrootKey << "|"
                        << (k_StrictIncludes ? "nostdinc" : "hostinc") << "|" << k_PicKey << "|" << k_CppKey << "|"
                        << k_OptFlag << "|" << debugLevel << "|" << k_Cs.m_Lang << "|" << EffectiveStd(k_Cs) << "|"
                        << (k_BuiltinInc ? k_BuiltinInc->generic_string() : "") << "|" << k_Hash << "|" << idx << "|"
@@ -1146,13 +1267,13 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                     "-c",
                     k_StdFlag,
                     "-target",
-                    target.m_LlvmTriple,
+                    k_EffectiveTriple,
                     k_OptFlag,
                     "-ffunction-sections",
                     "-fdata-sections",
                     "-MD",
                 };
-                if (k_TargetLinux)
+                if (k_TargetPic)
                 {
                     baseArgv.emplace_back("-fPIC");
                 }

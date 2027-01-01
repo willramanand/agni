@@ -1,0 +1,19 @@
+app_id = "{{app_id}}"
+namespace = "{{namespace}}"
+name = "{{name}}"
+library_name = "{{library_name}}"
+version_code = 1
+version_name = "0.1.0"
+min_sdk = {{min_sdk}}
+target_sdk = 35
+compile_sdk = 35
+abis = ["arm64-v8a", "x86_64"]
+host = "{{host}}"
+module_type = "{{module_type}}"
+native_library = "src/lib.agni"
+bindings = "bindings.json"
+enabled_services = []
+
+[template]
+id = "agni-android"
+revision = "2027.01.1"

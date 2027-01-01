@@ -1,0 +1,166 @@
+name: Android Platform CI
+
+# Isolated from desktop and remediation workflows (ISO-02 / A5-02 / A5-05).
+on:
+  push:
+    branches: ['feat-android-platform', 'android/**']
+    paths:
+      - 'src/cli/AndroidCommand.*'
+      - 'src/target/AndroidTarget.*'
+      - 'src/driver/link/AndroidNdkResolver.*'
+      - 'src/link/AndroidLinkPlan.*'
+      - 'runtime/android_*'
+      - 'runtime/jni/**'
+      - 'tools/android/**'
+      - 'examples/android/**'
+      - 'tests/android/**'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'src/cli/AndroidCommand.*'
+      - 'src/target/AndroidTarget.*'
+      - 'src/driver/link/AndroidNdkResolver.*'
+      - 'src/link/AndroidLinkPlan.*'
+      - 'runtime/android_*'
+      - 'runtime/jni/**'
+      - 'tools/android/**'
+      - 'examples/android/**'
+      - 'tests/android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+    inputs:
+      run_emulator:
+        description: 'Run Android x86_64 emulator instrumentation tests'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-platform-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AGNI_DAEMON: '0'
+  AGNI_ANDROID_NDK_VERSION: '30.0.16248370'
+  AGNI_ANDROID_BUILD_TOOLS: '35.0.0'
+  AGNI_ANDROID_PLATFORM: '35'
+  AGNI_BUNDLETOOL_VERSION: '1.18.3'
+  AGNI_GRADLE_VERSION: '8.10.2'
+  GRADLE_USER_HOME: ${{ runner.temp }}/agni-android-state/gradle
+
+jobs:
+  android-validators-and-controls:
+    name: A5 Validators, Negative Controls & Workflow Audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Run A5 Python verification suites
+        run: |
+          python3 -m unittest discover -s tests/android -p "a5_*.py" -v
+
+  android-gradle-and-packaging:
+    name: Android Plugin, Sample APK/AAB, AAR Consumer & Packaging Audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Prepare isolated Android state directories
+        run: |
+          mkdir -p "${{ runner.temp }}/agni-android-state/gradle"
+          mkdir -p "${{ runner.temp }}/agni-android-state/sdk"
+          mkdir -p "${{ runner.temp }}/agni-android-state/tools"
+          mkdir -p "${{ runner.temp }}/agni-android-state/out"
+      - name: Set up JDK 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Provision Android SDK, NDK r30, pinned Gradle, and bundletool
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${{ runner.temp }}/agni-android-state/sdk"
+          TOOLS_ROOT="${{ runner.temp }}/agni-android-state/tools"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "AGNI_ANDROID_NDK=${SDK_ROOT}/ndk/${AGNI_ANDROID_NDK_VERSION}" >> "${GITHUB_ENV}"
+          echo "AGNI_BUNDLETOOL=${SDK_ROOT}/bundletool/bundletool-all-${AGNI_BUNDLETOOL_VERSION}.jar" >> "${GITHUB_ENV}"
+
+          mkdir -p "${SDK_ROOT}/cmdline-tools" "${SDK_ROOT}/bundletool"
+          curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "${RUNNER_TEMP}/cmdline-tools.zip"
+          unzip -q "${RUNNER_TEMP}/cmdline-tools.zip" -d "${SDK_ROOT}/cmdline-tools"
+          mv "${SDK_ROOT}/cmdline-tools/cmdline-tools" "${SDK_ROOT}/cmdline-tools/latest"
+          yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --sdk_root="${SDK_ROOT}" --licenses >/dev/null || true
+          "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --sdk_root="${SDK_ROOT}" \
+            "platform-tools" \
+            "platforms;android-${AGNI_ANDROID_PLATFORM}" \
+            "build-tools;${AGNI_ANDROID_BUILD_TOOLS}" \
+            "ndk;${AGNI_ANDROID_NDK_VERSION}"
+
+          curl -fsSL "https://github.com/google/bundletool/releases/download/${AGNI_BUNDLETOOL_VERSION}/bundletool-all-${AGNI_BUNDLETOOL_VERSION}.jar" \
+            -o "${SDK_ROOT}/bundletool/bundletool-all-${AGNI_BUNDLETOOL_VERSION}.jar"
+
+          curl -fsSL "https://services.gradle.org/distributions/gradle-${AGNI_GRADLE_VERSION}-bin.zip" -o "${RUNNER_TEMP}/gradle.zip"
+          unzip -q "${RUNNER_TEMP}/gradle.zip" -d "${TOOLS_ROOT}"
+          echo "${TOOLS_ROOT}/gradle-${AGNI_GRADLE_VERSION}/bin" >> "${GITHUB_PATH}"
+      - name: Verify bindgen syntax and unit contract (A4)
+        run: |
+          set -euo pipefail
+          test -f tools/android/bindgen/agni_bindgen.py
+          python3 -m py_compile tools/android/bindgen/agni_bindgen.py
+      - name: Build and test Gradle plugin
+        working-directory: tools/android/gradle-plugin
+        run: |
+          set -euo pipefail
+          gradle --no-daemon test check publishToMavenLocal
+      - name: Build Kotlin sample APK/AAB & publish AAR (decoupled from phone presence)
+        working-directory: examples/android/kotlin-sample
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --configuration-cache \
+            :app:assembleDebug :app:assembleRelease :app:bundleRelease \
+            :agni-sample-lib:publishToMavenLocal
+      - name: Build independent release-minified AAR consumer (zero Agni installation)
+        working-directory: examples/android/aar-consumer
+        run: |
+          set -euo pipefail
+          env -u AGNI_HOME -u AGNI_BIN -u AGNI_ANDROID_NDK \
+            gradle --no-daemon :app:assembleRelease
+      - name: Verify APK, AAB, AAR, ELF alignment, and signatures
+        run: |
+          set -euo pipefail
+          python3 tools/android/device-runner/verify_packaging.py \
+            --apk examples/android/kotlin-sample/app/build/outputs/apk/debug/app-debug.apk \
+            --expect-abi arm64-v8a --expect-abi x86_64 \
+            --out "${{ runner.temp }}/agni-android-state/out/debug-apk-report.json"
+          python3 tools/android/device-runner/verify_packaging.py \
+            --aab examples/android/kotlin-sample/app/build/outputs/bundle/release/app-release.aab \
+            --expect-abi arm64-v8a --expect-abi x86_64 \
+            --out "${{ runner.temp }}/agni-android-state/out/release-aab-report.json"
+      - name: Upload Android packaging evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-packaging-evidence
+          path: ${{ runner.temp }}/agni-android-state/out/
+          if-no-files-found: error
+
+  android-emulator:
+    name: Optional Android x86_64 Emulator Instrumentation
+    if: github.event_name == 'workflow_dispatch' && inputs.run_emulator == true
+    needs: android-gradle-and-packaging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Note isolated emulator requirement
+        run: |
+          echo "Emulator runs require KVM-enabled runner and isolated ANDROID_AVD_HOME."

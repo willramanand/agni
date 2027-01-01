@@ -7,6 +7,8 @@
 
 namespace Agni
 {
+struct AndroidLinkSdk;
+struct AndroidLinkTools;
 struct CHeader;
 struct CrossLinkSdk;
 struct CrossLinkTools;
@@ -55,6 +57,11 @@ struct NativeCommandPlan
     auto PrepareCross(Source& source, const SharedDependencies& shared, const std::vector<std::string>& linkInputs,
                       size_t linkThreads, const CrossLinkSdk& sdk, const CrossLinkTools& tools) const
         -> std::expected<NativeCommand, std::string>;
+    [[nodiscard]]
+    auto PrepareAndroidCross(Source& source, const SharedDependencies& shared,
+                             const std::vector<std::string>& linkInputs, size_t linkThreads, const AndroidLinkSdk& sdk,
+                             const AndroidLinkTools& tools, int apiLevel, std::string_view apiLevelOrigin = {},
+                             bool explicitApiRequired = false) const -> std::expected<NativeCommand, std::string>;
 
 private:
     [[nodiscard]]

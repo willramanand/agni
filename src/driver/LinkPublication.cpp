@@ -24,12 +24,14 @@
 #include "driver/LinkRuntime.hpp"
 #include "driver/LinkStaging.hpp"
 #include "driver/SharedDependencies.hpp"
+#include "link/AndroidLinkPlan.hpp"
 #include "link/DevDeps.hpp"
 #include "link/LinkOptions.hpp"
 #include "link/VendorNotices.hpp"
 #include "Noop.hpp"
 #include "platform/FileStat.hpp"
 #include "platform/Files.hpp"
+#include "platform/Subprocess.hpp"
 #include "source/SourceFile.hpp"
 #include "StageTimer.hpp"
 #include "support/Fingerprint.hpp"
@@ -38,6 +40,160 @@
 namespace Agni
 {
 namespace Fs = std::filesystem;
+
+namespace
+{
+auto EscapeAndroidJson(std::string_view text) -> std::string
+{
+    std::string out;
+    out.reserve(text.size() + 2);
+    out.push_back('"');
+    for (const char k_C : text)
+    {
+        switch (k_C)
+        {
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            out.push_back(k_C);
+            break;
+        }
+    }
+    out.push_back('"');
+    return out;
+}
+
+auto PublishAndroidBundle(const FileRequest& request, const FilePlan& filePlan, const ScratchDirectory& staging,
+                          const Fs::path& stagedOutput) -> std::expected<void, std::string>
+{
+    const bool k_IsShared = request.m_LibraryKind == "shared";
+    const bool k_IsStatic = request.m_LibraryKind == "static";
+    if (!k_IsShared && !k_IsStatic)
+    {
+        return std::unexpected("Android native builds support static archives and shared libraries only (reason: "
+                               "android_operation_unsupported)");
+    }
+    // Note: FileSession emits `--emit-header` right after LinkPublication::Publish succeeds
+    // (line 954), so header existence/ABI verification happens on cache validation & elf-audit.
+    const AndroidArtifactBundlePaths k_Bundle =
+        ResolveAndroidBundlePaths(request.m_Output, k_IsShared, request.m_HeaderPath);
+    const auto k_DigestRes = TryFileFingerprint(stagedOutput);
+    if (!k_DigestRes)
+    {
+        return std::unexpected("cannot hash staged Android output '" + stagedOutput.string() +
+                               "': " + k_DigestRes.error());
+    }
+    std::string packagedSha;
+    std::string symbolsSha;
+    std::error_code ec;
+    if (k_IsShared)
+    {
+        const Fs::path k_StagedSym = staging.m_Path / (k_Bundle.m_UnstrippedSymbols.filename().string() + ".staged");
+        Fs::copy_file(stagedOutput, k_StagedSym, Fs::copy_options::overwrite_existing, ec);
+        if (ec)
+        {
+            return std::unexpected("cannot stage unstripped Android symbols '" + k_StagedSym.string() +
+                                   "': " + ec.message());
+        }
+        if (auto symDig = TryFileFingerprint(k_StagedSym); symDig)
+        {
+            symbolsSha = *symDig;
+        }
+        Fs::create_directories(k_Bundle.m_UnstrippedSymbols.parent_path(), ec);
+        if (ec)
+        {
+            return std::unexpected("cannot create Android symbols dir '" +
+                                   k_Bundle.m_UnstrippedSymbols.parent_path().string() + "': " + ec.message());
+        }
+        if (auto pub = TryPublishFile(k_StagedSym, k_Bundle.m_UnstrippedSymbols); !pub)
+        {
+            return std::unexpected(pub.error());
+        }
+        if (filePlan.m_AndroidProvider && !filePlan.m_AndroidProvider->m_Strip.empty())
+        {
+            const Fs::path k_StagedPkg = staging.m_Path / (k_Bundle.m_PackagedStripped.filename().string() + ".strip");
+            auto stripCmd = PlanAndroidStrip(filePlan.m_AndroidProvider->m_Strip, k_Bundle.m_UnstrippedSymbols,
+                                             k_StagedPkg);
+            if (!stripCmd)
+            {
+                return std::unexpected(stripCmd.error().Format());
+            }
+            const auto k_Env = SanitizedAndroidLinkEnv(CollectAmbientCrossEnvNames());
+            auto cap = TryCaptureProcess(*stripCmd, 65536, false, 0, nullptr, &k_Env.m_UnsetVars, nullptr, nullptr,
+                                         true, false);
+            if (!cap)
+            {
+                return std::unexpected("Android llvm-strip failed: " + cap.error());
+            }
+            if (cap->m_ExitCode != 0)
+            {
+                return std::unexpected("Android llvm-strip exited " + std::to_string(cap->m_ExitCode) + ": " +
+                                       cap->m_Err + cap->m_Out);
+            }
+            if (auto pkgDig = TryFileFingerprint(k_StagedPkg); pkgDig)
+            {
+                packagedSha = *pkgDig;
+            }
+            Fs::create_directories(k_Bundle.m_PackagedStripped.parent_path(), ec);
+            if (ec)
+            {
+                return std::unexpected("cannot create Android packaged dir '" +
+                                       k_Bundle.m_PackagedStripped.parent_path().string() + "': " + ec.message());
+            }
+            if (auto pub = TryPublishFile(k_StagedPkg, k_Bundle.m_PackagedStripped); !pub)
+            {
+                return std::unexpected(pub.error());
+            }
+        }
+    }
+    const int k_Api = (filePlan.m_AndroidProvider && filePlan.m_AndroidProvider->m_ApiLevel > 0)
+                          ? filePlan.m_AndroidProvider->m_ApiLevel
+                          : filePlan.m_AndroidApi;
+    const std::string k_NdkRev = filePlan.m_AndroidProvider ? filePlan.m_AndroidProvider->m_NdkRevision : std::string{};
+    const std::string_view k_Abi = AndroidAbiForArch(filePlan.m_Selected->m_Arch);
+    std::string manifest = "{\n";
+    manifest += "  \"schema\": 1,\n";
+    manifest += "  \"kind\": " + EscapeAndroidJson(k_IsShared ? "shared" : "static") + ",\n";
+    manifest += "  \"abi\": " + EscapeAndroidJson(k_Abi) + ",\n";
+    manifest += "  \"api_level\": " + std::to_string(k_Api) + ",\n";
+    manifest += "  \"ndk_revision\": " + EscapeAndroidJson(k_NdkRev) + ",\n";
+    manifest += "  \"soname\": " + EscapeAndroidJson(k_IsShared ? request.m_Output.filename().string() : "") + ",\n";
+    manifest += "  \"developer_output\": " + EscapeAndroidJson(k_Bundle.m_DeveloperOutput.filename().string()) + ",\n";
+    manifest += "  \"developer_sha256\": " + EscapeAndroidJson(*k_DigestRes) + ",\n";
+    manifest += "  \"packaged_stripped\": " +
+                EscapeAndroidJson(packagedSha.empty() ? "" : k_Bundle.m_PackagedStripped.generic_string()) + ",\n";
+    manifest += "  \"packaged_sha256\": " + EscapeAndroidJson(packagedSha) + ",\n";
+    manifest += "  \"unstripped_symbols\": " +
+                EscapeAndroidJson(symbolsSha.empty() ? "" : k_Bundle.m_UnstrippedSymbols.generic_string()) + ",\n";
+    manifest += "  \"unstripped_sha256\": " + EscapeAndroidJson(symbolsSha) + ",\n";
+    manifest += "  \"header\": " + EscapeAndroidJson(k_Bundle.m_Header.empty() ? "" : k_Bundle.m_Header.generic_string()) +
+                "\n";
+    manifest += "}\n";
+    const Fs::path k_StagedManifest = staging.m_Path / "android-manifest.json";
+    if (auto wr = TryWriteWholeFile(k_StagedManifest, manifest); !wr)
+    {
+        return std::unexpected(wr.error());
+    }
+    if (auto pub = TryPublishFile(k_StagedManifest, k_Bundle.m_Manifest); !pub)
+    {
+        return std::unexpected(pub.error());
+    }
+    return {};
+}
+} // namespace
 auto LinkPublication::PublishIr() const -> std::expected<void, std::string>
 {
     std::error_code ignored;
@@ -322,16 +478,19 @@ auto LinkPublication::PublishSharedDependencies(const SharedDependencies& shared
 auto LinkPublication::Publish(Source& /*source*/, Timings& timings, const SharedDependencies& shared,
                               std::optional<FileDigest>& linkedProduct) const -> std::expected<Digest, std::string>
 {
-    if (std::string_view(m_FilePlan.m_Selected->m_Os) == "linux")
+    if (std::string_view(m_FilePlan.m_Selected->m_Os) == "linux" ||
+        std::string_view(m_FilePlan.m_Selected->m_Os) == "android")
     {
-        const bool k_IsCrossLink = std::string_view(m_FilePlan.m_Selected->m_Name) != HostTarget().m_Name;
+        const bool k_IsAndroid = std::string_view(m_FilePlan.m_Selected->m_Os) == "android";
+        const bool k_IsCrossLink = k_IsAndroid || std::string_view(m_FilePlan.m_Selected->m_Name) != HostTarget().m_Name;
         const std::string k_Soname =
             (m_FileRequest.m_LibraryKind == "shared" || m_FileRequest.m_LibraryKind == "reloadable")
                 ? m_FileRequest.m_Output.filename().string()
                 : std::string{};
-        if (auto validated =
-                ValidateLinkedArtifact(m_StagedOutput.m_Path, *m_FilePlan.m_Selected, m_FileRequest.m_LibraryKind,
-                                       m_FileRequest.m_TestBuild, k_IsCrossLink, k_Soname);
+        const std::vector<std::string> k_AndroidForbidden = {"libc.so.6", "ld-linux", "libstdc++.so", "GLIBC_"};
+        if (auto validated = ValidateLinkedArtifact(
+                m_StagedOutput.m_Path, *m_FilePlan.m_Selected, m_FileRequest.m_LibraryKind, m_FileRequest.m_TestBuild,
+                k_IsCrossLink, k_Soname, k_IsAndroid ? k_AndroidForbidden : std::vector<std::string>{});
             !validated)
         {
             return std::unexpected(validated.error());
@@ -382,6 +541,14 @@ auto LinkPublication::Publish(Source& /*source*/, Timings& timings, const Shared
     if (auto r = PublishSharedDependencies(shared); !r)
     {
         return std::unexpected(r.error());
+    }
+    if (std::string_view(m_FilePlan.m_Selected->m_Os) == "android")
+    {
+        if (auto bundlePub = PublishAndroidBundle(m_FileRequest, m_FilePlan, m_Staging, m_StagedOutput.m_Path);
+            !bundlePub)
+        {
+            return std::unexpected(bundlePub.error());
+        }
     }
     if (auto pub = TryPublishFile(m_StagedOutput.m_Path, m_FileRequest.m_Output); !pub)
     {

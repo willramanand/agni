@@ -520,11 +520,18 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
         result.m_Error = "AGNI_INTERNAL_O1_PIPELINE: malformed recipe";
         return result;
     }
+    const bool k_AndroidArm64 = options.m_Triple.starts_with("aarch64-linux-android") ||
+                                options.m_Triple.starts_with("arm64-linux-android");
+    std::string featOwned = options.m_Cpu == "native" ? resolvedFeatures : options.m_Features;
+    if (k_AndroidArm64 && featOwned.find("+reserve-x18") == std::string::npos)
+    {
+        // Android ARM64 reserves x18 as the ShadowCallStack / platform register.
+        featOwned += (featOwned.empty() ? "+" : ",+") + std::string("reserve-x18");
+    }
     const std::string_view k_CpuEff = (options.m_Cpu == "native" || options.m_Cpu.empty())
                                           ? std::string_view(resolvedCpu)
                                           : std::string_view(options.m_Cpu);
-    const std::string_view k_FeatEff =
-        options.m_Cpu == "native" ? std::string_view(resolvedFeatures) : std::string_view(options.m_Features);
+    const std::string_view k_FeatEff = featOwned;
     const std::string_view k_ExpectedLayout = options.m_ExpectedDataLayout.empty()
                                                   ? ExpectedDataLayoutForTriple(options.m_Triple)
                                                   : std::string_view(options.m_ExpectedDataLayout);

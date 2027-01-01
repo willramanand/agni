@@ -1,0 +1,14 @@
+// Field Notes theme tokens (tracked as an incremental UIX dependency for A7-09).
+theme FieldNotesTheme {
+    light_bg: "#F8F9FB";
+    light_surface: "#FFFFFF";
+    light_text: "#181C24";
+    light_accent: "#2563EB";
+    dark_bg: "#111318";
+    dark_surface: "#1B1F27";
+    dark_text: "#EEF1F6";
+    dark_accent: "#60A5FA";
+    row_height_dp: 64;
+    padding_dp: 16;
+    radius_dp: 10;
+}

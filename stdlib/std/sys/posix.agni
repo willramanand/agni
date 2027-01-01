@@ -27,6 +27,8 @@ extern C fn lseek(fd: c_int, offset: i64, whence: c_int): i64;
 extern C fn fsync(fd: c_int): c_int;
 @target::os("linux")
 extern C fn fdatasync(fd: c_int): c_int;
+@target::os("android")
+extern C fn fdatasync(fd: c_int): c_int;
 extern C fn ftruncate(fd: c_int, length: i64): c_int;
 extern C fn flock(fd: c_int, op: c_int): c_int;
 extern C fn isatty(fd: c_int): c_int;
@@ -49,6 +51,8 @@ extern C fn readdir(dir: c_size): (const u8*)?;
 extern C fn closedir(dir: c_size): c_int;
 @target::os("linux")
 extern C fn __errno_location(): c_int*;
+@target::os("android")
+extern C fn __errno(): c_int*;
 @target::os("macos")
 extern C fn __error(): c_int*;
 
@@ -69,6 +73,12 @@ fn errno(): i32 {
             code = *__errno_location();
         }
     }
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno()` returns this thread's valid `errno` slot for the life of the thread.
+        unsafe {
+            code = *__errno();
+        }
+    }
     @target::os("macos") {
         /// SAFETY(ffi): `__error()` returns this thread's valid `errno` slot for the life of the thread.
         unsafe {
@@ -83,6 +93,12 @@ fn clear_errno() {
         /// SAFETY(ffi): `__errno_location()` returns this thread's valid writable `errno` slot.
         unsafe {
             *__errno_location() = 0;
+        }
+    }
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno()` returns this thread's valid writable `errno` slot.
+        unsafe {
+            *__errno() = 0;
         }
     }
     @target::os("macos") {
@@ -427,6 +443,11 @@ fn open_flags(): OpenFlags {
     return OpenFlags { creat: 64, excl: 128, trunc: 512, append: 1024, cloexec: 524288 };
 }
 
+@target::os("android")
+fn open_flags(): OpenFlags {
+    return OpenFlags { creat: 64, excl: 128, trunc: 512, append: 1024, cloexec: 524288 };
+}
+
 @target::os("macos")
 fn open_flags(): OpenFlags {
     return OpenFlags { creat: 512, excl: 2048, trunc: 1024, append: 8, cloexec: 16777216 };
@@ -445,7 +466,21 @@ pub(pkg) fn o_directory(): c_int {
 }
 
 /// Target-specific `O_DIRECTORY` open flag.
+@target::os("android")
+@target::arch("x86_64")
+pub(pkg) fn o_directory(): c_int {
+    return 65536; // O_DIRECTORY (0200000)
+}
+
+/// Target-specific `O_DIRECTORY` open flag.
 @target::os("linux")
+@target::arch("aarch64")
+pub(pkg) fn o_directory(): c_int {
+    return 16384; // O_DIRECTORY (040000)
+}
+
+/// Target-specific `O_DIRECTORY` open flag.
+@target::os("android")
 @target::arch("aarch64")
 pub(pkg) fn o_directory(): c_int {
     return 16384; // O_DIRECTORY (040000)
@@ -744,6 +779,38 @@ fn stat_layout(): StatLayout {
     };
 }
 
+@target::os("android")
+@target::arch("x86_64")
+fn stat_layout(): StatLayout {
+    return StatLayout {
+        mode: 24,
+        mode16: false,
+        size: 48,
+        mtime: 88,
+        dtype: 18,
+        dname: 19,
+        dev_len: 8,
+        ino: 8,
+        ino_len: 8
+    };
+}
+
+@target::os("android")
+@target::arch("aarch64")
+fn stat_layout(): StatLayout {
+    return StatLayout {
+        mode: 16,
+        mode16: false,
+        size: 48,
+        mtime: 88,
+        dtype: 18,
+        dname: 19,
+        dev_len: 8,
+        ino: 8,
+        ino_len: 8
+    };
+}
+
 @target::os("macos")
 @target::arch("aarch64")
 fn stat_layout(): StatLayout {
@@ -926,6 +993,10 @@ pub(pkg) fn open_kind_code(code: i32): bool {
 }
 
 @target::os("linux")
+fn eopnotsupp(): i32 {
+    return 95;
+}
+@target::os("android")
 fn eopnotsupp(): i32 {
     return 95;
 }
@@ -1265,6 +1336,11 @@ fn enametoolong_code(): i32 {
     return 36;
 }
 
+@target::os("android")
+fn enametoolong_code(): i32 {
+    return 36;
+}
+
 @target::os("macos")
 fn enametoolong_code(): i32 {
     return 63;
@@ -1323,6 +1399,12 @@ pub(pkg) fn file_sync_data(handle: usize) fails i32 {
     while (true) {
         var status: c_int = 0;
         @target::os("linux") {
+            /// SAFETY(ffi): Caller owns open descriptor `handle` passed to `fdatasync`.
+            unsafe {
+                status = fdatasync(handle as c_int); // ffi: range checked for C ABI / wire boundary
+            }
+        }
+        @target::os("android") {
             /// SAFETY(ffi): Caller owns open descriptor `handle` passed to `fdatasync`.
             unsafe {
                 status = fdatasync(handle as c_int); // ffi: range checked for C ABI / wire boundary
@@ -1540,11 +1622,15 @@ extern C fn pthread_attr_destroy(attributes: void*): c_int;
 extern C fn pthread_getname_np(thread: c_size, name: u8*, size: c_size): c_int;
 @target::os("linux")
 extern C fn pthread_setname_np(thread: c_size, name: const u8*): c_int;
+@target::os("android")
+extern C fn pthread_setname_np(thread: c_size, name: const u8*): c_int;
 @target::os("macos")
 extern C fn pthread_setname_np(name: const u8*): c_int;
 
 // The name bytes the OS keeps, without the NUL (Linux TASK_COMM_LEN 16, macOS 64).
 @target::os("linux")
+const MAX_THREAD_NAME: usize = 15;
+@target::os("android")
 const MAX_THREAD_NAME: usize = 15;
 @target::os("macos")
 const MAX_THREAD_NAME: usize = 63;
@@ -1558,6 +1644,12 @@ extern C fn sysconf(name: c_int): c_long;
 @target::os("linux")
 fn online_processors_name(): c_int {
     return 84;
+}
+
+/// Bionic `_SC_NPROCESSORS_ONLN` (97, differs from glibc 84).
+@target::os("android")
+fn online_processors_name(): c_int {
+    return 97;
 }
 
 @target::os("macos")
@@ -1737,6 +1829,17 @@ pub(pkg) fn thread_set_name(name: Slice<u8>) {
     }
 }
 
+/// Names the calling thread on Android Bionic (max 15 bytes + NUL).
+@target::os("android")
+pub(pkg) fn thread_set_name(name: Slice<u8>) {
+    var buffer: u8[64] = [0; 64];
+    thread_name_nul(name, &mut buffer);
+    /// SAFETY(ffi): `buffer` is NUL-terminated within 64 bytes and copied by `pthread_setname_np`.
+    unsafe {
+        pthread_setname_np(pthread_self(), &raw buffer[0]);
+    }
+}
+
 /// Sets the calling thread’s name from a NUL-free slice, keeping at most 63 bytes on macOS.
 @target::os("macos")
 pub(pkg) fn thread_set_name(name: Slice<u8>) {
@@ -1755,6 +1858,11 @@ pub(pkg) fn thread_set_name(name: Slice<u8>) {}
 /// Clears the name a new thread inherited: Linux threads start with their creator's name, so an
 /// unnamed thread would read back as its creator. macOS threads start unnamed.
 @target::os("linux")
+pub(pkg) fn thread_clear_inherited_name() {
+    thread_set_name("".bytes());
+}
+
+@target::os("android")
 pub(pkg) fn thread_clear_inherited_name() {
     thread_set_name("".bytes());
 }
@@ -1840,6 +1948,8 @@ pub(pkg) fn processor_count(): usize {
 // `__ulock_wait` / `__ulock_wake` (what libc++'s atomic wait uses, D874).
 @target::os("linux")
 extern C fn syscall(number: c_long, ...): c_long;
+@target::os("android")
+extern C fn syscall(number: c_long, ...): c_long;
 @target::os("macos")
 extern C fn __ulock_wait(operation: u32, word: const u32*, value: u64, micros: u32): c_int;
 @target::os("macos")
@@ -1859,7 +1969,19 @@ fn futex_number(): c_long {
     return 202;
 }
 
+@target::os("android")
+@target::arch("x86_64")
+fn futex_number(): c_long {
+    return 202;
+}
+
 @target::os("linux")
+@target::arch("aarch64")
+fn futex_number(): c_long {
+    return 98;
+}
+
+@target::os("android")
 @target::arch("aarch64")
 fn futex_number(): c_long {
     return 98;
@@ -1883,6 +2005,23 @@ pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
         result = syscall(futex_number(), word, FUTEX_WAIT_PRIVATE, expected, timeout);
     }
     // ETIMEDOUT; EAGAIN (the word changed) and EINTR are plain wakes.
+    return result == 0 || errno() != 110;
+}
+
+@target::os("android")
+pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+    var span = Timespec { seconds: 0, nanos: 0 };
+    var timeout: (const Timespec*)? = null;
+    if (nanos != FUTEX_FOREVER) {
+        span.seconds = (nanos / 1000000000) as i64; // ffi: range checked for C ABI / wire boundary
+        span.nanos = (nanos % 1000000000) as c_long;
+        timeout = &raw span;
+    }
+    var result: c_long = 0;
+    /// SAFETY(ffi): `word` is a valid 4-byte aligned futex address per caller contract and `span` outlives `FUTEX_WAIT_PRIVATE`.
+    unsafe {
+        result = syscall(futex_number(), word, FUTEX_WAIT_PRIVATE, expected, timeout);
+    }
     return result == 0 || errno() != 110;
 }
 
@@ -1926,6 +2065,14 @@ pub fn futex_wake(word: const u32*) {
     }
 }
 
+@target::os("android")
+pub fn futex_wake(word: const u32*) {
+    /// SAFETY(ffi): `FUTEX_WAKE_PRIVATE` uses `word` only as a wait key without dereferencing it.
+    unsafe {
+        syscall(futex_number(), word, FUTEX_WAKE_PRIVATE, 1 as c_int, 0 as c_size);
+    }
+}
+
 /// Wakes one thread blocked in `futex_wait` on `word`.
 @target::os("macos")
 pub fn futex_wake(word: const u32*) {
@@ -1941,6 +2088,14 @@ pub fn futex_wake(word: const u32*) {}
 
 /// Wakes every thread blocked in `futex_wait` on `word`.
 @target::os("linux")
+pub fn futex_wake_all(word: const u32*) {
+    /// SAFETY(ffi): `FUTEX_WAKE_PRIVATE` uses `word` only as a wait key without dereferencing it.
+    unsafe {
+        syscall(futex_number(), word, FUTEX_WAKE_PRIVATE, 2147483647 as c_int, 0 as c_size);
+    }
+}
+
+@target::os("android")
 pub fn futex_wake_all(word: const u32*) {
     /// SAFETY(ffi): `FUTEX_WAKE_PRIVATE` uses `word` only as a wait key without dereferencing it.
     unsafe {
@@ -1979,6 +2134,11 @@ const EXE_PATH_BYTES: usize = 65536;
 
 // RTLD_NOW | RTLD_LOCAL per OS.
 @target::os("linux")
+fn rtld_flags(): c_int {
+    return 2;
+}
+
+@target::os("android")
 fn rtld_flags(): c_int {
     return 2;
 }
@@ -2139,6 +2299,12 @@ pub(pkg) fn dylib_close(handle: usize) {
 /// `_NSGetExecutablePath`).
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
+/// Android apps run under zygote/`app_process`, not a standalone executable directory; fail explicitly.
+@target::os("android")
+pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
+    return err(38);
+}
+
 @target::os("linux")
 pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
     var size: usize = 256;
@@ -2240,7 +2406,11 @@ pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
 // R9 step 2: the std::task reactor's Linux backend (epoll + eventfd / timerfd, D1060).
 @target::os("linux")
 extern C fn epoll_create1(flags: c_int): c_int;
+@target::os("android")
+extern C fn epoll_create1(flags: c_int): c_int;
 @target::os("linux")
+extern C fn epoll_ctl(epoll: c_int, op: c_int, fd: c_int, event: EpollEvent*): c_int;
+@target::os("android")
 extern C fn epoll_ctl(epoll: c_int, op: c_int, fd: c_int, event: EpollEvent*): c_int;
 @target::os("linux")
 extern C fn epoll_wait(
@@ -2249,11 +2419,29 @@ extern C fn epoll_wait(
     count: c_int,
     millis: c_int
 ): c_int;
+@target::os("android")
+extern C fn epoll_wait(
+    epoll: c_int,
+    events: EpollEvent*,
+    count: c_int,
+    millis: c_int
+): c_int;
 @target::os("linux")
+extern C fn eventfd(initial: c_uint, flags: c_int): c_int;
+@target::os("android")
 extern C fn eventfd(initial: c_uint, flags: c_int): c_int;
 @target::os("linux")
 extern C fn timerfd_create(clock: c_int, flags: c_int): c_int;
+@target::os("android")
+extern C fn timerfd_create(clock: c_int, flags: c_int): c_int;
 @target::os("linux")
+extern C fn timerfd_settime(
+    fd: c_int,
+    flags: c_int,
+    value: const i64*,
+    old: c_size
+): c_int;
+@target::os("android")
 extern C fn timerfd_settime(
     fd: c_int,
     flags: c_int,
@@ -2275,8 +2463,16 @@ const CLOCK_MONOTONIC: c_int = 1;
 @target::os("linux")
 @target::arch("aarch64")
 pub(pkg) const EPOLL_EVENT_WORDS: usize = 4;
+/// The u32 words of one `struct epoll_event` (Android aarch64: 4 words / 16 bytes align 8).
+@target::os("android")
+@target::arch("aarch64")
+pub(pkg) const EPOLL_EVENT_WORDS: usize = 4;
 /// The u32 words of one `struct epoll_event` (x86_64 packed: 3 words / 12 bytes).
 @target::os("linux")
+@target::arch("x86_64")
+pub(pkg) const EPOLL_EVENT_WORDS: usize = 3;
+/// The u32 words of one `struct epoll_event` (Android x86_64 packed: 3 words / 12 bytes).
+@target::os("android")
 @target::arch("x86_64")
 pub(pkg) const EPOLL_EVENT_WORDS: usize = 3;
 /// The u32 words of one `struct epoll_event` placeholder on macOS.
@@ -2295,8 +2491,26 @@ c struct EpollEvent {
     data: u64;
 }
 
+// Android aarch64: 16 bytes, align 8 (`events` @ 0, zero pad @ 4, `data` @ 8).
+@target::os("android")
+@target::arch("aarch64")
+c struct EpollEvent {
+    events: u32;
+    pad: u32;
+    data: u64;
+}
+
 // Linux x86_64: packed 12 bytes, align 4 (`events` @ 0, `data` @ 4).
 @target::os("linux")
+@target::arch("x86_64")
+c struct EpollEvent {
+    events: u32;
+    data_lo: u32;
+    data_hi: u32;
+}
+
+// Android x86_64: packed 12 bytes, align 4 (`events` @ 0, `data` @ 4).
+@target::os("android")
 @target::arch("x86_64")
 c struct EpollEvent {
     events: u32;
@@ -2328,7 +2542,23 @@ fn epoll_event_pack(events: u32, token: u64): EpollEvent {
     return EpollEvent { events: events, pad: 0, data: token };
 }
 
+@target::os("android")
+@target::arch("aarch64")
+fn epoll_event_pack(events: u32, token: u64): EpollEvent {
+    return EpollEvent { events: events, pad: 0, data: token };
+}
+
 @target::os("linux")
+@target::arch("x86_64")
+fn epoll_event_pack(events: u32, token: u64): EpollEvent {
+    return EpollEvent {
+        events: events,
+        data_lo: (token & 4294967295) as u32,
+        data_hi: (token >> 32) as u32,
+    };
+}
+
+@target::os("android")
 @target::arch("x86_64")
 fn epoll_event_pack(events: u32, token: u64): EpollEvent {
     return EpollEvent {
@@ -2366,7 +2596,19 @@ fn epoll_event_token(ev: &EpollEvent): u64 {
     return ev.data;
 }
 
+@target::os("android")
+@target::arch("aarch64")
+fn epoll_event_token(ev: &EpollEvent): u64 {
+    return ev.data;
+}
+
 @target::os("linux")
+@target::arch("x86_64")
+fn epoll_event_token(ev: &EpollEvent): u64 {
+    return (ev.data_lo as u64) | ((ev.data_hi as u64) << 32);
+}
+
+@target::os("android")
 @target::arch("x86_64")
 fn epoll_event_token(ev: &EpollEvent): u64 {
     return (ev.data_lo as u64) | ((ev.data_hi as u64) << 32);
@@ -2387,6 +2629,12 @@ fn epoll_event_token(ev: &EpollEvent): u64 {
 pub(pkg) fn epoll_new(): usize fails i32 {
     var fd: c_int = -1;
     @target::os("linux") {
+        /// SAFETY(ffi): `epoll_create1(EPOLL_CLOEXEC)` takes only flags.
+        unsafe {
+            fd = epoll_create1(EPOLL_CLOEXEC);
+        }
+    }
+    @target::os("android") {
         /// SAFETY(ffi): `epoll_create1(EPOLL_CLOEXEC)` takes only flags.
         unsafe {
             fd = epoll_create1(EPOLL_CLOEXEC);
@@ -2419,6 +2667,17 @@ pub(pkg) fn epoll_add(epoll: usize, fd: usize, token: u64, level: bool) fails i3
             );
         }
     }
+    @target::os("android") {
+        /// SAFETY(ffi): `event` is a target-layout `struct epoll_event` for `epoll_ctl(EPOLL_CTL_ADD)`.
+        unsafe {
+            status = epoll_ctl(
+                epoll as c_int, // ffi: range checked for C ABI / wire boundary
+                EPOLL_CTL_ADD,
+                fd as c_int, // ffi: range checked for C ABI / wire boundary
+                &raw mut event
+            );
+        }
+    }
     if (status < 0) {
         return err(errno());
     }
@@ -2429,6 +2688,12 @@ pub(pkg) fn epoll_add(epoll: usize, fd: usize, token: u64, level: bool) fails i3
 pub(pkg) fn epoll_remove(epoll: usize, fd: usize) {
     var event = epoll_event_zero();
     @target::os("linux") {
+        /// SAFETY(ffi): `event` is a target-layout `struct epoll_event` for `epoll_ctl(EPOLL_CTL_DEL)`.
+        unsafe {
+            epoll_ctl(epoll as c_int, EPOLL_CTL_DEL, fd as c_int, &raw mut event); // ffi: range checked for C ABI / wire boundary
+        }
+    }
+    @target::os("android") {
         /// SAFETY(ffi): `event` is a target-layout `struct epoll_event` for `epoll_ctl(EPOLL_CTL_DEL)`.
         unsafe {
             epoll_ctl(epoll as c_int, EPOLL_CTL_DEL, fd as c_int, &raw mut event); // ffi: range checked for C ABI / wire boundary
@@ -2452,6 +2717,12 @@ pub(pkg) fn epoll_wait_tokens(
     var events: EpollEvent[16] = [epoll_event_zero(); 16];
     var ready: c_int = -1;
     @target::os("linux") {
+        /// SAFETY(ffi): `events` holds 16 target-layout `epoll_event` structs (`>= max`) writable by `epoll_wait`.
+        unsafe {
+            ready = epoll_wait(epoll as c_int, &raw mut events[0], max as c_int, limit); // ffi: range checked for C ABI / wire boundary
+        }
+    }
+    @target::os("android") {
         /// SAFETY(ffi): `events` holds 16 target-layout `epoll_event` structs (`>= max`) writable by `epoll_wait`.
         unsafe {
             ready = epoll_wait(epoll as c_int, &raw mut events[0], max as c_int, limit); // ffi: range checked for C ABI / wire boundary
@@ -2498,6 +2769,12 @@ pub(pkg) fn epoll_ctl_events(
             status = epoll_ctl(epoll as c_int, op, fd as c_int, &raw mut event); // ffi: range checked for C ABI / wire boundary
         }
     }
+    @target::os("android") {
+        /// SAFETY(ffi): `event` is a target-layout `struct epoll_event` for `epoll_ctl`.
+        unsafe {
+            status = epoll_ctl(epoll as c_int, op, fd as c_int, &raw mut event); // ffi: range checked for C ABI / wire boundary
+        }
+    }
     if (status < 0) {
         return err(errno());
     }
@@ -2526,6 +2803,12 @@ pub(pkg) fn epoll_wait_events(
             ready = epoll_wait(epoll as c_int, &raw mut events[0], max as c_int, limit); // ffi: range checked for C ABI / wire boundary
         }
     }
+    @target::os("android") {
+        /// SAFETY(ffi): `events` holds 256 target-layout `epoll_event` structs (`>= max`) writable by `epoll_wait`.
+        unsafe {
+            ready = epoll_wait(epoll as c_int, &raw mut events[0], max as c_int, limit); // ffi: range checked for C ABI / wire boundary
+        }
+    }
     if (ready < 0) {
         let code = errno();
         if (code == EINTR) {
@@ -2546,6 +2829,12 @@ pub(pkg) fn epoll_wait_events(
 pub(pkg) fn eventfd_new(): usize fails i32 {
     var fd: c_int = -1;
     @target::os("linux") {
+        /// SAFETY(ffi): `eventfd` takes only initial count and flags.
+        unsafe {
+            fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+        }
+    }
+    @target::os("android") {
         /// SAFETY(ffi): `eventfd` takes only initial count and flags.
         unsafe {
             fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
@@ -2586,6 +2875,12 @@ pub(pkg) fn timerfd_new(): usize fails i32 {
             fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | EFD_NONBLOCK);
         }
     }
+    @target::os("android") {
+        /// SAFETY(ffi): `timerfd_create` takes only clock id and flags.
+        unsafe {
+            fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | EFD_NONBLOCK);
+        }
+    }
     if (fd < 0) {
         return err(errno());
     }
@@ -2607,6 +2902,12 @@ pub(pkg) fn timerfd_arm(fd: usize, secs: u64, nanos: u32) fails i32 {
     let spec: i64[4] = [0, 0, s as i64, n]; // ffi: range checked for C ABI / wire boundary
     var status: c_int = -1;
     @target::os("linux") {
+        /// SAFETY(ffi): `spec` is a live 4-`i64` `itimerspec` for `timerfd_settime` with null old value.
+        unsafe {
+            status = timerfd_settime(fd as c_int, 0, &raw spec[0], 0); // ffi: range checked for C ABI / wire boundary
+        }
+    }
+    @target::os("android") {
         /// SAFETY(ffi): `spec` is a live 4-`i64` `itimerspec` for `timerfd_settime` with null old value.
         unsafe {
             status = timerfd_settime(fd as c_int, 0, &raw spec[0], 0); // ffi: range checked for C ABI / wire boundary
@@ -3172,6 +3473,8 @@ extern C fn listen(fd: c_int, backlog: c_int): c_int;
 extern C fn accept(fd: c_int, addr: u8*?, addrlen: u32*?): c_int;
 @target::os("linux")
 extern C fn accept4(fd: c_int, addr: u8*?, addrlen: u32*?, flags: c_int): c_int;
+@target::os("android")
+extern C fn accept4(fd: c_int, addr: u8*?, addrlen: u32*?, flags: c_int): c_int;
 extern C fn connect(fd: c_int, addr: (const u8*)?, len: u32): c_int;
 extern C fn getsockname(fd: c_int, addr: u8*?, len: u32*?): c_int;
 extern C fn getpeername(fd: c_int, addr: u8*?, len: u32*?): c_int;
@@ -3207,6 +3510,10 @@ const SOCK_EINVAL: i32 = 22;
 fn sock_type_cloexec(): c_int {
     return SOCK_CLOEXEC_LINUX;
 }
+@target::os("android")
+fn sock_type_cloexec(): c_int {
+    return SOCK_CLOEXEC_LINUX;
+}
 @target::os("macos")
 fn sock_type_cloexec(): c_int {
     return 0;
@@ -3218,6 +3525,10 @@ fn sock_type_cloexec(): c_int {
 }
 
 @target::os("linux")
+fn sock_sol_socket(): c_int {
+    return 1;
+}
+@target::os("android")
 fn sock_sol_socket(): c_int {
     return 1;
 }
@@ -3234,6 +3545,10 @@ fn sock_sol_socket(): c_int {
 fn sock_so_error(): c_int {
     return 4;
 }
+@target::os("android")
+fn sock_so_error(): c_int {
+    return 4;
+}
 @target::os("macos")
 fn sock_so_error(): c_int {
     return 0x1007;
@@ -3244,6 +3559,10 @@ fn sock_so_error(): c_int {
 }
 
 @target::os("linux")
+fn sock_so_rcvtimeo(): c_int {
+    return 20;
+}
+@target::os("android")
 fn sock_so_rcvtimeo(): c_int {
     return 20;
 }
@@ -3260,6 +3579,10 @@ fn sock_so_rcvtimeo(): c_int {
 fn sock_so_sndtimeo(): c_int {
     return 21;
 }
+@target::os("android")
+fn sock_so_sndtimeo(): c_int {
+    return 21;
+}
 @target::os("macos")
 fn sock_so_sndtimeo(): c_int {
     return 0x1005;
@@ -3270,6 +3593,10 @@ fn sock_so_sndtimeo(): c_int {
 }
 
 @target::os("linux")
+fn sock_o_nonblock(): c_int {
+    return 0x800;
+}
+@target::os("android")
 fn sock_o_nonblock(): c_int {
     return 0x800;
 }
@@ -3286,6 +3613,10 @@ fn sock_o_nonblock(): c_int {
 fn sock_msg_nosignal(): c_int {
     return 0x4000;
 }
+@target::os("android")
+fn sock_msg_nosignal(): c_int {
+    return 0x4000;
+}
 @target::os("macos")
 fn sock_msg_nosignal(): c_int {
     return 0;
@@ -3296,6 +3627,10 @@ fn sock_msg_nosignal(): c_int {
 }
 
 @target::os("linux")
+fn sock_eagain(): i32 {
+    return 11;
+}
+@target::os("android")
 fn sock_eagain(): i32 {
     return 11;
 }
@@ -3312,6 +3647,10 @@ fn sock_eagain(): i32 {
 fn sock_einprogress(): i32 {
     return 115;
 }
+@target::os("android")
+fn sock_einprogress(): i32 {
+    return 115;
+}
 @target::os("macos")
 fn sock_einprogress(): i32 {
     return 36;
@@ -3322,6 +3661,10 @@ fn sock_einprogress(): i32 {
 }
 
 @target::os("linux")
+fn sock_ealready(): i32 {
+    return 114;
+}
+@target::os("android")
 fn sock_ealready(): i32 {
     return 114;
 }
@@ -3338,6 +3681,10 @@ fn sock_ealready(): i32 {
 fn sock_eisconn(): i32 {
     return 106;
 }
+@target::os("android")
+fn sock_eisconn(): i32 {
+    return 106;
+}
 @target::os("macos")
 fn sock_eisconn(): i32 {
     return 56;
@@ -3348,6 +3695,10 @@ fn sock_eisconn(): i32 {
 }
 
 @target::os("linux")
+fn sock_enametoolong(): i32 {
+    return 36;
+}
+@target::os("android")
 fn sock_enametoolong(): i32 {
     return 36;
 }
@@ -3373,6 +3724,11 @@ c struct PosixSockAddrUn {
 }
 
 @target::os("linux")
+c struct SockTimeval {
+    pub tv_sec: i64;
+    pub tv_usec: i64;
+}
+@target::os("android")
 c struct SockTimeval {
     pub tv_sec: i64;
     pub tv_usec: i64;
@@ -3529,6 +3885,22 @@ pub(pkg) fn unix_set_timeout(fd: i32, is_recv: bool, timeout: Duration?) fails i
         }
         return ok();
     }
+    @target::os("android") {
+        var tv = SockTimeval { tv_sec: tv_sec, tv_usec: tv_usec };
+        /// SAFETY(ffi): `tv` is a live 16-byte `SockTimeval` readable by `setsockopt` on `fd`.
+        unsafe {
+            if (setsockopt(
+                fd,
+                sock_sol_socket(),
+                opt,
+                (&raw tv).cast<u8>(),
+                16
+            ) != 0) {
+                return err(errno());
+            }
+        }
+        return ok();
+    }
     @target::os("windows") {
         tv_sec;
         tv_usec;
@@ -3539,6 +3911,12 @@ pub(pkg) fn unix_set_timeout(fd: i32, is_recv: bool, timeout: Duration?) fails i
 
 fn accept_raw_unix(fd: c_int, addr: u8*?, addrlen: u32*?): c_int {
     @target::os("linux") {
+        /// SAFETY(ffi): `addr` and `addrlen` are valid out-buffers per caller for `accept4`.
+        unsafe {
+            return accept4(fd, addr, addrlen, SOCK_CLOEXEC_LINUX);
+        }
+    }
+    @target::os("android") {
         /// SAFETY(ffi): `addr` and `addrlen` are valid out-buffers per caller for `accept4`.
         unsafe {
             return accept4(fd, addr, addrlen, SOCK_CLOEXEC_LINUX);
@@ -3990,6 +4368,9 @@ pub(pkg) extern C fn fdopendir(fd: c_int): c_size;
 @target::os("linux")
 pub(pkg) const AT_FDCWD: c_int = -100;
 /// Special `dirfd` meaning the current working directory.
+@target::os("android")
+pub(pkg) const AT_FDCWD: c_int = -100;
+/// Special `dirfd` meaning the current working directory.
 @target::os("macos")
 pub(pkg) const AT_FDCWD: c_int = -2;
 /// Special `dirfd` meaning the current working directory (Windows stub).
@@ -4000,6 +4381,9 @@ pub(pkg) const AT_FDCWD: c_int = -1;
 @target::os("linux")
 pub(pkg) const AT_REMOVEDIR: c_int = 0x200;
 /// `unlinkat` flag requesting directory removal.
+@target::os("android")
+pub(pkg) const AT_REMOVEDIR: c_int = 0x200;
+/// `unlinkat` flag requesting directory removal.
 @target::os("macos")
 pub(pkg) const AT_REMOVEDIR: c_int = 0x0080;
 /// `unlinkat` flag requesting directory removal (Windows stub).
@@ -4008,6 +4392,9 @@ pub(pkg) const AT_REMOVEDIR: c_int = 0;
 
 /// `*at` flag preventing trailing symlink resolution.
 @target::os("linux")
+pub(pkg) const AT_SYMLINK_NOFOLLOW: c_int = 0x100;
+/// `*at` flag preventing trailing symlink resolution.
+@target::os("android")
 pub(pkg) const AT_SYMLINK_NOFOLLOW: c_int = 0x100;
 /// `*at` flag preventing trailing symlink resolution.
 @target::os("macos")
@@ -4023,8 +4410,22 @@ pub(pkg) fn o_nofollow(): c_int {
     return 0x20000;
 }
 
+/// Returns `O_NOFOLLOW` for Android x86_64 (`0400000`).
+@target::os("android")
+@target::arch("x86_64")
+pub(pkg) fn o_nofollow(): c_int {
+    return 0x20000;
+}
+
 /// Returns `O_NOFOLLOW` for Linux AArch64 (`0100000`).
 @target::os("linux")
+@target::arch("aarch64")
+pub(pkg) fn o_nofollow(): c_int {
+    return 0x8000;
+}
+
+/// Returns `O_NOFOLLOW` for Android AArch64 (`0100000`).
+@target::os("android")
 @target::arch("aarch64")
 pub(pkg) fn o_nofollow(): c_int {
     return 0x8000;
@@ -4044,6 +4445,12 @@ pub(pkg) fn o_nofollow(): c_int {
 
 /// Returns `O_PATH` on Linux (`0` on macOS and Windows stub).
 @target::os("linux")
+pub(pkg) fn o_path(): c_int {
+    return 0x200000;
+}
+
+/// Returns `O_PATH` on Android Bionic (`0x200000`).
+@target::os("android")
 pub(pkg) fn o_path(): c_int {
     return 0x200000;
 }
@@ -4089,6 +4496,8 @@ const OPENAT2_EINVAL: i32 = 22;
 const OPENAT2_ENOSYS: i32 = 78;
 @target::os("windows")
 const OPENAT2_ENOSYS: i32 = 38;
+@target::os("android")
+const OPENAT2_ENOSYS: i32 = 38;
 
 /// Calls Linux `openat2(dirfd, path, how)` via `syscall(SYS_OPENAT2, ...)`.
 /// Returns `ENOSYS` on older Linux kernels and non-Linux targets.
@@ -4124,6 +4533,9 @@ pub(pkg) fn openat2(dirfd: c_int, path: Slice<u8>, how: &OpenHow): c_int fails i
     @target::os("macos") {
         return err(OPENAT2_ENOSYS);
     }
+    @target::os("android") {
+        return err(OPENAT2_ENOSYS);
+    }
     @target::os("windows") {
         return err(OPENAT2_ENOSYS);
     }
@@ -4146,6 +4558,12 @@ pub(pkg) fn map_anon(): c_int {
     return 0x20;
 }
 
+/// Returns `MAP_ANONYMOUS` on Android Bionic (`0x20`).
+@target::os("android")
+pub(pkg) fn map_anon(): c_int {
+    return 0x20;
+}
+
 /// Returns `MAP_ANON` on macOS (`0x1000`).
 @target::os("macos")
 pub(pkg) fn map_anon(): c_int {
@@ -4160,6 +4578,9 @@ pub(pkg) fn map_anon(): c_int {
 
 /// `madvise` advice excluding pages from core dumps (`0` where unsupported).
 @target::os("linux")
+pub(pkg) const MADV_DONTDUMP: c_int = 16;
+/// `madvise` advice excluding pages from core dumps (`16` on Android Bionic).
+@target::os("android")
 pub(pkg) const MADV_DONTDUMP: c_int = 16;
 /// `madvise` advice excluding pages from core dumps (`0` unsupported on macOS).
 @target::os("macos")
@@ -4226,6 +4647,9 @@ pub(pkg) extern C fn sendfile(
 /// Socket option enabling TCP keepalive probes.
 @target::os("linux")
 pub(pkg) const SO_KEEPALIVE: c_int = 9;
+/// Socket option enabling TCP keepalive probes on Android Bionic.
+@target::os("android")
+pub(pkg) const SO_KEEPALIVE: c_int = 9;
 /// Socket option enabling TCP keepalive probes on macOS.
 @target::os("macos")
 pub(pkg) const SO_KEEPALIVE: c_int = 0x0008;
@@ -4235,6 +4659,12 @@ pub(pkg) const SO_KEEPALIVE: c_int = 0x0008;
 
 /// Returns `TCP_KEEPIDLE` on Linux (`4`) or `TCP_KEEPALIVE` on macOS (`0x10`).
 @target::os("linux")
+pub(pkg) fn tcp_keepidle_opt(): c_int {
+    return 4;
+}
+
+/// Returns `TCP_KEEPIDLE` on Android Bionic (`4`).
+@target::os("android")
 pub(pkg) fn tcp_keepidle_opt(): c_int {
     return 4;
 }
@@ -4254,6 +4684,9 @@ pub(pkg) fn tcp_keepidle_opt(): c_int {
 /// TCP keepalive probe interval option (`TCP_KEEPINTVL`).
 @target::os("linux")
 pub(pkg) const TCP_KEEPINTVL: c_int = 5;
+/// TCP keepalive probe interval option (`TCP_KEEPINTVL`) on Android Bionic.
+@target::os("android")
+pub(pkg) const TCP_KEEPINTVL: c_int = 5;
 /// TCP keepalive probe interval option (`TCP_KEEPINTVL`) on macOS.
 @target::os("macos")
 pub(pkg) const TCP_KEEPINTVL: c_int = 0x101;
@@ -4263,6 +4696,9 @@ pub(pkg) const TCP_KEEPINTVL: c_int = 0;
 
 /// TCP keepalive probe count option (`TCP_KEEPCNT`).
 @target::os("linux")
+pub(pkg) const TCP_KEEPCNT: c_int = 6;
+/// TCP keepalive probe count option (`TCP_KEEPCNT`) on Android Bionic.
+@target::os("android")
 pub(pkg) const TCP_KEEPCNT: c_int = 6;
 /// TCP keepalive probe count option (`TCP_KEEPCNT`) on macOS.
 @target::os("macos")
@@ -4274,6 +4710,9 @@ pub(pkg) const TCP_KEEPCNT: c_int = 0;
 /// IPv4 multicast group join option (`IP_ADD_MEMBERSHIP`).
 @target::os("linux")
 pub(pkg) const IP_ADD_MEMBERSHIP: c_int = 35;
+/// IPv4 multicast group join option (`IP_ADD_MEMBERSHIP`) on Android Bionic.
+@target::os("android")
+pub(pkg) const IP_ADD_MEMBERSHIP: c_int = 35;
 /// IPv4 multicast group join option (`IP_ADD_MEMBERSHIP`) on macOS.
 @target::os("macos")
 pub(pkg) const IP_ADD_MEMBERSHIP: c_int = 12;
@@ -4283,6 +4722,9 @@ pub(pkg) const IP_ADD_MEMBERSHIP: c_int = 12;
 
 /// IPv4 multicast group leave option (`IP_DROP_MEMBERSHIP`).
 @target::os("linux")
+pub(pkg) const IP_DROP_MEMBERSHIP: c_int = 36;
+/// IPv4 multicast group leave option (`IP_DROP_MEMBERSHIP`) on Android Bionic.
+@target::os("android")
 pub(pkg) const IP_DROP_MEMBERSHIP: c_int = 36;
 /// IPv4 multicast group leave option (`IP_DROP_MEMBERSHIP`) on macOS.
 @target::os("macos")
@@ -4294,6 +4736,9 @@ pub(pkg) const IP_DROP_MEMBERSHIP: c_int = 13;
 /// IPv6 multicast group join option (`IPV6_JOIN_GROUP`).
 @target::os("linux")
 pub(pkg) const IPV6_JOIN_GROUP: c_int = 20;
+/// IPv6 multicast group join option (`IPV6_JOIN_GROUP`) on Android Bionic.
+@target::os("android")
+pub(pkg) const IPV6_JOIN_GROUP: c_int = 20;
 /// IPv6 multicast group join option (`IPV6_JOIN_GROUP`) on macOS.
 @target::os("macos")
 pub(pkg) const IPV6_JOIN_GROUP: c_int = 12;
@@ -4303,6 +4748,9 @@ pub(pkg) const IPV6_JOIN_GROUP: c_int = 12;
 
 /// IPv6 multicast group leave option (`IPV6_LEAVE_GROUP`).
 @target::os("linux")
+pub(pkg) const IPV6_LEAVE_GROUP: c_int = 21;
+/// IPv6 multicast group leave option (`IPV6_LEAVE_GROUP`) on Android Bionic.
+@target::os("android")
 pub(pkg) const IPV6_LEAVE_GROUP: c_int = 21;
 /// IPv6 multicast group leave option (`IPV6_LEAVE_GROUP`) on macOS.
 @target::os("macos")
@@ -4314,6 +4762,9 @@ pub(pkg) const IPV6_LEAVE_GROUP: c_int = 13;
 /// IPv4 multicast loopback option (`IP_MULTICAST_LOOP`).
 @target::os("linux")
 pub(pkg) const IP_MULTICAST_LOOP: c_int = 34;
+/// IPv4 multicast loopback option (`IP_MULTICAST_LOOP`) on Android Bionic.
+@target::os("android")
+pub(pkg) const IP_MULTICAST_LOOP: c_int = 34;
 /// IPv4 multicast loopback option (`IP_MULTICAST_LOOP`) on macOS.
 @target::os("macos")
 pub(pkg) const IP_MULTICAST_LOOP: c_int = 11;
@@ -4323,6 +4774,9 @@ pub(pkg) const IP_MULTICAST_LOOP: c_int = 11;
 
 /// IPv4 multicast time-to-live option (`IP_MULTICAST_TTL`).
 @target::os("linux")
+pub(pkg) const IP_MULTICAST_TTL: c_int = 33;
+/// IPv4 multicast time-to-live option (`IP_MULTICAST_TTL`) on Android Bionic.
+@target::os("android")
 pub(pkg) const IP_MULTICAST_TTL: c_int = 33;
 /// IPv4 multicast time-to-live option (`IP_MULTICAST_TTL`) on macOS.
 @target::os("macos")
@@ -4370,6 +4824,29 @@ pub(pkg) c struct MsgHdr {
     pub pad2: u32;
 }
 
+/// Android Bionic `struct msghdr` layout (LP64, verified via NDK r30 _Static_assert).
+@target::os("android")
+pub(pkg) c struct MsgHdr {
+    /// Optional peer address buffer.
+    pub msg_name: void*?;
+    /// Size of `msg_name` buffer in bytes.
+    pub msg_namelen: u32;
+    /// Explicit ABI padding.
+    pub pad: u32;
+    /// Scatter/gather vector array.
+    pub msg_iov: IoVec*?;
+    /// Number of entries in `msg_iov`.
+    pub msg_iovlen: usize;
+    /// Optional ancillary data buffer.
+    pub msg_control: void*?;
+    /// Size of `msg_control` buffer in bytes.
+    pub msg_controllen: usize;
+    /// Flags on received message.
+    pub msg_flags: c_int;
+    /// Explicit ABI padding.
+    pub pad2: u32;
+}
+
 /// Linux `struct mmsghdr` layout for `recvmmsg(2)`.
 @target::os("linux")
 pub(pkg) c struct MMsgHdr {
@@ -4381,8 +4858,29 @@ pub(pkg) c struct MMsgHdr {
     pub pad: u32;
 }
 
+/// Android Bionic `struct mmsghdr` layout for `recvmmsg(2)`.
+@target::os("android")
+pub(pkg) c struct MMsgHdr {
+    /// Message header descriptor.
+    pub msg_hdr: MsgHdr;
+    /// Number of received bytes stored by the kernel.
+    pub msg_len: u32;
+    /// Explicit ABI padding.
+    pub pad: u32;
+}
+
 /// Receives multiple messages from a socket in one system call (`recvmmsg(2)`).
 @target::os("linux")
+pub(pkg) extern C fn recvmmsg(
+    sockfd: c_int,
+    msgvec: MMsgHdr*,
+    vlen: c_uint,
+    flags: c_int,
+    timeout: Timespec*?
+): c_int;
+
+/// Receives multiple messages from a socket in one system call (`recvmmsg(2)`, Bionic API 21+).
+@target::os("android")
 pub(pkg) extern C fn recvmmsg(
     sockfd: c_int,
     msgvec: MMsgHdr*,
@@ -4410,6 +4908,9 @@ pub(pkg) extern C fn setpgid(pid: c_int, pgid: c_int): c_int;
 
 /// Resource limit: virtual address space size in bytes (`RLIMIT_AS`).
 @target::os("linux")
+pub(pkg) const RLIMIT_AS: c_int = 9;
+/// Resource limit: virtual address space size in bytes (`RLIMIT_AS`) on Android Bionic.
+@target::os("android")
 pub(pkg) const RLIMIT_AS: c_int = 9;
 /// Resource limit: virtual address space size in bytes (`RLIMIT_AS`) on macOS.
 @target::os("macos")

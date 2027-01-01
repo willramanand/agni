@@ -1,0 +1,14 @@
+import "./theme.uix";
+
+component NoteRow(
+    title: string,
+    preview: string,
+    note_id: i64,
+    selected: bool,
+) {
+    event select(id: i64);
+    <row class="note-row" data-selected={selected} on_click={() => emit select(note_id)}>
+        <text class="note-title">{title}</text>
+        <text class="note-preview">{preview}</text>
+    </row>
+}

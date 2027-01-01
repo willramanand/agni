@@ -370,6 +370,10 @@ struct NoopRequest
     std::vector<std::string> m_SearchRoots;
     std::vector<std::string> m_LinkFlags;
     std::string m_HeaderClosureStamp;
+    int m_AndroidApi = 0;
+    std::string m_AndroidNdkPath;
+    std::string m_AndroidNdkStamp;
+    std::string m_AndroidRuntimeStamp;
     bool m_Pic = true;
 };
 // RF2.a2 / RF2.b1: the sanitize-key part of a library build, the same in the compiler and the

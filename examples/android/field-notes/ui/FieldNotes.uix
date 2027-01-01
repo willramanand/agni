@@ -1,0 +1,42 @@
+import "./theme.uix";
+import "./NoteRow.uix";
+import "./Calculator.uix";
+
+component FieldNotes {
+    state route: string = "list";
+    state search_query: string = "";
+    state dark_theme: bool = false;
+    state stress_mode: bool = false;
+    state editor_text: string = "";
+    state calc_qty: string = "2";
+    state calc_price: string = "450";
+    state calc_result: string = "900";
+    state calc_error: bool = false;
+    state status_text: string = "Ready (offline)";
+
+    event toggle_theme();
+    event toggle_stress_mode();
+    event search_changed(query: string);
+    event editor_changed(text: string);
+    event import_saf();
+    event export_saf();
+    event share_note();
+    event open_calculator();
+    event navigate_back();
+
+    <column class={dark_theme ? "root dark" : "root light"}>
+        <row class="toolbar">
+            <text class="heading">Field Notes</text>
+            <button label={dark_theme ? "Light" : "Dark"} on_click={() => emit toggle_theme()} />
+            <button label={stress_mode ? "Normal" : "10k Stress"} on_click={() => emit toggle_stress_mode()} />
+            <button label="Calc" on_click={() => emit open_calculator()} />
+        </row>
+        <row class="actions">
+            <input placeholder="Search titles..." value={search_query} on_change={(v) => emit search_changed(v)} />
+            <button label="Import" on_click={() => emit import_saf()} />
+            <button label="Export" on_click={() => emit export_saf()} />
+            <button label="Share" on_click={() => emit share_note()} />
+        </row>
+        <text class="status">{status_text}</text>
+    </column>
+}

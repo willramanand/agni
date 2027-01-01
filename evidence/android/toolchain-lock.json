@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "captured_utc": "2027-01-01T01:31:00Z",
+  "host": {
+    "os": "windows",
+    "arch": "x86_64",
+    "cpu": "13th Gen Intel(R) Core(TM) i9-13900K",
+    "ram_gb": 63.7,
+    "windows_version": "10.0.26300",
+    "cmake": "4.2.1",
+    "ninja": "1.13.2",
+    "python": "3.13.14",
+    "host_llvm": {
+      "version": "23.1.1",
+      "clang": "C:\\Program Files\\LLVM\\bin\\clang.exe",
+      "clangxx": "C:\\Program Files\\LLVM\\bin\\clang++.exe",
+      "llvm_ar": "C:\\Program Files\\LLVM\\bin\\llvm-ar.exe",
+      "llvm_nm": "C:\\Program Files\\LLVM\\bin\\llvm-nm.exe",
+      "llvm_readobj": "C:\\Program Files\\LLVM\\bin\\llvm-readobj.exe",
+      "llvm_objdump": "C:\\Program Files\\LLVM\\bin\\llvm-objdump.exe",
+      "ld_lld": "C:\\Program Files\\LLVM\\bin\\ld.lld.exe",
+      "note": "llvm-readelf.exe is absent from host LLVM 23.1.1; use NDK llvm-readelf.exe for ELF audits"
+    },
+    "msvc_vcvars64": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Auxiliary\\Build\\vcvars64.bat",
+    "vulkan_sdk": {
+      "version": "1.4.341.1",
+      "path": "C:\\VulkanSDK\\1.4.341.1"
+    }
+  },
+  "repos": {
+    "agni": {
+      "worktree": "C:\\repos\\android-work\\agni",
+      "branch": "feat-android-platform",
+      "base_sha": "c010017ad7a1dd35f4318eb481f5227217f71c46"
+    },
+    "agni_packages": {
+      "worktree": "C:\\repos\\android-work\\agni-packages",
+      "branch": "feat-android-platform",
+      "base_sha": "5e70f89d6497426c8a66192a32f06f55aa62533e"
+    }
+  },
+  "state_root": "C:\\repos\\android-work\\state",
+  "env": {
+    "GRADLE_USER_HOME": "C:\\repos\\android-work\\state\\gradle",
+    "AGNI_DAEMON": "0",
+    "AGNI_ANDROID_NDK": "C:\\repos\\android-work\\state\\sdk\\ndk\\30.0.16248370",
+    "ANDROID_HOME": "C:\\Users\\willr\\AppData\\Local\\Android\\Sdk",
+    "JAVA_HOME": "C:\\Program Files\\Java\\graalvm-jdk21"
+  },
+  "android_sdk": {
+    "root": "C:\\Users\\willr\\AppData\\Local\\Android\\Sdk",
+    "build_tools": {
+      "version": "35.0.0",
+      "path": "C:\\Users\\willr\\AppData\\Local\\Android\\Sdk\\build-tools\\35.0.0"
+    },
+    "platform": {
+      "api": 35,
+      "revision": 1,
+      "path": "C:\\Users\\willr\\AppData\\Local\\Android\\Sdk\\platforms\\android-35"
+    },
+    "platform_tools": {
+      "adb": "C:\\Users\\willr\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe",
+      "version": "35.0.1-11580240"
+    },
+    "emulator": {
+      "version": "34.2.16.0",
+      "build_id": "12038310",
+      "path": "C:\\Users\\willr\\AppData\\Local\\Android\\Sdk\\emulator\\emulator.exe"
+    },
+    "system_image": {
+      "api": 35,
+      "abi": "x86_64",
+      "tag": "google_apis_playstore",
+      "revision": 7,
+      "path": "C:\\Users\\willr\\AppData\\Local\\Android\\Sdk\\system-images\\android-35\\google_apis_playstore\\x86_64"
+    },
+    "licenses": [
+      "android-sdk-license",
+      "intel-android-extra-license"
+    ],
+    "note": "User SDK had no ndk/ or cmdline-tools/. Installed cleanly into state/sdk/ without modifying user SDK."
+  },
+  "android_ndk": {
+    "release": "r30",
+    "revision": "30.0.16248370",
+    "path": "C:\\repos\\android-work\\state\\sdk\\ndk\\30.0.16248370",
+    "source_url": "https://dl.google.com/android/repository/android-ndk-r30-windows.zip",
+    "archive_bytes": 727980788,
+    "archive_sha1": "9bf167a1985fa7d4a036186b78f702eab9179408",
+    "archive_sha256": "b830098aaf18b67a42eb831c404e15e5f2990a474f054ac145b0bc957ac6d729",
+    "llvm_prebuilt": "C:\\repos\\android-work\\state\\sdk\\ndk\\30.0.16248370\\toolchains\\llvm\\prebuilt\\windows-x86_64",
+    "clang_version": "Android (16134705, based on r574158c) clang version 21.0.0",
+    "clang_resource_dir": "C:\\repos\\android-work\\state\\sdk\\ndk\\30.0.16248370\\toolchains\\llvm\\prebuilt\\windows-x86_64\\lib\\clang\\21",
+    "clang_exe_sha256": "6b7a698ccd1d5ef7375b7733f0675a166c560112961d3e5df0f275565a9201bc",
+    "ld_lld_sha256": "b64100b407a472f831caf2789f6c09d501e2e4c876ebc772997c294be7f9f8f3",
+    "llvm_ar_sha256": "9234e6efbaf6a43da39f7febab3013be141d3e428be083ad7584c2df922e621e",
+    "llvm_nm_sha256": "5638dd0187719347d76855a34331ac163eab6f7eaff5a9b87aa291a2fec798d2",
+    "llvm_readelf_sha256": "1db5adc13b69502b1f76406014943ef2d326aedeee3397b228d0e66347ab1c63",
+    "sysroot": "C:\\repos\\android-work\\state\\sdk\\ndk\\30.0.16248370\\toolchains\\llvm\\prebuilt\\windows-x86_64\\sysroot",
+    "api_min": 21,
+    "api_max": 37,
+    "target_api_floor": 28,
+    "abis": [
+      "arm64-v8a",
+      "x86_64"
+    ]
+  },
+  "cmdline_tools": {
+    "revision": "24.0",
+    "build": "17093898",
+    "path": "C:\\repos\\android-work\\state\\sdk\\cmdline-tools\\latest",
+    "source_url": "https://dl.google.com/android/repository/commandlinetools-win-17093898_latest.zip",
+    "archive_bytes": 148405829,
+    "archive_sha1": "967ec3b35648fec8bb5720e2745b04073767a1ce",
+    "archive_sha256": "38b020bc7228564ced7ca5657410569f2528e1a64d4987d9a3eb5ca19c2fdf4a"
+  },
+  "bundletool": {
+    "version": "1.18.3",
+    "path": "C:\\repos\\android-work\\state\\sdk\\bundletool\\bundletool-all-1.18.3.jar",
+    "source_url": "https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar",
+    "archive_bytes": 32520401,
+    "archive_sha256": "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29"
+  },
+  "jdks": {
+    "graalvm_21": {
+      "version": "21.0.7+8-LTS",
+      "java_home": "C:\\Program Files\\Java\\graalvm-jdk21"
+    },
+    "android_studio_jbr_17": {
+      "version": "17.0.11+0--11852314",
+      "java_home": "C:\\Program Files\\Android\\Android Studio\\jbr"
+    },
+    "microsoft_25": {
+      "version": "25.0.1+8-LTS",
+      "java_home": "C:\\Program Files\\Microsoft\\jdk-25.0.1.8-hotspot"
+    }
+  },
+  "gradle": {
+    "version": "8.10.2",
+    "installed_globally": false,
+    "path": "C:\\repos\\android-work\\state\\sdk\\gradle-8.10.2",
+    "bin": "C:\\repos\\android-work\\state\\sdk\\gradle-8.10.2\\bin\\gradle.bat",
+    "source_url": "https://services.gradle.org/distributions/gradle-8.10.2-bin.zip",
+    "archive_bytes": 136715430,
+    "archive_sha256": "31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26"
+  },
+  "devices": {
+    "adb_connected": [],
+    "avds_configured": [],
+    "physical_arm64_available": false,
+    "linux_host_available": false
+  },
+  "emulators": {
+    "api35_4kb": {
+      "avd": "agni-api35-x64",
+      "serial": "emulator-5556",
+      "api": 35,
+      "abi": "x86_64",
+      "page_size_runtime": 4096,
+      "vulkan_device": "SwiftShader Device (LLVM 10.0.0) 1.2.0 (incompatible w/ 1.3)"
+    },
+    "api28_4kb": {
+      "avd": "agni-api28-x64",
+      "serial": "emulator-5558",
+      "api": 28,
+      "abi": "x86_64",
+      "kernel": "4.4.124+",
+      "page_size_runtime": 4096,
+      "vulkan_device": "absent (device_api=0.0.0, missing_count=9)",
+      "image_sha256": "ff6ce81aa1424951a214da5f392f8e12382de46d33c08aeaa5d21caba6a39b62"
+    },
+    "api35_ps16k": {
+      "avd": "agni-api35-ps16k-x64",
+      "serial": "emulator-5560",
+      "api": 35,
+      "abi": "x86_64",
+      "emulator_version": "37.3.10",
+      "kernel_cmdline": "8250.nr_uarts=1 clocksource=pit page_shift=14",
+      "ro_product_cpu_pagesize_max": 16384,
+      "ro_product_build_no_bionic_page_size_macro": true,
+      "getconf_page_size": 16384,
+      "page_size_runtime": 16384,
+      "is_16kb_verified": true,
+      "vulkan_device": "SwiftShader Device (LLVM 10.0.0) 1.2.0 (incompatible w/ 1.3)",
+      "image_sha256": "61ae26a86ec209e200337fcd04329c2f568b1d920d4e555712dec95fd89c22ec"
+    }
+  },
+  "isolated_emulator": {
+    "version": "37.3.10",
+    "path": "C:\\repos\\android-work\\state\\sdk\\emulator\\emulator.exe",
+    "archive_bytes": 456613348,
+    "archive_sha1": "7599293267e61ce67423f87848ff8219da09258b",
+    "archive_sha256": "d069eab462ea1da4a18e21b0887c4f95ea240ffba26a1760db056a6f1b0c0338"
+  }
+}

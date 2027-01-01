@@ -1,0 +1,101 @@
+/// Android Bionic ABI constants and runtime shim bindings (Phase A2: A2-02..A2-07).
+/// Verified against Android NDK r30 (`30.0.16248370`) API-28 headers for both
+/// `aarch64-linux-android28` (`arm64-v8a`) and `x86_64-linux-android28` (`x86_64`).
+/// Private to `std`: never imported on desktop Windows, Linux GNU, or macOS.
+module std::sys::android;
+
+@target::os("android")
+extern C fn __errno(): c_int*;
+
+@target::os("android")
+extern C fn agni_rt_android_page_size(): c_size;
+
+@target::os("android")
+extern C fn agni_rt_android_alloc_align(): c_size;
+
+@target::os("android")
+extern C fn agni_rt_android_elf_segment_align(): c_size;
+
+@target::os("android")
+extern C fn agni_rt_android_online_cpus(): u32;
+
+@target::os("android")
+extern C fn agni_rt_android_thread_id(): u64;
+
+@target::os("android")
+extern C fn agni_rt_android_is_main_thread(): c_int;
+
+@target::os("android")
+extern C fn agni_rt_android_log_write(level: c_int, tag: const u8*, msg: const u8*): c_int;
+
+@target::os("android")
+extern C fn agni_rt_android_log_sensitive(level: c_int, tag: const u8*, msg: const u8*): c_int;
+
+@target::os("android")
+extern C fn agni_rt_android_desktop_spawn_unsupported(): c_int;
+
+/// Minimum supported Android API level for Agni Android targets.
+pub(pkg) const MIN_API: u32 = 28;
+
+/// Bionic `sysconf(_SC_PAGESIZE)` (0x27 = 39; differs from glibc's 30).
+pub(pkg) const SC_PAGESIZE: c_int = 39;
+
+/// Bionic `sysconf(_SC_NPROCESSORS_ONLN)` (0x61 = 97; differs from glibc's 84).
+pub(pkg) const SC_NPROCESSORS_ONLN: c_int = 97;
+
+/// ELF PT_LOAD segment alignment policy (independent of runtime OS page size).
+pub(pkg) const ELF_SEGMENT_ALIGN: usize = 16384;
+
+/// Common POSIX/Bionic error numbers verified at API 28.
+pub(pkg) const ENOENT: i32 = 2;
+pub(pkg) const EINTR: i32 = 4;
+pub(pkg) const EAGAIN: i32 = 11;
+pub(pkg) const ENOMEM: i32 = 12;
+pub(pkg) const EINVAL: i32 = 22;
+pub(pkg) const ENAMETOOLONG: i32 = 36;
+pub(pkg) const ENOSYS: i32 = 38;
+pub(pkg) const EOPNOTSUPP: i32 = 95;
+
+/// Android log priority levels matching `<android/log.h>`.
+pub(pkg) const LOG_DEBUG: c_int = 3;
+pub(pkg) const LOG_INFO: c_int = 4;
+pub(pkg) const LOG_WARN: c_int = 5;
+pub(pkg) const LOG_ERROR: c_int = 6;
+pub(pkg) const LOG_FATAL: c_int = 7;
+
+/// Returns the calling thread's Bionic `errno` value (`*__errno()`).
+pub(pkg) fn errno(): i32 {
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno()` returns the calling thread's live `errno` slot.
+        unsafe {
+            return *__errno();
+        }
+    }
+    return 0;
+}
+
+/// Clears the calling thread's Bionic `errno` slot to zero.
+pub(pkg) fn clear_errno() {
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno()` returns the calling thread's writable `errno` slot.
+        unsafe {
+            *__errno() = 0;
+        }
+    }
+}
+
+/// Returns the runtime OS page size queried from `sysconf(_SC_PAGESIZE)` (no hardcoded 4096).
+pub(pkg) fn page_size(): usize {
+    @target::os("android") {
+        /// SAFETY(ffi): `agni_android_page_size` takes no pointers and queries `sysconf(39)`.
+        unsafe {
+            return agni_rt_android_page_size();
+        }
+    }
+    return 0;
+}
+
+/// Explicit refusal for desktop process spawning / shell execution on Android app targets.
+pub(pkg) fn spawn_unsupported(): i32 {
+    return ENOSYS;
+}

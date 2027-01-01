@@ -1466,3 +1466,11 @@ src/lsp/FeaturesCodeLens.cpp,src/lsp/FeaturesCodeLens.cpp,lsp,src/lsp/FeaturesCo
 src/lowering/TextEmission.hpp,src/lowering/TextEmission.hpp,lowering,src/lowering/TextEmission.hpp,7,all,,MIR textual emission and source-line span mapping declarations
 src/lsp/ActionsRefactor.hpp,src/lsp/ActionsRefactor.hpp,lsp,src/lsp/ActionsRefactor.hpp,7,all,,LSP compiler-backed refactor action declarations
 src/lsp/FeaturesHierarchy.hpp,src/lsp/FeaturesHierarchy.hpp,lsp,src/lsp/FeaturesHierarchy.hpp,7,all,,LSP call hierarchy handler declarations
+src/target/AndroidTarget.hpp,src/target/AndroidTarget.hpp,target,src/target/AndroidTarget.hpp,7,all,,Android target identity API conflict NDK metadata and runtime pack validators
+src/target/AndroidTarget.cpp,src/target/AndroidTarget.cpp,target,src/target/AndroidTarget.cpp,7,all,agni_frontend,Android target identity API conflict NDK metadata and runtime pack validators
+src/driver/link/AndroidNdkResolver.hpp,src/driver/link/AndroidNdkResolver.hpp,driver/link,src/driver/link/AndroidNdkResolver.hpp,7,all,,Android NDK provider resolution and lightweight cache stamp
+src/driver/link/AndroidNdkResolver.cpp,src/driver/link/AndroidNdkResolver.cpp,driver/link,src/driver/link/AndroidNdkResolver.cpp,7,all,agni_compiler,Android NDK provider resolution and lightweight cache stamp
+src/link/AndroidLinkPlan.hpp,src/link/AndroidLinkPlan.hpp,link,src/link/AndroidLinkPlan.hpp,7,all,,Android cross-link plan for static archives and 16KB-aligned shared libraries
+src/link/AndroidLinkPlan.cpp,src/link/AndroidLinkPlan.cpp,link,src/link/AndroidLinkPlan.cpp,7,all,agni_link,Android cross-link plan for static archives and 16KB-aligned shared libraries
+src/cli/AndroidCommand.hpp,src/cli/AndroidCommand.hpp,cli,src/cli/AndroidCommand.hpp,7,all,,Android CLI dispatcher and android.toml descriptor validator
+src/cli/AndroidCommand.cpp,src/cli/AndroidCommand.cpp,cli,src/cli/AndroidCommand.cpp,7,all,agni,Android CLI dispatcher and android.toml descriptor validator

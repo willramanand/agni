@@ -1,0 +1,126 @@
+{
+  "architecture": "AMD64",
+  "cpu_family": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "os": "windows",
+  "revision": "candidate-c010017ad7a1",
+  "fixture_sha256": "ba03b572c7ed7c0076a2fda4af13f4e6babe3c0259ab291d4b93841da4649123",
+  "benchmarks": {
+    "B01-check-10k": {
+      "budget_id": "B01",
+      "unit": "ms",
+      "samples": [
+        3729.2909,
+        3934.3743,
+        3808.5953,
+        3752.1957,
+        3949.9895
+      ]
+    },
+    "B01-clean-dev-10k": {
+      "budget_id": "B01",
+      "unit": "ms",
+      "samples": [
+        4927.6879,
+        4592.8251,
+        4573.7881,
+        4928.0994,
+        4810.6622
+      ]
+    },
+    "B01-clean-o2-10k": {
+      "budget_id": "B01",
+      "unit": "ms",
+      "samples": [
+        4593.4622,
+        4579.319,
+        4941.9503,
+        4563.8643,
+        4639.1342
+      ]
+    },
+    "B01-leaf-edit-10k": {
+      "budget_id": "B01",
+      "unit": "ms",
+      "samples": [
+        927.4588,
+        954.0094,
+        991.8487,
+        972.3908,
+        915.9655
+      ]
+    },
+    "B02-desktop-noop-10k": {
+      "budget_id": "B02",
+      "unit": "ms",
+      "samples": [
+        464.924,
+        407.7012,
+        355.8472,
+        325.5825,
+        371.4204
+      ],
+      "counts": {
+        "extra_processes": 0.0,
+        "extra_cgus": 0.0,
+        "extra_sdk_scans": 0.0,
+        "llvm_loaded": 0.0
+      }
+    },
+    "B03-android-arm64-emit-obj": {
+      "budget_id": "B03",
+      "unit": "ms",
+      "samples": [
+        58.5042,
+        47.7883,
+        52.0688,
+        50.3777,
+        57.4428
+      ]
+    },
+    "B04-warm-provider-resolution": {
+      "budget_id": "B04",
+      "unit": "ms",
+      "samples": [
+        509.3603,
+        543.5501,
+        390.1712,
+        433.4372,
+        383.9009
+      ],
+      "counts": {
+        "full_ndk_scans": 0.0,
+        "external_discovery_processes": 0.0
+      }
+    },
+    "B05-android-native-noop": {
+      "budget_id": "B05",
+      "unit": "ms",
+      "samples": [
+        96.1078,
+        100.9522,
+        100.0117,
+        96.59,
+        93.2792
+      ],
+      "counts": {
+        "cgu_count": 0.0,
+        "c_compile_count": 0.0,
+        "archive_count": 0.0,
+        "link_count": 0.0,
+        "vendor_stage_count": 0.0,
+        "uix_regen_count": 0.0
+      }
+    },
+    "B07-cross-link-orchestration": {
+      "budget_id": "B07",
+      "unit": "ms",
+      "samples": [
+        259.2098,
+        265.6477,
+        263.2178,
+        282.4587,
+        278.92
+      ]
+    }
+  }
+}

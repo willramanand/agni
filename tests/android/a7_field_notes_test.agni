@@ -1,0 +1,86 @@
+// Field Notes headless domain tests: startup dataset, 10,000-row virtualized stress mode (B19),
+// search, editing, theme toggle, A4 checked calculator, and P1 SAF/share adapter seam.
+module a7_field_notes_test;
+
+import calc::compute_total_cents;
+import notes::FieldNotesState;
+import notes::MAX_LIVE_VIRTUAL_ROWS;
+import notes::NotesPlatformServices;
+import notes::STARTUP_DATASET_SIZE;
+import notes::STRESS_DATASET_SIZE;
+import std::string::String;
+import std::string::StringView;
+
+struct FakeNotesServices: NotesPlatformServices {
+    pub import_payload: String?;
+    pub allow_export: bool;
+    pub allow_share: bool;
+}
+
+fn FakeNotesServices.saf_import_note(): String? {
+    if let p = &self.import_payload {
+        return p.clone();
+    }
+    return null;
+}
+
+fn FakeNotesServices.saf_export_note(title: StringView, body: StringView): bool {
+    return self.allow_export && !title.is_empty() && !body.is_empty();
+}
+
+fn FakeNotesServices.share_note(title: StringView, body: StringView): bool {
+    return self.allow_share && !title.is_empty();
+}
+
+test "a7_field_notes_virtualization_b19_and_services" {
+    var app = FieldNotesState::new();
+    assert(app.notes.len() == STARTUP_DATASET_SIZE);
+    assert(app.visible_window().rows.len() <= MAX_LIVE_VIRTUAL_ROWS);
+
+    // Toggle 10,000-row stress mode and verify bounded live rows at top, middle, and bottom.
+    app.set_stress_mode(true);
+    assert(app.notes.len() == STRESS_DATASET_SIZE);
+    app.scroll_offset_y = 0.0;
+    let w_top = app.visible_window();
+    assert(w_top.total_count == STRESS_DATASET_SIZE && w_top.rows.len() <= MAX_LIVE_VIRTUAL_ROWS);
+
+    app.scroll_offset_y = 320_000.0;
+    let w_mid = app.visible_window();
+    assert(w_mid.start_index == 5000 && w_mid.rows.len() <= MAX_LIVE_VIRTUAL_ROWS);
+
+    app.scroll_offset_y = 999_999.0;
+    let w_bot = app.visible_window();
+    assert(w_bot.rows.len() <= MAX_LIVE_VIRTUAL_ROWS);
+
+    // Case-insensitive search filters cleanly.
+    app.set_search_query("route check #10");
+    assert(app.filtered_indices.len() >= 1);
+
+    // Calculator parity (A4): ok, zero, negative, empty, invalid, i64 overflow.
+    assert(compute_total_cents("3", "250").ok && compute_total_cents("3", "250").total_cents == 750);
+    assert(compute_total_cents("0", "999").ok && compute_total_cents("0", "999").total_cents == 0);
+    assert(!compute_total_cents("-1", "100").ok);
+    assert(!compute_total_cents("", "100").ok);
+    assert(!compute_total_cents("12a", "100").ok);
+    assert(!compute_total_cents("9223372036854775807", "2").ok);
+
+    // P1 SAF import/export & share.
+    let svc = FakeNotesServices {
+        import_payload: String::from("SAF imported note body"),
+        allow_export: true,
+        allow_share: true,
+    };
+    assert(app.import_via_saf(&svc));
+    assert(app.last_imported_count == 1);
+    assert(app.export_via_saf(&svc));
+    assert(app.last_exported_count == 1);
+    assert(app.share_selected(&svc));
+    assert(app.last_shared_count == 1);
+
+    // Theme toggle + note edit.
+    assert(!app.dark_theme);
+    app.toggle_theme();
+    assert(app.dark_theme);
+    app.update_editor_body("Edited body", 0, 6);
+    assert(app.editor_text == "Edited body" && app.selection_end == 6);
+}

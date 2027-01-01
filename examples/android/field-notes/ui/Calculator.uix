@@ -1,0 +1,21 @@
+import "./theme.uix";
+
+// A4 checked quantity/price-in-cents calculator view.
+component Calculator(
+    qty_text: string,
+    price_text: string,
+    result_text: string,
+    has_error: bool,
+) {
+    event qty_changed(text: string);
+    event price_changed(text: string);
+    event compute();
+
+    <column class="calculator">
+        <text class="heading">Quantity &amp; Price (cents)</text>
+        <input placeholder="Quantity" value={qty_text} on_change={(v) => emit qty_changed(v)} />
+        <input placeholder="Unit price (cents)" value={price_text} on_change={(v) => emit price_changed(v)} />
+        <button label="Calculate" on_click={() => emit compute()} />
+        <text class={has_error ? "calc-error" : "calc-ok"}>{result_text}</text>
+    </column>
+}

@@ -1,0 +1,5 @@
+.gradle/
+.agni/
+build/
+app/build/
+local.properties

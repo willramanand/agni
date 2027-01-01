@@ -26,6 +26,7 @@
 #include "platform/FileStat.hpp"
 #include "support/Fingerprint.hpp"
 #include "cache/KeyFile.hpp"
+#include "target/AndroidTarget.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1170,6 +1171,23 @@ auto BuildNoopContextFields(const NoopRequest& request, StatIndex* statIndex, st
     {
         k_Push("header_closure", request.m_HeaderClosureStamp);
     }
+    if (IsAndroidTarget(*request.m_Target))
+    {
+        k_Push("android_api", std::to_string(request.m_AndroidApi > 0 ? request.m_AndroidApi : k_DefaultAndroidMinApi));
+        k_Push("android_abi", AndroidAbiName(*request.m_Target));
+        if (!request.m_AndroidNdkStamp.empty())
+        {
+            k_Push("android_ndk_stamp", request.m_AndroidNdkStamp);
+        }
+        else if (!request.m_AndroidNdkPath.empty())
+        {
+            k_Push("android_ndk_path", request.m_AndroidNdkPath);
+        }
+        if (!request.m_AndroidRuntimeStamp.empty())
+        {
+            k_Push("android_runtime_stamp", request.m_AndroidRuntimeStamp);
+        }
+    }
     for (const auto& root : request.m_SearchRoots)
     {
         k_Push("search_root", root);
@@ -1340,6 +1358,27 @@ auto LibraryProductsMissing(const TargetDescription& target, const std::string& 
         {
             return true;
         }
+    }
+    if (IsAndroidTarget(target) && (library == "static" || library == "shared"))
+    {
+        std::error_code ignored;
+        const Fs::path k_Manifest = Fs::path(output.string() + ".android-manifest.json");
+        if (!Fs::is_regular_file(k_Manifest, ignored))
+        {
+            return true;
+        }
+        if (library == "shared")
+        {
+            const Fs::path k_Parent = output.parent_path();
+            const Fs::path k_Leaf = output.filename();
+            const Fs::path k_Packaged = k_Parent / "packaged" / k_Leaf;
+            const Fs::path k_Symbols = k_Parent / "symbols" / (k_Leaf.string() + ".sym");
+            if (!Fs::is_regular_file(k_Packaged, ignored) || !Fs::is_regular_file(k_Symbols, ignored))
+            {
+                return true;
+            }
+        }
+        return false;
     }
     if (library == "static")
     {

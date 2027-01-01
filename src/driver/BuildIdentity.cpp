@@ -20,6 +20,7 @@
 #include "source/SourceLimits.hpp"
 #include "support/Fingerprint.hpp"
 #include "Target.hpp"
+#include "target/AndroidTarget.hpp"
 
 namespace Agni
 {
@@ -105,6 +106,23 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
         ResolveRuntimeVariantKey(filePlan.m_Option, fileRequest.m_TraceResources, filePlan.m_SanitizeKey);
     m_Request.m_SdkRoot = fileRequest.m_TargetSdk;
     m_Request.m_LinkFlags = fileRequest.m_LinkLibraries;
+    if (filePlan.m_Selected && IsAndroidTarget(*filePlan.m_Selected))
+    {
+        m_Request.m_AndroidApi = filePlan.m_AndroidApi > 0 ? filePlan.m_AndroidApi : k_DefaultAndroidMinApi;
+        m_Request.m_AndroidNdkPath = filePlan.m_AndroidNdk;
+        if (filePlan.m_AndroidProvider)
+        {
+            m_Request.m_AndroidNdkStamp = filePlan.m_AndroidProvider->m_NdkStamp;
+            m_Request.m_AndroidRuntimeStamp = filePlan.m_AndroidProvider->m_RuntimeStamp;
+        }
+        else if (fileRequest.m_Command != "check")
+        {
+            const auto k_Stamp = ReadAndroidCacheStamp(*filePlan.m_Selected, m_Request.m_AndroidApi,
+                                                       filePlan.m_AndroidNdk, fileRequest.m_TargetSdk);
+            m_Request.m_AndroidNdkStamp = k_Stamp.m_NdkStamp;
+            m_Request.m_AndroidRuntimeStamp = k_Stamp.m_RuntimeStamp;
+        }
+    }
 }
 
 auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const FilePlan& filePlan, Source& source) -> bool
@@ -183,6 +201,24 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
         AppendTaggedKeyField(m_LinkIdentity, "sdk_root", k_SdkStamp.m_SdkRoot);
         AppendTaggedKeyField(m_LinkIdentity, "sdk_generation", k_SdkStamp.m_Generation);
         AppendTaggedKeyField(m_LinkIdentity, "sdk_used_stamp", k_SdkStamp.m_UsedFilesStamp);
+    }
+    if (filePlan.m_Selected && IsAndroidTarget(*filePlan.m_Selected))
+    {
+        const int k_Api = filePlan.m_AndroidApi > 0 ? filePlan.m_AndroidApi : k_DefaultAndroidMinApi;
+        AppendTaggedKeyField(m_LinkIdentity, "android_api", std::to_string(k_Api));
+        AppendTaggedKeyField(m_LinkIdentity, "android_abi", AndroidAbiName(*filePlan.m_Selected));
+        if (filePlan.m_AndroidProvider)
+        {
+            AppendTaggedKeyField(m_LinkIdentity, "android_ndk_stamp", filePlan.m_AndroidProvider->m_NdkStamp);
+            AppendTaggedKeyField(m_LinkIdentity, "android_runtime_stamp", filePlan.m_AndroidProvider->m_RuntimeStamp);
+        }
+        else
+        {
+            const auto k_Stamp =
+                ReadAndroidCacheStamp(*filePlan.m_Selected, k_Api, filePlan.m_AndroidNdk, fileRequest.m_TargetSdk);
+            AppendTaggedKeyField(m_LinkIdentity, "android_ndk_stamp", k_Stamp.m_NdkStamp);
+            AppendTaggedKeyField(m_LinkIdentity, "android_runtime_stamp", k_Stamp.m_RuntimeStamp);
+        }
     }
     if (const auto k_StdBundle = TryEnvironmentValue("AGNI_INTERNAL_STD_BUNDLE");
         k_StdBundle && *k_StdBundle == std::optional<std::string>("off"))

@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "library": "kotlin_sample",
+  "class": "dev.agni.sample.AgniNative",
+  "namespace": "dev.agni.sample",
+  "application_id": "dev.agni.sample",
+  "emit_on_unload": false,
+  "methods": [
+    {
+      "name": "nativeTotal",
+      "descriptor": "(JJ)J",
+      "c_export": "ks_total",
+      "adapter": "scalar_checked",
+      "is_static": false,
+      "parameters": [
+        {"name": "quantity", "role": "scalar"},
+        {"name": "priceCents", "role": "scalar"}
+      ]
+    },
+    {
+      "name": "nativeTransform",
+      "descriptor": "(Ljava/lang/String;)Ljava/lang/String;",
+      "c_export": "ks_transform",
+      "adapter": "utf8_strict",
+      "is_static": false,
+      "parameters": [
+        {"name": "text", "role": "utf8_strict", "max_bytes": 65536}
+      ]
+    }
+  ]
+}

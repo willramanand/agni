@@ -60,6 +60,8 @@ extern C fn sysconf(name: c_int): c_long;
 
 @target::os("linux")
 const SC_PAGESIZE: c_int = 30;
+@target::os("android")
+const SC_PAGESIZE: c_int = 39;
 @target::os("macos")
 const SC_PAGESIZE: c_int = 29;
 

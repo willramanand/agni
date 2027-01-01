@@ -543,6 +543,8 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     request.m_RuntimeAbi = "1";
     request.m_RuntimeVariant = Agni::ResolveRuntimeVariantKey(option, false, m_SanitizeKey);
     request.m_SdkRoot = m_Options.m_Build.m_TargetSdk;
+    request.m_AndroidApi = m_Options.m_Build.m_AndroidApi;
+    request.m_AndroidNdkPath = m_Options.m_Build.m_AndroidNdk;
     request.m_LinkFlags = m_LinkLibraries;
     const auto& jobs = m_Options.m_Build.m_Jobs;
     const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
@@ -667,6 +669,8 @@ auto BuildPlan::CheckCachedCheck(const std::string& option, const std::string& b
     request.m_Noop.m_RuntimeAbi = "1";
     request.m_Noop.m_RuntimeVariant = Agni::ResolveRuntimeVariantKey(option, false, m_SanitizeKey);
     request.m_Noop.m_SdkRoot = m_Options.m_Build.m_TargetSdk;
+    request.m_Noop.m_AndroidApi = m_Options.m_Build.m_AndroidApi;
+    request.m_Noop.m_AndroidNdkPath = m_Options.m_Build.m_AndroidNdk;
     const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
     if (!borrowScale.empty())
     {
@@ -935,6 +939,14 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
     if (!m_Options.m_Build.m_TargetSdk.empty())
     {
         command.push_back("--target-sdk=" + m_Options.m_Build.m_TargetSdk);
+    }
+    if (!m_Options.m_Build.m_AndroidNdk.empty())
+    {
+        command.push_back("--android-ndk=" + m_Options.m_Build.m_AndroidNdk);
+    }
+    if (m_Options.m_Build.m_AndroidApiExplicit)
+    {
+        command.push_back("--android-api=" + std::to_string(m_Options.m_Build.m_AndroidApi));
     }
     const Agni::LanguageMode k_EffectiveLanguage = m_Options.m_Build.m_LanguageMode.value_or(m_Entry.m_LanguageMode);
     if (k_EffectiveLanguage != Agni::LanguageMode::Legacy || m_Options.m_Build.m_LanguageMode.has_value() ||

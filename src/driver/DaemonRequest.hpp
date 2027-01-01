@@ -15,7 +15,11 @@ struct DaemonTargetSelection
 {
     std::string m_Target;
     std::string m_TargetSdk;
+    std::string m_AndroidNdk;
+    int m_AndroidApi = 0;
+    bool m_AndroidApiExplicit = false;
     bool m_SdkFromCli = false;
+    bool m_NdkFromCli = false;
     std::string m_Error;
 };
 

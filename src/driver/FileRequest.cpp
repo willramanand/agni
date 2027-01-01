@@ -24,6 +24,7 @@
 #include "support/count/ParseCount.hpp"
 #include "support/ToolName.hpp"
 #include "Target.hpp"
+#include "target/AndroidTarget.hpp"
 
 namespace Agni
 {
@@ -389,6 +390,46 @@ auto FileRequest::ParseTargetOption(const Argument& option, Source& source) -> b
             return RecordRequestFailure(source, "E0005", "--target-sdk requires a directory path");
         }
         m_TargetSdk = *k_Value;
+    }
+    else if (arg == "--android-ndk" || arg.starts_with("--android-ndk="))
+    {
+        const auto k_Value =
+            arg == "--android-ndk" ? option.Value(source) : std::optional<std::string>(arg.substr(14));
+        if (!k_Value)
+        {
+            return false;
+        }
+        if (k_Value->empty())
+        {
+            return RecordRequestFailure(source, "E0005",
+                                        "--android-ndk requires a directory path (reason: android_ndk_missing)");
+        }
+        m_AndroidNdk = *k_Value;
+    }
+    else if (arg == "--android-api" || arg.starts_with("--android-api="))
+    {
+        const auto k_Value =
+            arg == "--android-api" ? option.Value(source) : std::optional<std::string>(arg.substr(14));
+        if (!k_Value)
+        {
+            return false;
+        }
+        const auto k_Parsed = ParseAndroidApiLevel(*k_Value);
+        if (!k_Parsed)
+        {
+            return RecordRequestFailure(source, "E0005",
+                                        k_Parsed.error().m_Message +
+                                            " (reason: " + std::string(k_Parsed.error().ReasonCode()) + ")");
+        }
+        if (m_AndroidApiExplicit && m_AndroidApi != *k_Parsed)
+        {
+            return RecordRequestFailure(source, "E0005",
+                                        "conflicting --android-api flags: cli=" + std::to_string(m_AndroidApi) +
+                                            " vs cli=" + std::to_string(*k_Parsed) +
+                                            " (reason: android_api_conflict)");
+        }
+        m_AndroidApi = *k_Parsed;
+        m_AndroidApiExplicit = true;
     }
     else if (arg == "--runner" || arg.starts_with("--runner="))
     {
@@ -984,8 +1025,10 @@ auto FileRequest::ParseOptions(int argc, char* const* argv, Source& source) -> b
             continue;
         }
         if (m_Command == "capabilities" && arg.starts_with('-') && arg != "--format" && arg != "--target" &&
-            arg != "--target-sdk" && !arg.starts_with("--target-sdk=") && arg != "--daemon" && arg != "--no-daemon" &&
-            !arg.starts_with("--color=") && !arg.starts_with("--diagnostic-style="))
+            arg != "--target-sdk" && !arg.starts_with("--target-sdk=") && arg != "--android-ndk" &&
+            !arg.starts_with("--android-ndk=") && arg != "--android-api" && !arg.starts_with("--android-api=") &&
+            arg != "--daemon" && arg != "--no-daemon" && !arg.starts_with("--color=") &&
+            !arg.starts_with("--diagnostic-style="))
         {
             return RecordRequestFailure(source, "E0005", "unknown capabilities option '" + arg + "'");
         }

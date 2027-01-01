@@ -1,0 +1,2837 @@
+{
+  "schema": 1,
+  "captured_utc": "2027-01-01T01:36:00Z",
+  "branch_baseline_commit": "c010017ad7a1dd35f4318eb481f5227217f71c46",
+  "agni_packages_commit": "5e70f89d6497426c8a66192a32f06f55aa62533e",
+  "compiler": {
+    "path": "C:\\repos\\android-work\\state\\build-base\\agni.exe",
+    "version": "agni 0.20.0",
+    "build_type": "Debug",
+    "sha256": "75234c7dc8e23113ec970a93efd992e113025c12450e62dd1fcf974b762840d6",
+    "build_command": "vcvars64.bat && cmake -S state/agni-base -B state/build-base -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=\"C:/Program Files/LLVM/bin/clang++.exe\" -DBUILD_TESTING=ON && cmake --build state/build-base --target agni"
+  },
+  "capabilities_snapshot": {
+    "schema_version": "2.1",
+    "edition": null,
+    "minimum_compiler_version": null,
+    "features": {
+      "json_diagnostics": {
+        "title": "Compiler diagnostics and source recovery",
+        "kind": "compiler",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "formatter": {
+        "title": "Formatting through the project tool",
+        "kind": "tool",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "language_server": {
+        "title": "Language server over stdio",
+        "kind": "tool",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "documentation": {
+        "title": "Documentation generation",
+        "kind": "compiler",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "local_modules": {
+        "title": "Module names, visibility and aliases",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "import_aliases": {
+        "title": "Module names, visibility and aliases",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "module_privacy": {
+        "title": "Module names, visibility and aliases",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "field_privacy": {
+        "title": "Module names, visibility and aliases",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "pub_visibility": {
+        "title": "Module names, visibility and aliases",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "module_qualification": {
+        "title": "Module names, visibility and aliases",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "symbol_imports": {
+        "title": "Module names, visibility and aliases",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "symbol_import_aliases": {
+        "title": "Module names, visibility and aliases",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "explicit_source_plans": {
+        "title": "Module names, visibility and aliases",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "target_conditions": {
+        "title": "Target conditions and imports",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "conditional_imports": {
+        "title": "Target conditions and imports",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "cross_target_checking": {
+        "title": "Target conditions and imports",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "scalar_functions": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "integer_types": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "floating_types": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "pointer_width_integers": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "bool": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "locals": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "scalar_constants": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "checked_arithmetic": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "checked_numeric_casts": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "int128": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "wrapping_operators": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "inline_hints": {
+        "title": "Scalar arithmetic and numeric conversions",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "if": {
+        "title": "Control flow and labeled loops",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "while": {
+        "title": "Control flow and labeled loops",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "for": {
+        "title": "Control flow and labeled loops",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "break_continue": {
+        "title": "Control flow and labeled loops",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "never": {
+        "title": "Control flow and labeled loops",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "native_linking": {
+        "title": "Native executable linking, incremental builds and allocation traces",
+        "kind": "compiler",
+        "status": "stable",
+        "targets": [
+          "windows-x64",
+          "linux-x64",
+          "linux-arm64"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "module_incremental_cache": {
+        "title": "Native executable linking, incremental builds and allocation traces",
+        "kind": "compiler",
+        "status": "stable",
+        "targets": [
+          "windows-x64",
+          "linux-x64",
+          "linux-arm64"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "configurable_compiler_cache": {
+        "title": "Native executable linking, incremental builds and allocation traces",
+        "kind": "compiler",
+        "status": "stable",
+        "targets": [
+          "windows-x64",
+          "linux-x64",
+          "linux-arm64"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "resource_tracing": {
+        "title": "Native executable linking, incremental builds and allocation traces",
+        "kind": "compiler",
+        "status": "stable",
+        "targets": [
+          "windows-x64",
+          "linux-x64",
+          "linux-arm64"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "parallel_codegen": {
+        "title": "Parallel LLVM object generation",
+        "kind": "compiler",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "inprocess_llvm": {
+        "title": "Parallel LLVM object generation",
+        "kind": "compiler",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "object_generation": {
+        "title": "Parallel LLVM object generation",
+        "kind": "compiler",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "cross_compilation": {
+        "title": "Cross-target object output",
+        "kind": "compiler",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Nonhost targets accept object emission but cannot link a native executable."
+          }
+        ],
+        "requires": []
+      },
+      "value_structs": {
+        "title": "Struct initialization and value copies",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "contextual_initializers": {
+        "title": "Struct initialization and value copies",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "copyable_aggregates": {
+        "title": "Struct initialization and value copies",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "native_methods": {
+        "title": "Methods and borrowed receivers",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "receiver_borrows": {
+        "title": "Methods and borrowed receivers",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "optional_values": {
+        "title": "Optionals and conditional binding",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "optional_default": {
+        "title": "Optionals and conditional binding",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "optional_if_let": {
+        "title": "Optionals and conditional binding",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "optional_null_comparison": {
+        "title": "Optionals and conditional binding",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "type_grouping": {
+        "title": "Optionals and conditional binding",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "shared_references": {
+        "title": "Shared and exclusive loans",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "exclusive_references": {
+        "title": "Shared and exclusive loans",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "reference_loans": {
+        "title": "Shared and exclusive loans",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "reference_moves": {
+        "title": "Shared and exclusive loans",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "reference_parameters": {
+        "title": "Shared and exclusive loans",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "returned_borrows": {
+        "title": "Borrowed results and source lists",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "returned_borrow_from": {
+        "title": "Borrowed results and source lists",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "returned_borrow_from_list": {
+        "title": "Borrowed results and source lists",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "optional_returned_borrows": {
+        "title": "Borrowed results and source lists",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "ref_structs": {
+        "title": "Borrowed aggregates and local reference arrays",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0207",
+            "description": "An ordinary enum cannot store a borrowed payload."
+          }
+        ],
+        "requires": []
+      },
+      "ref_enums": {
+        "title": "Borrowed aggregates and local reference arrays",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0207",
+            "description": "An ordinary enum cannot store a borrowed payload."
+          }
+        ],
+        "requires": []
+      },
+      "nested_reference_storage": {
+        "title": "Borrowed aggregates and local reference arrays",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0207",
+            "description": "An ordinary enum cannot store a borrowed payload."
+          }
+        ],
+        "requires": []
+      },
+      "owning_allocations": {
+        "title": "Ownership, field moves and implicit returns",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "resource_moves": {
+        "title": "Ownership, field moves and implicit returns",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "owned_fields": {
+        "title": "Ownership, field moves and implicit returns",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "partial_moves": {
+        "title": "Ownership, field moves and implicit returns",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "implicit_return_moves": {
+        "title": "Ownership, field moves and implicit returns",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "owned_optionals": {
+        "title": "Ownership, field moves and implicit returns",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "automatic_cleanup": {
+        "title": "Destructors, deferred calls and cleanup",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "custom_destructors": {
+        "title": "Destructors, deferred calls and cleanup",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "deferred_calls": {
+        "title": "Destructors, deferred calls and cleanup",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "destructor_replacement_effects": {
+        "title": "Destructors, deferred calls and cleanup",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "partial_construction_cleanup": {
+        "title": "Destructors, deferred calls and cleanup",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "linear_types": {
+        "title": "Linear values",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "tagged_enums": {
+        "title": "Enum payloads, methods and borrowed matches",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "enum_payloads": {
+        "title": "Enum payloads, methods and borrowed matches",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "exhaustive_enum_matching": {
+        "title": "Enum payloads, methods and borrowed matches",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "enum_methods": {
+        "title": "Enum payloads, methods and borrowed matches",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "borrowed_enum_matching": {
+        "title": "Enum payloads, methods and borrowed matches",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "borrowed_enum_payload_references": {
+        "title": "Enum payloads, methods and borrowed matches",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "value_match_block_arms": {
+        "title": "Match expressions with terminating blocks",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "A block arm of a value match cannot exit with break."
+          }
+        ],
+        "requires": []
+      },
+      "typed_results": {
+        "title": "Fallible calls, propagation and result obligations",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "fails_sugar": {
+        "title": "Fallible calls, propagation and result obligations",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "try_propagation": {
+        "title": "Fallible calls, propagation and result obligations",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "result_obligations": {
+        "title": "Fallible calls, propagation and result obligations",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "nested_results": {
+        "title": "Fallible calls, propagation and result obligations",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "optional_results": {
+        "title": "Fallible calls, propagation and result obligations",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "result_aggregate_fields": {
+        "title": "Fallible calls, propagation and result obligations",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "borrowed_result_handling": {
+        "title": "Borrowing a result and returning a borrowed payload",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "borrowed_result_payloads": {
+        "title": "Borrowing a result and returning a borrowed payload",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "borrowed_result_parameters": {
+        "title": "Borrowing a result and returning a borrowed payload",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "borrowed_error_propagation": {
+        "title": "Borrowing a result and returning a borrowed payload",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "optional_match": {
+        "title": "Optional match patterns",
+        "kind": "language",
+        "status": "unsupported",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0003",
+            "description": "Use if let to unwrap an optional."
+          }
+        ],
+        "requires": []
+      },
+      "loop_carried_reborrow_cycles": {
+        "title": "Reference identity through exclusive loops",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0902",
+            "description": "The checker can lose the identity of a mutable loan across iterations."
+          }
+        ],
+        "requires": []
+      },
+      "fixed_arrays": {
+        "title": "Fixed arrays, views and subslicing",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Fixed arrays cannot store linear elements."
+          }
+        ],
+        "requires": []
+      },
+      "array_literals": {
+        "title": "Fixed arrays, views and subslicing",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Fixed arrays cannot store linear elements."
+          }
+        ],
+        "requires": []
+      },
+      "checked_indexing": {
+        "title": "Fixed arrays, views and subslicing",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Fixed arrays cannot store linear elements."
+          }
+        ],
+        "requires": []
+      },
+      "shared_slices": {
+        "title": "Fixed arrays, views and subslicing",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Fixed arrays cannot store linear elements."
+          }
+        ],
+        "requires": []
+      },
+      "repeat_literals": {
+        "title": "Fixed arrays, views and subslicing",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Fixed arrays cannot store linear elements."
+          }
+        ],
+        "requires": []
+      },
+      "constant_lengths": {
+        "title": "Fixed arrays, views and subslicing",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Fixed arrays cannot store linear elements."
+          }
+        ],
+        "requires": []
+      },
+      "mutable_slices": {
+        "title": "Fixed arrays, views and subslicing",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Fixed arrays cannot store linear elements."
+          }
+        ],
+        "requires": []
+      },
+      "subslicing": {
+        "title": "Fixed arrays, views and subslicing",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Fixed arrays cannot store linear elements."
+          }
+        ],
+        "requires": []
+      },
+      "type_aliases": {
+        "title": "Fixed arrays, views and subslicing",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Fixed arrays cannot store linear elements."
+          }
+        ],
+        "requires": []
+      },
+      "text_views": {
+        "title": "Text, Unicode and formatting",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "text_interpolation": {
+        "title": "Text, Unicode and formatting",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "owned_text": {
+        "title": "Owned strings",
+        "kind": "std",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "allocators": {
+        "title": "Allocation and collections",
+        "kind": "std",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "collections": {
+        "title": "Allocation and collections",
+        "kind": "std",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "c_abi": {
+        "title": "C declarations, callbacks and foreign storage",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "foreign_storage": {
+        "title": "C declarations, callbacks and foreign storage",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "c_callbacks": {
+        "title": "C declarations, callbacks and foreign storage",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "C_ABI_execution": {
+        "title": "Calls to the host C runtime",
+        "kind": "compiler",
+        "status": "stable",
+        "targets": [
+          "windows-x64",
+          "linux-x64",
+          "linux-arm64"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "binding_generation": {
+        "title": "C header bindings for the target's default C calling convention with libclang",
+        "kind": "tool",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": [
+          "libclang"
+        ]
+      },
+      "raw_pointers": {
+        "title": "Raw pointers and memory layout",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "layout_queries": {
+        "title": "Raw pointers and memory layout",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "embed_files": {
+        "title": "Embedded files",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "json": {
+        "title": "JSON decoding into typed values",
+        "kind": "std",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "json_typed": {
+        "title": "JSON decoding into typed values",
+        "kind": "std",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "interfaces": {
+        "title": "Interface contracts and associated types",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "conformance_lists": {
+        "title": "Interface contracts and associated types",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "conformance_statements": {
+        "title": "Interface contracts and associated types",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "associated_types": {
+        "title": "Interface contracts and associated types",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "qualified_conformance_members": {
+        "title": "Interface contracts and associated types",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "interface_bounds": {
+        "title": "Interface contracts and associated types",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "interface_references": {
+        "title": "Interface contracts and associated types",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "static_interface_functions": {
+        "title": "Interface contracts and associated types",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "generic_functions": {
+        "title": "Generic functions, structs and enums",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "generic_structs": {
+        "title": "Generic functions, structs and enums",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "generic_enums": {
+        "title": "Generic functions, structs and enums",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "const_generics": {
+        "title": "Integer const parameters",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Type aliases cannot declare const parameters."
+          }
+        ],
+        "requires": []
+      },
+      "generic_const_parameters": {
+        "title": "Integer const parameters",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Type aliases cannot declare const parameters."
+          }
+        ],
+        "requires": []
+      },
+      "anonymous_functions": {
+        "title": "Function literals and closures",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "A FnOnce callback cannot be called through a shared reference."
+          }
+        ],
+        "requires": []
+      },
+      "closures": {
+        "title": "Function literals and closures",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "A FnOnce callback cannot be called through a shared reference."
+          }
+        ],
+        "requires": []
+      },
+      "owned_callbacks": {
+        "title": "Function literals and closures",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "A FnOnce callback cannot be called through a shared reference."
+          }
+        ],
+        "requires": []
+      },
+      "annotations": {
+        "title": "User annotations",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "An annotation declaration cannot be generic."
+          }
+        ],
+        "requires": []
+      },
+      "packages": {
+        "title": "Local packages, source plans and project checks",
+        "kind": "tool",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "queries": {
+        "title": "Metadata queries",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "reflection": {
+        "title": "Metadata queries",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "atomics": {
+        "title": "Atomics and shared globals",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "threads": {
+        "title": "Native threads and scopes",
+        "kind": "std",
+        "status": "stable",
+        "targets": [
+          "windows-x64",
+          "linux-x64",
+          "linux-arm64"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "thread_scopes": {
+        "title": "Native threads and scopes",
+        "kind": "std",
+        "status": "stable",
+        "targets": [
+          "windows-x64",
+          "linux-x64",
+          "linux-arm64"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      },
+      "async_functions": {
+        "title": "Async functions and local tasks",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0923",
+            "description": "Values marked @task::not_across_await (such as lock guards) cannot be held across await."
+          },
+          {
+            "code": "E0211",
+            "description": "Pinned values and active task slots cannot be moved or overwritten."
+          }
+        ],
+        "requires": []
+      },
+      "async_await": {
+        "title": "Async functions and local tasks",
+        "kind": "language",
+        "status": "limited",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0923",
+            "description": "Values marked @task::not_across_await (such as lock guards) cannot be held across await."
+          },
+          {
+            "code": "E0211",
+            "description": "Pinned values and active task slots cannot be moved or overwritten."
+          }
+        ],
+        "requires": []
+      },
+      "generators": {
+        "title": "Generators using gen fn and yield",
+        "kind": "language",
+        "status": "removed",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [
+          {
+            "code": "E0901",
+            "description": "Generators (`gen fn` / `yield`) were removed; implement `std::iter::Iterator` with `type Item = ...;` instead."
+          }
+        ],
+        "requires": []
+      },
+      "simd": {
+        "title": "SIMD operations",
+        "kind": "language",
+        "status": "stable",
+        "targets": [
+          "*"
+        ],
+        "since": null,
+        "limits": [],
+        "requires": []
+      }
+    },
+    "commands": [
+      "new",
+      "add",
+      "fetch",
+      "check",
+      "lint",
+      "fix",
+      "build",
+      "run",
+      "test",
+      "bench",
+      "fuzz",
+      "clean",
+      "plan",
+      "doc",
+      "fmt",
+      "lsp",
+      "symbolize",
+      "explain",
+      "guide",
+      "examples",
+      "api",
+      "search",
+      "context",
+      "inspect",
+      "audit",
+      "debug-probe",
+      "bind-c",
+      "update",
+      "login",
+      "logout",
+      "publish",
+      "yank",
+      "owner",
+      "upgrade",
+      "daemon",
+      "capabilities",
+      "help",
+      "ui"
+    ],
+    "supported_seed_cases": [
+      "scalar_arithmetic",
+      "constant_overflow",
+      "runtime_overflow",
+      "contextual_struct_literal",
+      "missing_field",
+      "null_requires_optional",
+      "optional_default",
+      "exclusive_borrow",
+      "conflicting_borrows",
+      "borrowed_return_forbidden",
+      "borrowed_field_forbidden",
+      "optional_reference_grouping",
+      "reference_to_optional_grouping",
+      "use_after_move",
+      "duplicate_ownership_argument",
+      "explicit_ownership_transfer",
+      "branch_dependent_move",
+      "deferred_call",
+      "defer_retains_borrow",
+      "raw_pointer_dereference_requires_unsafe",
+      "fallible_propagation",
+      "unhandled_result",
+      "error_type_mismatch",
+      "generic_cannot_hide_borrowed_storage"
+    ],
+    "supported_syntax_seed_cases": [
+      "inline_hint_preserves_overflow_checks",
+      "ordinary_function_also_valid_without_inline",
+      "inline_hint_preserves_results",
+      "named_assignment_requires_move",
+      "named_argument_requires_move",
+      "named_return_moves_implicitly",
+      "explicit_owner_transfer",
+      "fresh_temporary_needs_no_move",
+      "use_after_explicit_move_rejected",
+      "declared_interface_static_dispatch",
+      "mutable_interface_receiver",
+      "multiple_compatible_interfaces",
+      "matching_methods_do_not_imply_conformance",
+      "missing_interface_method",
+      "incompatible_receiver_capability",
+      "incompatible_shared_method_name",
+      "public_interface_method_visibility",
+      "duplicate_conformance",
+      "conformance_list_module_method",
+      "legacy_impl_block_rejected",
+      "interface_call_preserves_explicit_transfer",
+      "declared_interface_dynamic_borrow"
+    ],
+    "supported_c_interop_seed_cases": [],
+    "sources": {
+      "path": "supported",
+      "git": "supported",
+      "registry": "unsupported"
+    },
+    "language_server": {
+      "transport": "stdio",
+      "code_generation": false,
+      "features": [
+        "diagnostics",
+        "document_symbols",
+        "hover",
+        "definition",
+        "type_definition",
+        "completion",
+        "signature_help",
+        "folding_ranges",
+        "selection_ranges",
+        "formatting",
+        "range_formatting",
+        "references",
+        "document_highlight",
+        "workspace_symbols",
+        "rename",
+        "semantic_tokens",
+        "inlay_hints",
+        "call_hierarchy",
+        "type_hierarchy",
+        "code_lens",
+        "code_actions",
+        "execute_command",
+        "refactor_actions"
+      ]
+    },
+    "component": "agni",
+    "compiler": "agni",
+    "tool_version": "0.20.0",
+    "compiler_version": "0.20.0",
+    "language_version": "0.2-draft",
+    "syntax_addendum_version": "0.3-draft",
+    "llvm_version": "23.1.1",
+    "host": "windows-x64",
+    "formatter": {
+      "command": "agni fmt",
+      "engine": "shared_frontend",
+      "syntax": "implemented_parser_subset",
+      "semantic_checking": false
+    },
+    "cross_target_checking": true,
+    "cross_compilation": "sdk_required",
+    "target_model": {
+      "name": "windows-x64",
+      "os": "windows",
+      "arch": "x86_64",
+      "abi": "msvc",
+      "environment": "msvc",
+      "llvm_triple": "x86_64-pc-windows-msvc",
+      "pointer_bits": 64,
+      "families": [
+        "windows"
+      ]
+    },
+    "builtin_annotations": [
+      {
+        "name": "task::local",
+        "argument": "none",
+        "attaches": "async fn declarations",
+        "effective": true
+      },
+      {
+        "name": "task::no_share",
+        "argument": "none",
+        "attaches": "async fn declarations",
+        "effective": true
+      },
+      {
+        "name": "task::not_across_await",
+        "argument": "none",
+        "attaches": "struct and enum declarations",
+        "effective": true
+      },
+      {
+        "name": "task::fixed",
+        "argument": "none",
+        "attaches": "struct and enum declarations",
+        "effective": true
+      },
+      {
+        "name": "target::os",
+        "argument": "target_string",
+        "attaches": "imports and declarations",
+        "effective": true
+      },
+      {
+        "name": "target::arch",
+        "argument": "target_string",
+        "attaches": "imports and declarations",
+        "effective": true
+      },
+      {
+        "name": "target::family",
+        "argument": "target_string",
+        "attaches": "imports and declarations",
+        "effective": true
+      },
+      {
+        "name": "layout::align",
+        "argument": "const_power_of_two",
+        "attaches": "struct, c struct, c union, their fields, static",
+        "effective": true
+      },
+      {
+        "name": "layout::packed",
+        "argument": "optional_const_power_of_two",
+        "attaches": "struct, c struct",
+        "effective": true
+      },
+      {
+        "name": "layout::bits",
+        "argument": "const_bit_width",
+        "attaches": "fields of struct, c struct",
+        "effective": true
+      },
+      {
+        "name": "layout::gpu",
+        "argument": "string_choice",
+        "attaches": "c struct",
+        "effective": true,
+        "choices": [
+          "std140",
+          "std430",
+          "scalar",
+          "hlsl_cbuffer"
+        ]
+      },
+      {
+        "name": "layout::vec",
+        "argument": "none",
+        "attaches": "fields of a @layout::gpu c struct",
+        "effective": true
+      },
+      {
+        "name": "link::dllimport",
+        "argument": "none",
+        "attaches": "extern C let / var",
+        "effective": true
+      },
+      {
+        "name": "link::name",
+        "argument": "symbol_text",
+        "attaches": "extern / export C fn, extern C let / var, c struct fields",
+        "effective": true
+      },
+      {
+        "name": "link::library",
+        "argument": "feature_texts",
+        "attaches": "extern C fn, extern C let / var",
+        "effective": true
+      },
+      {
+        "name": "link::vendor",
+        "argument": "none",
+        "attaches": "extern C fn, extern C let / var",
+        "effective": true
+      },
+      {
+        "name": "build::embed",
+        "argument": "embed_path",
+        "attaches": "expressions",
+        "effective": true
+      },
+      {
+        "name": "build::embed_text",
+        "argument": "embed_path",
+        "attaches": "expressions",
+        "effective": true
+      },
+      {
+        "name": "build::embed_dir",
+        "argument": "embed_path",
+        "attaches": "expressions",
+        "effective": true
+      },
+      {
+        "name": "runtime::lang_item",
+        "argument": "string_choice",
+        "attaches": "struct, c struct, enum, interface and fn declarations in shipped std",
+        "effective": true,
+        "choices": [
+          "StringView",
+          "CStr",
+          "WStr",
+          "Uninit",
+          "InteriorMut",
+          "Atomic",
+          "Caller",
+          "PanicInfo",
+          "Cx",
+          "MemoryOrder",
+          "AllocError",
+          "Poll",
+          "Add",
+          "Sub",
+          "Mul",
+          "Div",
+          "Rem",
+          "Neg",
+          "BitAnd",
+          "BitOr",
+          "BitXor",
+          "Shl",
+          "Shr",
+          "BitNot",
+          "Eq",
+          "Order",
+          "Index",
+          "IndexMut",
+          "Deref",
+          "DerefMut",
+          "Iterator",
+          "Operation",
+          "Hash",
+          "Task",
+          "LocalExecutor",
+          "Record",
+          "Enum",
+          "Field",
+          "Variant",
+          "Type",
+          "Method",
+          "LayoutId",
+          "TypeId",
+          "Range",
+          "RangeInclusive",
+          "Flags",
+          "Bencher",
+          "Vec3A",
+          "Mat3",
+          "Unique",
+          "Region",
+          "StableList",
+          "Handler",
+          "Describe",
+          "ReflectInfo",
+          "ReflectFields",
+          "ReflectTypeAnnotation",
+          "ReflectVariantAnnotation",
+          "ReflectStructAnnotation",
+          "ReflectStructHas",
+          "ReflectFieldAnnotation",
+          "ReflectFieldHas",
+          "region_create",
+          "region_try_create",
+          "arena_create",
+          "arena_try_create",
+          "stable_list_push",
+          "stable_list_get",
+          "scope_entry",
+          "scoped_spawn",
+          "foreign_symbol",
+          "foreign_table",
+          "resolve_table",
+          "slice_empty"
+        ]
+      },
+      {
+        "name": "runtime::builtin",
+        "argument": "none",
+        "attaches": "fn declarations in shipped std",
+        "effective": true
+      },
+      {
+        "name": "runtime::print",
+        "argument": "string_choice",
+        "attaches": "fn declarations in shipped std",
+        "effective": true,
+        "choices": [
+          "stdout",
+          "stdout_line",
+          "stderr",
+          "stderr_line"
+        ]
+      },
+      {
+        "name": "runtime::hook",
+        "argument": "string_choice",
+        "attaches": "fn declarations in shipped std",
+        "effective": true,
+        "choices": [
+          "args",
+          "ignore_sigpipe",
+          "main_thread",
+          "executable",
+          "async_main"
+        ]
+      },
+      {
+        "name": "runtime::scope",
+        "argument": "string_choice",
+        "attaches": "fn declarations",
+        "effective": true,
+        "choices": [
+          "entry",
+          "spawn"
+        ]
+      },
+      {
+        "name": "codegen::target_feature",
+        "argument": "feature_texts",
+        "attaches": "fn declarations",
+        "effective": true
+      },
+      {
+        "name": "codegen::inline",
+        "argument": "none",
+        "attaches": "fn declarations and closures",
+        "effective": true
+      },
+      {
+        "name": "codegen::noinline",
+        "argument": "none",
+        "attaches": "fn declarations and closures",
+        "effective": true
+      },
+      {
+        "name": "runtime::panic",
+        "argument": "none",
+        "attaches": "free function",
+        "effective": true
+      },
+      {
+        "name": "meta::annotation",
+        "argument": "target_list",
+        "attaches": "struct declarations",
+        "effective": true,
+        "choices": [
+          "struct",
+          "enum",
+          "field",
+          "variant",
+          "fn"
+        ]
+      },
+      {
+        "name": "meta::fields",
+        "argument": "string_choice",
+        "attaches": "struct and c struct declarations",
+        "effective": true,
+        "choices": [
+          "all"
+        ]
+      },
+      {
+        "name": "test::tag",
+        "argument": "tag_texts",
+        "attaches": "test declarations",
+        "effective": true
+      },
+      {
+        "name": "test::serial",
+        "argument": "none",
+        "attaches": "test declarations",
+        "effective": true
+      },
+      {
+        "name": "lint::deprecated",
+        "argument": "deprecated",
+        "attaches": "fn, method, struct, enum, variant, interface, type alias, const, static, and field declarations",
+        "effective": true
+      }
+    ],
+    "targets": [
+      {
+        "name": "windows-x64",
+        "os": "windows",
+        "arch": "x86_64",
+        "abi": "msvc",
+        "environment": "msvc",
+        "llvm_triple": "x86_64-pc-windows-msvc",
+        "pointer_bits": 64,
+        "families": [
+          "windows"
+        ],
+        "triple": "x86_64-pc-windows-msvc",
+        "code_generation": "host_only",
+        "native_execution": "available_requires_host_C_toolchain",
+        "standard_library": "source_modules",
+        "capabilities": {
+          "check": true,
+          "objects": true,
+          "link": {
+            "executable": true,
+            "static": true,
+            "shared": true
+          },
+          "execution": {
+            "direct": true,
+            "runner": "none"
+          },
+          "sdk_required": false,
+          "sdk_present": false,
+          "provider": "host_native",
+          "reasons": []
+        }
+      },
+      {
+        "name": "linux-x64",
+        "os": "linux",
+        "arch": "x86_64",
+        "abi": "sysv",
+        "environment": "gnu",
+        "llvm_triple": "x86_64-unknown-linux-gnu",
+        "pointer_bits": 64,
+        "families": [
+          "posix"
+        ],
+        "triple": "x86_64-unknown-linux-gnu",
+        "code_generation": "codegen_only",
+        "native_execution": "unavailable",
+        "standard_library": "source_modules",
+        "capabilities": {
+          "check": true,
+          "objects": true,
+          "link": {
+            "executable": false,
+            "static": false,
+            "shared": false
+          },
+          "execution": {
+            "direct": false,
+            "runner": "none"
+          },
+          "sdk_required": true,
+          "sdk_present": false,
+          "provider": "unavailable",
+          "reasons": [
+            {
+              "operation": "link.executable",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "link.static",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "link.shared",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "execution",
+              "reason": "sdk_missing"
+            }
+          ]
+        }
+      },
+      {
+        "name": "macos-arm64",
+        "os": "macos",
+        "arch": "aarch64",
+        "abi": "darwin",
+        "environment": "darwin",
+        "llvm_triple": "arm64-apple-darwin",
+        "pointer_bits": 64,
+        "families": [
+          "posix"
+        ],
+        "triple": "arm64-apple-darwin",
+        "code_generation": "codegen_only",
+        "native_execution": "unavailable",
+        "standard_library": "source_modules",
+        "capabilities": {
+          "check": true,
+          "objects": true,
+          "link": {
+            "executable": false,
+            "static": false,
+            "shared": false
+          },
+          "execution": {
+            "direct": false,
+            "runner": "none"
+          },
+          "sdk_required": true,
+          "sdk_present": false,
+          "provider": "unavailable",
+          "reasons": [
+            {
+              "operation": "link.executable",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "link.static",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "link.shared",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "execution",
+              "reason": "sdk_missing"
+            }
+          ]
+        }
+      },
+      {
+        "name": "windows-arm64",
+        "os": "windows",
+        "arch": "aarch64",
+        "abi": "msvc",
+        "environment": "msvc",
+        "llvm_triple": "aarch64-pc-windows-msvc",
+        "pointer_bits": 64,
+        "families": [
+          "windows"
+        ],
+        "triple": "aarch64-pc-windows-msvc",
+        "code_generation": "codegen_only",
+        "native_execution": "unavailable",
+        "standard_library": "source_modules",
+        "capabilities": {
+          "check": true,
+          "objects": true,
+          "link": {
+            "executable": false,
+            "static": false,
+            "shared": false
+          },
+          "execution": {
+            "direct": false,
+            "runner": "none"
+          },
+          "sdk_required": true,
+          "sdk_present": false,
+          "provider": "unavailable",
+          "reasons": [
+            {
+              "operation": "link.executable",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "link.static",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "link.shared",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "execution",
+              "reason": "sdk_missing"
+            }
+          ]
+        }
+      },
+      {
+        "name": "linux-arm64",
+        "os": "linux",
+        "arch": "aarch64",
+        "abi": "aapcs64",
+        "environment": "gnu",
+        "llvm_triple": "aarch64-unknown-linux-gnu",
+        "pointer_bits": 64,
+        "families": [
+          "posix"
+        ],
+        "triple": "aarch64-unknown-linux-gnu",
+        "code_generation": "codegen_only",
+        "native_execution": "unavailable",
+        "standard_library": "source_modules",
+        "capabilities": {
+          "check": true,
+          "objects": true,
+          "link": {
+            "executable": false,
+            "static": false,
+            "shared": false
+          },
+          "execution": {
+            "direct": false,
+            "runner": "none"
+          },
+          "sdk_required": true,
+          "sdk_present": false,
+          "provider": "unavailable",
+          "reasons": [
+            {
+              "operation": "link.executable",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "link.static",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "link.shared",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "execution",
+              "reason": "sdk_missing"
+            }
+          ]
+        }
+      },
+      {
+        "name": "macos-x64",
+        "os": "macos",
+        "arch": "x86_64",
+        "abi": "darwin",
+        "environment": "darwin",
+        "llvm_triple": "x86_64-apple-darwin",
+        "pointer_bits": 64,
+        "families": [
+          "posix"
+        ],
+        "triple": "x86_64-apple-darwin",
+        "code_generation": "codegen_only",
+        "native_execution": "unavailable",
+        "standard_library": "source_modules",
+        "capabilities": {
+          "check": true,
+          "objects": true,
+          "link": {
+            "executable": false,
+            "static": false,
+            "shared": false
+          },
+          "execution": {
+            "direct": false,
+            "runner": "none"
+          },
+          "sdk_required": true,
+          "sdk_present": false,
+          "provider": "unavailable",
+          "reasons": [
+            {
+              "operation": "link.executable",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "link.static",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "link.shared",
+              "reason": "sdk_missing"
+            },
+            {
+              "operation": "execution",
+              "reason": "sdk_missing"
+            }
+          ]
+        }
+      }
+    ],
+    "sanitizers": [
+      "address",
+      "address,fuzzer"
+    ],
+    "debug_info": [
+      "none",
+      "lines",
+      "full"
+    ],
+    "unsafe_checks": {
+      "settings": [
+        "on",
+        "off"
+      ],
+      "default": {
+        "O0": "on",
+        "O2": "off"
+      },
+      "checks": [
+        "alignment",
+        "zero_address",
+        "address_overflow",
+        "overlap",
+        "slice_length"
+      ]
+    },
+    "diagnostics_versions": [
+      "1.1",
+      "1.2"
+    ],
+    "emit_kinds": [
+      "mir",
+      "llvm-ir",
+      "asm",
+      "obj",
+      "dylib"
+    ],
+    "coverage_formats": [
+      "json",
+      "lcov",
+      "summary"
+    ],
+    "cli_schemas": {
+      "emit_json": {
+        "version": "1.0",
+        "fields": [
+          "schema_version",
+          "kind",
+          "target",
+          "opt_level",
+          "blocks"
+        ]
+      },
+      "test_json": {
+        "version": "1.0",
+        "fields": [
+          "schema_version",
+          "results",
+          "summary"
+        ]
+      },
+      "coverage_json": {
+        "version": "1.0",
+        "fields": [
+          "schema_version",
+          "files",
+          "total_line_pct",
+          "total_branch_pct"
+        ]
+      },
+      "inspect_symbol": {
+        "version": "1.0",
+        "fields": [
+          "schema_version",
+          "kind",
+          "symbol",
+          "signature",
+          "fields",
+          "variants",
+          "is_copy",
+          "fails",
+          "visibility",
+          "import_path",
+          "doc",
+          "span"
+        ]
+      },
+      "inspect_layout": {
+        "version": "1.0",
+        "fields": [
+          "schema_version",
+          "target_triple",
+          "types"
+        ]
+      },
+      "inspect_ownership": {
+        "version": "1.0",
+        "fields": [
+          "schema_version",
+          "file",
+          "events"
+        ]
+      },
+      "audit_orphans": {
+        "version": "1.0",
+        "fields": [
+          "schema_version",
+          "unreachable_pub",
+          "field_anomalies",
+          "unused_dependencies",
+          "circular_imports"
+        ]
+      },
+      "context_slice": {
+        "version": "1.0",
+        "fields": [
+          "schema_version",
+          "target",
+          "token_budget",
+          "estimated_tokens",
+          "enclosing",
+          "referenced_contracts",
+          "diagnostics",
+          "verification_command"
+        ]
+      },
+      "debug_probe": {
+        "version": "1.0",
+        "fields": [
+          "schema_version",
+          "target",
+          "stop_reason",
+          "location",
+          "locals",
+          "eval",
+          "registers",
+          "memory",
+          "stack"
+        ]
+      },
+      "flight_recorder": {
+        "version": "1.0",
+        "env": "AGNI_FLIGHT_RECORDER",
+        "fields": [
+          "schema_version",
+          "signal",
+          "panic_message",
+          "process_id",
+          "thread_id",
+          "threads",
+          "frames"
+        ]
+      }
+    },
+    "ownership_analysis": "intraprocedural_loans_resource_moves_and_cleanup",
+    "conservative_analysis_diagnostic": "E0902",
+    "parser_recovery": "statements_and_declarations",
+    "semantic_recovery": "declarations",
+    "cache_scope": "whole_local_module_graph"
+  },
+  "controls": {
+    "check_windows_x64": {
+      "command": "agni.exe check C:\\Users\\willr\\AppData\\Local\\Temp\\tmpy9rad2tl\\cross_baseline.agni --format json",
+      "exit_code": 0,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"check\",\"status\":\"success\",\"target\":\"windows-x64\",\"checks\":{\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}",
+      "stderr": "",
+      "stdout_json": {
+        "schema_version": "1.1",
+        "language_version": "0.2-draft",
+        "compiler_version": "0.20.0",
+        "command": "check",
+        "status": "success",
+        "target": "windows-x64",
+        "checks": {
+          "ownership": "passed",
+          "syntax": "passed",
+          "types": "passed"
+        },
+        "diagnostics": []
+      }
+    },
+    "build_windows_x64": {
+      "command": "agni.exe build C:\\Users\\willr\\AppData\\Local\\Temp\\tmpy9rad2tl\\cross_baseline.agni -o C:\\Users\\willr\\AppData\\Local\\Temp\\tmpy9rad2tl\\win_baseline.exe --format json",
+      "exit_code": 0,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"success\",\"target\":\"windows-x64\",\"checks\":{\"code_generation\":\"passed\",\"link\":\"passed\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}",
+      "stderr": "",
+      "stdout_json": {
+        "schema_version": "1.1",
+        "language_version": "0.2-draft",
+        "compiler_version": "0.20.0",
+        "command": "build",
+        "status": "success",
+        "target": "windows-x64",
+        "checks": {
+          "code_generation": "passed",
+          "link": "passed",
+          "ownership": "passed",
+          "syntax": "passed",
+          "types": "passed"
+        },
+        "diagnostics": []
+      }
+    },
+    "run_windows_x64": {
+      "exit_code": 42,
+      "stdout": "",
+      "stderr": ""
+    },
+    "check_linux_arm64": {
+      "command": "agni.exe check C:\\Users\\willr\\AppData\\Local\\Temp\\tmpy9rad2tl\\cross_baseline.agni --target linux-arm64 --format json",
+      "exit_code": 0,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"check\",\"status\":\"success\",\"target\":\"linux-arm64\",\"checks\":{\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}",
+      "stderr": "",
+      "stdout_json": {
+        "schema_version": "1.1",
+        "language_version": "0.2-draft",
+        "compiler_version": "0.20.0",
+        "command": "check",
+        "status": "success",
+        "target": "linux-arm64",
+        "checks": {
+          "ownership": "passed",
+          "syntax": "passed",
+          "types": "passed"
+        },
+        "diagnostics": []
+      }
+    },
+    "emit_obj_linux_arm64_o0": {
+      "command": "agni.exe build C:\\Users\\willr\\AppData\\Local\\Temp\\tmpy9rad2tl\\cross_baseline.agni --target linux-arm64 --emit-obj -o C:\\Users\\willr\\AppData\\Local\\Temp\\tmpy9rad2tl\\obj-o0 --format json",
+      "exit_code": 0,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"success\",\"target\":\"linux-arm64\",\"checks\":{\"code_generation\":\"passed\",\"link\":\"not_run\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}",
+      "stderr": "",
+      "stdout_json": {
+        "schema_version": "1.1",
+        "language_version": "0.2-draft",
+        "compiler_version": "0.20.0",
+        "command": "build",
+        "status": "success",
+        "target": "linux-arm64",
+        "checks": {
+          "code_generation": "passed",
+          "link": "not_run",
+          "ownership": "passed",
+          "syntax": "passed",
+          "types": "passed"
+        },
+        "diagnostics": []
+      },
+      "object_count": 1,
+      "object_sha256": "77d67b4233a723206ec83d6d93e74f9602db0e8e210e642cf04e4803954eb247"
+    },
+    "emit_obj_linux_arm64_o2": {
+      "command": "agni.exe build C:\\Users\\willr\\AppData\\Local\\Temp\\tmpy9rad2tl\\cross_baseline.agni --target linux-arm64 --emit-obj --release -o C:\\Users\\willr\\AppData\\Local\\Temp\\tmpy9rad2tl\\obj-o2 --format json",
+      "exit_code": 0,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"success\",\"target\":\"linux-arm64\",\"checks\":{\"code_generation\":\"passed\",\"link\":\"not_run\",\"ownership\":\"passed\",\"syntax\":\"passed\",\"types\":\"passed\"},\"diagnostics\":[]}",
+      "stderr": "",
+      "stdout_json": {
+        "schema_version": "1.1",
+        "language_version": "0.2-draft",
+        "compiler_version": "0.20.0",
+        "command": "build",
+        "status": "success",
+        "target": "linux-arm64",
+        "checks": {
+          "code_generation": "passed",
+          "link": "not_run",
+          "ownership": "passed",
+          "syntax": "passed",
+          "types": "passed"
+        },
+        "diagnostics": []
+      },
+      "object_count": 1,
+      "object_sha256": "7a12ed8b8cb1da31c66fb5e2cc85bf1bde4d9a3560a0f6ae8d0b2d4691e04325"
+    },
+    "linked_build_linux_arm64_no_sdk": {
+      "command": "agni.exe build C:\\Users\\willr\\AppData\\Local\\Temp\\tmpy9rad2tl\\cross_baseline.agni --target linux-arm64 -o C:\\Users\\willr\\AppData\\Local\\Temp\\tmpy9rad2tl\\arm64_out --format json",
+      "exit_code": 1,
+      "stdout": "{\"schema_version\":\"1.1\",\"language_version\":\"0.2-draft\",\"compiler_version\":\"0.20.0\",\"command\":\"build\",\"status\":\"unsupported\",\"target\":\"linux-arm64\",\"checks\":{\"ownership\":\"not_run\",\"syntax\":\"not_run\",\"types\":\"not_run\"},\"diagnostics\":[{\"code\":\"E0901\",\"severity\":\"error\",\"message\":\"target SDK for 'linux-arm64' is invalid (reason: sdk_missing): pass --target-sdk PATH or set AGNI_TARGET_SDK for target 'linux-arm64'\",\"primary_span\":{\"file\":\"C:\\\\Users\\\\willr\\\\AppData\\\\Local\\\\Temp\\\\tmpy9rad2tl\\\\cross_baseline.agni\",\"start_byte\":0,\"end_byte\":0,\"start_line\":1,\"start_column\":1,\"end_line\":1,\"end_column\":1},\"related\":[],\"notes\":[],\"fixes\":[]}]}",
+      "stderr": "",
+      "stdout_json": {
+        "schema_version": "1.1",
+        "language_version": "0.2-draft",
+        "compiler_version": "0.20.0",
+        "command": "build",
+        "status": "unsupported",
+        "target": "linux-arm64",
+        "checks": {
+          "ownership": "not_run",
+          "syntax": "not_run",
+          "types": "not_run"
+        },
+        "diagnostics": [
+          {
+            "code": "E0901",
+            "severity": "error",
+            "message": "target SDK for 'linux-arm64' is invalid (reason: sdk_missing): pass --target-sdk PATH or set AGNI_TARGET_SDK for target 'linux-arm64'",
+            "primary_span": {
+              "file": "C:\\Users\\willr\\AppData\\Local\\Temp\\tmpy9rad2tl\\cross_baseline.agni",
+              "start_byte": 0,
+              "end_byte": 0,
+              "start_line": 1,
+              "start_column": 1,
+              "end_line": 1,
+              "end_column": 1
+            },
+            "related": [],
+            "notes": [],
+            "fixes": []
+          }
+        ]
+      }
+    }
+  },
+  "all_controls_passed": true
+}

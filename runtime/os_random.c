@@ -14,6 +14,11 @@
 __declspec(dllimport) long __stdcall BCryptGenRandom(void* algorithm, unsigned char* buffer,
                                                      unsigned long count, unsigned long flags);
 #define AGNI_BCRYPT_USE_SYSTEM_PREFERRED_RNG 0x00000002UL
+#elif defined(__ANDROID__)
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/random.h>
+#include <unistd.h>
 #elif defined(__linux__)
 long getrandom(void* buffer, size_t length, unsigned int flags);
 int* __errno_location(void);
@@ -35,6 +40,61 @@ int agni_rt_os_random(unsigned char* out, size_t len) {
             return -1;
         }
         offset += chunk;
+    }
+    return 0;
+#elif defined(__ANDROID__)
+    if (len == 0) {
+        return 0;
+    }
+    if (out == NULL) {
+        return -1;
+    }
+    size_t offset = 0;
+    int use_urandom = 0;
+    while (offset < len && !use_urandom) {
+        const ssize_t got = getrandom(out + offset, len - offset, 0);
+        if (got > 0) {
+            offset += (size_t)got;
+            continue;
+        }
+        if (got == 0) {
+            return -1;
+        }
+        const int err = errno;
+        if (err == EINTR) {
+            continue;
+        }
+        if (err == ENOSYS) {
+            use_urandom = 1;
+            break;
+        }
+        return -1;
+    }
+    if (use_urandom) {
+        int fd = -1;
+        do {
+            fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+        } while (fd < 0 && errno == EINTR);
+        if (fd < 0) {
+            return -1;
+        }
+        while (offset < len) {
+            const ssize_t got = read(fd, out + offset, len - offset);
+            if (got > 0) {
+                offset += (size_t)got;
+                continue;
+            }
+            if (got == 0) {
+                close(fd);
+                return -1;
+            }
+            if (errno == EINTR) {
+                continue;
+            }
+            close(fd);
+            return -1;
+        }
+        close(fd);
     }
     return 0;
 #elif defined(__linux__)

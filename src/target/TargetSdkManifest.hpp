@@ -66,6 +66,8 @@ struct TargetSdkManifest
     std::string m_InventoryPath;
     std::string m_InventorySha256;
     std::string m_SdkVersion;
+    int64_t m_MinApi = 0;
+    std::string m_NdkRevision;
     std::vector<std::string> m_MandatoryExtensions;
     std::vector<std::string> m_OptionalExtensions;
 };

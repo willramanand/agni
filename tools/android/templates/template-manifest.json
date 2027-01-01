@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "template_id": "agni-android",
+  "template_revision": "2027.01.1",
+  "hosts": ["kotlin", "veyl"],
+  "module_types": ["app", "library"],
+  "min_sdk_floor": 28,
+  "supported_abis": ["arm64-v8a", "x86_64"],
+  "preserve_user_modified": true,
+  "never_overwrite_patterns": ["*.kt", "*.kts", "src/*.agni"]
+}

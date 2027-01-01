@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "requirement_id": "QA-01",
+  "source_baseline": {
+    "agni_sha": "c010017ad7a1dd35f4318eb481f5227217f71c46",
+    "agni_packages_sha": "5e70f89d6497426c8a66192a32f06f55aa62533e",
+    "ndk_revision": "30.0.16248370"
+  },
+  "expected_tests": [
+    {
+      "id": "probe.arm64-v8a.abi_probe",
+      "category": "abi_probe",
+      "kind": "host_elf_audit_and_x18",
+      "required": true,
+      "execution_env": "windows_host_ndk_r30"
+    },
+    {
+      "id": "probe.arm64-v8a.page_size_probe",
+      "category": "page_size_probe",
+      "kind": "host_elf_audit",
+      "required": true,
+      "execution_env": "windows_host_ndk_r30"
+    },
+    {
+      "id": "probe.arm64-v8a.vulkan_probe",
+      "category": "vulkan_probe",
+      "kind": "host_elf_audit",
+      "required": true,
+      "execution_env": "windows_host_ndk_r30"
+    },
+    {
+      "id": "probe.x86_64.abi_probe",
+      "category": "abi_probe",
+      "kind": "host_elf_audit_and_device_run",
+      "required": true,
+      "execution_env": "android_emulator_api35_x86_64"
+    },
+    {
+      "id": "probe.x86_64.page_size_probe",
+      "category": "page_size_probe",
+      "kind": "host_elf_audit_and_device_run",
+      "required": true,
+      "execution_env": "android_emulator_api35_x86_64"
+    },
+    {
+      "id": "probe.x86_64.vulkan_probe",
+      "category": "vulkan_probe",
+      "kind": "host_elf_audit_and_device_run",
+      "required": true,
+      "execution_env": "android_emulator_api35_x86_64"
+    },
+    {
+      "id": "probe.host.vulkan_non_short_circuit",
+      "category": "vulkan_probe",
+      "kind": "host_self_test",
+      "required": true,
+      "execution_env": "windows_host"
+    },
+    {
+      "id": "ref.arm64-v8a.libagni_ref_native",
+      "category": "reference_c_kotlin",
+      "kind": "ndk_dso_build_and_elf_audit",
+      "required": true,
+      "execution_env": "windows_host_ndk_r30"
+    },
+    {
+      "id": "ref.x86_64.libagni_ref_native",
+      "category": "reference_c_kotlin",
+      "kind": "ndk_dso_build_and_elf_audit",
+      "required": true,
+      "execution_env": "windows_host_ndk_r30"
+    },
+    {
+      "id": "neg.wrong_machine_detection",
+      "category": "negative_control",
+      "kind": "elf_audit_reject_x86_64_as_aarch64",
+      "required": true,
+      "execution_env": "windows_host_ndk_r30"
+    },
+    {
+      "id": "neg.injected_deliberate_failure",
+      "category": "negative_control",
+      "kind": "deliberate_failed_test_control",
+      "required": true,
+      "execution_env": "windows_host"
+    }
+  ],
+  "blocked_environments": [
+    {
+      "env": "physical_arm64_device",
+      "reason": "Zero physical Android devices attached to ADB in this host environment."
+    },
+    {
+      "env": "linux_x64_producer_host",
+      "reason": "Windows x64 host only; no Linux producer runner available in this environment."
+    }
+  ],
+  "verified_emulators": [
+    "emulator-5556 (API 35 4KB)",
+    "emulator-5558 (API 28 4KB)",
+    "emulator-5560 (API 35 16KB)"
+  ]
+}

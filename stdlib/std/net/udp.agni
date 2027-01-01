@@ -536,19 +536,27 @@ fn win_load_ext_fns(sock: usize): (WsaSendMsgFn?, WsaRecvMsgFn?) {
 const POSIX_AF_INET: c_int = 2;
 @target::os("linux")
 const POSIX_AF_INET6: c_int = 10;
+@target::os("android")
+const POSIX_AF_INET6: c_int = 10;
 @target::os("macos")
 const POSIX_AF_INET6: c_int = 30;
 @target::family("posix")
 const POSIX_SOCK_DGRAM: c_int = 2;
 @target::os("linux")
 const POSIX_SOL_SOCKET: c_int = 1;
+@target::os("android")
+const POSIX_SOL_SOCKET: c_int = 1;
 @target::os("macos")
 const POSIX_SOL_SOCKET: c_int = 65535;
 @target::os("linux")
 const POSIX_SO_SNDBUF: c_int = 7;
+@target::os("android")
+const POSIX_SO_SNDBUF: c_int = 7;
 @target::os("macos")
 const POSIX_SO_SNDBUF: c_int = 4097;
 @target::os("linux")
+const POSIX_SO_RCVBUF: c_int = 8;
+@target::os("android")
 const POSIX_SO_RCVBUF: c_int = 8;
 @target::os("macos")
 const POSIX_SO_RCVBUF: c_int = 4098;
@@ -558,37 +566,55 @@ const POSIX_IPPROTO_IP: c_int = 0;
 const POSIX_IPPROTO_IPV6: c_int = 41;
 @target::os("linux")
 const POSIX_IPV6_V6ONLY: c_int = 26;
+@target::os("android")
+const POSIX_IPV6_V6ONLY: c_int = 26;
 @target::os("macos")
 const POSIX_IPV6_V6ONLY: c_int = 27;
 @target::os("linux")
+const POSIX_IP_DF_OPTION: c_int = 10;
+@target::os("android")
 const POSIX_IP_DF_OPTION: c_int = 10;
 @target::os("macos")
 const POSIX_IP_DF_OPTION: c_int = 28;
 @target::os("linux")
 const POSIX_IPV6_DF_OPTION: c_int = 23;
+@target::os("android")
+const POSIX_IPV6_DF_OPTION: c_int = 23;
 @target::os("macos")
 const POSIX_IPV6_DF_OPTION: c_int = 62;
 @target::os("linux")
+const POSIX_DF_VALUE: c_int = 2;
+@target::os("android")
 const POSIX_DF_VALUE: c_int = 2;
 @target::os("macos")
 const POSIX_DF_VALUE: c_int = 1;
 @target::os("linux")
 const POSIX_IP_TOS: c_int = 1;
+@target::os("android")
+const POSIX_IP_TOS: c_int = 1;
 @target::os("macos")
 const POSIX_IP_TOS: c_int = 3;
 @target::os("linux")
+const POSIX_IP_RECVTOS: c_int = 13;
+@target::os("android")
 const POSIX_IP_RECVTOS: c_int = 13;
 @target::os("macos")
 const POSIX_IP_RECVTOS: c_int = 27;
 @target::os("linux")
 const POSIX_IP_TOS_CMSG: c_int = 1;
+@target::os("android")
+const POSIX_IP_TOS_CMSG: c_int = 1;
 @target::os("macos")
 const POSIX_IP_TOS_CMSG: c_int = 27;
 @target::os("linux")
 const POSIX_IPV6_TCLASS: c_int = 67;
+@target::os("android")
+const POSIX_IPV6_TCLASS: c_int = 67;
 @target::os("macos")
 const POSIX_IPV6_TCLASS: c_int = 36;
 @target::os("linux")
+const POSIX_IPV6_RECVTCLASS: c_int = 66;
+@target::os("android")
 const POSIX_IPV6_RECVTCLASS: c_int = 66;
 @target::os("macos")
 const POSIX_IPV6_RECVTCLASS: c_int = 35;
@@ -610,13 +636,19 @@ const LINUX_ENOPROTOOPT: c_int = 92;
 const LINUX_MSG_DONTWAIT: c_int = 0x40;
 @target::os("linux")
 const POSIX_IPV6_MULTICAST_HOPS: c_int = 18;
+@target::os("android")
+const POSIX_IPV6_MULTICAST_HOPS: c_int = 18;
 @target::os("macos")
 const POSIX_IPV6_MULTICAST_HOPS: c_int = 10;
 @target::os("linux")
 const POSIX_IPV6_MULTICAST_LOOP: c_int = 19;
+@target::os("android")
+const POSIX_IPV6_MULTICAST_LOOP: c_int = 19;
 @target::os("macos")
 const POSIX_IPV6_MULTICAST_LOOP: c_int = 11;
 @target::os("linux")
+const CMSG_ALIGN: usize = 8;
+@target::os("android")
 const CMSG_ALIGN: usize = 8;
 @target::os("macos")
 const CMSG_ALIGN: usize = 4;
@@ -638,7 +670,25 @@ c struct MsgHdr {
     pub flags: c_int;
 }
 
+@target::os("android")
+c struct MsgHdr {
+    pub name: u8*?;
+    pub namelen: u32;
+    pub iov: IoVec*?;
+    pub iovlen: c_size;
+    pub control: u8*?;
+    pub controllen: c_size;
+    pub flags: c_int;
+}
+
 @target::os("linux")
+c struct CMsgHdr {
+    pub len: c_size;
+    pub level: c_int;
+    pub kind: c_int;
+}
+
+@target::os("android")
 c struct CMsgHdr {
     pub len: c_size;
     pub level: c_int;
@@ -1293,6 +1343,9 @@ fn posix_append_cmsg_i32(
         @target::os("linux") {
             (*hdr).len = 20;
         }
+        @target::os("android") {
+            (*hdr).len = 20;
+        }
         @target::os("macos") {
             (*hdr).len = 16;
         }
@@ -1694,13 +1747,19 @@ const MSG_CTRUNC: u32 = 0x0200;
 const EMSGSIZE: i32 = 10040;
 @target::os("linux")
 const MSG_CTRUNC: c_int = 0x08;
+@target::os("android")
+const MSG_CTRUNC: c_int = 0x08;
 @target::os("macos")
 const MSG_CTRUNC: c_int = 0x20;
 @target::os("linux")
 const MSG_TRUNC: c_int = 0x20;
+@target::os("android")
+const MSG_TRUNC: c_int = 0x20;
 @target::os("macos")
 const MSG_TRUNC: c_int = 0x10;
 @target::os("linux")
+const EMSGSIZE: i32 = 90;
+@target::os("android")
 const EMSGSIZE: i32 = 90;
 @target::os("macos")
 const EMSGSIZE: i32 = 40;
@@ -1921,6 +1980,56 @@ fn macos_recv_slot(self: &UdpSocket, slot: &mut RecvSlot): void fails io_error::
     return ok();
 }
 
+@target::os("android")
+fn android_recv_slot(self: &UdpSocket, slot: &mut RecvSlot): void fails io_error::IoError {
+    var empty_dst: u8 = 0;
+    var dst_ptr: u8* = &raw mut empty_dst;
+    let dst_len = slot.buf.len();
+    /// SAFETY(raw-rw): `dst_len != 0` checked before taking `&raw mut slot.buf[0]`.
+    unsafe {
+        if (dst_len != 0) {
+            dst_ptr = &raw mut slot.buf[0];
+        }
+    }
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
+    var ctrl = RecvControl { data: [0; 128] };
+    var n: c_ptrdiff = -1;
+    var msg_namelen: u32 = 0;
+    var flags: c_int = 0;
+    var clen: usize = 0;
+    /// SAFETY(ffi): `self.fd_handle` is live; `recvmsg` writes into `dst_ptr[0..dst_len]`, `sa`, and `ctrl`.
+    unsafe {
+        var iov = IoVec { base: dst_ptr, len: dst_len as c_size };
+        var msg = MsgHdr {
+            name: &raw mut sa.data[0],
+            namelen: 28,
+            iov: &raw mut iov,
+            iovlen: 1,
+            control: &raw mut ctrl.data[0],
+            controllen: 128,
+            flags: 0,
+        };
+        n = sys_recvmsg(self.fd_handle.as_raw(), &raw mut msg, 0);
+        msg_namelen = msg.namelen;
+        clen = msg.controllen as usize;
+        flags = msg.flags;
+    }
+    if (n < 0) {
+        return err(io_error::IoError::from_os(posix_errno()));
+    }
+    let trunc = (flags & (MSG_TRUNC | MSG_CTRUNC)) != 0;
+    let (ecn, _seg) = posix_parse_recv_cmsg(&ctrl.data, clen);
+    var copy_len = n as usize; // ffi: range checked >= 0 above
+    if (copy_len > dst_len) {
+        copy_len = dst_len;
+    }
+    slot.len = copy_len;
+    slot.addr = read_sockaddr(&sa, msg_namelen as c_int, self.dual_stack); // ffi: range checked for C ABI / wire boundary
+    slot.ecn = ecn;
+    slot.truncated = trunc;
+    return ok();
+}
+
 @target::os("linux")
 fn linux_recv_batch_impl(
     self: &UdpSocket,
@@ -2053,6 +2162,23 @@ pub fn UdpSocket.recv_batch(
         var count: usize = 0;
         while (count < slots.len()) {
             match macos_recv_slot(self, &mut slots[count]) {
+                ok() => {
+                    count += 1;
+                },
+                err(e) => {
+                    if (count > 0) {
+                        return ok(RecvBatchResult { count: count, error: e });
+                    }
+                    return err(e);
+                },
+            }
+        }
+        return ok(RecvBatchResult { count: count, error: null });
+    }
+    @target::os("android") {
+        var count: usize = 0;
+        while (count < slots.len()) {
+            match android_recv_slot(self, &mut slots[count]) {
                 ok() => {
                     count += 1;
                 },
@@ -2248,6 +2374,16 @@ pub fn UdpSocket.set_multicast_loop_v4(enabled: bool) fails io_error::IoError {
             4
         );
     }
+    @target::os("android") {
+        var v: i32 = if (enabled) { 1 } else { 0 };
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IP,
+            posix::IP_MULTICAST_LOOP,
+            (&raw v).cast<u8>(),
+            4
+        );
+    }
     @target::os("macos") {
         var v: u8 = if (enabled) { 1 } else { 0 };
         return posix_set_sockopt_raw(
@@ -2303,6 +2439,16 @@ pub fn UdpSocket.set_multicast_ttl_v4(ttl: u32) fails io_error::IoError {
         );
     }
     @target::os("linux") {
+        var v: i32 = ttl as i32; // ffi: validated 0..=255
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IP,
+            posix::IP_MULTICAST_TTL,
+            (&raw v).cast<u8>(),
+            4
+        );
+    }
+    @target::os("android") {
         var v: i32 = ttl as i32; // ffi: validated 0..=255
         return posix_set_sockopt_raw(
             self.fd_handle.as_raw(),

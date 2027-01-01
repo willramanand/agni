@@ -86,6 +86,8 @@ const EINVAL: i32 = 22;
 
 @target::os("linux")
 extern C fn __errno_location(): c_int*;
+@target::os("android")
+extern C fn __errno(): c_int*;
 @target::os("macos")
 extern C fn __error(): c_int*;
 
@@ -94,6 +96,14 @@ fn posix_errno(): i32 {
     /// SAFETY(ffi): `__errno_location` returns the calling thread's live `errno` slot.
     unsafe {
         return *__errno_location();
+    }
+}
+
+@target::os("android")
+fn posix_errno(): i32 {
+    /// SAFETY(ffi): Bionic `__errno` returns the calling thread's live `errno` slot.
+    unsafe {
+        return *__errno();
     }
 }
 

@@ -1,0 +1,89 @@
+// A4 checked quantity * unit_price_cents calculator for Field Notes.
+// Matches Kotlin Sample parity: rejects negative, non-numeric, empty, and i64 overflow.
+module calc;
+
+import std::slice;
+import std::string::StringView;
+
+pub enum CalcError: Copy {
+    empty_input,
+    invalid_number,
+    negative_value,
+    overflow,
+}
+
+pub struct CalcResult: Copy {
+    pub ok: bool;
+    pub total_cents: i64;
+    pub error: CalcError;
+}
+
+const I64_MAX: i64 = 9223372036854775807;
+
+pub fn parse_non_negative_i64(text: StringView): (bool, i64, CalcError) {
+    let bytes = text.bytes();
+    if (bytes.is_empty()) {
+        return (false, 0, .empty_input);
+    }
+    var i: usize = 0;
+    while (i < bytes.len() && (bytes[i] == 32 || bytes[i] == 9)) {
+        i += 1;
+    }
+    var end = bytes.len();
+    while (end > i && (bytes[end - 1] == 32 || bytes[end - 1] == 9)) {
+        end -= 1;
+    }
+    if (i >= end) {
+        return (false, 0, .empty_input);
+    }
+    if (bytes[i] == 45) {
+        return (false, 0, .negative_value);
+    }
+    if (bytes[i] == 43) {
+        i += 1;
+    }
+    if (i >= end) {
+        return (false, 0, .invalid_number);
+    }
+    var acc: i64 = 0;
+    while (i < end) {
+        let b = bytes[i];
+        if (b < 48 || b > 57) {
+            return (false, 0, .invalid_number);
+        }
+        let d = (b - 48) as i64;
+        if (acc > (I64_MAX - d) / 10) {
+            return (false, 0, .overflow);
+        }
+        acc = acc * 10 + d;
+        i += 1;
+    }
+    return (true, acc, .empty_input);
+}
+
+pub fn compute_total_cents(qty_text: StringView, price_text: StringView): CalcResult {
+    let q = parse_non_negative_i64(qty_text);
+    if (!q.0) {
+        return CalcResult { ok: false, total_cents: 0, error: q.2 };
+    }
+    let p = parse_non_negative_i64(price_text);
+    if (!p.0) {
+        return CalcResult { ok: false, total_cents: 0, error: p.2 };
+    }
+    if (q.1 == 0 || p.1 == 0) {
+        return CalcResult { ok: true, total_cents: 0, error: .empty_input };
+    }
+    if (q.1 > I64_MAX / p.1) {
+        return CalcResult { ok: false, total_cents: 0, error: .overflow };
+    }
+    return CalcResult { ok: true, total_cents: q.1 * p.1, error: .empty_input };
+}
+
+pub fn format_calc_error(err: CalcError): StringView {
+    return match err {
+        .empty_input => "Enter quantity and price",
+        .invalid_number => "Invalid integer value",
+        .negative_value => "Negative values are not allowed",
+        .overflow => "Total overflows 64-bit integer cents",
+    };
+}

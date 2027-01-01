@@ -14,6 +14,8 @@ extern C fn tcsetattr(fd: c_int, optional_actions: c_int, termios_p: const u8*):
 extern C fn cfmakeraw(termios_p: u8*);
 @target::os("linux")
 extern C fn __errno_location(): c_int*;
+@target::os("android")
+extern C fn __errno(): c_int*;
 @target::os("macos")
 extern C fn __error(): c_int*;
 
@@ -58,6 +60,12 @@ fn errno(): i32 {
         /// SAFETY(ffi): `__errno_location` returns valid thread-local `errno` pointer on Linux.
         unsafe {
             code = *__errno_location();
+        }
+    }
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno` returns valid thread-local `errno` pointer on Android.
+        unsafe {
+            code = *__errno();
         }
     }
     @target::os("macos") {

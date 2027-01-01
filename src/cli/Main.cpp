@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "cli/AndroidCommand.hpp"
 #include "cli/AuditCommand.hpp"
 #include "cli/CliHelp.hpp"
 #include "cli/CommandRoute.hpp"
@@ -36,6 +37,10 @@ auto main(int argc, char** argv) -> int
     if (const auto k_Result = Agni::TryCliHelp(argc, argv))
     {
         return *k_Result;
+    }
+    if (const auto k_AndroidNew = Agni::Cli::TryRunAndroidNewCommand(argc, argv))
+    {
+        return *k_AndroidNew;
     }
     const auto k_Route = Agni::Cli::RouteCommand(argc, argv);
     if (k_Route == Agni::Cli::CommandRoute::File)
@@ -100,6 +105,8 @@ auto main(int argc, char** argv) -> int
                 return Agni::Cli::RunAuditCommand(argc, argv);
             case CommandRoute::DebugProbe:
                 return Agni::Cli::RunDebugProbeCommand(argc, argv);
+            case CommandRoute::Android:
+                return Agni::Cli::RunAndroidCommand(argc, argv);
             case CommandRoute::Project:
                 return Agni::Cli::RunProject({projectArgs, k_Started});
             }

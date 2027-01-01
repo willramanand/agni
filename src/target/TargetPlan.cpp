@@ -141,6 +141,26 @@ auto TargetErrorReasonCode(TargetErrorReason reason) noexcept -> std::string_vie
         return "sdk_changed";
     case TargetErrorReason::OutputConflict:
         return "output_conflict";
+    case TargetErrorReason::AndroidNdkMissing:
+        return "android_ndk_missing";
+    case TargetErrorReason::AndroidNdkRevision:
+        return "android_ndk_revision";
+    case TargetErrorReason::AndroidApiConflict:
+        return "android_api_conflict";
+    case TargetErrorReason::AndroidAbiMismatch:
+        return "android_abi_mismatch";
+    case TargetErrorReason::AndroidRuntimeMissing:
+        return "android_runtime_missing";
+    case TargetErrorReason::AndroidRuntimeAbi:
+        return "android_runtime_abi";
+    case TargetErrorReason::AndroidLinkInput:
+        return "android_link_input";
+    case TargetErrorReason::AndroidPageAlignment:
+        return "android_page_alignment";
+    case TargetErrorReason::AndroidOperationUnsupported:
+        return "android_operation_unsupported";
+    case TargetErrorReason::AndroidRunnerRequired:
+        return "android_runner_required";
     }
     std::abort();
 }
@@ -194,6 +214,46 @@ auto ParseTargetErrorReason(std::string_view code) noexcept -> std::optional<Tar
     if (code == "output_conflict")
     {
         return TargetErrorReason::OutputConflict;
+    }
+    if (code == "android_ndk_missing")
+    {
+        return TargetErrorReason::AndroidNdkMissing;
+    }
+    if (code == "android_ndk_revision")
+    {
+        return TargetErrorReason::AndroidNdkRevision;
+    }
+    if (code == "android_api_conflict")
+    {
+        return TargetErrorReason::AndroidApiConflict;
+    }
+    if (code == "android_abi_mismatch")
+    {
+        return TargetErrorReason::AndroidAbiMismatch;
+    }
+    if (code == "android_runtime_missing")
+    {
+        return TargetErrorReason::AndroidRuntimeMissing;
+    }
+    if (code == "android_runtime_abi")
+    {
+        return TargetErrorReason::AndroidRuntimeAbi;
+    }
+    if (code == "android_link_input")
+    {
+        return TargetErrorReason::AndroidLinkInput;
+    }
+    if (code == "android_page_alignment")
+    {
+        return TargetErrorReason::AndroidPageAlignment;
+    }
+    if (code == "android_operation_unsupported")
+    {
+        return TargetErrorReason::AndroidOperationUnsupported;
+    }
+    if (code == "android_runner_required")
+    {
+        return TargetErrorReason::AndroidRunnerRequired;
     }
     return std::nullopt;
 }
@@ -348,6 +408,30 @@ auto DeriveToolchainRequirements(const TargetRequest& request) noexcept
     }
     req.m_RuntimeVariant = *k_Variant;
 
+    const bool k_IsAndroid = request.m_TargetProfile == "android-arm64" || request.m_TargetProfile == "android-x64";
+    if (k_IsAndroid)
+    {
+        if (request.m_Operation == BuildOperation::Run || request.m_Operation == BuildOperation::TestRun)
+        {
+            return MakeError(TargetErrorReason::AndroidRunnerRequired,
+                             "direct run/test-run is unsupported for Android; use an Android device/emulator runner",
+                             request.m_TargetProfile);
+        }
+        if (request.m_Lto || request.m_Fuzzer || request.m_AddressSanitizer || request.m_ThreadSanitizer)
+        {
+            return MakeError(TargetErrorReason::AndroidOperationUnsupported,
+                             "LTO, fuzzer, and sanitizers are unsupported for Android targets",
+                             request.m_TargetProfile);
+        }
+        if (request.m_Operation != BuildOperation::Check && request.m_Operation != BuildOperation::EmitObj &&
+            request.m_ArtifactKind != ArtifactKind::StaticLibrary &&
+            request.m_ArtifactKind != ArtifactKind::SharedLibrary)
+        {
+            return MakeError(TargetErrorReason::AndroidOperationUnsupported,
+                             "Android supports check, emit-obj, static library, and shared library outputs only",
+                             request.m_TargetProfile);
+        }
+    }
     switch (request.m_Operation)
     {
     case BuildOperation::Check:
@@ -633,6 +717,12 @@ auto PlanExecutionPure(const TargetSemantics& semantics, const HostContext& host
     }
     if (runner.empty())
     {
+        if (semantics.m_Os == "android")
+        {
+            return MakeError(TargetErrorReason::AndroidRunnerRequired,
+                             "no explicit Android device/emulator runner configured for '" + semantics.m_Profile + "'",
+                             semantics.m_Profile);
+        }
         return MakeError(TargetErrorReason::RunnerMissing,
                          "no explicit execution runner configured for cross target '" + semantics.m_Profile + "'",
                          semantics.m_Profile);
@@ -641,6 +731,12 @@ auto PlanExecutionPure(const TargetSemantics& semantics, const HostContext& host
     const bool k_IsQemuRunner = runner == "qemu-user" || runner.starts_with("qemu-");
     if (k_IsQemuRunner)
     {
+        if (semantics.m_Os == "android")
+        {
+            return MakeError(TargetErrorReason::AndroidOperationUnsupported,
+                             "qemu-user execution runner is unsupported for Android targets", semantics.m_Profile,
+                             runner);
+        }
         if (host.m_HostOs != "linux")
         {
             return MakeError(TargetErrorReason::UnsupportedMode,

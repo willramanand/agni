@@ -44,6 +44,15 @@ pub(pkg) fn Wake::new(): Wake fails io_error::IoError {
         };
         return ok(Wake { reader: efd, writer: efd });
     }
+    @target::os("android") {
+        let efd = match sys::eventfd_new() {
+            ok(fd) => fd,
+            err(code) => {
+                return err(io_error::IoError::from_os(code));
+            },
+        };
+        return ok(Wake { reader: efd, writer: efd });
+    }
     @target::os("macos") {
         // `child` is the write end when the child writes: here the cancel writes, waiters poll
         // the read end. Both ends are close-on-exec.
@@ -122,6 +131,9 @@ drop fn Wake(self: &mut Wake) {
         close_socket(self.reader);
     }
     @target::os("linux") {
+        sys::close_handle(self.reader);
+    }
+    @target::os("android") {
         sys::close_handle(self.reader);
     }
     @target::os("macos") {

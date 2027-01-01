@@ -211,6 +211,13 @@ fn load_bare(bytes: Slice<u8>): Library fails DylibError {
     return load(bytes, false);
 }
 
+// Android: Bionic linker namespaces govern bare library names (e.g. `libvulkan.so`);
+// delegate directly to `dlopen` with `RTLD_NOW`.
+@target::os("android")
+fn load_bare(bytes: Slice<u8>): Library fails DylibError {
+    return load(bytes, false);
+}
+
 // macOS: system libraries live only in the dyld shared cache (no file to `stat`), so each
 // absolute candidate goes straight to dlopen; never the executable's directory.
 @target::os("macos")

@@ -80,6 +80,8 @@ extern C fn sys_poll(fds: PollFd*?, nfds: c_ulong, timeout: c_int): c_int;
 
 @target::os("linux")
 extern C fn __errno_location(): i32*?;
+@target::os("android")
+extern C fn __errno(): i32*?;
 @target::os("macos")
 extern C fn __error(): i32*?;
 
@@ -89,6 +91,14 @@ fn posix_errno(): i32 {
         /// SAFETY(ffi): `__errno_location()` returns libc's valid thread-local `errno` pointer on Linux.
         unsafe {
             if let p = __errno_location() {
+                return *p;
+            }
+        }
+    }
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno()` returns libc's valid thread-local `errno` pointer on Android.
+        unsafe {
+            if let p = __errno() {
                 return *p;
             }
         }

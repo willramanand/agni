@@ -36,6 +36,7 @@
 #include "driver/PartitionStrategy.hpp"
 #include "driver/SnapshotPlan.hpp"
 #include "driver/WarmRecheck.hpp"
+#include "link/AndroidLinkPlan.hpp"
 #include "link/CrossLinkPlan.hpp"
 #include "link/DevDeps.hpp"
 #include "link/ElfInspection.hpp"
@@ -453,6 +454,18 @@ struct ValidationPass final : ArtifactValidation
                                                          m_FilePlan.m_DebugName, m_FileRequest.m_Output);
         const bool k_SanMissing =
             SanitizerRuntimeMissing(*m_FilePlan.m_Selected, m_FileRequest.m_Sanitize, m_FileRequest.m_Output);
+        bool androidSidecarsMissing = false;
+        if (std::string_view(m_FilePlan.m_Selected->m_Os) == "android")
+        {
+            const bool k_IsShared = m_FileRequest.m_LibraryKind == "shared";
+            const bool k_HasStrip = m_FilePlan.m_AndroidProvider && !m_FilePlan.m_AndroidProvider->m_Strip.empty();
+            const AndroidArtifactBundlePaths k_Bundle =
+                ResolveAndroidBundlePaths(m_FileRequest.m_Output, k_IsShared, m_FileRequest.m_HeaderPath);
+            androidSidecarsMissing =
+                !MissingAndroidSidecars(k_Bundle, k_IsShared && k_HasStrip, k_IsShared,
+                                        !m_FileRequest.m_HeaderPath.empty(), true)
+                     .empty();
+        }
         std::error_code noticesEc;
         const bool k_NoticesMissing =
             requireNotices && !Fs::is_regular_file(ThirdPartyNoticesPath(m_FileRequest.m_Output), noticesEc);
@@ -531,7 +544,9 @@ struct ValidationPass final : ArtifactValidation
                 }
             }
         }
-        const bool k_FullHit = k_ExeMatch && !k_LibMissing && !k_SanMissing && !k_NoticesMissing && !devDepsMissing;
+        const bool k_FullHit =
+            k_ExeMatch && !k_LibMissing && !k_SanMissing && !androidSidecarsMissing && !k_NoticesMissing &&
+            !devDepsMissing;
         if (m_FileRequest.m_ExplainCache)
         {
             if (k_FullHit)
@@ -549,6 +564,10 @@ struct ValidationPass final : ArtifactValidation
             else if (k_SanMissing)
             {
                 m_CguExplain += "[cache] sanitizer runtime missing (relinking)\n";
+            }
+            else if (androidSidecarsMissing)
+            {
+                m_CguExplain += "[cache] Android sidecar (manifest/header/symbols/packaged) missing (relinking)\n";
             }
             else if (k_NoticesMissing)
             {
@@ -626,9 +645,16 @@ auto ValidateLinkedArtifact(const Fs::path& stagedOutput, const TargetDescriptio
                             bool isTestBuild, bool isCrossLink, std::string_view expectedSoname,
                             const std::vector<std::string>& forbiddenSubstrings) -> std::expected<void, std::string>
 {
-    if (std::string_view(target.m_Os) != "linux")
+    const std::string_view k_TargetOs(target.m_Os);
+    if (k_TargetOs != "linux" && k_TargetOs != "android")
     {
         return {};
+    }
+    const bool k_IsAndroid = k_TargetOs == "android";
+    if (k_IsAndroid && libraryKind != "static" && libraryKind != "shared")
+    {
+        return std::unexpected("Android native builds support static archives and shared libraries only (reason: "
+                               "android_operation_unsupported)");
     }
     const std::uint16_t k_ExpectedMachine = ElfMachineForArch(target.m_Arch);
     if (k_ExpectedMachine == 0)

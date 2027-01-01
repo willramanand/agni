@@ -5,11 +5,11 @@
 # builtins.a archive keeping separate members for integer/math/os_random.c.
 
 function(agni_build_target_runtime)
-  set(options PIC INCLUDE_TSAN MINIMAL_DEV)
+  set(options PIC INCLUDE_TSAN INCLUDE_ANDROID_SHIMS INCLUDE_LIBLOG MINIMAL_DEV)
   set(one_value_args
     SOURCE_DIR OUTPUT_DIR TRIPLE CLANG AR SYSROOT RESOURCE_DIR SYMBOLIZER
     OUT_OBJECTS_VAR OUT_FILES_VAR OUT_INPUTS_VAR OUT_ARCHIVE_VAR
-    OUT_ASAN_OPTIONS_H_VAR OUT_VARIANTS_VAR)
+    OUT_ANDROID_ARCHIVE_VAR OUT_ASAN_OPTIONS_H_VAR OUT_VARIANTS_VAR)
   set(multi_value_args TARGET_INCLUDES EXTRA_FLAGS VARIANTS)
   cmake_parse_arguments(ARG "${options}" "${one_value_args}" "${multi_value_args}" ${ARGN})
 
@@ -26,8 +26,12 @@ function(agni_build_target_runtime)
   if(ARG_TRIPLE MATCHES "-windows-")
     set(runtime_is_windows TRUE)
   endif()
+  set(runtime_is_android FALSE)
+  if(ARG_TRIPLE MATCHES "-android")
+    set(runtime_is_android TRUE)
+  endif()
   set(runtime_pic "")
-  if(ARG_PIC OR ARG_TRIPLE MATCHES "-linux-" OR NOT runtime_is_windows)
+  if(ARG_PIC OR ARG_TRIPLE MATCHES "-linux-" OR runtime_is_android OR NOT runtime_is_windows)
     # Non-Windows targets link runtime objects into both executables and `-shared` libraries.
     # Compile PIC so TLS variables (`_Thread_local`) emit dynamic-TLS relocations rather than
     # local-exec relocations (`R_X86_64_TPOFF32`, etc.) that ld.lld rejects under `-shared`.
@@ -169,6 +173,11 @@ function(agni_build_target_runtime)
     cbrt:3 hypot:4 exp:3 exp2:3 expm1:3 log:3 log2:3 log10:3 log1p:3 pow:4
     sin:3 cos:3 tan:3 sincos:6 asin:3 acos:3 atan:3 atan2:4
     sinh:7 cosh:7 tanh:7 asinh:7 acosh:7 atanh:7 fmaf:8 fma:9)
+  set(math_arch_flags "")
+  if(runtime_is_android AND ARG_TRIPLE MATCHES "^x86_64-")
+    # NDK defaults x86_64-linux-android to SSE4.2; vendored llvm-libc omits x86_64/nearest_integer.h.
+    set(math_arch_flags -mno-sse4.2)
+  endif()
   foreach(entry IN LISTS math_functions)
     string(REPLACE ":" ";" parts "${entry}")
     list(GET parts 0 name)
@@ -189,7 +198,7 @@ function(agni_build_target_runtime)
       OUTPUT "${member}"
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${ARG_OUTPUT_DIR}/math"
       COMMAND "${ARG_CLANG}" -x c++ -target "${ARG_TRIPLE}" ${runtime_resource_dir}
-              -std=c++17 -O2 ${runtime_pic} ${ARG_EXTRA_FLAGS} -ffreestanding
+              -std=c++17 -O2 ${runtime_pic} ${math_arch_flags} ${ARG_EXTRA_FLAGS} -ffreestanding
               -nostdinc++ -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-math-errno
               -ffp-contract=off -U__linux__ -U__APPLE__ -U__MACH__ -DLIBC_FULL_BUILD
               -DLIBC_ERRNO_MODE=LIBC_ERRNO_MODE_UNDEFINED -DLIBC_COPT_USE_C_ASSERT
@@ -233,6 +242,52 @@ function(agni_build_target_runtime)
   list(APPEND runtime_objects "-DINT128=${archive}")
   list(APPEND runtime_object_files "${archive}")
 
+  set(android_shim_sources
+    android_page_alloc
+    android_threads
+    android_reactor
+    android_log
+    android_session
+    android_panic_shim)
+  set(android_archive "")
+  if(ARG_INCLUDE_ANDROID_SHIMS OR runtime_is_android)
+    set(android_members "")
+    set(android_log_defs "")
+    if(ARG_INCLUDE_LIBLOG OR runtime_is_android)
+      list(APPEND android_log_defs "-DAGNI_ANDROID_HAS_LIBLOG=1")
+    endif()
+    foreach(shim IN LISTS android_shim_sources)
+      set(shim_src "${ARG_SOURCE_DIR}/runtime/${shim}.c")
+      set(shim_obj "${ARG_OUTPUT_DIR}/android/${shim}.o")
+      list(APPEND runtime_inputs "${shim_src}")
+      set(shim_extra "")
+      if(shim STREQUAL "android_log")
+        set(shim_extra ${android_log_defs})
+      endif()
+      add_custom_command(
+        OUTPUT "${shim_obj}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${ARG_OUTPUT_DIR}/android"
+        COMMAND "${ARG_CLANG}" -target "${ARG_TRIPLE}" ${runtime_sysroot} ${runtime_resource_dir}
+                -std=c11 -O2 ${runtime_pic} ${ARG_EXTRA_FLAGS} ${shim_extra}
+                -Wall -Wextra -Werror -ffunction-sections -fdata-sections
+                -c "${shim_src}" ${runtime_includes} -MD -MF "${shim_obj}.d" -o "${shim_obj}"
+        DEPENDS "${shim_src}" "${ARG_SOURCE_DIR}/runtime/android_runtime.h"
+        DEPFILE "${shim_obj}.d"
+        COMMENT "Precompiling Android runtime shim ${shim} (${ARG_TRIPLE})"
+        VERBATIM)
+      list(APPEND android_members "${shim_obj}")
+    endforeach()
+    set(android_archive "${ARG_OUTPUT_DIR}/libagni_android_rt.a")
+    add_custom_command(
+      OUTPUT "${android_archive}"
+      COMMAND "${CMAKE_COMMAND}" -E rm -f "${android_archive}"
+      COMMAND "${ARG_AR}" rcsD "${android_archive}" ${android_members}
+      DEPENDS ${android_members}
+      COMMENT "Archiving libagni_android_rt.a (${ARG_TRIPLE})"
+      VERBATIM)
+    list(APPEND runtime_object_files "${android_archive}")
+  endif()
+
   if(ARG_OUT_OBJECTS_VAR)
     set(${ARG_OUT_OBJECTS_VAR} "${runtime_objects}" PARENT_SCOPE)
   endif()
@@ -244,6 +299,9 @@ function(agni_build_target_runtime)
   endif()
   if(ARG_OUT_ARCHIVE_VAR)
     set(${ARG_OUT_ARCHIVE_VAR} "${archive}" PARENT_SCOPE)
+  endif()
+  if(ARG_OUT_ANDROID_ARCHIVE_VAR)
+    set(${ARG_OUT_ANDROID_ARCHIVE_VAR} "${android_archive}" PARENT_SCOPE)
   endif()
   if(ARG_OUT_ASAN_OPTIONS_H_VAR)
     set(${ARG_OUT_ASAN_OPTIONS_H_VAR} "${asan_options_h}" PARENT_SCOPE)

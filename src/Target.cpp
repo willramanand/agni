@@ -62,7 +62,12 @@ constexpr std::array k_Targets = {
                       "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-"
                       "n32:64-S128-Fn32"},
     TargetDescription{"macos-x64", "macos", "x86_64", "darwin", "darwin", "x86_64-apple-darwin", 64,
-                      "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"}};
+                      "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"},
+    TargetDescription{"android-arm64", "android", "aarch64", "aapcs64", "bionic", "aarch64-linux-android", 64,
+                      "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-"
+                      "n32:64-S128-Fn32"},
+    TargetDescription{"android-x64", "android", "x86_64", "sysv", "bionic", "x86_64-linux-android", 64,
+                      "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"}};
 } // namespace
 auto CScalarType(const TargetDescription& target, std::string_view name) -> const char*
 {
@@ -72,10 +77,10 @@ auto CScalarType(const TargetDescription& target, std::string_view name) -> cons
     }
     const std::string_view k_Os = target.m_Os;
     const std::string_view k_Arch = target.m_Arch;
-    // Windows is LLP64 (32-bit long); Linux / macOS LP64. Plain char is unsigned on AArch64
-    // Linux (AAPCS64), signed on Apple and Windows AArch64 and on every x86_64 target.
+    // Windows is LLP64 (32-bit long); Linux / macOS / Android LP64. Plain char is unsigned on
+    // AArch64 Linux and Android (AAPCS64), signed on Apple and Windows AArch64 and on every x86_64 target.
     const bool k_Long32 = k_Os == "windows";
-    const bool k_CharUnsigned = k_Arch == "aarch64" && k_Os == "linux";
+    const bool k_CharUnsigned = k_Arch == "aarch64" && (k_Os == "linux" || k_Os == "android");
     struct Row
     {
         std::string_view m_C;
@@ -225,8 +230,9 @@ auto AbiCallConv(const TargetDescription& target, Agni::Abi abi) -> unsigned
 }
 auto TargetDescription::Family(std::string_view familyName) const -> bool
 {
-    return familyName == "posix" ? std::string_view(m_Os) == "linux" || std::string_view(m_Os) == "macos"
-                                 : familyName == "windows" && std::string_view(m_Os) == "windows";
+    const std::string_view k_Os = m_Os;
+    return familyName == "posix" ? k_Os == "linux" || k_Os == "macos" || k_Os == "android"
+                                 : familyName == "windows" && k_Os == "windows";
 }
 auto TargetDescriptions() -> std::span<const TargetDescription>
 {
@@ -378,13 +384,13 @@ namespace
 struct PredicateValues
 {
     std::string_view m_Predicate;
-    std::array<std::string_view, 5> m_Values;
+    std::array<std::string_view, 8> m_Values;
 };
-constexpr PredicateValues k_PredicateValues[] = {{"os", {"windows", "linux", "macos", "none", "uefi"}},
+constexpr PredicateValues k_PredicateValues[] = {{"os", {"windows", "linux", "macos", "android", "none", "uefi"}},
                                                  {"arch", {"x86_64", "aarch64", "riscv64"}},
                                                  {"family", {"posix", "windows", "freestanding"}},
                                                  {"abi", {"msvc", "sysv", "aapcs64", "darwin", "efiapi"}},
-                                                 {"env", {"msvc", "gnu", "darwin", "none"}},
+                                                 {"env", {"msvc", "gnu", "darwin", "bionic", "none"}},
                                                  {"endian", {"little", "big"}},
                                                  {"pointer_width", {"16", "32", "64"}}};
 } // namespace
@@ -773,9 +779,13 @@ auto LlvmTargetCpu(const struct BuildConfig& build) -> std::string
 }
 auto LlvmTargetFeatures(const struct BuildConfig& build) -> std::string
 {
+    const bool k_ReserveX18 = build.m_Target != nullptr && build.m_Target->m_Os != nullptr &&
+                              build.m_Target->m_Arch != nullptr &&
+                              std::string_view(build.m_Target->m_Os) == "android" &&
+                              std::string_view(build.m_Target->m_Arch) == "aarch64";
     if (build.m_Cpu.empty() && build.m_TargetFeatureChanges.empty())
     {
-        return {};
+        return k_ReserveX18 ? std::string("+reserve-x18") : std::string{};
     }
     if (build.m_Cpu == "native" && !build.m_ResolvedFeatures.empty())
     {
@@ -809,6 +819,10 @@ auto LlvmTargetFeatures(const struct BuildConfig& build) -> std::string
     }
     // Removals stay explicit: LLVM's CPU model may enable more than the table lists.
     AppendExplicitRemovals(*build.m_Target, k_Set, build.m_TargetFeatureChanges, text);
+    if (k_ReserveX18 && text.find("+reserve-x18") == std::string::npos)
+    {
+        text += (text.empty() ? "+" : ",+") + std::string("reserve-x18");
+    }
     return text;
 }
 auto LlvmFunctionFeatures(const struct BuildConfig& build, const std::vector<std::string>& added) -> std::string

@@ -24,6 +24,7 @@
 #include "source/SourceFile.hpp"
 #include "support/Fingerprint.hpp"
 #include "Target.hpp"
+#include "target/AndroidTarget.hpp"
 
 namespace Agni
 {
@@ -44,11 +45,63 @@ void FilePlan::ResolveNativeCpu()
 
 FilePlan::FilePlan(FileRequest& request, Source& source)
     : m_Library(!request.m_LibraryKind.empty()), m_Selected(FindTarget(request.m_Target)),
-      m_Build(ConfigureTarget(request, source))
+      m_Build(ConfigureTarget(request, source)), m_AndroidApi(request.m_AndroidApi),
+      m_AndroidApiExplicit(request.m_AndroidApiExplicit), m_AndroidNdk(request.m_AndroidNdk)
 {
     if (!m_Ok)
     {
         return;
+    }
+    if (IsAndroidTarget(*m_Selected))
+    {
+        const BuildOperation k_Op = request.m_Command == "check" && !request.HasEmitKind("dylib")
+                                        ? BuildOperation::Check
+                                    : request.m_EmitObj          ? BuildOperation::EmitObj
+                                    : request.m_Command == "run" ? BuildOperation::Run
+                                    : request.m_TestBuild        ? BuildOperation::TestBuild
+                                                                 : BuildOperation::Build;
+        const ArtifactKind k_Art = request.m_LibraryKind == "static" ? ArtifactKind::StaticLibrary
+                                   : (request.m_LibraryKind == "shared" || request.m_LibraryKind == "reloadable")
+                                       ? ArtifactKind::SharedLibrary
+                                   : request.m_EmitObj             ? ArtifactKind::Object
+                                   : k_Op == BuildOperation::Check ? ArtifactKind::None
+                                                                   : ArtifactKind::Executable;
+        const bool k_HasPgo = !request.m_PgoGenerateDir.empty() || !request.m_PgoUsePath.empty();
+        const bool k_HasLto = request.m_Lto == "full" || request.m_Lto == "thin";
+        const auto k_OpCheck = ValidateAndroidOperation(*m_Selected, k_Op, k_Art, k_HasLto, k_HasPgo,
+                                                        request.m_Sanitize, request.m_Runner, request.m_Cpu);
+        if (!k_OpCheck)
+        {
+            RecordFailure(source,
+                          Diagnostic{"E0005",
+                                     k_OpCheck.error().m_Message +
+                                         " (reason: " + std::string(k_OpCheck.error().ReasonCode()) + ")",
+                                     {0, 0},
+                                     source.Locate({0, 0})});
+            m_Ok = false;
+            return;
+        }
+        std::vector<AndroidApiConstraint> constraints;
+        if (request.m_AndroidApiExplicit)
+        {
+            constraints.push_back({request.m_AndroidApi, AndroidApiOrigin::Cli, "--android-api"});
+        }
+        const bool k_RequireExplicitApi = (k_Op != BuildOperation::Check && k_Op != BuildOperation::EmitObj);
+        const auto k_ResolvedApi = ResolveAndroidApiLevel(constraints, k_RequireExplicitApi);
+        if (!k_ResolvedApi)
+        {
+            RecordFailure(source,
+                          Diagnostic{"E0005",
+                                     k_ResolvedApi.error().m_Message +
+                                         " (reason: " + std::string(k_ResolvedApi.error().ReasonCode()) + ")",
+                                     {0, 0},
+                                     source.Locate({0, 0})});
+            m_Ok = false;
+            return;
+        }
+        m_AndroidApi = k_ResolvedApi->m_ApiLevel;
+        m_AndroidApiExplicit = k_ResolvedApi->m_IsExplicit;
+        m_AndroidNdk = request.m_AndroidNdk;
     }
     if (!CheckSanitizers(request, source) || !ResolveObjectKeys(request, source) || !ResolvePgo(request, source) ||
         !SelectRuntime(request, source))
@@ -187,6 +240,55 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
         }
     }
     const bool k_CheckOrObj = (request.m_Command == "check" && !request.HasEmitKind("dylib")) || request.m_EmitObj;
+    if (IsAndroidTarget(*m_Selected))
+    {
+        // Pure check and --emit-obj require NO NDK and NO Android runtime pack.
+        if (k_CheckOrObj)
+        {
+            return true;
+        }
+        const auto k_Variant = ResolveRuntimeVariant(request.m_OptLevel, request.m_TraceResources,
+                                                     m_AddressSanitizer, m_ThreadSanitizer);
+        if (!k_Variant)
+        {
+            return k_Fail("E0901", k_Variant.error().m_Message +
+                                       " (reason: " + std::string(k_Variant.error().ReasonCode()) + ")");
+        }
+        AndroidProviderRequest providerReq;
+        providerReq.m_Target = m_Selected;
+        providerReq.m_ApiLevel = m_AndroidApi;
+        providerReq.m_ApiExplicit = m_AndroidApiExplicit;
+        providerReq.m_ExplicitNdkPath = m_AndroidNdk;
+        providerReq.m_ExplicitRuntimeSdkPath = request.m_TargetSdk;
+        providerReq.m_RequireRuntimePack = true;
+        providerReq.m_RequiredRuntimeVariant = *k_Variant;
+        auto provider = ResolveAndroidProvider(providerReq);
+        if (!provider)
+        {
+            return k_Fail("E0901", provider.error().m_Message +
+                                       " (reason: " + std::string(provider.error().ReasonCode()) + ")");
+        }
+        CrossLinkSdk crossSdk;
+        crossSdk.m_Sysroot = provider->m_Sysroot;
+        crossSdk.m_DynamicInterpreter.clear();
+        for (const auto& libRoot : provider->m_LibraryRoots)
+        {
+            crossSdk.m_LibraryRoots.push_back(libRoot);
+        }
+        CrossLinkTools crossTools;
+        crossTools.m_Clang = provider->m_Clang;
+        crossTools.m_Lld = provider->m_Lld;
+        crossTools.m_Archiver = provider->m_Archiver;
+        m_HasExternalSdk = true;
+        if (provider->m_RuntimePack)
+        {
+            m_VerifiedSdk = *provider->m_RuntimePack;
+        }
+        m_AndroidProvider = std::move(*provider);
+        m_CrossSdk = std::move(crossSdk);
+        m_CrossTools = std::move(crossTools);
+        return true;
+    }
     const bool k_NeedsExternalSdk =
         !request.m_TargetSdk.empty() || (!k_CheckOrObj && !NativeTargetAvailable(*m_Selected));
     if (k_NeedsExternalSdk)
@@ -564,5 +666,50 @@ auto FilePlan::ReadSourcePlan(FileRequest& request, Source& source) -> bool
         request.m_ModuleRoot = Fs::path(source.m_Path).parent_path();
     }
     return true;
+}
+
+auto ProbeAndroidProviderForDoctor(const TargetDescription& target, int apiLevel, bool apiExplicit,
+                                   const Fs::path& explicitNdkPath, const Fs::path& explicitRuntimeSdkPath)
+    -> std::expected<AndroidDoctorProbeResult, TargetError>
+{
+    AndroidProviderRequest req;
+    req.m_Target = &target;
+    req.m_ApiLevel = apiLevel;
+    req.m_ApiExplicit = apiExplicit;
+    req.m_ExplicitNdkPath = explicitNdkPath;
+    req.m_ExplicitRuntimeSdkPath = explicitRuntimeSdkPath;
+    req.m_RequireRuntimePack = false;
+    auto resolved = ResolveAndroidProvider(req);
+    if (!resolved)
+    {
+        return std::unexpected(resolved.error());
+    }
+    AndroidDoctorProbeResult out;
+    out.m_NdkSource = resolved->m_NdkSource;
+    out.m_NdkRoot = resolved->m_NdkRoot;
+    out.m_NdkRevision = resolved->m_NdkRevision;
+    out.m_HostTag = resolved->m_HostTag;
+    out.m_Sysroot = resolved->m_Sysroot;
+    out.m_Clang = resolved->m_Clang;
+    out.m_Lld = resolved->m_Lld;
+    out.m_Archiver = resolved->m_Archiver;
+    out.m_Readelf = resolved->m_Readelf;
+    out.m_ClangTriple = resolved->m_ClangTriple;
+    if (resolved->m_RuntimePack)
+    {
+        out.m_HasRuntimePack = true;
+        out.m_RuntimeRoot = resolved->m_RuntimePack->m_Root;
+        out.m_RuntimeSchema = resolved->m_RuntimePack->m_Manifest.m_Schema;
+        out.m_RuntimeProfile = resolved->m_RuntimePack->m_Manifest.m_Profile;
+        out.m_RuntimeTriple = resolved->m_RuntimePack->m_Manifest.m_Triple;
+        out.m_RuntimeAbiName = resolved->m_RuntimePack->m_Manifest.m_Abi;
+        out.m_RuntimeLibc = resolved->m_RuntimePack->m_Manifest.m_Libc;
+        out.m_RuntimeAbiVersion = resolved->m_RuntimePack->m_Manifest.m_RuntimeAbi;
+        for (const auto& variant : resolved->m_RuntimePack->m_Manifest.m_RuntimeVariants)
+        {
+            out.m_RuntimeVariants.push_back(variant.m_Name);
+        }
+    }
+    return out;
 }
 } // namespace Agni

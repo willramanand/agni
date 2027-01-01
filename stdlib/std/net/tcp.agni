@@ -615,6 +615,8 @@ fn win_get_so_error(sock: usize): i32 {
 const POSIX_AF_INET: c_int = 2;
 @target::os("linux")
 const POSIX_AF_INET6: c_int = 10;
+@target::os("android")
+const POSIX_AF_INET6: c_int = 10;
 @target::os("macos")
 const POSIX_AF_INET6: c_int = 30;
 @target::family("posix")
@@ -625,33 +627,49 @@ const POSIX_IPPROTO_TCP: c_int = 6;
 const POSIX_IPPROTO_IPV6: c_int = 41;
 @target::os("linux")
 const POSIX_SOL_SOCKET: c_int = 1;
+@target::os("android")
+const POSIX_SOL_SOCKET: c_int = 1;
 @target::os("macos")
 const POSIX_SOL_SOCKET: c_int = 65535;
 @target::os("linux")
+const POSIX_SO_REUSEADDR: c_int = 2;
+@target::os("android")
 const POSIX_SO_REUSEADDR: c_int = 2;
 @target::os("macos")
 const POSIX_SO_REUSEADDR: c_int = 4;
 @target::os("linux")
 const POSIX_SO_SNDBUF: c_int = 7;
+@target::os("android")
+const POSIX_SO_SNDBUF: c_int = 7;
 @target::os("macos")
 const POSIX_SO_SNDBUF: c_int = 4097;
 @target::os("linux")
+const POSIX_SO_RCVBUF: c_int = 8;
+@target::os("android")
 const POSIX_SO_RCVBUF: c_int = 8;
 @target::os("macos")
 const POSIX_SO_RCVBUF: c_int = 4098;
 @target::os("linux")
 const POSIX_SO_ERROR: c_int = 4;
+@target::os("android")
+const POSIX_SO_ERROR: c_int = 4;
 @target::os("macos")
 const POSIX_SO_ERROR: c_int = 0x1007;
 @target::os("linux")
 const POSIX_SO_RCVTIMEO: c_int = 20;
+@target::os("android")
+const POSIX_SO_RCVTIMEO: c_int = 20;
 @target::os("linux")
+const POSIX_SO_SNDTIMEO: c_int = 21;
+@target::os("android")
 const POSIX_SO_SNDTIMEO: c_int = 21;
 @target::os("macos")
 const POSIX_SO_RCVTIMEO: c_int = 0x1006;
 @target::os("macos")
 const POSIX_SO_SNDTIMEO: c_int = 0x1005;
 @target::os("linux")
+const POSIX_IPV6_V6ONLY: c_int = 26;
+@target::os("android")
 const POSIX_IPV6_V6ONLY: c_int = 26;
 @target::os("macos")
 const POSIX_IPV6_V6ONLY: c_int = 27;
@@ -661,6 +679,8 @@ const POSIX_TCP_NODELAY: c_int = 1;
 const POSIX_MSG_PEEK: c_int = 2;
 @target::os("linux")
 const POSIX_MSG_NOSIGNAL: c_int = 0x4000;
+@target::os("android")
+const POSIX_MSG_NOSIGNAL: c_int = 0x4000;
 @target::os("macos")
 const POSIX_MSG_NOSIGNAL: c_int = 0;
 @target::os("macos")
@@ -669,12 +689,20 @@ const POSIX_SO_NOSIGPIPE: c_int = 0x1022;
 const POSIX_EINTR: i32 = 4;
 @target::os("linux")
 const POSIX_EINPROGRESS: i32 = 115;
+@target::os("android")
+const POSIX_EINPROGRESS: i32 = 115;
 @target::os("macos")
 const POSIX_EINPROGRESS: i32 = 36;
 @target::family("posix")
 const POSIX_POLLOUT: i16 = 4;
 
 @target::os("linux")
+c struct PosixTimeval {
+    pub tv_sec: i64;
+    pub tv_usec: i64;
+}
+
+@target::os("android")
 c struct PosixTimeval {
     pub tv_sec: i64;
     pub tv_usec: i64;
@@ -703,6 +731,19 @@ c struct PosixAddrInfo {
     pub ai_addrlen: u32;
     pub ai_addr: u8*?;
     pub ai_canonname: u8*?;
+    pub ai_next: PosixAddrInfo*?;
+}
+
+// Android Bionic uses BSD field order: `ai_canonname` @ 24, `ai_addr` @ 32 (verified via NDK r30 _Static_assert).
+@target::os("android")
+c struct PosixAddrInfo {
+    pub ai_flags: c_int;
+    pub ai_family: c_int;
+    pub ai_socktype: c_int;
+    pub ai_protocol: c_int;
+    pub ai_addrlen: u32;
+    pub ai_canonname: u8*?;
+    pub ai_addr: u8*?;
     pub ai_next: PosixAddrInfo*?;
 }
 
@@ -842,6 +883,22 @@ fn posix_set_timeout_opt(fd: c_int, opt: c_int, timeout: Duration?) fails io_err
     @target::os("linux") {
         var tv = PosixTimeval { tv_sec: sec, tv_usec: usec };
         /// SAFETY(ffi): `fd` is live and `tv` is a 16-byte Linux `timeval` passed to `setsockopt`.
+        unsafe {
+            if (sys_setsockopt(
+                fd,
+                POSIX_SOL_SOCKET,
+                opt,
+                (&raw tv).cast<u8>(),
+                16
+            ) != 0) {
+                return err(io_error::IoError::from_os(posix_errno()));
+            }
+        }
+        return ok();
+    }
+    @target::os("android") {
+        var tv = PosixTimeval { tv_sec: sec, tv_usec: usec };
+        /// SAFETY(ffi): `fd` is live and `tv` is a 16-byte Bionic `timeval` passed to `setsockopt`.
         unsafe {
             if (sys_setsockopt(
                 fd,

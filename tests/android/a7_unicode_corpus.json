@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "ascii_basic",
+      "text": "Field Notes 123",
+      "expect_codepoints": 15,
+      "expect_utf16_units": 15
+    },
+    {
+      "id": "bidi_arabic",
+      "text": "ملاحظات الميدان 2027",
+      "expect_bidi": "rtl"
+    },
+    {
+      "id": "bidi_hebrew",
+      "text": "שָׁלוֹם עוֹלָם",
+      "expect_bidi": "rtl",
+      "has_combining": true
+    },
+    {
+      "id": "latin_combining_marks",
+      "text": "Cafe\u0301 resume\u0301",
+      "has_combining": true
+    },
+    {
+      "id": "devanagari_conjunct",
+      "text": "नमस्ते दुनिया",
+      "has_combining": true
+    },
+    {
+      "id": "cjk_composition",
+      "composing_steps": ["に", "にほ", "にほん"],
+      "commit": "日本語",
+      "expect_codepoints": 3,
+      "expect_utf16_units": 3
+    },
+    {
+      "id": "emoji_zwj_family",
+      "text": "A👩‍🚀B",
+      "expect_utf16_units": 7,
+      "delete_from_end_before_b": "AB"
+    },
+    {
+      "id": "surrogate_pair_delete",
+      "text": "X🚀Y",
+      "expect_utf16_units": 4,
+      "expect_codepoints": 3
+    },
+    {
+      "id": "embedded_nul",
+      "text": "a\u0000b",
+      "expect_utf16_units": 3,
+      "expect_codepoints": 3
+    }
+  ]
+}

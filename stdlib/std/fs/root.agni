@@ -1392,6 +1392,8 @@ extern C fn linkat(
 extern C fn fsync(fd: c_int): c_int;
 @target::os("linux")
 extern C fn __errno_location(): c_int*;
+@target::os("android")
+extern C fn __errno(): c_int*;
 @target::os("macos")
 extern C fn __error(): c_int*;
 
@@ -1402,6 +1404,12 @@ fn posix_errno(): i32 {
         /// SAFETY(ffi): `__errno_location()` returns this thread's valid `errno` slot.
         unsafe {
             code = *__errno_location();
+        }
+    }
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno()` returns this thread's valid `errno` slot.
+        unsafe {
+            code = *__errno();
         }
     }
     @target::os("macos") {
@@ -1421,6 +1429,12 @@ fn posix_clear_errno() {
             *__errno_location() = 0;
         }
     }
+    @target::os("android") {
+        /// SAFETY(ffi): Bionic `__errno()` returns this thread's valid writable `errno` slot.
+        unsafe {
+            *__errno() = 0;
+        }
+    }
     @target::os("macos") {
         /// SAFETY(ffi): `__error()` returns this thread's valid writable `errno` slot.
         unsafe {
@@ -1430,6 +1444,10 @@ fn posix_clear_errno() {
 }
 
 @target::os("linux")
+fn p_enosys(): i32 {
+    return 38;
+}
+@target::os("android")
 fn p_enosys(): i32 {
     return 38;
 }
@@ -1446,6 +1464,10 @@ fn p_enosys(): i32 {
 fn p_o_creat(): c_int {
     return 64;
 }
+@target::os("android")
+fn p_o_creat(): c_int {
+    return 64;
+}
 @target::os("macos")
 fn p_o_creat(): c_int {
     return 512;
@@ -1456,6 +1478,10 @@ fn p_o_creat(): c_int {
 }
 
 @target::os("linux")
+fn p_o_excl(): c_int {
+    return 128;
+}
+@target::os("android")
 fn p_o_excl(): c_int {
     return 128;
 }
@@ -1472,6 +1498,10 @@ fn p_o_excl(): c_int {
 fn p_o_trunc(): c_int {
     return 512;
 }
+@target::os("android")
+fn p_o_trunc(): c_int {
+    return 512;
+}
 @target::os("macos")
 fn p_o_trunc(): c_int {
     return 1024;
@@ -1482,6 +1512,10 @@ fn p_o_trunc(): c_int {
 }
 
 @target::os("linux")
+fn p_o_append(): c_int {
+    return 1024;
+}
+@target::os("android")
 fn p_o_append(): c_int {
     return 1024;
 }
@@ -1495,6 +1529,10 @@ fn p_o_append(): c_int {
 }
 
 @target::os("linux")
+fn p_o_cloexec(): c_int {
+    return 524288;
+}
+@target::os("android")
 fn p_o_cloexec(): c_int {
     return 524288;
 }
@@ -1512,7 +1550,17 @@ fn p_o_cloexec(): c_int {
 fn p_o_directory(): c_int {
     return 65536;
 }
+@target::os("android")
+@target::arch("x86_64")
+fn p_o_directory(): c_int {
+    return 65536;
+}
 @target::os("linux")
+@target::arch("aarch64")
+fn p_o_directory(): c_int {
+    return 16384;
+}
+@target::os("android")
 @target::arch("aarch64")
 fn p_o_directory(): c_int {
     return 16384;
@@ -1530,6 +1578,10 @@ fn p_o_directory(): c_int {
 fn p_o_nonblock(): c_int {
     return 2048;
 }
+@target::os("android")
+fn p_o_nonblock(): c_int {
+    return 2048;
+}
 @target::os("macos")
 fn p_o_nonblock(): c_int {
     return 4;
@@ -1540,6 +1592,10 @@ fn p_o_nonblock(): c_int {
 }
 
 @target::os("linux")
+fn p_f_dupfd_cloexec(): c_int {
+    return 1030;
+}
+@target::os("android")
 fn p_f_dupfd_cloexec(): c_int {
     return 1030;
 }
@@ -1596,7 +1652,31 @@ fn p_stat_layout(): PosixStatLayout {
         dname: 19,
     };
 }
+@target::os("android")
+@target::arch("x86_64")
+fn p_stat_layout(): PosixStatLayout {
+    return PosixStatLayout {
+        mode: 24,
+        mode16: false,
+        size: 48,
+        mtime: 88,
+        dtype: 18,
+        dname: 19,
+    };
+}
 @target::os("linux")
+@target::arch("aarch64")
+fn p_stat_layout(): PosixStatLayout {
+    return PosixStatLayout {
+        mode: 16,
+        mode16: false,
+        size: 48,
+        mtime: 88,
+        dtype: 18,
+        dname: 19,
+    };
+}
+@target::os("android")
 @target::arch("aarch64")
 fn p_stat_layout(): PosixStatLayout {
     return PosixStatLayout {

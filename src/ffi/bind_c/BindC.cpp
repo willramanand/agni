@@ -41,16 +41,92 @@
 #include "model/Type.hpp"
 #include "NativeTools.hpp"
 #include "platform/CacheLocation.hpp"
+#include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "support/ToolName.hpp"
 #include "syntax/Identifier.hpp"
 #include "Target.hpp"
+#include "target/AndroidTarget.hpp"
 
 namespace Agni::BindC
 {
 namespace Fs = std::filesystem;
 namespace
 {
+
+auto ParseAndroidApiSuffix(std::string_view text) -> int
+{
+    if (text.empty())
+    {
+        return 0;
+    }
+    int api = 0;
+    for (const char k_C : text)
+    {
+        if (k_C < '0' || k_C > '9')
+        {
+            return 0;
+        }
+        api = api * 10 + (k_C - '0');
+        if (api > 99)
+        {
+            return 0;
+        }
+    }
+    return api;
+}
+
+auto EffectiveTargetTriple(const TargetDescription& target) -> std::string
+{
+    const std::string_view k_Base = target.m_LlvmTriple ? std::string_view(target.m_LlvmTriple) : std::string_view{};
+    if (!IsAndroidTarget(target))
+    {
+        return std::string(k_Base);
+    }
+    for (const std::string_view k_Prefix : {"aarch64-linux-android", "x86_64-linux-android"})
+    {
+        if (k_Base.starts_with(k_Prefix))
+        {
+            const std::string_view k_Suffix = k_Base.substr(k_Prefix.size());
+            if (!k_Suffix.empty() && ParseAndroidApiSuffix(k_Suffix) > 0)
+            {
+                return std::string(k_Base);
+            }
+            break;
+        }
+    }
+    int api = k_DefaultAndroidMinApi;
+    if (const auto k_Env = TryEnvironmentValue("AGNI_ANDROID_API"); k_Env && *k_Env && !(*k_Env)->empty())
+    {
+        if (const auto k_Parsed = ParseAndroidApiLevel(**k_Env); k_Parsed)
+        {
+            api = *k_Parsed;
+        }
+    }
+    if (auto qual = AndroidClangTriple(target, api); qual)
+    {
+        return std::move(*qual);
+    }
+    return std::string(k_Base);
+}
+
+auto AndroidMultiarchDir(const TargetDescription& target) -> std::string_view
+{
+    if (std::string_view(target.m_Os) != "android")
+    {
+        return {};
+    }
+    const std::string_view k_Arch(target.m_Arch ? target.m_Arch : "");
+    if (k_Arch == "arm64" || k_Arch == "aarch64")
+    {
+        return "aarch64-linux-android";
+    }
+    if (k_Arch == "x64" || k_Arch == "x86_64")
+    {
+        return "x86_64-linux-android";
+    }
+    return {};
+}
 
 struct PreparedRequest
 {
@@ -62,6 +138,7 @@ struct PreparedRequest
     std::vector<Fs::path> m_Bound;
     std::vector<Fs::path> m_SystemRoots;
     std::vector<std::string> m_Arguments;
+    std::string m_EffectiveTriple;
     std::string m_OptDig;
     CImportRequestKeyInput m_KeyInput;
     CImportCachePaths m_CachePaths;
@@ -213,7 +290,8 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
     std::vector<Fs::path> roots{k_Header.parent_path()};
     std::vector<Fs::path> bound{k_Header.parent_path()};
     std::vector<Fs::path> systemRoots;
-    std::vector<std::string> arguments{"-x", "c", "-std=c11", "-target", target->m_LlvmTriple, "-nostdinc"};
+    const std::string k_EffectiveTriple = EffectiveTargetTriple(*target);
+    std::vector<std::string> arguments{"-x", "c", "-std=c11", "-target", k_EffectiveTriple, "-nostdinc"};
     for (const Fs::path& include : options.m_Includes)
     {
         if (!Fs::is_directory(include, error))
@@ -251,8 +329,21 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
         }
         roots.push_back(k_Root);
         arguments.push_back("--sysroot=" + k_Root.string());
-        // Include GNU multiarch header root before generic usr/include when present.
-        if (std::string_view(target->m_Os) == "linux")
+        // Include target multiarch header root before generic usr/include when present.
+        if (std::string_view(target->m_Os) == "android")
+        {
+            const std::string_view k_AndroidMulti = AndroidMultiarchDir(*target);
+            if (!k_AndroidMulti.empty())
+            {
+                const Fs::path k_MultiInc = k_Root / "usr" / "include" / k_AndroidMulti;
+                if (Fs::is_directory(k_MultiInc, error))
+                {
+                    arguments.emplace_back("-isystem");
+                    arguments.push_back(CanonicalOrEmpty(k_MultiInc).string());
+                }
+            }
+        }
+        else if (std::string_view(target->m_Os) == "linux")
         {
             const std::string_view k_Arch(target->m_Arch ? target->m_Arch : "");
             const std::string_view k_Env(target->m_Environment && *target->m_Environment ? target->m_Environment
@@ -352,6 +443,7 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
         std::move(bound),
         std::move(systemRoots),
         std::move(arguments),
+        k_EffectiveTriple,
         OptionsDigest(options),
         {},
         {},
@@ -390,7 +482,7 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
             rootsHasher.Update(sysrootSdkDigest);
         }
         req.m_KeyInput = CImportRequestKeyInput{
-            target->m_LlvmTriple,
+            req.m_EffectiveTriple,
             k_RawHeaderSpec,
             k_BaseCallerDir.generic_string(),
             req.m_OptDig,
