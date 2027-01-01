@@ -21,6 +21,14 @@ import qualify_clean_linux as qcl  # noqa: E402
 import verify_negative as vn  # noqa: E402
 
 
+def _tar_link_info(name: str, ttype: bytes, linkname: str) -> tarfile.TarInfo:
+    info = tarfile.TarInfo(name=name)
+    info.type = ttype
+    info.linkname = linkname
+    info.size = 0
+    return info
+
+
 def _make_synthetic_elf64(
     *,
     interp: str = "/lib64/ld-linux-x86-64.so.2",
@@ -228,10 +236,15 @@ class TestVerifyNegative(unittest.TestCase):
             doc = vn.NegativeSuite(args).run_all(["V09", "V13", "V14", "V17", "V19"])
             by_id = {c["ID"]: c["Status"] for c in doc["cases"]}
             self.assertEqual(by_id["V09"], "PASS")
-            self.assertEqual(by_id["V13"], "PASS")
+            self.assertEqual(by_id["V13"], "BLOCKED")
             self.assertEqual(by_id["V14"], "PASS")
             self.assertEqual(by_id["V17"], "PASS")
             self.assertEqual(by_id["V19"], "BLOCKED")
+            # Confirm V17 checks exact Phase 11 naming pattern.
+            self.assertFalse(vn.is_legacy_archive_name("agni-0.5.0-portable-windows-x64-ucrt.zip"))
+            self.assertFalse(vn.is_legacy_archive_name("agni-0.5.0-portable-linux-x64-gnu.tar.gz"))
+            self.assertFalse(vn.is_legacy_archive_name("agni-0.5.0-portable-sdk-linux-x64-r1.tar.gz"))
+            self.assertTrue(vn.is_legacy_archive_name("agni-0.5.0-windows-x64.zip"))
             self.assertTrue((out / "verification" / "results.json").is_file())
             # Original template preserved untouched.
             self.assertEqual(tpl.read_text(encoding="utf-8"), tpl_text)
@@ -290,6 +303,21 @@ class TestQualifyCleanLinux(unittest.TestCase):
             rc = qcl.main(["--archive", str(archive), "--sha256", good_sha, "--out", str(out), "--dry-run"])
             self.assertEqual(rc, 0)
             self.assertTrue((out / "clean_linux.json").is_file())
+
+    def test_safe_extract_rejects_links_and_specials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for label, maker in (
+                ("symlink", lambda: _tar_link_info("bin/evil", tarfile.SYMTYPE, "/etc/passwd")),
+                ("hardlink", lambda: _tar_link_info("bin/evil", tarfile.LNKTYPE, "bin/other")),
+                ("fifo", lambda: _tar_link_info("bin/pipe", tarfile.FIFOTYPE, "")),
+                ("traversal", lambda: _tar_link_info("../escape", tarfile.REGTYPE, "")),
+            ):
+                archive = root / f"{label}.tar.gz"
+                with tarfile.open(archive, "w:gz") as tf:
+                    tf.addfile(maker())
+                with self.assertRaises(ValueError, msg=label):
+                    qcl.safe_extract_archive(archive, root / f"out_{label}")
 
     def test_elf64_inspector(self):
         blob = _make_synthetic_elf64(

@@ -261,18 +261,25 @@ def verify_archive_digest(archive: Path, expected_sha256: str | None) -> str:
 
 
 def safe_extract_archive(archive: Path, dest: Path) -> Path:
-    """Extracts a tar.* archive safely (rejecting path traversal and absolute members)."""
+    """Extracts a tar.* archive safely: regular files & dirs only, no links/devices/traversal (§4.2)."""
     dest.mkdir(parents=True, exist_ok=True)
     root = dest.resolve()
     with tarfile.open(archive, "r:*") as tf:
-        for member in tf.getmembers():
+        members = tf.getmembers()
+        for member in members:
+            if member.issym() or member.islnk():
+                raise ValueError(f"unsafe archive link member rejected: {member.name!r}")
+            if member.isdev() or member.ischr() or member.isblk() or member.isfifo():
+                raise ValueError(f"unsafe archive special member rejected: {member.name!r}")
+            if not (member.isfile() or member.isdir()):
+                raise ValueError(f"unsupported archive member type rejected: {member.name!r}")
             pure = PurePosixPath(member.name)
             if pure.is_absolute() or ".." in pure.parts:
                 raise ValueError(f"unsafe archive member path: {member.name!r}")
             target = (root / Path(*pure.parts)).resolve()
             if root not in target.parents and target != root:
                 raise ValueError(f"archive member escapes destination: {member.name!r}")
-        tf.extractall(root)
+        tf.extractall(root, members=members)
     return root
 
 
