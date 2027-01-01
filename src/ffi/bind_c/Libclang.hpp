@@ -140,10 +140,26 @@ struct LibClang
 };
 
 // The table for AGNI_LIBCLANG (absolute path) or the configured libclang path,
-// loaded once. Returns null and sets `error` ("cannot load libclang <p>: <os
-// error>", "libclang <p> lacks <sym>", "libclang is not configured ...") on
-// failure.
+// loaded and pinned once. Returns null and sets `error` on failure (missing
+// config, non-absolute path, bad identity, OS load error, missing symbol, or
+// process-bound mismatch requiring process isolation / worker restart).
 auto Libclang(std::string& error) -> const LibClang*;
+// Loads and pins the explicit resolved absolute `library` path once. Refuses a
+// different library once libclang is process-bound without unloading or reusing
+// the wrong library.
+auto LibclangFor(const std::filesystem::path& library, std::string& error) -> const LibClang*;
+// True once libclang has been pinned in this process. Pure query: never loads it.
+[[nodiscard]]
+auto IsLibclangProcessBound() -> bool;
+// Canonical path of the process-bound libclang library, or empty if none is
+// bound yet. Pure query: never loads it.
+[[nodiscard]]
+auto LoadedLibclangPath() -> std::filesystem::path;
+// Checks whether `requestedPath` is compatible with the process-bound libclang
+// library. Returns "" when unbound or matching; otherwise returns an explicit
+// error requiring process isolation / worker restart. Pure query: never loads it.
+[[nodiscard]]
+auto CheckLibclangBindingCompatible(const std::filesystem::path& requestedPath) -> std::string;
 // The library path libclang() loads (AGNI_LIBCLANG, else the configured one;
 // may be empty). R6a.9c: its identity is part of the bind-c cache key, checked
 // without loading it.

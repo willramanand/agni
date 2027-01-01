@@ -38,13 +38,34 @@ struct LlvmApi
 
 // Loads `library` (an absolute path; no PATH / cwd search), checks its LLVM
 // version (23.x), and resolves every symbol of the table. Returns "" on
-// success, else "cannot load LLVM library <p>: <os error>", "LLVM library <p>
-// lacks <sym>", or "LLVM library is <v>, agni needs 23.x". Once LLVMGetVersion
-// is found the library stays loaded for the life of the process so teardown
-// cannot crash inside LLVM destructors; on failure `api` is left empty.
+// success, else a structured actionable error naming the failure (non-absolute
+// path, bad identity, OS load error, missing export, wrong major version, or
+// process-bound mismatch requiring process isolation / worker restart). Once
+// LLVMGetVersion is found the library stays loaded and pinned for the life of
+// the process so teardown cannot crash inside LLVM destructors; on failure
+// `api` is left empty.
 auto LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api) -> std::string;
 // "" when `major` is 23, else "LLVM library is <v>, agni needs 23.x".
 auto CheckLlvmVersion(unsigned major, unsigned minor, unsigned patch) -> std::string;
+// True once an LLVM library has been pinned in this process (never unloaded).
+// Pure query: never loads LLVM.
+[[nodiscard]]
+auto IsLlvmProcessBound() -> bool;
+// Canonical path of the process-bound LLVM library, or empty if none is bound
+// yet. Pure query: never loads LLVM.
+[[nodiscard]]
+auto LoadedLlvmLibraryPath() -> std::filesystem::path;
+// Checks whether `requestedPath` is compatible with the process-bound LLVM
+// library. Returns "" when unbound or when canonical path and file identity
+// match; otherwise returns an explicit error stating process isolation /
+// worker restart is required. Pure query: never loads LLVM.
+[[nodiscard]]
+auto CheckLlvmBindingCompatible(const std::filesystem::path& requestedPath) -> std::string;
+// The table for the explicit resolved absolute LLVM 23 library path, loaded,
+// pinned, and version-checked once. Refuses a different library once bound
+// without unloading or reusing the wrong LLVM.
+[[nodiscard]]
+auto TryGetLlvmApiFor(const std::filesystem::path& resolvedPath) -> std::expected<const LlvmApi*, std::string>;
 // The table for the selected LLVM 23 library, loaded and version-checked once.
 // Returns the load / version message on failure.
 [[nodiscard]]
