@@ -28,7 +28,7 @@ def main():
                                                       output, re.M)}
     body = "\n".join(line for line in output.splitlines() if not line.startswith("target "))
     failures = []
-    if len(targets) != 6 or not expect:
+    if len(targets) != 7 or not expect:
         failures.append(f"probe printed {len(targets)} targets, {len(expect)} types")
     empty = work / "empty.c"
     empty.write_text("")

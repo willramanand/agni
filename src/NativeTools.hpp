@@ -480,13 +480,13 @@ inline auto LoadBundledState() -> CachedBundledState
             next.m_Mode = "invalid";
         }
     }
+    else if (Development())
+    {
+        next.m_Mode = manifestExists ? "bundled" : "development";
+    }
     else if (k_PortableFlavor || manifestExists)
     {
         next.m_Mode = "bundled";
-    }
-    else if (Development())
-    {
-        next.m_Mode = "development";
     }
     else
     {
