@@ -670,12 +670,20 @@ auto ResolveVendorLinkInputs(const std::vector<std::string>& needed, const Fs::p
     {
         if (strictMode && !HasNonEmptyNotice(effectiveRoot / lib / "NOTICE.txt"))
         {
-            return {{}, {}, k_Prefix + "vendored library '" + lib + "' is missing non-empty NOTICE.txt"};
+            std::string err = k_Prefix;
+            err += "vendored library '";
+            err += lib;
+            err += "' is missing non-empty NOTICE.txt";
+            return {{}, {}, std::move(err)};
         }
         std::vector<std::string> names;
         if (!ReadLines(effectiveRoot / lib / "ARCHIVES", names) || names.empty())
         {
-            return {{}, {}, k_Prefix + "vendored library '" + lib + "' lists no ARCHIVES"};
+            std::string err = k_Prefix;
+            err += "vendored library '";
+            err += lib;
+            err += "' lists no ARCHIVES";
+            return {{}, {}, std::move(err)};
         }
         for (const auto& name : names)
         {
@@ -683,7 +691,13 @@ auto ResolveVendorLinkInputs(const std::vector<std::string>& needed, const Fs::p
             std::error_code error;
             if (name.find_first_of("/\\:") != std::string::npos || name == ".." || !Fs::is_regular_file(k_File, error))
             {
-                return {{}, {}, k_Prefix + "vendored archive '" + name + "' of '" + lib + "' is missing"};
+                std::string err = k_Prefix;
+                err += "vendored archive '";
+                err += name;
+                err += "' of '";
+                err += lib;
+                err += "' is missing";
+                return {{}, {}, std::move(err)};
             }
             if (strictMode)
             {

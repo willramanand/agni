@@ -706,13 +706,13 @@ auto ExtractPortableArchiveChecked(const Fs::path& archivePath, const Fs::path& 
         return MakeError("PKG0007", "failed to scan extracted portable archive tree");
     }
 
-    const Fs::path k_Payload = extractDir / std::string(expectedRoot);
-    if (!Fs::is_directory(k_Payload, ec) || ec)
+    Fs::path payload = extractDir / std::string(expectedRoot);
+    if (!Fs::is_directory(payload, ec) || ec)
     {
         return MakeError("PKG0007", "portable archive missing expected enclosing root directory '" +
                                         std::string(expectedRoot) + "'");
     }
-    return k_Payload;
+    return payload;
 }
 
 auto ParseStrictJsonFile(const Fs::path& path, size_t maxBytes) -> std::expected<Agni::Protocol::Json, Error>

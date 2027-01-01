@@ -26,9 +26,9 @@ void Require(bool condition, const char* message)
     }
 }
 
-auto ToBytes(std::string_view sv) -> std::span<const uint8_t>
+auto ToBytes(std::string_view sv) -> std::vector<uint8_t>
 {
-    return {reinterpret_cast<const uint8_t*>(sv.data()), sv.size()};
+    return {sv.begin(), sv.end()};
 }
 
 template <size_t N>
@@ -41,8 +41,9 @@ auto MustHex(std::string_view hex) -> std::array<uint8_t, N>
 
 void AppendLe16(std::vector<uint8_t>& out, uint16_t v)
 {
-    out.push_back(static_cast<uint8_t>(v & 0xFFU));
-    out.push_back(static_cast<uint8_t>((v >> 8U) & 0xFFU));
+    const auto k_Val = static_cast<uint32_t>(v);
+    out.push_back(static_cast<uint8_t>(k_Val & 0xFFU));
+    out.push_back(static_cast<uint8_t>((k_Val >> 8U) & 0xFFU));
 }
 
 void AppendLe32(std::vector<uint8_t>& out, uint32_t v)
@@ -123,13 +124,22 @@ auto BuildSyntheticZip(const std::vector<ZipSpecEntry>& entries) -> std::vector<
 void AppendTarHeader(std::vector<uint8_t>& out, std::string_view name, uint64_t size, char typeFlag, uint32_t mode)
 {
     std::array<uint8_t, 512> hdr{};
+    const auto k_WriteOctal = [&hdr](size_t offset, size_t digits, uint64_t value)
+    {
+        for (size_t i = digits; i > 0U; --i)
+        {
+            hdr[offset + i - 1U] = static_cast<uint8_t>(uint32_t{'0'} + static_cast<uint32_t>(value & 7U));
+            value >>= 3U;
+        }
+        hdr[offset + digits] = 0U;
+    };
     const size_t k_NameLen = name.size() < 100U ? name.size() : 100U;
     std::memcpy(hdr.data(), name.data(), k_NameLen);
-    std::snprintf(reinterpret_cast<char*>(hdr.data() + 100U), 8U, "%07o", mode);
-    std::snprintf(reinterpret_cast<char*>(hdr.data() + 108U), 8U, "%07o", 0);
-    std::snprintf(reinterpret_cast<char*>(hdr.data() + 116U), 8U, "%07o", 0);
-    std::snprintf(reinterpret_cast<char*>(hdr.data() + 124U), 12U, "%011llo", static_cast<unsigned long long>(size));
-    std::snprintf(reinterpret_cast<char*>(hdr.data() + 136U), 12U, "%011o", 0);
+    k_WriteOctal(100U, 7U, mode);
+    k_WriteOctal(108U, 7U, 0U);
+    k_WriteOctal(116U, 7U, 0U);
+    k_WriteOctal(124U, 11U, size);
+    k_WriteOctal(136U, 11U, 0U);
     std::memset(hdr.data() + 148U, ' ', 8U);
     hdr[156U] = static_cast<uint8_t>(typeFlag);
     std::memcpy(hdr.data() + 257U, "ustar", 5U);
@@ -137,11 +147,11 @@ void AppendTarHeader(std::vector<uint8_t>& out, std::string_view name, uint64_t 
     hdr[263U] = '0';
     hdr[264U] = '0';
     uint32_t sum = 0;
-    for (uint8_t b : hdr)
+    for (const uint8_t k_B : hdr)
     {
-        sum += b;
+        sum += k_B;
     }
-    std::snprintf(reinterpret_cast<char*>(hdr.data() + 148U), 7U, "%06o", sum);
+    k_WriteOctal(148U, 6U, sum);
     hdr[154U] = 0;
     hdr[155U] = ' ';
     out.insert(out.end(), hdr.begin(), hdr.end());

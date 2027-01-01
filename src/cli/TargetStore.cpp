@@ -61,8 +61,17 @@ constexpr std::string_view k_ReasonSdkChanged = "sdk_changed";
 constexpr std::string_view k_ReasonOutputConflict = "output_conflict";
 constexpr std::string_view k_ReasonUnsupportedMode = "unsupported_mode";
 
-std::atomic<std::uint64_t> g_LeaseNonce{0};
-std::atomic<std::uint64_t> g_StagingNonce{0};
+auto NextLeaseNonce() noexcept -> std::uint64_t
+{
+    static std::atomic<std::uint64_t> leaseNonce{0};
+    return leaseNonce.fetch_add(1, std::memory_order_relaxed);
+}
+
+auto NextStagingNonce() noexcept -> std::uint64_t
+{
+    static std::atomic<std::uint64_t> stagingNonce{0};
+    return stagingNonce.fetch_add(1, std::memory_order_relaxed);
+}
 
 auto CurrentPid() noexcept -> std::uint64_t
 {
@@ -396,11 +405,11 @@ auto FindArchiveTool() -> std::string
 {
     if (const auto k_Env = TryEnvironmentValue("AGNI_TAR"); k_Env && *k_Env && !(*k_Env)->empty())
     {
-        Fs::path p(**k_Env);
+        const Fs::path k_Path(**k_Env);
         std::error_code ec;
-        if (p.is_absolute() && Fs::is_regular_file(p, ec) && !ec)
+        if (k_Path.is_absolute() && Fs::is_regular_file(k_Path, ec) && !ec)
         {
-            return p.string();
+            return k_Path.string();
         }
         return {};
     }
@@ -465,7 +474,7 @@ auto TryParseTarVerboseSize(std::string_view line, std::uint64_t& outSize) -> bo
 {
     // GNU tar:   "-rw-r--r-- owner/group 12345 2027-01-01 00:00 path"  -> token[2]
     // bsdtar:    "-rw-rw-r--  0 0      0        12345 Jan  1  2027 path" -> token[4]
-    auto nextToken = [](std::string_view s, std::size_t& pos) -> std::string_view
+    const auto k_NextToken = [](std::string_view s, std::size_t& pos) -> std::string_view
     {
         while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t'))
         {
@@ -478,7 +487,7 @@ auto TryParseTarVerboseSize(std::string_view line, std::uint64_t& outSize) -> bo
         }
         return s.substr(k_Start, pos - k_Start);
     };
-    auto parseU64 = [](std::string_view tok, std::uint64_t& val) -> bool
+    const auto k_ParseU64 = [](std::string_view tok, std::uint64_t& val) -> bool
     {
         if (tok.empty())
         {
@@ -502,24 +511,24 @@ auto TryParseTarVerboseSize(std::string_view line, std::uint64_t& outSize) -> bo
         return true;
     };
     std::size_t pos = 0;
-    const auto k_Tok0 = nextToken(line, pos); // mode
-    const auto k_Tok1 = nextToken(line, pos); // GNU owner/group OR bsdtar nlink
-    const auto k_Tok2 = nextToken(line, pos); // GNU size OR bsdtar owner
+    const auto k_Tok0 = k_NextToken(line, pos); // mode
+    const auto k_Tok1 = k_NextToken(line, pos); // GNU owner/group OR bsdtar nlink
+    const auto k_Tok2 = k_NextToken(line, pos); // GNU size OR bsdtar owner
     if (k_Tok0.empty() || k_Tok1.empty() || k_Tok2.empty())
     {
         return false;
     }
     if (k_Tok1.find('/') != std::string_view::npos)
     {
-        return parseU64(k_Tok2, outSize);
+        return k_ParseU64(k_Tok2, outSize);
     }
-    const auto k_Tok3 = nextToken(line, pos); // bsdtar group
-    const auto k_Tok4 = nextToken(line, pos); // bsdtar size
+    const auto k_Tok3 = k_NextToken(line, pos); // bsdtar group
+    const auto k_Tok4 = k_NextToken(line, pos); // bsdtar size
     if (k_Tok3.empty() || k_Tok4.empty())
     {
         return false;
     }
-    return parseU64(k_Tok4, outSize);
+    return k_ParseU64(k_Tok4, outSize);
 }
 
 auto TryParseStagingPid(std::string_view name, std::uint64_t& outPid) -> bool
@@ -1366,7 +1375,7 @@ auto ImportOfflineSdkBundle(const Fs::path& agniHome, std::string_view profile, 
         return MakeError(k_ReasonOutputConflict, "cannot create SDK staging root: " + ec.message());
     }
     const auto k_Tick = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-    const auto k_Nonce = g_StagingNonce.fetch_add(1, std::memory_order_relaxed);
+    const auto k_Nonce = NextStagingNonce();
     const Fs::path k_StageDir = k_StageBase / ("import-" + std::to_string(CurrentPid()) + "-" + std::to_string(k_Tick) +
                                                "-" + std::to_string(k_Nonce));
     Fs::create_directory(k_StageDir, ec);
@@ -1374,7 +1383,7 @@ auto ImportOfflineSdkBundle(const Fs::path& agniHome, std::string_view profile, 
     {
         return MakeError(k_ReasonOutputConflict, "cannot create SDK staging directory: " + ec.message());
     }
-    StagingDirGuard stageGuard(k_StageDir);
+    const StagingDirGuard k_StageGuard(k_StageDir);
 
     const Fs::path k_ExtractDir = k_StageDir / "payload";
     if (Fs::is_directory(k_BundleSt))
@@ -1578,7 +1587,7 @@ auto AcquireSdkReaderLease(const Fs::path& agniHome, std::string_view profile, s
         return MakeError(k_ReasonOutputConflict, "cannot create leases directory: " + ec.message());
     }
     const auto k_Pid = CurrentPid();
-    const auto k_Nonce = g_LeaseNonce.fetch_add(1, std::memory_order_relaxed);
+    const auto k_Nonce = NextLeaseNonce();
     const auto k_Tick = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
     const Fs::path k_LeasePath =
         k_Dir / (std::to_string(k_Pid) + "-" + std::to_string(k_Tick) + "-" + std::to_string(k_Nonce) + ".lease");

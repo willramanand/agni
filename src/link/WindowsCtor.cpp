@@ -84,7 +84,7 @@ auto MakeCoffMarkExecutableCtorObj(std::string_view ctorSection) -> std::string
     // Section 2: ctor section padded to 8 bytes (40 bytes)
     std::string secName(8, '\0');
     const std::size_t k_Copy = ctorSection.size() < 8U ? ctorSection.size() : 8U;
-    secName.replace(0, k_Copy, ctorSection.data(), k_Copy);
+    secName.replace(0, k_Copy, ctorSection.substr(0, k_Copy));
     obj.append(secName.data(), 8);
     k_PushLe32(obj, 0U);            // VirtualSize
     k_PushLe32(obj, 0U);            // VirtualAddress

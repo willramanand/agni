@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #include "NativeTools.hpp"
 #include "platform/Environment.hpp"
@@ -35,8 +36,8 @@ struct ProcessBinding
 
 auto Binding() -> ProcessBinding&
 {
-    static ProcessBinding s_Binding;
-    return s_Binding;
+    static ProcessBinding binding;
+    return binding;
 }
 
 auto ConfiguredPath() -> std::filesystem::path
@@ -79,9 +80,9 @@ auto CheckCompatibleLocked(const ProcessBinding& binding, const std::filesystem:
     }
     std::filesystem::path canonReq;
     std::optional<FileIdentity> reqId;
-    if (std::string err = CanonicalizeLibclang(requestedPath, canonReq, reqId); !err.empty())
+    if (const std::string k_Err = CanonicalizeLibclang(requestedPath, canonReq, reqId); !k_Err.empty())
     {
-        return err + " (process is bound to " + binding.m_LoadedPath.string() +
+        return k_Err + " (process is bound to " + binding.m_LoadedPath.string() +
                "; process isolation / worker restart is required)";
     }
     const bool k_SamePath = (canonReq == binding.m_LoadedPath);
@@ -162,7 +163,7 @@ auto LibclangFor(const std::filesystem::path& library, std::string& error) -> co
     if (pinned)
     {
         binding.m_Bound = true;
-        binding.m_LoadedPath = canonLibrary;
+        binding.m_LoadedPath = std::move(canonLibrary);
         binding.m_LoadedIdentity = fileId;
         binding.m_Api = err.empty() ? loaded : LibClang{};
         binding.m_Error = err;

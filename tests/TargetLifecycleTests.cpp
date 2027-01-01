@@ -157,11 +157,11 @@ void TestCommandRouting()
 
 void TestImportActivateListAndCoalesce()
 {
-    TempDir tmp("import");
-    const Fs::path k_Home = tmp.m_Path / "home";
-    const Fs::path k_Bundled = tmp.m_Path / "bundled";
-    const Fs::path k_BundleV1 = tmp.m_Path / "bundle-v1";
-    const Fs::path k_BundleV2 = tmp.m_Path / "bundle-v2";
+    const TempDir k_Tmp("import");
+    const Fs::path k_Home = k_Tmp.m_Path / "home";
+    const Fs::path k_Bundled = k_Tmp.m_Path / "bundled";
+    const Fs::path k_BundleV1 = k_Tmp.m_Path / "bundle-v1";
+    const Fs::path k_BundleV2 = k_Tmp.m_Path / "bundle-v2";
     BuildSdkFixture(k_Bundled / "linux-arm64", "bundled-arm64-v0", "1", "bundled");
     BuildSdkFixture(k_BundleV1, "arm64-v1", "1", "v1");
     BuildSdkFixture(k_BundleV2, "arm64-v2", "1", "v2");
@@ -252,10 +252,10 @@ void TestImportActivateListAndCoalesce()
 
 void TestTamperedBundleAndStagingRecovery()
 {
-    TempDir tmp("tamper");
-    const Fs::path k_Home = tmp.m_Path / "home";
-    const Fs::path k_Good = tmp.m_Path / "good";
-    const Fs::path k_Bad = tmp.m_Path / "bad";
+    const TempDir k_Tmp("tamper");
+    const Fs::path k_Home = k_Tmp.m_Path / "home";
+    const Fs::path k_Good = k_Tmp.m_Path / "good";
+    const Fs::path k_Bad = k_Tmp.m_Path / "bad";
     BuildSdkFixture(k_Good, "good-v1", "1", "good");
     BuildSdkFixture(k_Bad, "bad-v1", "1", "bad");
 
@@ -293,8 +293,8 @@ void TestTamperedBundleAndStagingRecovery()
 
 void TestReadOnlyAndAbsentHomeResilience()
 {
-    TempDir tmp("ro");
-    const Fs::path k_Absent = tmp.m_Path / "does-not-exist";
+    const TempDir k_Tmp("ro");
+    const Fs::path k_Absent = k_Tmp.m_Path / "does-not-exist";
     Require(!Agni::Cli::ResolveActiveUserSdk(k_Absent, "linux-arm64").has_value(),
             "absent home must return nullopt without creating dirs");
     std::error_code ec;
@@ -310,7 +310,11 @@ void TestDoctorLegacyJsonParityAndVerifyDiscipline()
     const auto k_Unknown = Agni::Cli::UnknownTargetDoctorReport("no-such-target", {}, true);
     const std::string k_Json = Agni::Cli::FormatDoctorJson(k_Unknown);
     const auto k_Parsed = Agni::Protocol::TryParseJson(k_Json);
-    Require(k_Parsed.m_Value && k_Parsed.m_Value->IsObject(), "doctor JSON must be valid");
+    Require(k_Parsed.m_Value.has_value() && k_Parsed.m_Value->IsObject(), "doctor JSON must be valid");
+    if (!k_Parsed.m_Value.has_value())
+    {
+        return;
+    }
     const auto& obj = *k_Parsed.m_Value;
     // Legacy schema=1 keys preserved!
     Require(obj.IntegerAt("schema") == 1, "legacy schema=1 must be preserved");
@@ -349,9 +353,9 @@ void TestDoctorLegacyJsonParityAndVerifyDiscipline()
 
 void TestReviewer8Regressions()
 {
-    TempDir tmp("rev8");
-    const Fs::path k_Home = tmp.m_Path / "home";
-    const Fs::path k_Bundled = tmp.m_Path / "bundled";
+    const TempDir k_Tmp("rev8");
+    const Fs::path k_Home = k_Tmp.m_Path / "home";
+    const Fs::path k_Bundled = k_Tmp.m_Path / "bundled";
     const std::string k_DummyCid(64, 'a');
 
     // Empty agniHome must be rejected (never operate on CWD).
@@ -392,7 +396,7 @@ void TestReviewer8Regressions()
     const auto* winTarget = Agni::FindTarget("windows-x64");
     if (winTarget)
     {
-        const Fs::path k_WinSdk = tmp.m_Path / "win-sdk";
+        const Fs::path k_WinSdk = k_Tmp.m_Path / "win-sdk";
         const std::string k_RtO0 = "WIN_RT_O0";
         const std::string k_RtO2 = "WIN_RT_O2";
         const std::string k_Builtins = "WIN_BUILTINS";

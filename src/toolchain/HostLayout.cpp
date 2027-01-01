@@ -739,18 +739,18 @@ auto ResolveResourceDir(const HostLayout& layout, const ResolvedTool& clangTool,
         std::filesystem::path best;
         uint64_t bestMajor = 0;
         bool found = false;
-        for (const auto& k_Entry : std::filesystem::directory_iterator(k_Prefix, localEc))
+        for (const auto& entry : std::filesystem::directory_iterator(k_Prefix, localEc))
         {
             if (localEc)
             {
                 return std::nullopt;
             }
             std::error_code dirEc;
-            if (!k_Entry.is_directory(dirEc) || dirEc)
+            if (!entry.is_directory(dirEc) || dirEc)
             {
                 continue;
             }
-            const std::string k_Name = Utf8PathToString(k_Entry.path().filename());
+            const std::string k_Name = Utf8PathToString(entry.path().filename());
             uint64_t major = 0;
             const auto [k_Ptr, k_ParseEc] = std::from_chars(k_Name.data(), k_Name.data() + k_Name.size(), major);
             if (k_ParseEc != std::errc{} || k_Ptr != k_Name.data() + k_Name.size())
@@ -761,7 +761,7 @@ auto ResolveResourceDir(const HostLayout& layout, const ResolvedTool& clangTool,
             {
                 found = true;
                 bestMajor = major;
-                best = k_Entry.path();
+                best = entry.path();
             }
         }
         if (!found)

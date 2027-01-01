@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #include "NativeTools.hpp"
 #include "platform/Files.hpp"
@@ -37,8 +38,8 @@ struct ProcessBinding
 
 auto Binding() -> ProcessBinding&
 {
-    static ProcessBinding s_Binding;
-    return s_Binding;
+    static ProcessBinding binding;
+    return binding;
 }
 
 auto CanonicalizeLibrary(const std::filesystem::path& library, std::filesystem::path& outCanon,
@@ -80,9 +81,9 @@ auto CheckCompatibleLocked(const ProcessBinding& binding, const std::filesystem:
     }
     std::filesystem::path canonReq;
     std::optional<FileIdentity> reqId;
-    if (std::string err = CanonicalizeLibrary(requestedPath, canonReq, reqId); !err.empty())
+    if (const std::string k_Err = CanonicalizeLibrary(requestedPath, canonReq, reqId); !k_Err.empty())
     {
-        return err + " (process is bound to " + binding.m_LoadedPath.string() +
+        return k_Err + " (process is bound to " + binding.m_LoadedPath.string() +
                "; process isolation / worker restart is required)";
     }
     const bool k_SamePath = (canonReq == binding.m_LoadedPath);
@@ -204,9 +205,9 @@ auto TryGetLlvmApiFor(const std::filesystem::path& resolvedPath) -> std::expecte
     const std::lock_guard<std::mutex> k_Lock(binding.m_Mutex);
     if (binding.m_Bound)
     {
-        if (std::string mismatch = CheckCompatibleLocked(binding, resolvedPath); !mismatch.empty())
+        if (const std::string k_Mismatch = CheckCompatibleLocked(binding, resolvedPath); !k_Mismatch.empty())
         {
-            return std::unexpected(mismatch);
+            return std::unexpected(k_Mismatch);
         }
         if (!binding.m_Error.empty())
         {
@@ -216,24 +217,24 @@ auto TryGetLlvmApiFor(const std::filesystem::path& resolvedPath) -> std::expecte
     }
     std::filesystem::path canonLibrary;
     std::optional<FileIdentity> fileId;
-    if (std::string err = CanonicalizeLibrary(resolvedPath, canonLibrary, fileId); !err.empty())
+    if (const std::string k_Err = CanonicalizeLibrary(resolvedPath, canonLibrary, fileId); !k_Err.empty())
     {
-        return std::unexpected(err);
+        return std::unexpected(k_Err);
     }
     LlvmApi loadedApi;
     bool pinned = false;
-    std::string err = LoadLlvmApiPinned(canonLibrary, loadedApi, pinned);
+    const std::string k_Err = LoadLlvmApiPinned(canonLibrary, loadedApi, pinned);
     if (pinned)
     {
         binding.m_Bound = true;
-        binding.m_LoadedPath = canonLibrary;
+        binding.m_LoadedPath = std::move(canonLibrary);
         binding.m_LoadedIdentity = fileId;
-        binding.m_Api = err.empty() ? loadedApi : LlvmApi{};
-        binding.m_Error = err;
+        binding.m_Api = k_Err.empty() ? loadedApi : LlvmApi{};
+        binding.m_Error = k_Err;
     }
-    if (!err.empty())
+    if (!k_Err.empty())
     {
-        return std::unexpected(err);
+        return std::unexpected(k_Err);
     }
     return &binding.m_Api;
 }

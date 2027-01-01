@@ -1355,8 +1355,8 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
         }
         return;
     }
-    std::vector<std::string> runArgs = {runner, k_Exe.string()};
-    const auto k_RunRes = TryCaptureProcess(runArgs, k_MaxProbeStderrBytes, false, options.m_RunTimeoutMs, nullptr,
+    const std::vector<std::string> k_RunArgs = {runner, k_Exe.string()};
+    const auto k_RunRes = TryCaptureProcess(k_RunArgs, k_MaxProbeStderrBytes, false, options.m_RunTimeoutMs, nullptr,
                                             nullptr, &k_ProbeEnv, nullptr, false, true);
     const auto k_RunMs = ElapsedMsSince(k_RunStart);
     if (!k_RunRes || k_RunRes->m_ExitCode != k_ExpectedProbeExitCode)

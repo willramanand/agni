@@ -117,9 +117,9 @@ auto BuildSafePath(const EnvMap& ambientEnv, ToolchainMode mode,
         out.append(entry);
     };
 
-    for (const auto& k_Prefix : scopedPathPrefix)
+    for (const auto& prefix : scopedPathPrefix)
     {
-        k_Append(Utf8PathToString(k_Prefix));
+        k_Append(Utf8PathToString(prefix));
     }
 
     if (mode == ToolchainMode::Bundled)
@@ -179,12 +179,12 @@ auto BuildSafePath(const EnvMap& ambientEnv, ToolchainMode mode,
 
 void UpsertSetEntry(std::vector<std::pair<std::string, std::string>>& entries, std::string key, std::string value)
 {
-    for (auto& [k_Existing, k_Val] : entries)
+    for (auto& [existing, val] : entries)
     {
-        if (EqualsIgnoreCaseAscii(k_Existing, key))
+        if (EqualsIgnoreCaseAscii(existing, key))
         {
-            k_Existing = std::move(key);
-            k_Val = std::move(value);
+            existing = std::move(key);
+            val = std::move(value);
             return;
         }
     }

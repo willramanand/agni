@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <expected>
 #include <filesystem>
 #include <optional>
@@ -129,9 +130,9 @@ auto CheckNoDuplicateKeys(const Protocol::Json& node, ToolchainErrorReason reaso
     }
     else if (node.IsArray())
     {
-        for (const auto& k_Item : node.Items())
+        for (const auto& item : node.Items())
         {
-            const auto k_Child = CheckNoDuplicateKeys(k_Item, reason, context);
+            const auto k_Child = CheckNoDuplicateKeys(item, reason, context);
             if (!k_Child)
             {
                 return k_Child;
@@ -145,14 +146,14 @@ auto CheckNoDuplicateKeys(const Protocol::Json& node, ToolchainErrorReason reaso
 auto RequireString(const Protocol::Json& obj, std::string_view key, ToolchainErrorReason reason,
                    std::string_view context) -> std::expected<std::string, ToolchainError>
 {
-    const auto* k_Val = obj.Get(key);
-    if (!k_Val || !k_Val->IsString() || k_Val->Text().empty())
+    const auto* val = obj.Get(key);
+    if (!val || !val->IsString() || val->Text().empty())
     {
         return MakeError(
             reason, std::string(context) + ": missing or invalid non-empty string field '" + std::string(key) + "'",
             context, {}, key);
     }
-    return k_Val->Text();
+    return val->Text();
 }
 
 [[nodiscard]]
@@ -194,19 +195,19 @@ auto IsValidModeString(std::string_view mode) noexcept -> bool
 auto CheckUniquePositiveIntArray(const Protocol::Json& obj, std::string_view key, std::string_view context)
     -> std::expected<std::vector<int64_t>, ToolchainError>
 {
-    const auto* k_Arr = obj.Get(key);
-    if (!k_Arr || !k_Arr->IsArray() || k_Arr->Items().empty())
+    const auto* arr = obj.Get(key);
+    if (!arr || !arr->IsArray() || arr->Items().empty())
     {
         return MakeError(ToolchainErrorReason::ManifestInvalid,
                          std::string(context) + ": '" + std::string(key) + "' must be a non-empty array of integers",
                          context, {}, key);
     }
     std::vector<int64_t> values;
-    values.reserve(k_Arr->Items().size());
+    values.reserve(arr->Items().size());
     std::set<int64_t> seen;
-    for (const auto& k_Item : k_Arr->Items())
+    for (const auto& item : arr->Items())
     {
-        const auto k_Int = k_Item.IsNumber() ? k_Item.Integer() : std::nullopt;
+        const auto k_Int = item.IsNumber() ? item.Integer() : std::nullopt;
         if (!k_Int || *k_Int <= 0)
         {
             return MakeError(ToolchainErrorReason::ManifestInvalid,
@@ -228,8 +229,8 @@ auto CheckUniquePositiveIntArray(const Protocol::Json& obj, std::string_view key
 auto ParseStringArray(const Protocol::Json& obj, std::string_view key, bool required, std::string_view context)
     -> std::expected<std::vector<std::string>, ToolchainError>
 {
-    const auto* k_Arr = obj.Get(key);
-    if (!k_Arr)
+    const auto* arr = obj.Get(key);
+    if (!arr)
     {
         if (required)
         {
@@ -239,31 +240,31 @@ auto ParseStringArray(const Protocol::Json& obj, std::string_view key, bool requ
         }
         return std::vector<std::string>{};
     }
-    if (!k_Arr->IsArray())
+    if (!arr->IsArray())
     {
         return MakeError(ToolchainErrorReason::ManifestInvalid,
                          std::string(context) + ": field '" + std::string(key) + "' must be an array", context, {},
                          key);
     }
     std::vector<std::string> out;
-    out.reserve(k_Arr->Items().size());
+    out.reserve(arr->Items().size());
     std::set<std::string, std::less<>> seen;
-    for (const auto& k_Item : k_Arr->Items())
+    for (const auto& item : arr->Items())
     {
-        if (!k_Item.IsString() || k_Item.Text().empty())
+        if (!item.IsString() || item.Text().empty())
         {
             return MakeError(ToolchainErrorReason::ManifestInvalid,
                              std::string(context) + ": '" + std::string(key) + "' entries must be non-empty strings",
                              context, {}, key);
         }
-        if (!seen.insert(k_Item.Text()).second)
+        if (!seen.insert(item.Text()).second)
         {
             return MakeError(ToolchainErrorReason::ManifestInvalid,
-                             std::string(context) + ": duplicate entry '" + k_Item.Text() + "' in '" +
-                                 std::string(key) + "'",
-                             context, {}, k_Item.Text());
+                             std::string(context) + ": duplicate entry '" + item.Text() + "' in '" + std::string(key) +
+                                 "'",
+                             context, {}, item.Text());
         }
-        out.push_back(k_Item.Text());
+        out.push_back(item.Text());
     }
     return out;
 }
@@ -273,23 +274,23 @@ auto CheckFileDirConflicts(const std::vector<HostInventoryEntry>& files, std::st
     -> std::expected<void, ToolchainError>
 {
     std::set<std::string, std::less<>> dirPrefixes;
-    for (const auto& k_Entry : files)
+    for (const auto& entry : files)
     {
         size_t pos = 0;
-        while ((pos = k_Entry.m_Path.find('/', pos)) != std::string::npos)
+        while ((pos = entry.m_Path.find('/', pos)) != std::string::npos)
         {
-            dirPrefixes.insert(FoldPathForWindowsCollision(std::string_view(k_Entry.m_Path).substr(0, pos)));
+            dirPrefixes.insert(FoldPathForWindowsCollision(std::string_view(entry.m_Path).substr(0, pos)));
             ++pos;
         }
     }
-    for (const auto& k_Entry : files)
+    for (const auto& entry : files)
     {
-        const std::string k_Folded = FoldPathForWindowsCollision(k_Entry.m_Path);
+        const std::string k_Folded = FoldPathForWindowsCollision(entry.m_Path);
         if (dirPrefixes.contains(k_Folded))
         {
             return MakeError(ToolchainErrorReason::InventoryInvalid,
-                             std::string(context) + ": file/directory collision at '" + k_Entry.m_Path + "'", context,
-                             {}, k_Entry.m_Path);
+                             std::string(context) + ": file/directory collision at '" + entry.m_Path + "'", context, {},
+                             entry.m_Path);
         }
     }
     return {};
@@ -298,14 +299,13 @@ auto CheckFileDirConflicts(const std::vector<HostInventoryEntry>& files, std::st
 [[nodiscard]]
 auto IsUnderExcludedDir(std::string_view relPath, const std::vector<std::string>& excludedDirs) -> bool
 {
-    for (const auto& k_Dir : excludedDirs)
+    for (const auto& dir : excludedDirs)
     {
-        if (k_Dir.empty())
+        if (dir.empty())
         {
             continue;
         }
-        if (relPath == k_Dir ||
-            (relPath.size() > k_Dir.size() && relPath.starts_with(k_Dir) && relPath[k_Dir.size()] == '/'))
+        if (relPath == dir || (relPath.size() > dir.size() && relPath.starts_with(dir) && relPath[dir.size()] == '/'))
         {
             return true;
         }
@@ -373,19 +373,21 @@ auto ComputeSha256Hex(std::string_view bytes) -> std::string
     std::array<uint32_t, 8> state = {0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
                                      0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U};
 
-    const uint8_t* ptr = reinterpret_cast<const uint8_t*>(bytes.data());
+    size_t offset = 0;
     size_t remaining = bytes.size();
     while (remaining >= 64U)
     {
-        Sha256Transform(state, ptr);
-        ptr += 64U;
+        std::array<uint8_t, 64> block{};
+        std::memcpy(block.data(), bytes.data() + offset, block.size());
+        Sha256Transform(state, block.data());
+        offset += 64U;
         remaining -= 64U;
     }
 
     std::array<uint8_t, 128> tail{};
     for (size_t i = 0; i < remaining; ++i)
     {
-        tail[i] = ptr[i];
+        tail[i] = static_cast<uint8_t>(static_cast<unsigned char>(bytes[offset + i]));
     }
     tail[remaining] = 0x80U;
 
@@ -430,12 +432,22 @@ auto ComputeFileSha256Hex(const std::filesystem::path& path) -> std::expected<st
 auto Utf8PathToString(const std::filesystem::path& path) -> std::string
 {
     const std::u8string k_U8 = path.generic_u8string();
-    return std::string(reinterpret_cast<const char*>(k_U8.data()), k_U8.size());
+    std::string out(k_U8.size(), '\0');
+    if (!k_U8.empty())
+    {
+        std::memcpy(out.data(), k_U8.data(), k_U8.size());
+    }
+    return out;
 }
 
 auto StringToUtf8Path(std::string_view utf8) -> std::filesystem::path
 {
-    return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
+    std::u8string u8(utf8.size(), u8'\0');
+    if (!utf8.empty())
+    {
+        std::memcpy(u8.data(), utf8.data(), utf8.size());
+    }
+    return std::filesystem::path(u8);
 }
 
 auto ValidateHostRelativePath(std::string_view rawPath) -> std::expected<std::string, ToolchainError>
@@ -508,17 +520,17 @@ auto ParseHostManifest(std::string_view jsonText) -> std::expected<HostManifest,
     }
     manifest.m_CompilerBuildId = std::move(*buildId);
 
-    const auto* k_HostObj = root.Get("host");
-    if (!k_HostObj || !k_HostObj->IsObject())
+    const auto* hostObj = root.Get("host");
+    if (!hostObj || !hostObj->IsObject())
     {
         return MakeError(ToolchainErrorReason::ManifestInvalid, "toolchain.json missing object 'host'", k_Ctx);
     }
-    auto hostOs = RequireString(*k_HostObj, "os", ToolchainErrorReason::ManifestInvalid, "toolchain.json.host");
+    auto hostOs = RequireString(*hostObj, "os", ToolchainErrorReason::ManifestInvalid, "toolchain.json.host");
     if (!hostOs)
     {
         return std::unexpected(hostOs.error());
     }
-    auto hostArch = RequireString(*k_HostObj, "arch", ToolchainErrorReason::ManifestInvalid, "toolchain.json.host");
+    auto hostArch = RequireString(*hostObj, "arch", ToolchainErrorReason::ManifestInvalid, "toolchain.json.host");
     if (!hostArch)
     {
         return std::unexpected(hostArch.error());
@@ -545,17 +557,17 @@ auto ParseHostManifest(std::string_view jsonText) -> std::expected<HostManifest,
     }
     manifest.m_DefaultProfile = std::move(*defaultProfile);
 
-    const auto* k_LlvmObj = root.Get("llvm");
-    if (!k_LlvmObj || !k_LlvmObj->IsObject())
+    const auto* llvmObj = root.Get("llvm");
+    if (!llvmObj || !llvmObj->IsObject())
     {
         return MakeError(ToolchainErrorReason::ManifestInvalid, "toolchain.json missing object 'llvm'", k_Ctx);
     }
-    auto llvmVer = RequireString(*k_LlvmObj, "version", ToolchainErrorReason::ManifestInvalid, "toolchain.json.llvm");
+    auto llvmVer = RequireString(*llvmObj, "version", ToolchainErrorReason::ManifestInvalid, "toolchain.json.llvm");
     if (!llvmVer)
     {
         return std::unexpected(llvmVer.error());
     }
-    auto resourceDir = RequirePathField(*k_LlvmObj, "resourceDir", "toolchain.json.llvm");
+    auto resourceDir = RequirePathField(*llvmObj, "resourceDir", "toolchain.json.llvm");
     if (!resourceDir)
     {
         return std::unexpected(resourceDir.error());
@@ -563,12 +575,12 @@ auto ParseHostManifest(std::string_view jsonText) -> std::expected<HostManifest,
     manifest.m_Llvm.m_Version = std::move(*llvmVer);
     manifest.m_Llvm.m_ResourceDir = std::move(*resourceDir);
 
-    const auto* k_ToolsObj = root.Get("tools");
-    if (!k_ToolsObj || !k_ToolsObj->IsObject())
+    const auto* toolsObj = root.Get("tools");
+    if (!toolsObj || !toolsObj->IsObject())
     {
         return MakeError(ToolchainErrorReason::ManifestInvalid, "toolchain.json missing object 'tools'", k_Ctx);
     }
-    for (const auto& [k_Key, k_Val] : k_ToolsObj->Members())
+    for (const auto& [k_Key, k_Val] : toolsObj->Members())
     {
         if (!k_Val.IsString() || k_Val.Text().empty())
         {
@@ -627,18 +639,18 @@ auto ParseHostManifest(std::string_view jsonText) -> std::expected<HostManifest,
         }
     }
 
-    const auto* k_InvObj = root.Get("inventory");
-    if (!k_InvObj || !k_InvObj->IsObject())
+    const auto* invObj = root.Get("inventory");
+    if (!invObj || !invObj->IsObject())
     {
         return MakeError(ToolchainErrorReason::ManifestInvalid, "toolchain.json missing object 'inventory'", k_Ctx);
     }
-    auto invPath = RequirePathField(*k_InvObj, "path", "toolchain.json.inventory");
+    auto invPath = RequirePathField(*invObj, "path", "toolchain.json.inventory");
     if (!invPath)
     {
         return std::unexpected(invPath.error());
     }
     auto invSha =
-        RequireSha256Field(*k_InvObj, "sha256", ToolchainErrorReason::ManifestInvalid, "toolchain.json.inventory");
+        RequireSha256Field(*invObj, "sha256", ToolchainErrorReason::ManifestInvalid, "toolchain.json.inventory");
     if (!invSha)
     {
         return std::unexpected(invSha.error());
@@ -672,24 +684,24 @@ auto ParseHostManifest(std::string_view jsonText) -> std::expected<HostManifest,
     {
         return std::unexpected(mandatory.error());
     }
-    for (const auto& k_Feat : *mandatory)
+    for (const auto& feat : *mandatory)
     {
-        if (!IsSupportedHostFeature(k_Feat))
+        if (!IsSupportedHostFeature(feat))
         {
             return MakeError(ToolchainErrorReason::UnsupportedFeature,
-                             "toolchain.json declares unknown mandatory feature: '" + k_Feat + "'", k_Ctx, {}, k_Feat);
+                             "toolchain.json declares unknown mandatory feature: '" + feat + "'", k_Ctx, {}, feat);
         }
-        if (std::find(manifest.m_Features.begin(), manifest.m_Features.end(), k_Feat) == manifest.m_Features.end())
+        if (std::find(manifest.m_Features.begin(), manifest.m_Features.end(), feat) == manifest.m_Features.end())
         {
             return MakeError(ToolchainErrorReason::UnsupportedFeature,
-                             "toolchain.json mandatory feature missing from 'features': '" + k_Feat + "'", k_Ctx, {},
-                             k_Feat);
+                             "toolchain.json mandatory feature missing from 'features': '" + feat + "'", k_Ctx, {},
+                             feat);
         }
     }
     manifest.m_MandatoryFeatures = std::move(*mandatory);
 
-    const auto* k_TargetsArr = root.Get("targets");
-    if (!k_TargetsArr || !k_TargetsArr->IsArray())
+    const auto* targetsArr = root.Get("targets");
+    if (!targetsArr || !targetsArr->IsArray())
     {
         return MakeError(ToolchainErrorReason::ManifestInvalid, "toolchain.json missing array 'targets'", k_Ctx);
     }
@@ -697,15 +709,14 @@ auto ParseHostManifest(std::string_view jsonText) -> std::expected<HostManifest,
     boundPaths.push_back(manifest.m_Inventory.m_Path);
     std::set<std::string, std::less<>> seenProfiles;
     bool foundDefaultProfile = false;
-    for (const auto& k_Item : k_TargetsArr->Items())
+    for (const auto& item : targetsArr->Items())
     {
-        if (!k_Item.IsObject())
+        if (!item.IsObject())
         {
             return MakeError(ToolchainErrorReason::ManifestInvalid, "toolchain.json 'targets' entries must be objects",
                              k_Ctx);
         }
-        auto profile =
-            RequireString(k_Item, "profile", ToolchainErrorReason::ManifestInvalid, "toolchain.json.targets");
+        auto profile = RequireString(item, "profile", ToolchainErrorReason::ManifestInvalid, "toolchain.json.targets");
         if (!profile)
         {
             return std::unexpected(profile.error());
@@ -715,13 +726,13 @@ auto ParseHostManifest(std::string_view jsonText) -> std::expected<HostManifest,
             return MakeError(ToolchainErrorReason::ManifestInvalid,
                              "toolchain.json duplicate target profile: '" + *profile + "'", k_Ctx, {}, *profile);
         }
-        auto targetManifest = RequirePathField(k_Item, "manifest", "toolchain.json.targets");
+        auto targetManifest = RequirePathField(item, "manifest", "toolchain.json.targets");
         if (!targetManifest)
         {
             return std::unexpected(targetManifest.error());
         }
         auto targetSha =
-            RequireSha256Field(k_Item, "sha256", ToolchainErrorReason::ManifestInvalid, "toolchain.json.targets");
+            RequireSha256Field(item, "sha256", ToolchainErrorReason::ManifestInvalid, "toolchain.json.targets");
         if (!targetSha)
         {
             return std::unexpected(targetSha.error());
@@ -782,27 +793,27 @@ auto ParseHostInventory(std::string_view jsonText, std::string_view inventoryPat
                          "unsupported host inventory schema version: " + std::to_string(*k_Schema), k_Ctx, {},
                          std::to_string(*k_Schema));
     }
-    const auto* k_Files = root.Get("files");
-    if (!k_Files || !k_Files->IsArray())
+    const auto* files = root.Get("files");
+    if (!files || !files->IsArray())
     {
         return MakeError(ToolchainErrorReason::InventoryInvalid, "host inventory missing array 'files'", k_Ctx);
     }
 
     HostInventory inv;
     inv.m_Schema = *k_Schema;
-    inv.m_Files.reserve(k_Files->Items().size());
+    inv.m_Files.reserve(files->Items().size());
     std::vector<std::string> rawPaths;
-    rawPaths.reserve(k_Files->Items().size());
+    rawPaths.reserve(files->Items().size());
 
     const std::string k_FoldedSelf = FoldPathForWindowsCollision(k_Ctx);
     std::string prevPath;
-    for (const auto& k_Item : k_Files->Items())
+    for (const auto& item : files->Items())
     {
-        if (!k_Item.IsObject())
+        if (!item.IsObject())
         {
             return MakeError(ToolchainErrorReason::InventoryInvalid, "host inventory entry must be an object", k_Ctx);
         }
-        auto rawPath = RequireString(k_Item, "path", ToolchainErrorReason::InventoryInvalid, k_Ctx);
+        auto rawPath = RequireString(item, "path", ToolchainErrorReason::InventoryInvalid, k_Ctx);
         if (!rawPath)
         {
             return std::unexpected(rawPath.error());
@@ -828,47 +839,47 @@ auto ParseHostInventory(std::string_view jsonText, std::string_view inventoryPat
         }
         prevPath = *path;
 
-        const auto k_Size = k_Item.IntegerAt("size");
+        const auto k_Size = item.IntegerAt("size");
         if (!k_Size || *k_Size < 0)
         {
             return MakeError(ToolchainErrorReason::InventoryInvalid,
                              "host inventory entry '" + *path + "' has invalid non-negative integer 'size'", k_Ctx, {},
                              *path);
         }
-        auto sha = RequireSha256Field(k_Item, "sha256", ToolchainErrorReason::InventoryInvalid, k_Ctx);
+        auto sha = RequireSha256Field(item, "sha256", ToolchainErrorReason::InventoryInvalid, k_Ctx);
         if (!sha)
         {
             return std::unexpected(sha.error());
         }
-        auto role = RequireString(k_Item, "role", ToolchainErrorReason::InventoryInvalid, k_Ctx);
+        auto role = RequireString(item, "role", ToolchainErrorReason::InventoryInvalid, k_Ctx);
         if (!role)
         {
             return std::unexpected(role.error());
         }
-        const auto* k_Exec = k_Item.Get("executable");
-        if (!k_Exec || !k_Exec->IsBoolean())
+        const auto* exec = item.Get("executable");
+        if (!exec || !exec->IsBoolean())
         {
             return MakeError(ToolchainErrorReason::InventoryInvalid,
                              "host inventory entry '" + *path + "' missing boolean 'executable'", k_Ctx, {}, *path);
         }
-        auto component = RequireString(k_Item, "component", ToolchainErrorReason::InventoryInvalid, k_Ctx);
+        auto component = RequireString(item, "component", ToolchainErrorReason::InventoryInvalid, k_Ctx);
         if (!component)
         {
             return std::unexpected(component.error());
         }
         std::optional<std::string> machine;
-        if (const auto* k_Machine = k_Item.Get("machine"); k_Machine != nullptr && !k_Machine->IsNull())
+        if (const auto* machineNode = item.Get("machine"); machineNode != nullptr && !machineNode->IsNull())
         {
-            if (!k_Machine->IsString() || k_Machine->Text().empty())
+            if (!machineNode->IsString() || machineNode->Text().empty())
             {
                 return MakeError(ToolchainErrorReason::InventoryInvalid,
                                  "host inventory entry '" + *path + "' has invalid 'machine' field", k_Ctx, {}, *path);
             }
-            machine = k_Machine->Text();
+            machine = machineNode->Text();
         }
         rawPaths.push_back(*path);
         inv.m_Files.push_back(HostInventoryEntry{std::move(*path), static_cast<uint64_t>(*k_Size), std::move(*sha),
-                                                 std::move(*role), k_Exec->AsBoolean(), std::move(*component),
+                                                 std::move(*role), exec->AsBoolean(), std::move(*component),
                                                  std::move(machine)});
     }
 
@@ -948,9 +959,9 @@ auto VerifyHostInventory(const std::filesystem::path& root, const HostManifest& 
     // Separately bound target SDK trees are owned by their own target-sdk.json + files.json.
     std::vector<std::string> excludedDirs;
     excludedDirs.reserve(manifest.m_Targets.size());
-    for (const auto& k_Target : manifest.m_Targets)
+    for (const auto& target : manifest.m_Targets)
     {
-        const std::string k_Dir = ParentRelativeDir(k_Target.m_Manifest);
+        const std::string k_Dir = ParentRelativeDir(target.m_Manifest);
         if (!k_Dir.empty())
         {
             excludedDirs.push_back(FoldPathForWindowsCollision(k_Dir));
@@ -958,54 +969,54 @@ auto VerifyHostInventory(const std::filesystem::path& root, const HostManifest& 
     }
 
     std::set<std::string, std::less<>> expectedFolded;
-    for (const auto& k_Entry : inventory.m_Files)
+    for (const auto& entry : inventory.m_Files)
     {
-        const std::string k_Folded = FoldPathForWindowsCollision(k_Entry.m_Path);
+        const std::string k_Folded = FoldPathForWindowsCollision(entry.m_Path);
         if (IsUnderExcludedDir(k_Folded, excludedDirs))
         {
             return MakeError(ToolchainErrorReason::InventoryInvalid,
-                             "host inventory must not duplicate bound target SDK file: '" + k_Entry.m_Path + "'",
-                             manifest.m_Inventory.m_Path, {}, k_Entry.m_Path);
+                             "host inventory must not duplicate bound target SDK file: '" + entry.m_Path + "'",
+                             manifest.m_Inventory.m_Path, {}, entry.m_Path);
         }
         expectedFolded.insert(k_Folded);
 
-        const std::filesystem::path k_FilePath = k_CanonRoot / StringToUtf8Path(k_Entry.m_Path);
+        const std::filesystem::path k_FilePath = k_CanonRoot / StringToUtf8Path(entry.m_Path);
         const std::filesystem::file_status k_SymStatus = std::filesystem::symlink_status(k_FilePath, ec);
         if (ec || !std::filesystem::exists(k_SymStatus))
         {
             return MakeError(ToolchainErrorReason::InventoryMismatch,
-                             "missing host inventory file: '" + k_Entry.m_Path + "'", manifest.m_Inventory.m_Path,
-                             k_Entry.m_Role, k_Entry.m_Path);
+                             "missing host inventory file: '" + entry.m_Path + "'", manifest.m_Inventory.m_Path,
+                             entry.m_Role, entry.m_Path);
         }
         if (std::filesystem::is_symlink(k_SymStatus) || !std::filesystem::is_regular_file(k_SymStatus))
         {
             return MakeError(ToolchainErrorReason::InventoryMismatch,
                              "host inventory path is not a regular file (symlink or special entry refused): '" +
-                                 k_Entry.m_Path + "'",
-                             manifest.m_Inventory.m_Path, k_Entry.m_Role, k_Entry.m_Path);
+                                 entry.m_Path + "'",
+                             manifest.m_Inventory.m_Path, entry.m_Role, entry.m_Path);
         }
         const auto k_Read = ReadBoundedConfined(k_FilePath, k_MaxHostFileBytes, k_CanonRoot);
         if (k_Read.m_Status != BoundedRead::Status::Ok)
         {
             return MakeError(ToolchainErrorReason::InventoryMismatch,
-                             "host inventory file failed confined read (link/escape/unreadable): '" + k_Entry.m_Path +
+                             "host inventory file failed confined read (link/escape/unreadable): '" + entry.m_Path +
                                  "'",
-                             manifest.m_Inventory.m_Path, k_Entry.m_Role, k_Entry.m_Path);
+                             manifest.m_Inventory.m_Path, entry.m_Role, entry.m_Path);
         }
-        if (static_cast<uint64_t>(k_Read.m_Text.size()) != k_Entry.m_SizeBytes)
+        if (static_cast<uint64_t>(k_Read.m_Text.size()) != entry.m_SizeBytes)
         {
             return MakeError(ToolchainErrorReason::InventoryMismatch,
-                             "host inventory file size mismatch for '" + k_Entry.m_Path + "': expected " +
-                                 std::to_string(k_Entry.m_SizeBytes) + ", got " + std::to_string(k_Read.m_Text.size()),
-                             manifest.m_Inventory.m_Path, k_Entry.m_Role, k_Entry.m_Path);
+                             "host inventory file size mismatch for '" + entry.m_Path + "': expected " +
+                                 std::to_string(entry.m_SizeBytes) + ", got " + std::to_string(k_Read.m_Text.size()),
+                             manifest.m_Inventory.m_Path, entry.m_Role, entry.m_Path);
         }
         const std::string k_ActualSha = ComputeSha256Hex(k_Read.m_Text);
-        if (k_ActualSha != k_Entry.m_Sha256)
+        if (k_ActualSha != entry.m_Sha256)
         {
             return MakeError(ToolchainErrorReason::InventoryMismatch,
-                             "host inventory file sha256 mismatch for '" + k_Entry.m_Path + "': expected " +
-                                 k_Entry.m_Sha256 + ", got " + k_ActualSha,
-                             manifest.m_Inventory.m_Path, k_Entry.m_Role, k_Entry.m_Path);
+                             "host inventory file sha256 mismatch for '" + entry.m_Path + "': expected " +
+                                 entry.m_Sha256 + ", got " + k_ActualSha,
+                             manifest.m_Inventory.m_Path, entry.m_Role, entry.m_Path);
         }
     }
 
@@ -1070,24 +1081,24 @@ auto VerifyHostInventory(const std::filesystem::path& root, const HostManifest& 
     }
 
     // Verify digests of separately bound target SDK manifest files.
-    for (const auto& k_Target : manifest.m_Targets)
+    for (const auto& target : manifest.m_Targets)
     {
-        const std::filesystem::path k_TargetManifestPath = k_CanonRoot / StringToUtf8Path(k_Target.m_Manifest);
+        const std::filesystem::path k_TargetManifestPath = k_CanonRoot / StringToUtf8Path(target.m_Manifest);
         const auto k_Read = ReadBoundedConfined(k_TargetManifestPath, k_MaxHostManifestBytes, k_CanonRoot);
         if (k_Read.m_Status != BoundedRead::Status::Ok)
         {
             return MakeError(ToolchainErrorReason::InventoryMismatch,
-                             "missing or invalid bound target manifest for '" + k_Target.m_Profile + "': '" +
-                                 k_Target.m_Manifest + "'",
-                             k_Target.m_Manifest, {}, k_Target.m_Profile);
+                             "missing or invalid bound target manifest for '" + target.m_Profile + "': '" +
+                                 target.m_Manifest + "'",
+                             target.m_Manifest, {}, target.m_Profile);
         }
         const std::string k_ActualSha = ComputeSha256Hex(k_Read.m_Text);
-        if (k_ActualSha != k_Target.m_Sha256)
+        if (k_ActualSha != target.m_Sha256)
         {
             return MakeError(ToolchainErrorReason::InventoryMismatch,
-                             "bound target manifest sha256 mismatch for '" + k_Target.m_Profile + "': expected " +
-                                 k_Target.m_Sha256 + ", got " + k_ActualSha,
-                             k_Target.m_Manifest, {}, k_Target.m_Profile);
+                             "bound target manifest sha256 mismatch for '" + target.m_Profile + "': expected " +
+                                 target.m_Sha256 + ", got " + k_ActualSha,
+                             target.m_Manifest, {}, target.m_Profile);
         }
     }
     return {};

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <expected>
 #include <map>
 #include <optional>
@@ -317,25 +318,51 @@ auto IsLessLe(std::span<const uint8_t, 32> a, std::span<const uint8_t, 32> b) no
     return false;
 }
 
+[[nodiscard]]
+constexpr auto Sar64(int64_t v, unsigned shift) noexcept -> int64_t
+{
+    if (shift == 0U)
+    {
+        return v;
+    }
+    const uint64_t k_U = static_cast<uint64_t>(v);
+    const uint64_t k_Mask = (v < 0) ? (~uint64_t{0} << (64U - shift)) : uint64_t{0};
+    return static_cast<int64_t>((k_U >> shift) | k_Mask);
+}
+
+[[nodiscard]]
+constexpr auto Shl64(int64_t v, unsigned shift) noexcept -> int64_t
+{
+    return static_cast<int64_t>(static_cast<uint64_t>(v) << shift);
+}
+
+[[nodiscard]]
+constexpr auto BitAnd64(int64_t a, uint64_t b) noexcept -> int64_t
+{
+    return static_cast<int64_t>(static_cast<uint64_t>(a) & b);
+}
+
 void Car25519(Gf& o) noexcept
 {
     for (size_t i = 0; i < 16U; ++i)
     {
-        o[i] += int64_t{1} << 16;
-        const int64_t k_Carry = o[i] >> 16;
+        o[i] += static_cast<int64_t>(uint64_t{1} << 16U);
+        const int64_t k_Carry = Sar64(o[i], 16U);
         o[(i + 1U) % 16U] += k_Carry - 1 + (i == 15U ? 37 * (k_Carry - 1) : 0);
-        o[i] -= k_Carry << 16;
+        o[i] -= Shl64(k_Carry, 16U);
     }
 }
 
 void Sel25519(Gf& p, Gf& q, int b) noexcept
 {
-    const int64_t k_Mask = ~(static_cast<int64_t>(b) - 1);
+    const uint64_t k_Mask = ~static_cast<uint64_t>(static_cast<int64_t>(b) - 1);
     for (size_t i = 0; i < 16U; ++i)
     {
-        const int64_t k_T = k_Mask & (p[i] ^ q[i]);
-        p[i] ^= k_T;
-        q[i] ^= k_T;
+        const uint64_t k_P = static_cast<uint64_t>(p[i]);
+        const uint64_t k_Q = static_cast<uint64_t>(q[i]);
+        const uint64_t k_T = k_Mask & (k_P ^ k_Q);
+        p[i] = static_cast<int64_t>(k_P ^ k_T);
+        q[i] = static_cast<int64_t>(k_Q ^ k_T);
     }
 }
 
@@ -351,19 +378,19 @@ auto Pack25519(const Gf& n) noexcept -> std::array<uint8_t, 32>
         m[0] = t[0] - 0xffed;
         for (size_t i = 1U; i < 15U; ++i)
         {
-            m[i] = t[i] - 0xffff - ((m[i - 1U] >> 16) & 1);
-            m[i - 1U] &= 0xffff;
+            m[i] = t[i] - 0xffff - static_cast<int64_t>(static_cast<uint64_t>(Sar64(m[i - 1U], 16U)) & 1U);
+            m[i - 1U] = BitAnd64(m[i - 1U], 0xffffU);
         }
-        m[15] = t[15] - 0x7fff - ((m[14] >> 16) & 1);
-        const int k_Borrow = static_cast<int>((m[15] >> 16) & 1);
-        m[14] &= 0xffff;
+        m[15] = t[15] - 0x7fff - static_cast<int64_t>(static_cast<uint64_t>(Sar64(m[14], 16U)) & 1U);
+        const int k_Borrow = static_cast<int>(static_cast<uint64_t>(Sar64(m[15], 16U)) & 1U);
+        m[14] = BitAnd64(m[14], 0xffffU);
         Sel25519(t, m, 1 - k_Borrow);
     }
     std::array<uint8_t, 32> out{};
     for (size_t i = 0; i < 16U; ++i)
     {
-        out[2U * i] = static_cast<uint8_t>(t[i] & 0xff);
-        out[2U * i + 1U] = static_cast<uint8_t>(t[i] >> 8);
+        out[2U * i] = static_cast<uint8_t>(static_cast<uint64_t>(t[i]) & 0xffU);
+        out[2U * i + 1U] = static_cast<uint8_t>(Sar64(t[i], 8U));
     }
     return out;
 }
@@ -373,9 +400,9 @@ auto Unpack25519(const std::array<uint8_t, 32>& n) noexcept -> Gf
     Gf o{};
     for (size_t i = 0; i < 16U; ++i)
     {
-        o[i] = static_cast<int64_t>(n[2U * i]) + (static_cast<int64_t>(n[2U * i + 1U]) << 8);
+        o[i] = static_cast<int64_t>(n[2U * i]) + static_cast<int64_t>(static_cast<uint64_t>(n[2U * i + 1U]) << 8U);
     }
-    o[15] &= 0x7fff;
+    o[15] = BitAnd64(o[15], 0x7fffU);
     return o;
 }
 
@@ -489,7 +516,8 @@ auto EdScalarMult(const EdPoint& q, const std::array<uint8_t, 32>& scalar) noexc
     EdPoint base = q;
     for (int i = 255; i >= 0; --i)
     {
-        const int k_Bit = (scalar[static_cast<size_t>(i >> 3)] >> (i & 7)) & 1;
+        const auto k_Idx = static_cast<unsigned>(i);
+        const int k_Bit = static_cast<int>((static_cast<unsigned>(scalar[k_Idx >> 3U]) >> (k_Idx & 7U)) & 1U);
         EdCswap(p, base, k_Bit);
         base = EdAdd(base, p);
         p = EdAdd(p, p);
@@ -564,7 +592,7 @@ auto ReduceModL(const std::array<uint8_t, 64>& hash) noexcept -> std::array<uint
         for (size_t j = i - 32U; j < i - 12U; ++j)
         {
             x[j] += carry - 16 * x[i] * static_cast<int64_t>(k_Ed25519Order[j - (i - 32U)]);
-            carry = (x[j] + 128) >> 8;
+            carry = Sar64(x[j] + 128, 8U);
             x[j] -= carry * 256;
         }
         x[i - 12U] += carry;
@@ -573,9 +601,9 @@ auto ReduceModL(const std::array<uint8_t, 64>& hash) noexcept -> std::array<uint
     int64_t carry = 0;
     for (size_t j = 0; j < 32U; ++j)
     {
-        x[j] += carry - (x[31] >> 4) * static_cast<int64_t>(k_Ed25519Order[j]);
-        carry = x[j] >> 8;
-        x[j] &= 255;
+        x[j] += carry - Sar64(x[31], 4U) * static_cast<int64_t>(k_Ed25519Order[j]);
+        carry = Sar64(x[j], 8U);
+        x[j] = BitAnd64(x[j], 255U);
     }
     for (size_t j = 0; j < 32U; ++j)
     {
@@ -586,9 +614,9 @@ auto ReduceModL(const std::array<uint8_t, 64>& hash) noexcept -> std::array<uint
     {
         if (i + 1U < 32U)
         {
-            x[i + 1U] += x[i] >> 8;
+            x[i + 1U] += Sar64(x[i], 8U);
         }
-        out[i] = static_cast<uint8_t>(x[i] & 0xFF);
+        out[i] = static_cast<uint8_t>(static_cast<uint64_t>(x[i]) & 0xFFU);
     }
     return out;
 }
@@ -916,18 +944,29 @@ auto ParseSignatures(const Protocol::Json& envelope) -> std::expected<std::vecto
 }
 
 [[nodiscard]]
+auto StringToBytes(std::string_view text) -> std::vector<uint8_t>
+{
+    std::vector<uint8_t> bytes(text.size());
+    if (!text.empty())
+    {
+        std::memcpy(bytes.data(), text.data(), text.size());
+    }
+    return bytes;
+}
+
+[[nodiscard]]
 auto VerifyThresholdSignatures(const std::map<std::string, TrustKey, std::less<>>& keys, const RolePolicy& role,
                                std::string_view canonicalSignedBytes, const std::vector<TrustSignature>& signatures,
                                std::string_view label) -> std::expected<void, TrustError>
 {
-    std::set<std::string, std::less<>> allowedKeyIds(role.m_KeyIds.begin(), role.m_KeyIds.end());
+    const std::set<std::string, std::less<>> k_AllowedKeyIds(role.m_KeyIds.begin(), role.m_KeyIds.end());
     std::set<std::string, std::less<>> verifiedKeyIds;
-    const std::span<const uint8_t> k_Msg(reinterpret_cast<const uint8_t*>(canonicalSignedBytes.data()),
-                                         canonicalSignedBytes.size());
+    const std::vector<uint8_t> k_MsgBytes = StringToBytes(canonicalSignedBytes);
+    const std::span<const uint8_t> k_Msg = k_MsgBytes;
 
     for (const auto& sig : signatures)
     {
-        if (!allowedKeyIds.contains(sig.m_KeyId))
+        if (!k_AllowedKeyIds.contains(sig.m_KeyId))
         {
             continue;
         }
@@ -1024,7 +1063,7 @@ auto DecodeLowerHex(std::string_view hex, std::span<uint8_t> out) noexcept -> bo
         {
             return false;
         }
-        out[i] = static_cast<uint8_t>((k_Hi << 4) | k_Lo);
+        out[i] = static_cast<uint8_t>((static_cast<unsigned>(k_Hi) << 4U) | static_cast<unsigned>(k_Lo));
     }
     return true;
 }
@@ -1033,8 +1072,7 @@ auto ComputeEd25519KeyId(const std::array<uint8_t, 32>& publicKey) -> std::strin
 {
     const std::string k_PubHex = BytesToLowerHex(publicKey);
     const std::string k_Canonical = "{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"" + k_PubHex + "\"}}";
-    return Sha256Hex(
-        std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(k_Canonical.data()), k_Canonical.size()));
+    return Sha256Hex(StringToBytes(k_Canonical));
 }
 
 auto VerifyEd25519Signature(const std::array<uint8_t, 32>& publicKey, std::span<const uint8_t> message,
@@ -1202,8 +1240,12 @@ auto ParseTrustedRootMetadata(std::string_view rootJson) -> std::expected<Truste
         const std::string k_ComputedId = ComputeEd25519KeyId(key.m_PublicKey);
         if (k_ComputedId != k_KeyId)
         {
-            return MakeTrustError(TrustErrorReason::InvalidKey,
-                                  "keyid '" + k_KeyId + "' does not match computed SHA-256 id '" + k_ComputedId + "'");
+            std::string msg = "keyid '";
+            msg += k_KeyId;
+            msg += "' does not match computed SHA-256 id '";
+            msg += k_ComputedId;
+            msg += '\'';
+            return MakeTrustError(TrustErrorReason::InvalidKey, std::move(msg));
         }
         root.m_Keys.emplace(k_KeyId, std::move(key));
     }

@@ -458,20 +458,23 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
     std::vector<Fs::path> dllPaths(k_Count);
     std::vector<Fs::path> libPaths(k_Count);
     std::vector<Fs::path> metaPaths(k_Count);
+    std::string libName;
     for (std::size_t s = 0; s < k_Count; ++s)
     {
         const std::string k_Tag = k_Key32 + "-s" + std::to_string(s);
         dllNames[s] = "dev-deps-" + k_Tag + ".dll";
-        const std::string k_LibName = "dev-deps-" + k_Tag + k_LibExt;
+        libName = "dev-deps-";
+        libName += k_Tag;
+        libName += k_LibExt;
         const std::string k_MetaName = k_Tag + ".sha";
         if (!TryRequireNoLinks(k_DepsDir, Fs::path(dllNames[s]), "dev-deps shard library") ||
-            !TryRequireNoLinks(k_DepsDir, Fs::path(k_LibName), "dev-deps shard import library") ||
+            !TryRequireNoLinks(k_DepsDir, Fs::path(libName), "dev-deps shard import library") ||
             !TryRequireNoLinks(k_DepsDir, Fs::path(k_MetaName), "dev-deps shard metadata"))
         {
             return std::nullopt;
         }
         dllPaths[s] = k_DepsDir / dllNames[s];
-        libPaths[s] = k_DepsDir / k_LibName;
+        libPaths[s] = k_DepsDir / libName;
         metaPaths[s] = k_DepsDir / k_MetaName;
     }
 

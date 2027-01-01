@@ -90,8 +90,9 @@ auto ArchiveNames(const Agni::VendorLink& link) -> std::string
 
 void PushLe16(std::string& out, std::uint16_t v)
 {
-    out.push_back(static_cast<char>(v & 0xFFU));
-    out.push_back(static_cast<char>((v >> 8U) & 0xFFU));
+    const auto k_Val = static_cast<std::uint32_t>(v);
+    out.push_back(static_cast<char>(k_Val & 0xFFU));
+    out.push_back(static_cast<char>((k_Val >> 8U) & 0xFFU));
 }
 
 void PushLe32(std::string& out, std::uint32_t v)
@@ -112,8 +113,9 @@ auto MakeElfObj(std::uint16_t machine) -> std::string
     obj[4] = 2; // ELFCLASS64
     obj[5] = 1; // ELFDATA2LSB
     obj[16] = 1;
-    obj[18] = static_cast<char>(machine & 0xFFU);
-    obj[19] = static_cast<char>((machine >> 8U) & 0xFFU);
+    const auto k_Machine = static_cast<std::uint32_t>(machine);
+    obj[18] = static_cast<char>(k_Machine & 0xFFU);
+    obj[19] = static_cast<char>((k_Machine >> 8U) & 0xFFU);
     return obj;
 }
 
@@ -129,8 +131,8 @@ auto MakeCoffObj(std::uint16_t machine, std::string_view drectve = {}) -> std::s
     PushLe16(obj, 0);
     if (!drectve.empty())
     {
-        std::string name(".drectve", 8);
-        obj += name;
+        const std::string k_Name(".drectve", 8);
+        obj += k_Name;
         PushLe32(obj, 0);
         PushLe32(obj, 0);
         PushLe32(obj, static_cast<std::uint32_t>(drectve.size()));
@@ -196,17 +198,17 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     Write(k_GnuLib / "NOTICE.txt", "Public Domain\n");
     Write(k_GnuLib / "TARGET", "windows-x64-gnu x86_64-w64-windows-gnu ucrt\n");
 
-    auto strictOk = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu", "x86_64-w64-windows-gnu",
-                                                 "ucrt", "test-sdk-v1");
-    Expect("strict windows-x64-gnu valid", strictOk.m_Error.empty() && strictOk.m_Archives.size() == 1,
-           strictOk.m_Error);
+    const auto k_StrictOk = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu",
+                                                         "x86_64-w64-windows-gnu", "ucrt", "test-sdk-v1");
+    Expect("strict windows-x64-gnu valid", k_StrictOk.m_Error.empty() && k_StrictOk.m_Archives.size() == 1,
+           k_StrictOk.m_Error);
 
     // Missing SDK root refuses without host fallback and reports provider identity.
-    auto missingSdk = Agni::VendorLinkInputsStrict({"sqlite"}, work / "absent-sdk", "windows-x64-gnu",
-                                                   "x86_64-w64-windows-gnu", "ucrt", "bundled-sdk-missing");
+    const auto k_MissingSdk = Agni::VendorLinkInputsStrict({"sqlite"}, work / "absent-sdk", "windows-x64-gnu",
+                                                           "x86_64-w64-windows-gnu", "ucrt", "bundled-sdk-missing");
     Expect("strict missing SDK refused with provider",
-           !missingSdk.m_Error.empty() && missingSdk.m_Error.find("bundled-sdk-missing") != std::string::npos,
-           missingSdk.m_Error);
+           !k_MissingSdk.m_Error.empty() && k_MissingSdk.m_Error.find("bundled-sdk-missing") != std::string::npos,
+           k_MissingSdk.m_Error);
 
     // Missing NOTICE.txt refused.
     const Fs::path k_NoNotice = k_SdkVendor / "windows-x64-gnu" / "nonotice";
@@ -234,21 +236,23 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     Write(k_NoTarget / "ARCHIVES", "u.a\n");
     Write(k_NoTarget / "DEPS", "");
     Write(k_NoTarget / "NOTICE.txt", "MIT\n");
-    auto untagged = Agni::VendorLinkInputsStrict({"untagged"}, k_SdkVendor, "windows-x64-gnu", {}, {}, "sdk-tag");
+    const auto k_Untagged =
+        Agni::VendorLinkInputsStrict({"untagged"}, k_SdkVendor, "windows-x64-gnu", {}, {}, "sdk-tag");
     Expect("strict missing TARGET refused",
-           !untagged.m_Error.empty() && untagged.m_Error.find("TARGET") != std::string::npos &&
-               untagged.m_Error.find("sdk-tag") != std::string::npos,
-           untagged.m_Error);
+           !k_Untagged.m_Error.empty() && k_Untagged.m_Error.find("TARGET") != std::string::npos &&
+               k_Untagged.m_Error.find("sdk-tag") != std::string::npos,
+           k_Untagged.m_Error);
 
     // Profile / triple / ABI mismatch refused.
-    auto badTriple = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu", "aarch64-w64-windows-gnu",
-                                                  "ucrt", "sdk-t");
+    const auto k_BadTriple = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu",
+                                                          "aarch64-w64-windows-gnu", "ucrt", "sdk-t");
     Expect("strict triple mismatch refused",
-           !badTriple.m_Error.empty() && badTriple.m_Error.find("triple") != std::string::npos, badTriple.m_Error);
-    auto badAbi = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu", "x86_64-w64-windows-gnu",
-                                               "msvc", "sdk-a");
+           !k_BadTriple.m_Error.empty() && k_BadTriple.m_Error.find("triple") != std::string::npos,
+           k_BadTriple.m_Error);
+    const auto k_BadAbi = Agni::VendorLinkInputsStrict({"sqlite"}, k_SdkVendor, "windows-x64-gnu",
+                                                       "x86_64-w64-windows-gnu", "msvc", "sdk-a");
     Expect("strict ABI mismatch refused",
-           !badAbi.m_Error.empty() && badAbi.m_Error.find("ABI/CRT") != std::string::npos, badAbi.m_Error);
+           !k_BadAbi.m_Error.empty() && k_BadAbi.m_Error.find("ABI/CRT") != std::string::npos, k_BadAbi.m_Error);
 
     // Spoofed MSVC archive copied into windows-x64-gnu rejected via .drectve /DEFAULTLIB scan.
     const Fs::path k_Spoofed = k_SdkVendor / "windows-x64-gnu" / "spoofed";
@@ -257,12 +261,12 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     Write(k_Spoofed / "DEPS", "");
     Write(k_Spoofed / "NOTICE.txt", "MIT\n");
     Write(k_Spoofed / "TARGET", "windows-x64-gnu x86_64-w64-windows-gnu ucrt\n");
-    auto spoofRes = Agni::VendorLinkInputsStrict({"spoofed"}, k_SdkVendor, "windows-x64-gnu", "x86_64-w64-windows-gnu",
-                                                 "ucrt", "sdk-spoof");
+    const auto k_SpoofRes = Agni::VendorLinkInputsStrict({"spoofed"}, k_SdkVendor, "windows-x64-gnu",
+                                                         "x86_64-w64-windows-gnu", "ucrt", "sdk-spoof");
     Expect("strict rejects MSVC /DEFAULTLIB archive in windows-x64-gnu",
-           !spoofRes.m_Error.empty() && spoofRes.m_Error.find("DEFAULTLIB") != std::string::npos &&
-               spoofRes.m_Error.find("sdk-spoof") != std::string::npos,
-           spoofRes.m_Error);
+           !k_SpoofRes.m_Error.empty() && k_SpoofRes.m_Error.find("DEFAULTLIB") != std::string::npos &&
+               k_SpoofRes.m_Error.find("sdk-spoof") != std::string::npos,
+           k_SpoofRes.m_Error);
 
     // Key=value TARGET metadata + ELF machine validation for linux-arm64.
     const Fs::path k_ArmVendor = k_SdkVendor / "linux-arm64" / "zlib";
@@ -271,40 +275,42 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
     Write(k_ArmVendor / "DEPS", "");
     Write(k_ArmVendor / "NOTICE.txt", "zlib license\n");
     Write(k_ArmVendor / "TARGET", "profile=linux-arm64 triple=aarch64-unknown-linux-gnu abi=glibc\n");
-    auto armOk = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64", "aarch64-unknown-linux-gnu",
-                                              "glibc", "sdk-arm");
-    Expect("strict linux-arm64 key=value valid", armOk.m_Error.empty() && armOk.m_Archives.size() == 1, armOk.m_Error);
+    const auto k_ArmOk = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64", "aarch64-unknown-linux-gnu",
+                                                      "glibc", "sdk-arm");
+    Expect("strict linux-arm64 key=value valid", k_ArmOk.m_Error.empty() && k_ArmOk.m_Archives.size() == 1,
+           k_ArmOk.m_Error);
 
     // Wrong ELF machine in linux-arm64 refused.
     Write(k_ArmVendor / "libz.a", MakeArchive("z.o", k_ElfX64Obj));
-    auto armBad = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64", "aarch64-unknown-linux-gnu",
-                                               "glibc", "sdk-arm");
+    const auto k_ArmBad = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64",
+                                                       "aarch64-unknown-linux-gnu", "glibc", "sdk-arm");
     Expect("strict linux-arm64 rejects EM_X86_64 archive",
-           !armBad.m_Error.empty() && armBad.m_Error.find("183") != std::string::npos, armBad.m_Error);
+           !k_ArmBad.m_Error.empty() && k_ArmBad.m_Error.find("183") != std::string::npos, k_ArmBad.m_Error);
 
     // Thin archive rejected in strict mode.
     Write(k_ArmVendor / "libz.a", "!<thin>\n");
-    auto thinBad = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64", "aarch64-unknown-linux-gnu",
-                                                "glibc", "sdk-thin");
-    Expect("strict rejects thin archive", !thinBad.m_Error.empty() && thinBad.m_Error.find("thin") != std::string::npos,
-           thinBad.m_Error);
+    const auto k_ThinBad = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64",
+                                                        "aarch64-unknown-linux-gnu", "glibc", "sdk-thin");
+    Expect("strict rejects thin archive",
+           !k_ThinBad.m_Error.empty() && k_ThinBad.m_Error.find("thin") != std::string::npos, k_ThinBad.m_Error);
 
     // Empty archive and unrecognized member rejected in strict mode.
     Write(k_ArmVendor / "libz.a", "!<arch>\n");
-    auto emptyBad = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64", "aarch64-unknown-linux-gnu",
-                                                 "glibc", "sdk-empty");
+    const auto k_EmptyBad = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64",
+                                                         "aarch64-unknown-linux-gnu", "glibc", "sdk-empty");
     Expect("strict rejects empty archive",
-           !emptyBad.m_Error.empty() && emptyBad.m_Error.find("no object members") != std::string::npos,
-           emptyBad.m_Error);
+           !k_EmptyBad.m_Error.empty() && k_EmptyBad.m_Error.find("no object members") != std::string::npos,
+           k_EmptyBad.m_Error);
 
     Write(k_ArmVendor / "libz.a", MakeArchive("junk.o", "not-an-object-at-all-0123456789"));
-    auto junkBad = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64", "aarch64-unknown-linux-gnu",
-                                                "glibc", "sdk-junk");
+    const auto k_JunkBad = Agni::VendorLinkInputsStrict({"zlib"}, k_SdkVendor, "linux-arm64",
+                                                        "aarch64-unknown-linux-gnu", "glibc", "sdk-junk");
     Expect("strict rejects unrecognized archive member",
-           !junkBad.m_Error.empty() && junkBad.m_Error.find("unrecognized") != std::string::npos, junkBad.m_Error);
+           !k_JunkBad.m_Error.empty() && k_JunkBad.m_Error.find("unrecognized") != std::string::npos,
+           k_JunkBad.m_Error);
 
     // COFF BigObj with MSVC /DEFAULTLIB directive (NUL-terminated) in windows-x64-gnu rejected.
-    auto makeBigObj = [](std::uint16_t machine, std::string_view drectve) -> std::string
+    const auto k_MakeBigObj = [](std::uint16_t machine, std::string_view drectve) -> std::string
     {
         std::string obj;
         PushLe16(obj, 0x0000U); // Sig1
@@ -331,24 +337,24 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
         return obj;
     };
     const std::string k_BigMsvcObj =
-        makeBigObj(0x8664U, std::string_view("/DEFAULTLIB:LIBCMT\0/DEFAULTLIB:OLDNAMES\0", 39));
+        k_MakeBigObj(0x8664U, std::string_view("/DEFAULTLIB:LIBCMT\0/DEFAULTLIB:OLDNAMES\0", 39));
     Write(k_Spoofed / "spoofed.a", MakeArchive("big.obj", k_BigMsvcObj));
-    auto bigSpoof = Agni::VendorLinkInputsStrict({"spoofed"}, k_SdkVendor, "windows-x64-gnu", "x86_64-w64-windows-gnu",
-                                                 "ucrt", "sdk-big");
+    const auto k_BigSpoof = Agni::VendorLinkInputsStrict({"spoofed"}, k_SdkVendor, "windows-x64-gnu",
+                                                         "x86_64-w64-windows-gnu", "ucrt", "sdk-big");
     Expect("strict rejects BigObj MSVC /DEFAULTLIB with NUL delimiter",
-           !bigSpoof.m_Error.empty() && bigSpoof.m_Error.find("DEFAULTLIB:LIBCMT") != std::string::npos &&
-               bigSpoof.m_Error.find("OLDNAMES") == std::string::npos,
-           bigSpoof.m_Error);
+           !k_BigSpoof.m_Error.empty() && k_BigSpoof.m_Error.find("DEFAULTLIB:LIBCMT") != std::string::npos &&
+               k_BigSpoof.m_Error.find("OLDNAMES") == std::string::npos,
+           k_BigSpoof.m_Error);
 
     // Valid standalone COFF BigObj accepted by CoffGnu validation.
     const Fs::path k_BigGnuObjPath = work / "big_gnu.obj";
-    Write(k_BigGnuObjPath, makeBigObj(0x8664U, {}));
+    Write(k_BigGnuObjPath, k_MakeBigObj(0x8664U, {}));
 
     // SanitizedCrossLinkEnv strips LINK and _LINK_.
-    auto env = Agni::SanitizedCrossLinkEnv({"PKG_CONFIG_EXTRA", "LINK", "_LINK_"});
-    Expect("env strips LINK", HasArg(env.m_UnsetVars, "LINK"));
-    Expect("env strips _LINK_", HasArg(env.m_UnsetVars, "_LINK_"));
-    Expect("env strips PKG_CONFIG_EXTRA", HasArg(env.m_UnsetVars, "PKG_CONFIG_EXTRA"));
+    const auto k_Env = Agni::SanitizedCrossLinkEnv({"PKG_CONFIG_EXTRA", "LINK", "_LINK_"});
+    Expect("env strips LINK", HasArg(k_Env.m_UnsetVars, "LINK"));
+    Expect("env strips _LINK_", HasArg(k_Env.m_UnsetVars, "_LINK_"));
+    Expect("env strips PKG_CONFIG_EXTRA", HasArg(k_Env.m_UnsetVars, "PKG_CONFIG_EXTRA"));
 
     // CrossLinkPlan ElfGnu x86_64 and aarch64.
     const Fs::path k_ResDir = work / "resource-dir";
@@ -426,8 +432,8 @@ void RunStrictVendorAndCrossLinkTests(const Fs::path& work)
                HasArg(elfArm->m_Arguments, "--dynamic-linker=/lib/ld-linux-aarch64.so.1"));
     }
     elfOpts.m_Objects = {k_X64ObjPath.string()};
-    auto elfMismatch = Agni::PlanCrossLink(elfOpts);
-    Expect("ElfGnu arm64 rejects x64 obj", !elfMismatch.has_value());
+    const auto k_ElfMismatch = Agni::PlanCrossLink(elfOpts);
+    Expect("ElfGnu arm64 rejects x64 obj", !k_ElfMismatch.has_value());
 
     // CrossLinkPlan CoffGnu (Windows x64 GNU/UCRT).
     const Fs::path k_CoffX64ObjPath = work / "dir with space, comma" / "münch_x64.o";

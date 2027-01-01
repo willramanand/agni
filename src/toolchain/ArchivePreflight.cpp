@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <expected>
 #include <filesystem>
 #include <fstream>
@@ -14,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "target/TargetSdkManifest.hpp"
@@ -38,7 +40,7 @@ constexpr size_t k_ZipCentralHeaderMinSize = 46U;
 constexpr size_t k_ZipLocalHeaderMinSize = 30U;
 
 constexpr size_t k_TarBlockSize = 512U;
-constexpr uint64_t k_MaxTarMetaBytes = 64U * 1024U;
+constexpr uint64_t k_MaxTarMetaBytes = uint64_t{64} * uint64_t{1024};
 
 [[nodiscard]]
 auto MakeArchiveError(ArchiveErrorReason reason, std::string message, std::string_view entryPath = {})
@@ -48,10 +50,21 @@ auto MakeArchiveError(ArchiveErrorReason reason, std::string message, std::strin
 }
 
 [[nodiscard]]
+auto BytesToString(std::span<const uint8_t> bytes) -> std::string
+{
+    std::string out(bytes.size(), '\0');
+    if (!bytes.empty())
+    {
+        std::memcpy(out.data(), bytes.data(), bytes.size());
+    }
+    return out;
+}
+
+[[nodiscard]]
 auto ReadLe16(std::span<const uint8_t> data, size_t offset) noexcept -> uint16_t
 {
-    return static_cast<uint16_t>(static_cast<uint16_t>(data[offset]) |
-                                 (static_cast<uint16_t>(data[offset + 1U]) << 8U));
+    return static_cast<uint16_t>(static_cast<uint32_t>(data[offset]) |
+                                 (static_cast<uint32_t>(data[offset + 1U]) << 8U));
 }
 
 [[nodiscard]]
@@ -239,7 +252,7 @@ auto ParseZip64CentralExtra(std::span<const uint8_t> extra, uint64_t& uncompress
 auto ParseTarString(std::span<const uint8_t> field) -> std::string
 {
     const auto k_It = std::find(field.begin(), field.end(), uint8_t{0});
-    return std::string(reinterpret_cast<const char*>(field.data()), static_cast<size_t>(k_It - field.begin()));
+    return BytesToString(field.first(static_cast<size_t>(k_It - field.begin())));
 }
 
 [[nodiscard]]
@@ -586,7 +599,7 @@ auto PreflightZipGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadChu
             return MakeArchiveError(ArchiveErrorReason::TruncatedArchive,
                                     "truncated ZIP central directory variable fields");
         }
-        const std::string_view k_Name(reinterpret_cast<const char*>(cd.data() + pos), k_NameLen);
+        const std::string k_Name = BytesToString(std::span<const uint8_t>(cd).subspan(pos, k_NameLen));
         pos += k_NameLen;
         const std::span<const uint8_t> k_Extra(cd.data() + pos, k_ExtraLen);
         pos += k_ExtraLen + k_CommentLen;
@@ -678,7 +691,7 @@ auto PreflightZipGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadChu
         {
             return std::unexpected(k_Ok.error());
         }
-        const std::string_view k_LfhName(reinterpret_cast<const char*>(lfhNameBytes.data()), lfhNameBytes.size());
+        const std::string k_LfhName = BytesToString(lfhNameBytes);
         if (k_LfhName != k_Name)
         {
             return MakeArchiveError(ArchiveErrorReason::InvalidFormat,
@@ -777,8 +790,10 @@ auto PreflightTarGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadBlo
         }
         sawHeader = true;
 
-        const std::string_view k_Magic(reinterpret_cast<const char*>(header.data() + 257U), 6U);
-        const bool k_IsUstar = k_Magic == std::string_view("ustar\0", 6U) || k_Magic == std::string_view("ustar ", 6U);
+        static constexpr std::array<uint8_t, 6> k_UstarNul = {'u', 's', 't', 'a', 'r', 0};
+        static constexpr std::array<uint8_t, 6> k_UstarSpc = {'u', 's', 't', 'a', 'r', ' '};
+        const auto k_Magic = std::span<const uint8_t>(header).subspan(257U, 6U);
+        const bool k_IsUstar = std::ranges::equal(k_Magic, k_UstarNul) || std::ranges::equal(k_Magic, k_UstarSpc);
 
         std::string rawName = ParseTarString(std::span<const uint8_t>(header.data(), 100U));
         if (k_IsUstar)
@@ -786,7 +801,12 @@ auto PreflightTarGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadBlo
             const std::string k_Prefix = ParseTarString(std::span<const uint8_t>(header.data() + 345U, 155U));
             if (!k_Prefix.empty())
             {
-                rawName = k_Prefix + "/" + rawName;
+                std::string combined;
+                combined.reserve(k_Prefix.size() + 1U + rawName.size());
+                combined.append(k_Prefix);
+                combined.push_back('/');
+                combined.append(rawName);
+                rawName = std::move(combined);
             }
         }
         const auto k_ModeParsed = ParseTarUint(std::span<const uint8_t>(header.data() + 100U, 8U));
@@ -834,7 +854,8 @@ auto PreflightTarGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadBlo
             }
             offset += *k_Aligned;
 
-            std::string_view metaView(reinterpret_cast<const char*>(metaBytes.data()), metaBytes.size());
+            const std::string k_MetaBuf = BytesToString(metaBytes);
+            std::string_view metaView = k_MetaBuf;
             if (k_TypeFlag == 'L')
             {
                 while (!metaView.empty() && metaView.back() == '\0')
@@ -1241,12 +1262,14 @@ auto PreflightZipFile(const std::filesystem::path& path, const ArchiveLimits& li
             out.resize(count);
             if (count > 0U)
             {
-                file.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(count));
+                std::vector<char> chunk(count);
+                file.read(chunk.data(), static_cast<std::streamsize>(count));
                 if (!file || static_cast<size_t>(file.gcount()) != count)
                 {
                     return MakeArchiveError(ArchiveErrorReason::TruncatedArchive, "failed to read ZIP archive bytes",
                                             path.string());
                 }
+                std::memcpy(out.data(), chunk.data(), count);
             }
             return {};
         });
@@ -1283,12 +1306,14 @@ auto PreflightTarFile(const std::filesystem::path& path, const ArchiveLimits& li
             out.resize(count);
             if (count > 0U)
             {
-                file.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(count));
+                std::vector<char> chunk(count);
+                file.read(chunk.data(), static_cast<std::streamsize>(count));
                 if (!file || static_cast<size_t>(file.gcount()) != count)
                 {
                     return MakeArchiveError(ArchiveErrorReason::TruncatedArchive, "failed to read tar archive bytes",
                                             path.string());
                 }
+                std::memcpy(out.data(), chunk.data(), count);
             }
             return {};
         },

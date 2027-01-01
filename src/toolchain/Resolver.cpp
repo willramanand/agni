@@ -138,11 +138,11 @@ auto FindManifestTargetBinding(const HostLayout& layout, std::string_view profil
     {
         return nullptr;
     }
-    for (const auto& k_Ref : layout.m_Manifest->m_Targets)
+    for (const auto& ref : layout.m_Manifest->m_Targets)
     {
-        if (k_Ref.m_Profile == profile)
+        if (ref.m_Profile == profile)
         {
-            return &k_Ref;
+            return &ref;
         }
     }
     return nullptr;
@@ -208,9 +208,9 @@ auto LoadSdkFromDirectory(const std::filesystem::path& rawRoot, SdkOrigin origin
     // For bundled SDKs, verify manifest digest against host toolchain.json target binding.
     if (origin == SdkOrigin::Bundled && layout.m_Manifest)
     {
-        if (const auto* k_Binding = FindManifestTargetBinding(layout, SafeStr(target.m_Name)))
+        if (const auto* binding = FindManifestTargetBinding(layout, SafeStr(target.m_Name)))
         {
-            if (k_ManifestSha != k_Binding->m_Sha256)
+            if (k_ManifestSha != binding->m_Sha256)
             {
                 return MakeResolveError(ToolchainErrorReason::SdkMismatch,
                                         "bundled target SDK manifest sha256 mismatch for '" +
@@ -269,8 +269,8 @@ auto LoadSdkFromDirectory(const std::filesystem::path& rawRoot, SdkOrigin origin
 
     if (layout.m_Manifest)
     {
-        const auto& k_HostSchemas = layout.m_Manifest->m_SdkSchemas;
-        if (std::find(k_HostSchemas.begin(), k_HostSchemas.end(), parsedManifest->m_Schema) == k_HostSchemas.end())
+        const auto& hostSchemas = layout.m_Manifest->m_SdkSchemas;
+        if (std::find(hostSchemas.begin(), hostSchemas.end(), parsedManifest->m_Schema) == hostSchemas.end())
         {
             return MakeResolveError(ToolchainErrorReason::SdkMismatch,
                                     "target SDK schema " + std::to_string(parsedManifest->m_Schema) +
@@ -281,9 +281,9 @@ auto LoadSdkFromDirectory(const std::filesystem::path& rawRoot, SdkOrigin origin
         const auto [k_Ptr, k_Ec] =
             std::from_chars(parsedManifest->m_RuntimeAbi.data(),
                             parsedManifest->m_RuntimeAbi.data() + parsedManifest->m_RuntimeAbi.size(), rtAbiInt);
-        const auto& k_HostAbis = layout.m_Manifest->m_RuntimeAbis;
+        const auto& hostAbis = layout.m_Manifest->m_RuntimeAbis;
         if (k_Ec != std::errc{} || k_Ptr != parsedManifest->m_RuntimeAbi.data() + parsedManifest->m_RuntimeAbi.size() ||
-            std::find(k_HostAbis.begin(), k_HostAbis.end(), rtAbiInt) == k_HostAbis.end())
+            std::find(hostAbis.begin(), hostAbis.end(), rtAbiInt) == hostAbis.end())
         {
             return MakeResolveError(ToolchainErrorReason::SdkMismatch,
                                     "target SDK runtimeAbi '" + parsedManifest->m_RuntimeAbi +
@@ -321,9 +321,9 @@ auto LoadSdkFromDirectory(const std::filesystem::path& rawRoot, SdkOrigin origin
     info.m_BuiltinsPath = parsedManifest->m_Builtins.m_Path;
     if (requiredVariant.has_value())
     {
-        if (const auto* k_Var = FindManifestRuntimeVariant(*parsedManifest, *requiredVariant))
+        if (const auto* var = FindManifestRuntimeVariant(*parsedManifest, *requiredVariant))
         {
-            info.m_RuntimeObjectPath = k_Var->m_Path;
+            info.m_RuntimeObjectPath = var->m_Path;
         }
     }
     return info;
@@ -438,9 +438,9 @@ auto LibraryIdentity::FormatKey() const -> std::string
 
 auto LookupTargetProfile(std::string_view profile) noexcept -> const TargetDescription*
 {
-    if (const TargetDescription* k_Canonical = FindTarget(profile))
+    if (const TargetDescription* canonical = FindTarget(profile))
     {
-        return k_Canonical;
+        return canonical;
     }
     if (profile == "windows-x64-gnu")
     {
@@ -650,9 +650,9 @@ auto SelectTargetSdk(const TargetDescription& target, const HostLayout& layout, 
     }
 
     // 4. Bundled share/agni/targets/<profile> (or manifest binding).
-    if (const auto* k_Binding = FindManifestTargetBinding(layout, k_Profile))
+    if (const auto* binding = FindManifestTargetBinding(layout, k_Profile))
     {
-        const std::filesystem::path k_ManifestPath = layout.m_Root / StringToUtf8Path(k_Binding->m_Manifest);
+        const std::filesystem::path k_ManifestPath = layout.m_Root / StringToUtf8Path(binding->m_Manifest);
         return LoadSdkFromDirectory(k_ManifestPath.parent_path(), SdkOrigin::Bundled, "bundled", target, layout, inputs,
                                     requiredVariant);
     }
@@ -685,9 +685,9 @@ auto ComputeToolchainIdentity(const ResolvedHostToolchain& plan, const Toolchain
     AppendTag(id.m_CodegenKey, "lto", request.m_Lto ? "1" : "0");
     AppendStringOrAbsent(id.m_CodegenKey, "cpu", request.m_Cpu, !request.m_Cpu.empty());
     AppendU64Tag(id.m_CodegenKey, "feat_count", request.m_TargetFeatureChanges.size());
-    for (const auto& k_Feat : request.m_TargetFeatureChanges)
+    for (const auto& feat : request.m_TargetFeatureChanges)
     {
-        AppendTag(id.m_CodegenKey, "feat", k_Feat);
+        AppendTag(id.m_CodegenKey, "feat", feat);
     }
     AppendToolIdentity(id.m_CodegenKey, "llvm", plan.m_Tools.m_Llvm);
 
@@ -707,9 +707,9 @@ auto ComputeToolchainIdentity(const ResolvedHostToolchain& plan, const Toolchain
     AppendStringOrAbsent(id.m_CHeaderKey, "sdk_inv", plan.m_Sdk.m_InventorySha256,
                          !plan.m_Sdk.m_InventorySha256.empty());
     AppendU64Tag(id.m_CHeaderKey, "inc_count", plan.m_Sdk.m_IncludeRoots.size());
-    for (const auto& k_Inc : plan.m_Sdk.m_IncludeRoots)
+    for (const auto& inc : plan.m_Sdk.m_IncludeRoots)
     {
-        AppendTag(id.m_CHeaderKey, "inc", k_Inc);
+        AppendTag(id.m_CHeaderKey, "inc", inc);
     }
 
     // 3. Link layer: linker flavor & ID, archiver ID, SDK manifest/id, runtime ABI/variant, vendors, mode.
@@ -734,9 +734,9 @@ auto ComputeToolchainIdentity(const ResolvedHostToolchain& plan, const Toolchain
     }
     AppendToolIdentity(id.m_LinkKey, "ar", plan.m_Tools.m_Ar);
     AppendU64Tag(id.m_LinkKey, "vendor_count", request.m_UsedVendorNames.size());
-    for (const auto& k_Vendor : request.m_UsedVendorNames)
+    for (const auto& vendor : request.m_UsedVendorNames)
     {
-        AppendTag(id.m_LinkKey, "vendor", k_Vendor);
+        AppendTag(id.m_LinkKey, "vendor", vendor);
     }
 
     // 4. Runner layer: explicit runner path + target profile.
@@ -810,13 +810,13 @@ auto ResolveToolchainPlan(const ToolchainRequest& request, const HostLayout& lay
         plan.m_Trace.m_TargetSource = "host-default";
     }
 
-    const TargetDescription* k_TargetDesc = LookupTargetProfile(targetProfile);
-    if (!k_TargetDesc)
+    const TargetDescription* targetDesc = LookupTargetProfile(targetProfile);
+    if (!targetDesc)
     {
         return MakeResolveError(ToolchainErrorReason::TargetUnknown, "unknown target profile: '" + targetProfile + "'",
                                 plan.m_Trace.m_TargetSource, "target", targetProfile);
     }
-    plan.m_Target = *k_TargetDesc;
+    plan.m_Target = *targetDesc;
     plan.m_TargetProfile = std::move(targetProfile);
     plan.m_LinkFlavor = DeriveLinkFlavor(plan.m_Target);
     plan.m_Trace.m_Steps.push_back("target=" + plan.m_TargetProfile +
@@ -991,10 +991,10 @@ auto ResolveToolchainPlan(const ToolchainRequest& request, const HostLayout& lay
         }
         if (const auto k_LinkRole = LinkerRoleForFlavor(plan.m_LinkFlavor))
         {
-            const auto& k_Linker = plan.m_Tools.Find(*k_LinkRole);
-            if (!k_Linker.Empty())
+            const auto& linker = plan.m_Tools.Find(*k_LinkRole);
+            if (!linker.Empty())
             {
-                const auto k_Dir = k_Linker.m_Path.parent_path();
+                const auto k_Dir = linker.m_Path.parent_path();
                 if (scopedPathPrefix.empty() || scopedPathPrefix.back() != k_Dir)
                 {
                     scopedPathPrefix.push_back(k_Dir);

@@ -152,20 +152,27 @@ auto IsPathUnderRoot(const Fs::path& candidate, const Fs::path& root) -> bool
         return false;
     }
     const std::string k_Cand = candidate.lexically_normal().generic_string();
-    std::string k_Root = root.lexically_normal().generic_string();
-    while (k_Root.size() > 1 && k_Root.back() == '/')
+    std::string rootNorm = root.lexically_normal().generic_string();
+    while (rootNorm.size() > 1 && rootNorm.back() == '/')
     {
-        k_Root.pop_back();
+        rootNorm.pop_back();
     }
-    if (k_Cand == k_Root)
+    if (k_Cand == rootNorm)
     {
         return true;
     }
-    if (!k_Root.empty() && k_Root.back() != '/')
+    if (!rootNorm.empty() && rootNorm.back() != '/')
     {
-        k_Root.push_back('/');
+        rootNorm.push_back('/');
     }
-    return k_Cand.starts_with(k_Root);
+    return k_Cand.starts_with(rootNorm);
+}
+
+auto ReadLe16At(std::string_view bytes, std::size_t offset) -> std::uint16_t
+{
+    return static_cast<std::uint16_t>(
+        static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[offset])) |
+        (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[offset + 1])) << 8U));
 }
 
 auto ValidateRpathValue(std::string_view value, bool allowSdkRoots, const CrossLinkSdk& sdk)
@@ -518,16 +525,16 @@ auto ValidateCoffArchiveMachine(std::string_view bytes, std::uint16_t expectedMa
                     return std::unexpected("archive '" + std::string(archiveLabel) + "' member '" + memberName +
                                            "' is not a recognized COFF object");
                 }
-                const std::uint16_t k_Machine = LinkInternal::ReadLe16(k_Payload.data());
-                const std::uint16_t k_NumSec = LinkInternal::ReadLe16(k_Payload.data() + 2);
+                const std::uint16_t k_Machine = ReadLe16At(k_Payload, 0);
+                const std::uint16_t k_NumSec = ReadLe16At(k_Payload, 2);
                 if (k_Machine == 0 && k_NumSec == 0xFFFFU)
                 {
-                    const std::uint16_t k_Version = LinkInternal::ReadLe16(k_Payload.data() + 4);
+                    const std::uint16_t k_Version = ReadLe16At(k_Payload, 4);
                     if (k_Version == 0U || (k_Version == 2U && k_Payload.size() >= 56U))
                     {
                         // Version 0 = short import library header; Version 2 = COFF BigObj.
                         // Both store the COFF machine field at offset 6.
-                        const std::uint16_t k_ObjMachine = LinkInternal::ReadLe16(k_Payload.data() + 6);
+                        const std::uint16_t k_ObjMachine = ReadLe16At(k_Payload, 6);
                         if (k_ObjMachine != expectedMachine)
                         {
                             return std::unexpected("archive '" + std::string(archiveLabel) + "' member '" + memberName +
@@ -609,15 +616,15 @@ auto ValidateInputCoffObjectsMachine(const std::vector<std::string>& inputs, std
         {
             return std::unexpected("input '" + input + "' is not a recognized COFF object or archive");
         }
-        std::uint16_t k_Machine = LinkInternal::ReadLe16(k_Hdr.data());
-        const std::uint16_t k_NumSec = LinkInternal::ReadLe16(k_Hdr.data() + 2);
-        if (k_Machine == 0 && k_NumSec == 0xFFFFU)
+        std::uint16_t machine = ReadLe16At(k_Hdr, 0);
+        const std::uint16_t k_NumSec = ReadLe16At(k_Hdr, 2);
+        if (machine == 0 && k_NumSec == 0xFFFFU)
         {
-            const std::uint16_t k_Version = LinkInternal::ReadLe16(k_Hdr.data() + 4);
+            const std::uint16_t k_Version = ReadLe16At(k_Hdr, 4);
             if (k_Version == 2U && k_Hdr.size() >= 56U)
             {
                 // Standalone COFF BigObj: machine field is at offset 6.
-                k_Machine = LinkInternal::ReadLe16(k_Hdr.data() + 6);
+                machine = ReadLe16At(k_Hdr, 6);
             }
             else if (k_Version == 0U)
             {
@@ -629,10 +636,10 @@ auto ValidateInputCoffObjectsMachine(const std::vector<std::string>& inputs, std
                                        std::to_string(k_Version));
             }
         }
-        if (k_Machine != expectedMachine)
+        if (machine != expectedMachine)
         {
             return std::unexpected("object '" + input + "' has COFF machine " +
-                                   std::string(CoffArchMachineName(k_Machine)) + " (" + std::to_string(k_Machine) +
+                                   std::string(CoffArchMachineName(machine)) + " (" + std::to_string(machine) +
                                    "), expected " + std::string(CoffArchMachineName(expectedMachine)) + " (" +
                                    std::to_string(expectedMachine) + ")");
         }
@@ -692,10 +699,10 @@ auto FlattenCoffArchiveInputs(const std::vector<std::string>& inputs, const Fs::
             }
             dirCreated = true;
         }
-        for (const auto& [name, payload] : members)
+        for (const auto& [k_Name, k_Payload] : members)
         {
             std::string leaf = std::to_string(extractedCount++) + "-";
-            for (const char k_C : name)
+            for (const char k_C : k_Name)
             {
                 const bool k_Safe = (k_C >= 'A' && k_C <= 'Z') || (k_C >= 'a' && k_C <= 'z') ||
                                     (k_C >= '0' && k_C <= '9') || k_C == '.' || k_C == '_' || k_C == '-';
@@ -703,13 +710,18 @@ auto FlattenCoffArchiveInputs(const std::vector<std::string>& inputs, const Fs::
             }
             if (!leaf.ends_with(".o") && !leaf.ends_with(".obj") && !leaf.ends_with(".bc"))
             {
-                leaf += HasBitcodeMagicBytes(payload) ? ".bc" : ".o";
+                leaf += HasBitcodeMagicBytes(k_Payload) ? ".bc" : ".o";
             }
             const Fs::path k_Dest = extractDir / leaf;
-            if (auto wr = TryWriteWholeFile(k_Dest, payload); !wr)
+            if (auto wr = TryWriteWholeFile(k_Dest, k_Payload); !wr)
             {
-                return std::unexpected("cannot write flattened member '" + name + "' from '" + input +
-                                       "': " + wr.error());
+                std::string err = "cannot write flattened member '";
+                err += k_Name;
+                err += "' from '";
+                err += input;
+                err += "': ";
+                err += wr.error();
+                return std::unexpected(std::move(err));
             }
             flattened.push_back(k_Dest.string());
         }

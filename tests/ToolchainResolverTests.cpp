@@ -26,14 +26,18 @@ using namespace Agni::Toolchain;
 namespace
 {
 
-int g_Failures = 0;
+auto Failures() -> int&
+{
+    static int failures = 0;
+    return failures;
+}
 
 void Check(bool condition, std::string_view message)
 {
     if (!condition)
     {
         std::cerr << "FAIL: " << message << "\n";
-        ++g_Failures;
+        ++Failures();
     }
 }
 
@@ -114,8 +118,8 @@ auto MakeBundleFixture(const Fs::path& root, std::string_view profile = "linux-x
     WriteFile(k_SdkDir / "files.json", k_SdkInv);
     WriteFile(k_SdkDir / "target-sdk.json", k_SdkManifest);
 
-    auto entryJson = [](std::string_view rel, std::string_view content, std::string_view role, bool exec,
-                        std::string_view comp) -> std::string
+    const auto k_EntryJson = [](std::string_view rel, std::string_view content, std::string_view role, bool exec,
+                                std::string_view comp) -> std::string
     {
         return "    {\"path\": \"" + std::string(rel) + "\", \"size\": " + std::to_string(content.size()) +
                ", \"sha256\": \"" + ComputeSha256Hex(content) + "\", \"role\": \"" + std::string(role) +
@@ -124,15 +128,15 @@ auto MakeBundleFixture(const Fs::path& root, std::string_view profile = "linux-x
 
     const std::string k_HostInv =
         std::string("{\n  \"schema\": 1,\n  \"files\": [\n") +
-        entryJson("bin/agni", k_ExecContent, "cli", true, "agni") + ",\n" +
-        entryJson("lib/agni/llvm/bin/clang", k_ClangContent, "clang", true, "llvm") + ",\n" +
-        entryJson("lib/agni/llvm/bin/ld.lld", k_LldElfContent, "lld-elf", true, "llvm") + ",\n" +
-        entryJson("lib/agni/llvm/bin/ld.lld-mingw", k_LldMingwContent, "lld-mingw", true, "llvm") + ",\n" +
-        entryJson("lib/agni/llvm/bin/lld-link", k_LldCoffContent, "lld-coff", true, "llvm") + ",\n" +
-        entryJson("lib/agni/llvm/bin/llvm-ar", k_ArContent, "ar", true, "llvm") + ",\n" +
-        entryJson("lib/agni/llvm/lib/clang/23/include/stddef.h", "// header", "resource-header", false, "llvm") +
-        ",\n" + entryJson("lib/agni/llvm/lib/libLLVM-23.so", k_LlvmContent, "llvm", false, "llvm") + ",\n" +
-        entryJson("lib/agni/llvm/lib/libclang.so", k_LibclangContent, "libclang", false, "llvm") + "\n  ]\n}\n";
+        k_EntryJson("bin/agni", k_ExecContent, "cli", true, "agni") + ",\n" +
+        k_EntryJson("lib/agni/llvm/bin/clang", k_ClangContent, "clang", true, "llvm") + ",\n" +
+        k_EntryJson("lib/agni/llvm/bin/ld.lld", k_LldElfContent, "lld-elf", true, "llvm") + ",\n" +
+        k_EntryJson("lib/agni/llvm/bin/ld.lld-mingw", k_LldMingwContent, "lld-mingw", true, "llvm") + ",\n" +
+        k_EntryJson("lib/agni/llvm/bin/lld-link", k_LldCoffContent, "lld-coff", true, "llvm") + ",\n" +
+        k_EntryJson("lib/agni/llvm/bin/llvm-ar", k_ArContent, "ar", true, "llvm") + ",\n" +
+        k_EntryJson("lib/agni/llvm/lib/clang/23/include/stddef.h", "// header", "resource-header", false, "llvm") +
+        ",\n" + k_EntryJson("lib/agni/llvm/lib/libLLVM-23.so", k_LlvmContent, "llvm", false, "llvm") + ",\n" +
+        k_EntryJson("lib/agni/llvm/lib/libclang.so", k_LibclangContent, "libclang", false, "llvm") + "\n  ]\n}\n";
     WriteFile(root / "host-files.json", k_HostInv);
     const std::string k_HostInvSha = ComputeSha256Hex(k_HostInv);
 
@@ -166,29 +170,29 @@ void TestSha256KnownVectors()
 
 void TestHostManifestValidation()
 {
-    TempDir tmp("manifest");
-    const std::string k_Valid = MakeBundleFixture(tmp.m_Path);
+    const TempDir k_Tmp("manifest");
+    const std::string k_Valid = MakeBundleFixture(k_Tmp.m_Path);
     const auto k_Parsed = ParseHostManifest(k_Valid);
     Check(k_Parsed.has_value(), "valid toolchain.json parses");
     if (k_Parsed)
     {
-        const auto k_Inv = LoadAndVerifyHostInventory(tmp.m_Path, *k_Parsed);
+        const auto k_Inv = LoadAndVerifyHostInventory(k_Tmp.m_Path, *k_Parsed);
         Check(k_Inv.has_value(), "valid host inventory verifies on disk");
 
         // Extra file must fail full inventory verification.
-        WriteFile(tmp.m_Path / "stray.txt", "extra");
-        const auto k_Extra = LoadAndVerifyHostInventory(tmp.m_Path, *k_Parsed);
+        WriteFile(k_Tmp.m_Path / "stray.txt", "extra");
+        const auto k_Extra = LoadAndVerifyHostInventory(k_Tmp.m_Path, *k_Parsed);
         Check(!k_Extra.has_value() && k_Extra.error().m_Reason == ToolchainErrorReason::InventoryMismatch,
               "extra file rejected by VerifyHostInventory");
         std::error_code ec;
-        Fs::remove(tmp.m_Path / "stray.txt", ec);
+        Fs::remove(k_Tmp.m_Path / "stray.txt", ec);
 
         // Tampered file (same size!) must fail hash verification.
-        WriteFile(tmp.m_Path / "bin" / "agni", "agni-XXX");
-        const auto k_Tampered = LoadAndVerifyHostInventory(tmp.m_Path, *k_Parsed);
+        WriteFile(k_Tmp.m_Path / "bin" / "agni", "agni-XXX");
+        const auto k_Tampered = LoadAndVerifyHostInventory(k_Tmp.m_Path, *k_Parsed);
         Check(!k_Tampered.has_value() && k_Tampered.error().m_Reason == ToolchainErrorReason::InventoryMismatch,
               "same-size tampered file rejected by VerifyHostInventory");
-        WriteFile(tmp.m_Path / "bin" / "agni", "agni-bin");
+        WriteFile(k_Tmp.m_Path / "bin" / "agni", "agni-bin");
     }
 
     // Reject duplicate keys.
@@ -239,12 +243,12 @@ void TestHostManifestValidation()
     Check(!ParseHostInventory(k_CaseCol).has_value(), "case-folding collision rejected");
 }
 
-void TestP02_02_LazyCapabilities()
+void TestP0202LazyCapabilities()
 {
-    TempDir tmp("lazy");
-    MakeBundleFixture(tmp.m_Path);
+    const TempDir k_Tmp("lazy");
+    MakeBundleFixture(k_Tmp.m_Path);
     const EnvMap k_EmptyEnv;
-    const auto k_Layout = DetectHostLayout(tmp.m_Path / "bin" / "agni", true, {}, &k_EmptyEnv);
+    const auto k_Layout = DetectHostLayout(k_Tmp.m_Path / "bin" / "agni", true, {}, &k_EmptyEnv);
     Check(k_Layout.has_value() && k_Layout->m_Mode == ToolchainMode::Bundled, "bundled layout detected");
     if (!k_Layout)
     {
@@ -314,81 +318,81 @@ void TestP02_02_LazyCapabilities()
           "static library needs archiver and PIC runtime without exe CRT");
 }
 
-void TestP02_01_SdkPrecedenceAndRelocation()
+void TestP0201SdkPrecedenceAndRelocation()
 {
     // P02-03: Spaces and Unicode in relocated root.
-    TempDir tmp("reloc space üñî");
-    MakeBundleFixture(tmp.m_Path);
-    const Fs::path k_CliSdk = tmp.m_Path / "cli-sdk";
-    const Fs::path k_EnvSdk = tmp.m_Path / "env-sdk";
-    const Fs::path k_UserSdk = tmp.m_Path / "user-sdk";
+    const TempDir k_Tmp("reloc space üñî");
+    MakeBundleFixture(k_Tmp.m_Path);
+    const Fs::path k_CliSdk = k_Tmp.m_Path / "cli-sdk";
+    const Fs::path k_EnvSdk = k_Tmp.m_Path / "env-sdk";
+    const Fs::path k_UserSdk = k_Tmp.m_Path / "user-sdk";
 
     const std::string k_EmptyInv = "{\"schema\": 1, \"entries\": []}\n";
     const std::string k_EmptySha = ComputeSha256Hex(k_EmptyInv);
     const std::string k_SdkJson =
         MakeValidTargetSdkJson("linux-x64", "x86_64-unknown-linux-gnu", "sysv", "glibc", "x86_64", k_EmptySha);
-    for (const auto& k_Dir : {k_CliSdk, k_EnvSdk, k_UserSdk})
+    for (const auto& dir : {k_CliSdk, k_EnvSdk, k_UserSdk})
     {
-        WriteFile(k_Dir / "files.json", k_EmptyInv);
-        WriteFile(k_Dir / "target-sdk.json", k_SdkJson);
+        WriteFile(dir / "files.json", k_EmptyInv);
+        WriteFile(dir / "target-sdk.json", k_SdkJson);
     }
 
     const EnvMap k_EmptyEnv;
-    const auto k_Layout = DetectHostLayout(tmp.m_Path / "bin" / "agni", true, {}, &k_EmptyEnv);
+    const auto k_Layout = DetectHostLayout(k_Tmp.m_Path / "bin" / "agni", true, {}, &k_EmptyEnv);
     Check(k_Layout.has_value(), "relocated Unicode+space root detected");
     if (!k_Layout)
     {
         return;
     }
 
-    const auto* k_Target = LookupTargetProfile("linux-x64");
-    Check(k_Target != nullptr, "linux-x64 profile found");
+    const auto* target = LookupTargetProfile("linux-x64");
+    Check(target != nullptr, "linux-x64 profile found");
 
     // 1. CLI wins over env, user, bundled.
     ResolutionInputs in1;
     in1.m_Env["AGNI_TARGET_SDK"] = Utf8PathToString(k_EnvSdk);
     in1.m_ActivatedUserSdkPath = k_UserSdk;
-    const auto k_S1 = SelectTargetSdk(*k_Target, *k_Layout, in1, Utf8PathToString(k_CliSdk), std::nullopt);
+    const auto k_S1 = SelectTargetSdk(*target, *k_Layout, in1, Utf8PathToString(k_CliSdk), std::nullopt);
     Check(k_S1.has_value() && k_S1->m_Origin == SdkOrigin::CliFlag, "CLI SDK beats env/user/bundled");
 
     // 2. Env wins over user, bundled.
-    const auto k_S2 = SelectTargetSdk(*k_Target, *k_Layout, in1, {}, std::nullopt);
+    const auto k_S2 = SelectTargetSdk(*target, *k_Layout, in1, {}, std::nullopt);
     Check(k_S2.has_value() && k_S2->m_Origin == SdkOrigin::EnvVar, "env SDK beats user/bundled");
 
     // 3. Activated user store wins over bundled.
     ResolutionInputs in3;
     in3.m_ActivatedUserSdkPath = k_UserSdk;
-    const auto k_S3 = SelectTargetSdk(*k_Target, *k_Layout, in3, {}, std::nullopt);
+    const auto k_S3 = SelectTargetSdk(*target, *k_Layout, in3, {}, std::nullopt);
     Check(k_S3.has_value() && k_S3->m_Origin == SdkOrigin::ActivatedUserStore, "user SDK beats bundled");
 
     // 4. Bundled default.
-    ResolutionInputs in4;
-    const auto k_S4 = SelectTargetSdk(*k_Target, *k_Layout, in4, {}, std::nullopt);
+    const ResolutionInputs k_In4;
+    const auto k_S4 = SelectTargetSdk(*target, *k_Layout, k_In4, {}, std::nullopt);
     Check(k_S4.has_value() && k_S4->m_Origin == SdkOrigin::Bundled, "bundled SDK selected by default");
 
     // 5. Missing explicit CLI SDK does NOT fall through to bundled.
     const auto k_BadCli =
-        SelectTargetSdk(*k_Target, *k_Layout, in4, Utf8PathToString(tmp.m_Path / "nope"), std::nullopt);
+        SelectTargetSdk(*target, *k_Layout, k_In4, Utf8PathToString(k_Tmp.m_Path / "nope"), std::nullopt);
     Check(!k_BadCli.has_value() && k_BadCli.error().m_Source == "--target-sdk",
           "missing CLI SDK fails without falling back");
 
     // 6. Portable flavor with missing toolchain.json returns BrokenInstallation (never System).
-    TempDir broken("broken_portable");
-    WriteFile(broken.m_Path / "bin" / "agni", "bin");
-    const auto k_BrokenLayout = DetectHostLayout(broken.m_Path / "bin" / "agni", true, {}, &k_EmptyEnv);
+    const TempDir k_Broken("broken_portable");
+    WriteFile(k_Broken.m_Path / "bin" / "agni", "bin");
+    const auto k_BrokenLayout = DetectHostLayout(k_Broken.m_Path / "bin" / "agni", true, {}, &k_EmptyEnv);
     Check(!k_BrokenLayout.has_value() && k_BrokenLayout.error().m_Reason == ToolchainErrorReason::BrokenInstallation,
           "portable flavor missing toolchain.json fails closed");
 }
 
-void TestP02_04_05_06_IdentityWorkerOverridesAndEnv()
+void TestP02040506IdentityWorkerOverridesAndEnv()
 {
-    TempDir tmp("id_worker");
-    MakeBundleFixture(tmp.m_Path);
-    const Fs::path k_AltLlvm = tmp.m_Path / "alt" / "libLLVM-23.so";
+    const TempDir k_Tmp("id_worker");
+    MakeBundleFixture(k_Tmp.m_Path);
+    const Fs::path k_AltLlvm = k_Tmp.m_Path / "alt" / "libLLVM-23.so";
     WriteFile(k_AltLlvm, "llvm-lib-custom-v2");
 
     const EnvMap k_EmptyEnv;
-    const auto k_Layout = DetectHostLayout(tmp.m_Path / "bin" / "agni", true, {}, &k_EmptyEnv);
+    const auto k_Layout = DetectHostLayout(k_Tmp.m_Path / "bin" / "agni", true, {}, &k_EmptyEnv);
     Check(k_Layout.has_value(), "layout loaded");
     if (!k_Layout)
     {
@@ -396,8 +400,8 @@ void TestP02_04_05_06_IdentityWorkerOverridesAndEnv()
     }
 
     // P02-06: Invalid mode rejected naming AGNI_TOOLCHAIN_MODE.
-    EnvMap badModeEnv{{"AGNI_TOOLCHAIN_MODE", "magic"}};
-    const auto k_BadMode = DetectHostLayout(tmp.m_Path / "bin" / "agni", true, {}, &badModeEnv);
+    const EnvMap k_BadModeEnv{{"AGNI_TOOLCHAIN_MODE", "magic"}};
+    const auto k_BadMode = DetectHostLayout(k_Tmp.m_Path / "bin" / "agni", true, {}, &k_BadModeEnv);
     Check(!k_BadMode.has_value() && k_BadMode.error().m_Reason == ToolchainErrorReason::InvalidMode &&
               k_BadMode.error().m_Source == "AGNI_TOOLCHAIN_MODE",
           "invalid AGNI_TOOLCHAIN_MODE rejected");
@@ -415,20 +419,20 @@ void TestP02_04_05_06_IdentityWorkerOverridesAndEnv()
           "relative AGNI_CLANG rejected");
 
     ResolutionInputs absOv;
-    absOv.m_Env["AGNI_LLVM_LIBRARY"] = Utf8PathToString(tmp.m_Path / "missing-llvm.so");
+    absOv.m_Env["AGNI_LLVM_LIBRARY"] = Utf8PathToString(k_Tmp.m_Path / "missing-llvm.so");
     const auto k_AbsErr = ResolveToolchainPlan(buildReq, *k_Layout, absOv);
     Check(!k_AbsErr.has_value() && k_AbsErr.error().m_Reason == ToolchainErrorReason::InvalidOverride &&
               k_AbsErr.error().m_Source == "AGNI_LLVM_LIBRARY",
           "absent AGNI_LLVM_LIBRARY rejected");
 
     // P02-04: Invalidation layer separation (runner change leaves codegen/link/cheader intact).
-    ResolutionInputs baseIn;
-    const auto k_PlanA = ResolveToolchainPlan(buildReq, *k_Layout, baseIn);
+    const ResolutionInputs k_BaseIn;
+    const auto k_PlanA = ResolveToolchainPlan(buildReq, *k_Layout, k_BaseIn);
     Check(k_PlanA.has_value(), "base bundled plan resolves");
 
     ToolchainRequest runnerReq = buildReq;
     runnerReq.m_RunnerPath = "/usr/bin/qemu-x86_64";
-    const auto k_PlanRunner = ResolveToolchainPlan(runnerReq, *k_Layout, baseIn);
+    const auto k_PlanRunner = ResolveToolchainPlan(runnerReq, *k_Layout, k_BaseIn);
     Check(k_PlanRunner.has_value(), "runner plan resolves");
     if (k_PlanA && k_PlanRunner)
     {
@@ -454,7 +458,7 @@ void TestP02_04_05_06_IdentityWorkerOverridesAndEnv()
     }
 
     // EnvironmentFilter: Bundled mode scrubs implicit compiler search vars, keeps OS essentials.
-    EnvMap ambient{
+    const EnvMap k_Ambient{
         {"LIB", "C:\\bad\\lib"},
         {"LIBPATH", "C:\\bad\\libpath"},
         {"INCLUDE", "C:\\bad\\inc"},
@@ -481,18 +485,18 @@ void TestP02_04_05_06_IdentityWorkerOverridesAndEnv()
         {"TZ", "UTC"},
         {"PATH", "/ambient/gcc/bin:/usr/bin"},
     };
-    const auto k_Filtered =
-        BuildScopedSubprocessEnv(ambient, ToolchainMode::Bundled, {}, {tmp.m_Path / "lib" / "agni" / "llvm" / "bin"});
-    for (const char* k_Bad :
+    const auto k_Filtered = BuildScopedSubprocessEnv(k_Ambient, ToolchainMode::Bundled, {},
+                                                     {k_Tmp.m_Path / "lib" / "agni" / "llvm" / "bin"});
+    for (const char* bad :
          {"LIB", "LIBPATH", "INCLUDE", "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH",
           "LIBRARY_PATH", "LD_LIBRARY_PATH", "COMPILER_PATH", "GCC_EXEC_PREFIX", "LINK", "_LINK_", "PKG_CONFIG_PATH"})
     {
-        Check(!k_Filtered.m_EffectiveEnv.contains(k_Bad), std::string("filtered var removed: ") + k_Bad);
+        Check(!k_Filtered.m_EffectiveEnv.contains(bad), std::string("filtered var removed: ") + bad);
     }
-    for (const char* k_Good :
+    for (const char* good :
          {"SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LANG", "LC_ALL", "TZ", "PATH"})
     {
-        Check(k_Filtered.m_EffectiveEnv.contains(k_Good), std::string("OS essential kept: ") + k_Good);
+        Check(k_Filtered.m_EffectiveEnv.contains(good), std::string("OS essential kept: ") + good);
     }
     Check(k_Filtered.m_EffectiveEnv.at("PATH").find("/ambient/gcc/bin") == std::string::npos,
           "ambient compiler dir removed from PATH in bundled mode");
@@ -500,13 +504,13 @@ void TestP02_04_05_06_IdentityWorkerOverridesAndEnv()
 
 void TestReviewRegressions()
 {
-    TempDir tmp("review_reg");
-    const std::string k_ManifestText = MakeBundleFixture(tmp.m_Path);
+    const TempDir k_Tmp("review_reg");
+    const std::string k_ManifestText = MakeBundleFixture(k_Tmp.m_Path);
     const auto k_Parsed = ParseHostManifest(k_ManifestText);
     Check(k_Parsed.has_value(), "regression manifest parses");
     if (k_Parsed)
     {
-        const auto k_InvRead = Agni::TryReadWholeFile(tmp.m_Path / "host-files.json");
+        const auto k_InvRead = Agni::TryReadWholeFile(k_Tmp.m_Path / "host-files.json");
         Check(k_InvRead.has_value(), "read host-files.json");
         if (k_InvRead)
         {
@@ -515,21 +519,21 @@ void TestReviewRegressions()
             if (k_ParsedInv)
             {
                 // Direct VerifyHostInventory with empty rawInventoryBytes must still verify metadata files.
-                const auto k_Ok = VerifyHostInventory(tmp.m_Path, *k_Parsed, *k_ParsedInv);
+                const auto k_Ok = VerifyHostInventory(k_Tmp.m_Path, *k_Parsed, *k_ParsedInv);
                 Check(k_Ok.has_value(), "direct VerifyHostInventory verifies metadata");
             }
         }
     }
 
     // Numeric major version selection in ResolveResourceDir ("23" > "9") + custom libclang fallback.
-    const Fs::path k_CustomPrefix = tmp.m_Path / "custom_llvm";
+    const Fs::path k_CustomPrefix = k_Tmp.m_Path / "custom_llvm";
     const Fs::path k_CustomLibclang = k_CustomPrefix / "bin" / "libclang.so";
     WriteFile(k_CustomLibclang, "custom-libclang");
     Fs::create_directories(k_CustomPrefix / "lib" / "clang" / "9" / "include");
     Fs::create_directories(k_CustomPrefix / "lib" / "clang" / "23" / "include");
 
     const EnvMap k_EmptyEnv;
-    const auto k_Layout = DetectHostLayout(tmp.m_Path / "bin" / "agni", true, {}, &k_EmptyEnv);
+    const auto k_Layout = DetectHostLayout(k_Tmp.m_Path / "bin" / "agni", true, {}, &k_EmptyEnv);
     Check(k_Layout.has_value(), "regression layout loaded");
     if (k_Layout)
     {
@@ -542,27 +546,31 @@ void TestReviewRegressions()
               "ResolveResourceDir falls back to custom libclang and picks numeric max 23 > 9");
 
         // Activated user SDK id enforcement.
-        const Fs::path k_UserSdk = tmp.m_Path / "user-sdk";
+        const Fs::path k_UserSdk = k_Tmp.m_Path / "user-sdk";
         const std::string k_EmptyInv = "{\"schema\": 1, \"entries\": []}\n";
         const std::string k_SdkJson = MakeValidTargetSdkJson("linux-x64", "x86_64-unknown-linux-gnu", "sysv", "glibc",
                                                              "x86_64", ComputeSha256Hex(k_EmptyInv));
         WriteFile(k_UserSdk / "files.json", k_EmptyInv);
         WriteFile(k_UserSdk / "target-sdk.json", k_SdkJson);
 
-        const auto* k_Target = LookupTargetProfile("linux-x64");
+        const auto* target = LookupTargetProfile("linux-x64");
         ResolutionInputs badIdIn;
         badIdIn.m_ActivatedUserSdkPath = k_UserSdk;
         badIdIn.m_ActivatedUserSdkId = "wrong-sdk-id";
-        const auto k_BadId = SelectTargetSdk(*k_Target, *k_Layout, badIdIn, {}, std::nullopt);
+        const auto k_BadId = SelectTargetSdk(*target, *k_Layout, badIdIn, {}, std::nullopt);
         Check(!k_BadId.has_value() && k_BadId.error().m_Reason == ToolchainErrorReason::SdkMismatch,
               "mismatched m_ActivatedUserSdkId rejected");
 
         // Host manifest sdkSchemas compatibility check.
         HostLayout incompatLayout = *k_Layout;
-        incompatLayout.m_Manifest->m_SdkSchemas = {99};
-        const auto k_BadSchema = SelectTargetSdk(*k_Target, incompatLayout, {}, {}, std::nullopt);
-        Check(!k_BadSchema.has_value() && k_BadSchema.error().m_Reason == ToolchainErrorReason::SdkMismatch,
-              "incompatible SDK schema against host manifest rejected");
+        Check(incompatLayout.m_Manifest.has_value(), "layout manifest present");
+        if (incompatLayout.m_Manifest.has_value())
+        {
+            incompatLayout.m_Manifest->m_SdkSchemas = {99};
+            const auto k_BadSchema = SelectTargetSdk(*target, incompatLayout, {}, {}, std::nullopt);
+            Check(!k_BadSchema.has_value() && k_BadSchema.error().m_Reason == ToolchainErrorReason::SdkMismatch,
+                  "incompatible SDK schema against host manifest rejected");
+        }
 
         // DeriveLinkFlavor handles abi="gnu" + env="ucrt".
         const Agni::TargetDescription k_WinUcrt{"windows-x64-gnu",        "windows", "x86_64", "gnu", "ucrt",
@@ -575,8 +583,8 @@ void TestReviewRegressions()
         cReq.m_Operation = OperationKind::Build;
         cReq.m_TargetProfile = "linux-x64";
         cReq.m_HasCImports = true;
-        ResolutionInputs bundledIn;
-        const auto k_BundledPlan = ResolveToolchainPlan(cReq, *k_Layout, bundledIn);
+        const ResolutionInputs k_BundledIn;
+        const auto k_BundledPlan = ResolveToolchainPlan(cReq, *k_Layout, k_BundledIn);
         ResolutionInputs userIn;
         userIn.m_ActivatedUserSdkPath = k_UserSdk;
         const auto k_UserPlan = ResolveToolchainPlan(cReq, *k_Layout, userIn);
@@ -601,17 +609,17 @@ void TestReviewRegressions()
 
 } // namespace
 
-int main()
+auto main() -> int
 {
     TestSha256KnownVectors();
     TestHostManifestValidation();
-    TestP02_02_LazyCapabilities();
-    TestP02_01_SdkPrecedenceAndRelocation();
-    TestP02_04_05_06_IdentityWorkerOverridesAndEnv();
+    TestP0202LazyCapabilities();
+    TestP0201SdkPrecedenceAndRelocation();
+    TestP02040506IdentityWorkerOverridesAndEnv();
     TestReviewRegressions();
-    if (g_Failures != 0)
+    if (Failures() != 0)
     {
-        std::cerr << "ToolchainResolverTests FAILED (" << g_Failures << " failure(s))\n";
+        std::cerr << "ToolchainResolverTests FAILED (" << Failures() << " failure(s))\n";
         return 1;
     }
     std::cout << "ToolchainResolverTests OK\n";
