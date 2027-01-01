@@ -962,6 +962,14 @@ void TestSchema2Manifests()
                         TargetErrorReason::SdkTargetMismatch,
                 "linux-x64 schema 2 manifest must be rejected for windows-x64-gnu");
 
+        const auto k_MsvcTarget = *FindTarget("windows-x64");
+        const auto k_MsvcCoffGnu = ParseTargetSdkManifest(MakeValidManifestV2Json(
+            "windows-x64", "x86_64-pc-windows-msvc", "msvc", "msvc", "msvc", "x86-64", "coff-x86-64", "coff-gnu"));
+        Require(k_MsvcCoffGnu.has_value() &&
+                    ValidateManifestForTarget(*k_MsvcCoffGnu, k_MsvcTarget).error().m_Reason ==
+                        TargetErrorReason::SdkTargetMismatch,
+                "coff-gnu linkRecipe must be rejected for windows-x64 MSVC target");
+
         // Bad vendorCatalog & crtStartup / importLibs.
         Require(!ParseTargetSdkManifest(MakeValidManifestV2Json("windows-x64-gnu", "x86_64-w64-windows-gnu", "gnu",
                                                                 "ucrt", "ucrt", "x86-64", "coff-x86-64", "coff-gnu",

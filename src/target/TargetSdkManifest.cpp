@@ -1201,12 +1201,12 @@ auto ValidateManifestForTarget(const TargetSdkManifest& manifest, const TargetDe
                                      k_TargetName, manifest.m_Environment);
         }
         const std::string_view k_ExpectedRecipe = LinkRecipeForFlavor(TargetLinkFlavor(target));
-        if (!k_ExpectedRecipe.empty() && manifest.m_LinkRecipe != k_ExpectedRecipe)
+        if (k_ExpectedRecipe.empty() || manifest.m_LinkRecipe != k_ExpectedRecipe)
         {
             return MakeManifestError(TargetErrorReason::SdkTargetMismatch,
                                      "SDK linkRecipe '" + manifest.m_LinkRecipe +
-                                         "' does not match target link recipe '" + std::string(k_ExpectedRecipe) +
-                                         "'",
+                                         "' does not match target link recipe '" +
+                                         std::string(k_ExpectedRecipe.empty() ? "none" : k_ExpectedRecipe) + "'",
                                      k_TargetName, manifest.m_LinkRecipe);
         }
         if (!ObjectFormatMatchesTarget(manifest.m_ObjectFormat, target))
