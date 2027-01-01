@@ -587,7 +587,8 @@ class TestBaselineProbe(unittest.TestCase):
                 return subprocess.CompletedProcess(args, run_exit_code, stdout="", stderr=""), 1.0, llvm_info, None
             if "build" in args:
                 for env_name in baseline_probe.OVERRIDE_ENV_VARS:
-                    if env and env_name in env and env[env_name] != os_environ_placeholder:
+                    val = env.get(env_name) if env else None
+                    if val is not None and (not Path(val).is_absolute() or not Path(val).exists()):
                         msg = json.dumps({"diagnostics": [{"code": "E9000", "message": f"invalid {env_name}"}]})
                         return (
                             subprocess.CompletedProcess(args, 1, stdout=msg, stderr=f"E9000: {env_name}\n"),
@@ -663,13 +664,17 @@ class TestBaselineProbe(unittest.TestCase):
             fake_agni.write_bytes(b"MZ" + b"\x00" * 64)
             out_dir = work / "out"
 
-            with mock.patch.object(baseline_probe, "_run_cmd", side_effect=self._make_fake_run_cmd(run_exit_code=1)):
-                report = baseline_probe.run_baseline_probes(
-                    agni_path=fake_agni,
-                    out_dir=out_dir,
-                    mode="provisioned",
-                    target="windows-x64",
-                )
+            clean_env = {
+                k: v for k, v in baseline_probe.os.environ.items() if k not in baseline_probe.OVERRIDE_ENV_VARS
+            }
+            with mock.patch.dict(baseline_probe.os.environ, clean_env, clear=True):
+                with mock.patch.object(baseline_probe, "_run_cmd", side_effect=self._make_fake_run_cmd(run_exit_code=1)):
+                    report = baseline_probe.run_baseline_probes(
+                        agni_path=fake_agni,
+                        out_dir=out_dir,
+                        mode="provisioned",
+                        target="windows-x64",
+                    )
 
             by_id = {p["id"]: p for p in report["probes"]}
             math_dev = by_id["math_exit42_dev"]

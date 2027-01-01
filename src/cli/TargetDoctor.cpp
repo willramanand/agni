@@ -1355,14 +1355,22 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
         }
         return;
     }
-    const std::vector<std::string> k_RunArgs = {runner, k_Exe.string()};
-    const auto k_RunRes = TryCaptureProcess(k_RunArgs, k_MaxProbeStderrBytes, false, options.m_RunTimeoutMs, nullptr,
+    std::vector<std::string> runArgs = {runner};
+    const std::string k_RunnerLeaf = ToLowerAscii(Fs::path(runner).filename().string());
+    if (k_RunnerLeaf.starts_with("qemu-") && !report.m_Sdk.m_Path.empty() && !report.m_Sdk.m_Sysroot.empty())
+    {
+        runArgs.emplace_back("-L");
+        runArgs.push_back((report.m_Sdk.m_Path / report.m_Sdk.m_Sysroot).string());
+    }
+    runArgs.push_back(k_Exe.string());
+    const auto k_RunRes = TryCaptureProcess(runArgs, k_MaxProbeStderrBytes, false, options.m_RunTimeoutMs, nullptr,
                                             nullptr, &k_ProbeEnv, nullptr, false, true);
     const auto k_RunMs = ElapsedMsSince(k_RunStart);
     if (!k_RunRes || k_RunRes->m_ExitCode != k_ExpectedProbeExitCode)
     {
         const std::string k_Detail =
-            k_RunRes ? ("runner exited with " + std::to_string(k_RunRes->m_ExitCode) + " (expected 42)")
+            k_RunRes ? ("runner exited with " + std::to_string(k_RunRes->m_ExitCode) + " (expected 42)" +
+                        (k_RunRes->m_Err.empty() ? "" : (": " + TrimExcerpt(k_RunRes->m_Err))))
                      : k_RunRes.error();
         AddOrReplaceStage(report.m_Verify, {"run", ProbeStatus::Failed, k_RunMs, std::string(k_ReasonUnsupportedMode),
                                             k_Detail, "verify configured runner supports " + report.m_Target});

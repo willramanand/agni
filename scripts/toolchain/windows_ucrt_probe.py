@@ -8,7 +8,7 @@ Probes:
                             and MSVC-host DLL boundary probes
   (d) vendor.json (P07-04/P08-01): vendor feasibility build+test (sqlite + blake3/lz4 +
                                    full 11-vendor matrix)
-  (e) decision.md (P07-05): evidence-based GO only if all required probes pass; otherwise
+  (e) decision report (P07-05): evidence-based GO only if all required probes pass; otherwise
                             NO-GO / BLOCKED with exact missing prerequisites
 """
 

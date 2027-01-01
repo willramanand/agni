@@ -46,7 +46,7 @@ auto LookupEnv(const EnvMap* envOverride, const char* key) -> std::optional<std:
     {
         return std::nullopt;
     }
-    return **k_Res;
+    return *k_Res;
 }
 
 [[nodiscard]]
@@ -196,10 +196,10 @@ auto ProbeSystemTool(ToolRole role, const EnvMap& env) -> std::filesystem::path
     else
     {
         const char* const k_Major = (role == ToolRole::Libclang) ? "libclang-23.so" : "libLLVM-23.so";
-        for (const auto& k_SysDir :
+        for (const auto& sysDir :
              {k_Dir, std::filesystem::path("/usr/lib/x86_64-linux-gnu"), std::filesystem::path("/usr/lib")})
         {
-            if (const auto k_Canon = CanonicalizePreservingLeaf(k_SysDir / k_Major))
+            if (const auto k_Canon = CanonicalizePreservingLeaf(sysDir / k_Major))
             {
                 return *k_Canon;
             }

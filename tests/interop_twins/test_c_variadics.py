@@ -236,7 +236,7 @@ def ir_only(probe, work):
             groups[current] = []
         elif current:
             groups[current].append(line)
-    expect("six targets probed", len(groups) == 6, str(list(groups)))
+    expect("seven targets probed", len(groups) == 7, str(list(groups)))
     for (name, triple), lines in groups.items():
         emitted = subprocess.run([clang, f"--target={triple}", "-S", "-emit-llvm", "-O0", "-o",
                                   "-", str(work / "twin.c")], capture_output=True, text=True,

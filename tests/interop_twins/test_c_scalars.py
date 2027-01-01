@@ -234,7 +234,7 @@ def ir_only(probe, work):
             current = groups.setdefault(name, (triple, []))
         elif current is not None:
             current[1].append(line)
-    expect("probe printed the six targets", len(groups) == 6, str(list(groups)))
+    expect("probe printed all seven targets", len(groups) == 7, str(list(groups)))
     for name, (triple, lines) in groups.items():
         windows = name.startswith("windows")
         rows = scalars(windows)
