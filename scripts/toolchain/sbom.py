@@ -408,11 +408,19 @@ def build_spdx_document(
                 }
             ],
         })
-        relationships.append({
-            "spdxElementId": pkg_id,
-            "relationshipType": comp.get("spdx_relationship", "DEPENDS_ON"),
-            "relatedSpdxElement": root_spdx_id,
-        })
+        rel_type = comp.get("spdx_relationship", "DEPENDS_ON")
+        if rel_type in ("STATIC_LINK", "DYNAMIC_LINK", "CONTAINS", "DEPENDS_ON"):
+            relationships.append({
+                "spdxElementId": root_spdx_id,
+                "relationshipType": rel_type,
+                "relatedSpdxElement": pkg_id,
+            })
+        else:
+            relationships.append({
+                "spdxElementId": pkg_id,
+                "relationshipType": rel_type,
+                "relatedSpdxElement": root_spdx_id,
+            })
     return {
         "spdxVersion": "SPDX-2.3",
         "dataLicense": "CC0-1.0",

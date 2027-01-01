@@ -202,6 +202,14 @@ void TestShaAndEd25519Rfc8032Vectors()
     std::memset(badPk.data(), 0xFF, 32);
     badPk[31] = 0x7FU;
     Require(!VerifyEd25519Signature(badPk, {}, k_Sig1), "non-canonical public key rejected");
+
+    // Small-order identity point (0, 1) public key & R must be rejected (prevents trivial forgery)
+    std::array<uint8_t, 32> identityPt{};
+    identityPt[0] = 0x01U;
+    std::array<uint8_t, 64> zeroOrderSig{};
+    zeroOrderSig[0] = 0x01U;
+    Require(!VerifyEd25519Signature(identityPt, ToBytes("forged"), zeroOrderSig),
+            "small-order identity key/R rejected");
 }
 
 void TestArchivePreflight()
@@ -227,13 +235,36 @@ void TestArchivePreflight()
     });
     Require(!PreflightZipBuffer(k_TravZip, limits).has_value(), "ZIP traversal rejected");
 
-    // Symlink ZIP rejected
+    // Symlink ZIP rejected (including macOS version_made_by=19)
     const auto k_SymZip = BuildSyntheticZip({
-        {"agni-pkg/link", "/etc/passwd", 0, 0x031E, 0xA1FF0000U, 0, false},
+        {"agni-pkg/link", "/etc/passwd", 0, 0x131E, 0xA1FF0000U, 0, false},
     });
     const auto k_SymRes = PreflightZipBuffer(k_SymZip, limits);
     Require(!k_SymRes.has_value() && k_SymRes.error().m_Reason == ArchiveErrorReason::UnsupportedEntryType,
-            "ZIP symlink rejected");
+            "ZIP macOS symlink rejected");
+
+    // NTFS reparse point attribute 0x0400 rejected unconditionally
+    const auto k_ReparseZip = BuildSyntheticZip({
+        {"agni-pkg/reparse", "x", 0, 0x0014, 0x00000400U, 0, false},
+    });
+    const auto k_ReparseRes = PreflightZipBuffer(k_ReparseZip, limits);
+    Require(!k_ReparseRes.has_value() && k_ReparseRes.error().m_Reason == ArchiveErrorReason::UnsupportedEntryType,
+            "ZIP NTFS reparse point rejected");
+
+    // Ancestor directory case collision (Pkg/a vs pkg/b) rejected
+    const auto k_AncCollZip = BuildSyntheticZip({
+        {"agni-pkg/Dir/a.txt", "a", 0, 0x031E, 0x81A40000U, 0, false},
+        {"agni-pkg/dir/b.txt", "b", 0, 0x031E, 0x81A40000U, 0, false},
+    });
+    const auto k_AncCollRes = PreflightZipBuffer(k_AncCollZip, limits);
+    Require(!k_AncCollRes.has_value() && k_AncCollRes.error().m_Reason == ArchiveErrorReason::CaseCollision,
+            "ZIP ancestor directory case collision rejected");
+
+    // Directory entry with non-zero uncompressed size rejected
+    const auto k_DirBombZip = BuildSyntheticZip({
+        {"agni-pkg/dir/", "x", 0, 0x031E, 0x41ED0000U, 1024, true},
+    });
+    Require(!PreflightZipBuffer(k_DirBombZip, limits).has_value(), "ZIP non-zero dir size rejected");
 
     // Windows ASCII case-folding collision rejected
     const auto k_CollZip = BuildSyntheticZip({
@@ -340,9 +371,9 @@ void TestFullTufRotationAndTargetsVerification()
     constexpr std::string_view k_Root2NoOld =
         R"({"signed":{"schema":1,"_type":"root","version":2,"expires":"2027-06-01T00:00:00Z","channel":"stable","keys":{"b5e97330e378e0c5062dd8ed9b89a61869558fc71f60fc804a5f0b9eec2a0d0f":{"keytype":"ed25519","keyval":{"public":"19a355d02f3da31bfecde984255e83345ea8e7a0d8cdee4fb4c19b57834b6498"}},"468bc0290d94a60f9307f6e256a95b17f4cbe2e75a58d00270b22c3343eaca2f":{"keytype":"ed25519","keyval":{"public":"8b705be24c2f327f9b6182aa3d1f46f08dc2b8fc60328ef5cbab9b9e62abcdd8"}}},"roles":{"root":{"keyids":["b5e97330e378e0c5062dd8ed9b89a61869558fc71f60fc804a5f0b9eec2a0d0f"],"threshold":1},"targets":{"keyids":["468bc0290d94a60f9307f6e256a95b17f4cbe2e75a58d00270b22c3343eaca2f"],"threshold":1},"snapshot":{"keyids":["468bc0290d94a60f9307f6e256a95b17f4cbe2e75a58d00270b22c3343eaca2f"],"threshold":1},"timestamp":{"keyids":["468bc0290d94a60f9307f6e256a95b17f4cbe2e75a58d00270b22c3343eaca2f"],"threshold":1}}},"signatures":[{"keyid":"b5e97330e378e0c5062dd8ed9b89a61869558fc71f60fc804a5f0b9eec2a0d0f","sig":"7aa15c66f0c13e3f2191f5b437bd62fe9c75134989fda95f3363bb2b321d7260bceef8cb8f89f425f36de562bd926f92c30ec0b390ef07ca1503c0fb0ec49e02"}]})";
     constexpr std::string_view k_Tgt1 =
-        R"({"signed":{"schema":1,"_type":"targets","version":1,"expires":"2027-06-01T00:00:00Z","channel":"stable","targets":{"agni-0.20.0-portable-linux-x64-gnu.tar.gz":{"length":18,"hashes":{"sha256":"1fe04aaf25809aa31893f629b452cd77cb69ef510a83179f76ad1c546a87a9f6"},"custom":{"channel":"stable","sequence":1,"version":"0.20.0","flavor":"portable","host":"linux-x64","targetProfile":"linux-x64","runtimeAbi":"1","compatibleCompilerVersions":["0.20.0"],"immutableUrl":"https://example.invalid/agni-0.20.0-portable-linux-x64-gnu.tar.gz"}}}},"signatures":[{"keyid":"468bc0290d94a60f9307f6e256a95b17f4cbe2e75a58d00270b22c3343eaca2f","sig":"4dc56a26fa5c7e414ea8ee74b11af138d6f14caa5d983d86a26390e4a22b125f79b5c9398921c9e1a020b9d66cabcc23990369064cc84e5b603e807a7e5d9205"}]})";
+        R"({"signed":{"schema":1,"_type":"targets","version":1,"expires":"2027-06-01T00:00:00Z","channel":"stable","targets":{"agni-0.20.0-portable-linux-x64-gnu.tar.gz":{"length":18,"hashes":{"sha256":"1fe04aaf25809aa31893f629b452cd77cb69ef510a83179f76ad1c546a87a9f6"},"custom":{"channel":"stable","sequence":1,"version":"0.20.0","flavor":"portable","host":"linux-x64","targetProfile":"linux-x64","runtimeAbi":1,"compatibleCompilerVersions":["0.20.0"],"immutableUrl":"https://example.invalid/agni-0.20.0-portable-linux-x64-gnu.tar.gz"}}}},"signatures":[{"keyid":"468bc0290d94a60f9307f6e256a95b17f4cbe2e75a58d00270b22c3343eaca2f","sig":"780c11835ee45f18fbc017986767b63526371094e97ffec38e508484ae5a79e8ee78b7724f074c2b17e97cf08b7725f0319113d213cd513a61d78f9e6b88a206"}]})";
     constexpr std::string_view k_Tgt2 =
-        R"({"signed":{"schema":1,"_type":"targets","version":2,"expires":"2027-06-01T00:00:00Z","channel":"stable","targets":{"agni-0.20.0-portable-linux-x64-gnu.tar.gz":{"length":18,"hashes":{"sha256":"1fe04aaf25809aa31893f629b452cd77cb69ef510a83179f76ad1c546a87a9f6"},"custom":{"channel":"stable","sequence":1,"version":"0.20.0","flavor":"portable","host":"linux-x64","targetProfile":"linux-x64","runtimeAbi":"1","compatibleCompilerVersions":["0.20.0"],"immutableUrl":"https://example.invalid/agni-0.20.0-portable-linux-x64-gnu.tar.gz"}}}},"signatures":[{"keyid":"468bc0290d94a60f9307f6e256a95b17f4cbe2e75a58d00270b22c3343eaca2f","sig":"3f9fcc380cc93b32a237280cb33c9555a96ac2052d45a5d9520fb774d02004f5637de4d1a425ac3805df8c9b9dba22fe292bdf13f6bd88fef0329dcd8b348d00"}]})";
+        R"({"signed":{"schema":1,"_type":"targets","version":2,"expires":"2027-06-01T00:00:00Z","channel":"stable","targets":{"agni-0.20.0-portable-linux-x64-gnu.tar.gz":{"length":18,"hashes":{"sha256":"1fe04aaf25809aa31893f629b452cd77cb69ef510a83179f76ad1c546a87a9f6"},"custom":{"channel":"stable","sequence":1,"version":"0.20.0","flavor":"portable","host":"linux-x64","targetProfile":"linux-x64","runtimeAbi":1,"compatibleCompilerVersions":["0.20.0"],"immutableUrl":"https://example.invalid/agni-0.20.0-portable-linux-x64-gnu.tar.gz"}}}},"signatures":[{"keyid":"468bc0290d94a60f9307f6e256a95b17f4cbe2e75a58d00270b22c3343eaca2f","sig":"6b9896655770df7ed6e84a4765ed17f7e539c4facab67db77ce1ccddd58fd4897b449968bb4f70a5ed3b3ee7ce1b378dfe66d82c2792a28dc6d04ac1a60e1300"}]})";
 
     const int64_t k_Now = *ParseIso8601Utc("2027-01-15T12:00:00Z");
     const int64_t k_Expired = *ParseIso8601Utc("2027-07-01T00:00:00Z");
@@ -351,6 +382,10 @@ void TestFullTufRotationAndTargetsVerification()
     Require(!store.ProvisionInitialRoot(k_Root1, k_Expired).has_value(), "expired initial root rejected");
     Require(store.ProvisionInitialRoot(k_Root1, k_Now).has_value(), "initial Python-signed root v1 accepted");
     Require(store.AutomatedAcquisitionEnabled(), "provisioned store enables acquisition");
+    // Re-provisioning an already trusted root must fail (must use RotateRoot).
+    const auto k_Reprov = store.ProvisionInitialRoot(k_Root1, k_Now);
+    Require(!k_Reprov.has_value() && k_Reprov.error().m_Reason == TrustErrorReason::RootRotationInvalid,
+            "re-provisioning trusted root rejected");
 
     // Rotation without previous root signature rejected
     const auto k_NoOld = store.RotateRoot(k_Root2NoOld, k_Now);

@@ -69,6 +69,10 @@ class Ed25519Rfc8032Tests(unittest.TestCase):
         non_canon_s = sig1[:32] + (b"\xff" * 32)
         self.assertFalse(trust.ed25519_verify(pub1, b"", non_canon_s))
 
+        # Small-order identity point A/R rejection (prevents trivial forgery)
+        identity_pt = b"\x01" + (b"\x00" * 31)
+        self.assertFalse(trust.ed25519_verify(identity_pt, b"forged", identity_pt + (b"\x00" * 32)))
+
 
 class TrustMetadataAndBundleTests(unittest.TestCase):
     def test_tuf_rotation_expiry_rollback_and_bundle(self) -> None:
@@ -112,6 +116,35 @@ class TrustMetadataAndBundleTests(unittest.TestCase):
         with self.assertRaises(trust.TrustError) as ctx:
             trust.verify_root_chain([root1, root2_only_new], now)
         self.assertEqual(ctx.exception.reason, "threshold_not_met")
+
+        # Expired intermediate root v1 can still rotate to unexpired v2
+        root1_expired = trust.sign_metadata(
+            trust.build_root_metadata(version=1, expires_utc="2026-01-01T00:00:00Z",
+                                      channel="stable", keys={r1_id: r1_key, t1_id: t1_key}, roles=roles1),
+            [r1],
+        )
+        root2_recover = trust.sign_metadata(
+            trust.build_root_metadata(version=2, expires_utc="2027-06-01T00:00:00Z",
+                                      channel="stable", keys={r2_id: r2_key, t1_id: t1_key}, roles=roles2),
+            [r1, r2],
+        )
+        self.assertEqual(trust.verify_root_chain([root1_expired, root2_recover], now)["signed"]["version"], 2)
+
+        # Boolean threshold True rejected (must not pass as integer 1)
+        roles_bool = {
+            "root": {"keyids": [r1_id], "threshold": True},
+            "targets": {"keyids": [t1_id], "threshold": 1},
+            "snapshot": {"keyids": [t1_id], "threshold": 1},
+            "timestamp": {"keyids": [t1_id], "threshold": 1},
+        }
+        root_bool = trust.sign_metadata(
+            trust.build_root_metadata(version=1, expires_utc="2027-06-01T00:00:00Z",
+                                      channel="stable", keys={r1_id: r1_key, t1_id: t1_key}, roles=roles_bool),
+            [r1],
+        )
+        with self.assertRaises(trust.TrustError) as ctx_bool:
+            trust.verify_root_chain([root_bool], now)
+        self.assertEqual(ctx_bool.exception.reason, "threshold_not_met")
 
         # Duplicate JSON key rejected
         with self.assertRaises(trust.TrustError) as ctx2:
@@ -169,6 +202,27 @@ class ArchivePreflightTests(unittest.TestCase):
             trust.preflight_zip_bytes(_make_zip([("root/sym", b"/etc/passwd", 0o120777)]))
         with self.assertRaises(trust.TrustError):
             trust.preflight_zip_bytes(_make_zip([("root/A.txt", b"1", 0o100644), ("root/a.txt", b"2", 0o100644)]))
+        # Ancestor dir case collision rejected
+        with self.assertRaises(trust.TrustError):
+            trust.preflight_zip_bytes(_make_zip([("root/Dir/a.txt", b"1", 0o100644), ("root/dir/b.txt", b"2", 0o100644)]))
+        # macOS (create_system=19) symlink rejected
+        mac_buf = io.BytesIO()
+        with zipfile.ZipFile(mac_buf, "w") as zf:
+            zi = zipfile.ZipInfo("root/link", date_time=(1980, 1, 1, 0, 0, 0))
+            zi.create_system = 19
+            zi.external_attr = 0o120777 << 16
+            zf.writestr(zi, b"/etc/passwd")
+        with self.assertRaises(trust.TrustError):
+            trust.preflight_zip_bytes(mac_buf.getvalue())
+        # NTFS reparse point attribute 0x0400 rejected
+        rp_buf = io.BytesIO()
+        with zipfile.ZipFile(rp_buf, "w") as zf:
+            zi = zipfile.ZipInfo("root/rp", date_time=(1980, 1, 1, 0, 0, 0))
+            zi.create_system = 0
+            zi.external_attr = 0x0400
+            zf.writestr(zi, b"x")
+        with self.assertRaises(trust.TrustError):
+            trust.preflight_zip_bytes(rp_buf.getvalue())
         with self.assertRaises(trust.TrustError):
             trust.preflight_zip_bytes(_make_zip([("root/big", b"x" * 100, 0o100644)]),
                                       trust.ArchiveLimits(max_file_bytes=16))
@@ -204,6 +258,12 @@ class SbomGeneratorTests(unittest.TestCase):
             self.assertIn("vendor/aws-lc", notice_text)
             self.assertIn("vendor/sqlite", notice_text)
             self.assertIn("SHA-256:", notice_text)
+
+            # Verify SPDX relationship direction: root STATIC_LINK pkg (not inverted)
+            static_rels = [r for r in spdx_doc["relationships"] if r["relationshipType"] == "STATIC_LINK"]
+            self.assertTrue(static_rels)
+            root_id = next(p["SPDXID"] for p in spdx_doc["packages"] if p["name"] == "agni-toolchain")
+            self.assertTrue(all(r["spdxElementId"] == root_id for r in static_rels))
 
 
 if __name__ == "__main__":

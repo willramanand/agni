@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <set>
 #include <span>
 #include <string>
@@ -117,6 +118,7 @@ private:
     std::set<std::string, std::less<>> m_FoldedPaths;
     std::set<std::string, std::less<>> m_FoldedFiles;
     std::set<std::string, std::less<>> m_FoldedDirs;
+    std::map<std::string, std::string, std::less<>> m_FoldedDirOriginal;
     std::vector<std::string> m_ValidatedFiles;
 };
 

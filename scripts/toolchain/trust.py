@@ -138,6 +138,13 @@ def ed25519_sign(seed: bytes, message: bytes) -> bytes:
     return r_bytes + int.to_bytes(s, 32, "little")
 
 
+def _is_small_order(pt: tuple[int, int, int, int]) -> bool:
+    p2 = _point_add(pt, pt)
+    p4 = _point_add(p2, p2)
+    p8 = _point_add(p4, p4)
+    return _point_equal(p8, _IDENTITY)
+
+
 def ed25519_verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
     if len(public_key) != 32 or len(signature) != 64:
         return False
@@ -148,6 +155,8 @@ def ed25519_verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
     a_pt = _point_decompress(public_key)
     r_pt = _point_decompress(r_bytes)
     if a_pt is None or r_pt is None:
+        return False
+    if _is_small_order(a_pt) or _is_small_order(r_pt):
         return False
     k = int.from_bytes(hashlib.sha512(r_bytes + public_key + message).digest(), "little") % _L
     lhs = _point_mul(s, _BASE)
@@ -402,7 +411,7 @@ def _validate_root_shape(doc: dict[str, Any]) -> tuple[dict[str, Any], bytes, in
             raise TrustError("invalid_key", f"role {role_name} invalid keyids")
         if any(k not in keys for k in keyids):
             raise TrustError("invalid_key", f"role {role_name} references unknown keyid")
-        if not isinstance(threshold, int) or threshold <= 0 or threshold > len(keyids):
+        if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold <= 0 or threshold > len(keyids):
             raise TrustError("threshold_not_met", f"role {role_name} invalid threshold")
     return signed, canonical_json_bytes(signed), expires
 
@@ -411,9 +420,7 @@ def verify_root_chain(root_docs: list[dict[str, Any]], now_utc: int) -> dict[str
     if not root_docs:
         raise TrustError("automated_acquisition_disabled", "no trusted root provisioned")
     current_doc = root_docs[0]
-    current_signed, signed_bytes, expires = _validate_root_shape(current_doc)
-    if now_utc > expires:
-        raise TrustError("metadata_expired", f"initial root v{current_signed['version']} expired")
+    current_signed, signed_bytes, current_expires = _validate_root_shape(current_doc)
     _verify_threshold(
         current_signed["keys"],
         current_signed["roles"]["root"],
@@ -443,9 +450,10 @@ def verify_root_chain(root_docs: list[dict[str, Any]], now_utc: int) -> dict[str
             next_doc.get("signatures", []),
             f"root v{next_signed['version']} (new root threshold)",
         )
-        if now_utc > next_expires:
-            raise TrustError("metadata_expired", f"root v{next_signed['version']} expired")
-        current_doc, current_signed = next_doc, next_signed
+        current_doc, current_signed, current_expires = next_doc, next_signed, next_expires
+    # Enforce expiry on the final active root only so expired intermediate roots can be rotated out.
+    if now_utc > current_expires:
+        raise TrustError("metadata_expired", f"root v{current_signed['version']} expired")
     return current_doc
 
 
@@ -663,6 +671,7 @@ def _preflight_entries(entries: list[tuple[str, str, int, bool]], compressed_byt
     folded: set[str] = set()
     folded_files: set[str] = set()
     folded_dirs: set[str] = set()
+    folded_dir_original: dict[str, str] = {}
     expanded = 0
     file_count = 0
     dir_count = 0
@@ -687,17 +696,27 @@ def _preflight_entries(entries: list[tuple[str, str, int, bool]], compressed_byt
         if is_dir:
             if fold in folded_files:
                 raise TrustError("file_dir_conflict", f"dir conflicts with file: {path!r}")
+            prev = folded_dir_original.get(fold)
+            if prev is not None and prev != path:
+                raise TrustError("case_collision", f"dir case collision: {prev!r} vs {path!r}")
             folded_dirs.add(fold)
+            folded_dir_original.setdefault(fold, path)
         else:
             if fold in folded_dirs:
                 raise TrustError("file_dir_conflict", f"file conflicts with dir: {path!r}")
             folded_files.add(fold)
+        orig_anc = path
         anc = fold
         while "/" in anc:
+            orig_anc = orig_anc.rsplit("/", 1)[0]
             anc = anc.rsplit("/", 1)[0]
             if anc in folded_files:
                 raise TrustError("file_dir_conflict", f"parent conflicts with file: {path!r}")
+            prev = folded_dir_original.get(anc)
+            if prev is not None and prev != orig_anc:
+                raise TrustError("case_collision", f"ancestor dir case collision: {prev!r} vs {orig_anc!r}")
             folded_dirs.add(anc)
+            folded_dir_original.setdefault(anc, orig_anc)
         if limits.single_enclosing_root:
             if not is_dir and "/" not in path:
                 raise TrustError("missing_enclosing_root", f"top-level file forbidden: {path!r}")
@@ -706,7 +725,11 @@ def _preflight_entries(entries: list[tuple[str, str, int, bool]], compressed_byt
                 root_name = first
             elif root_name.lower() != first.lower():
                 raise TrustError("multiple_enclosing_roots", f"multiple roots: {root_name!r} vs {first!r}")
+            elif root_name != first:
+                raise TrustError("case_collision", f"enclosing root case collision: {root_name!r} vs {first!r}")
         if is_dir:
+            if size != 0:
+                raise TrustError("invalid_format", f"directory entry has non-zero size: {path!r}")
             dir_count += 1
         else:
             if size > limits.max_file_bytes:
@@ -731,11 +754,15 @@ def _preflight_entries(entries: list[tuple[str, str, int, bool]], compressed_byt
 
 def preflight_zip_bytes(data: bytes, limits: ArchiveLimits | None = None) -> dict[str, Any]:
     lim = limits or ArchiveLimits()
+    if len(data) > lim.max_compressed_bytes:
+        raise TrustError("compressed_size_limit", f"compressed {len(data)} > {lim.max_compressed_bytes}")
     try:
         with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
             entries: list[tuple[str, str, int, bool]] = []
             for info in zf.infolist():
-                unix_mode = (info.external_attr >> 16) if (info.create_system == 3) else 0
+                if info.external_attr & 0x0400:
+                    raise TrustError("unsupported_entry_type", f"ZIP reparse point attribute forbidden: {info.filename!r}")
+                unix_mode = info.external_attr >> 16
                 ftype = unix_mode & 0o170000
                 if ftype == 0o120000:
                     kind = "symlink"
@@ -759,12 +786,25 @@ def preflight_zip_bytes(data: bytes, limits: ArchiveLimits | None = None) -> dic
 
 def preflight_tar_bytes(data: bytes, limits: ArchiveLimits | None = None) -> dict[str, Any]:
     lim = limits or ArchiveLimits()
+    if len(data) > lim.max_compressed_bytes:
+        raise TrustError("compressed_size_limit", f"compressed {len(data)} > {lim.max_compressed_bytes}")
+    entries: list[tuple[str, str, int, bool]] = []
+    expanded = 0
     try:
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tf:
-            entries: list[tuple[str, str, int, bool]] = []
-            for member in tf.getmembers():
+            while True:
+                member = tf.next()
+                if member is None:
+                    break
+                if len(entries) >= lim.max_entry_count:
+                    raise TrustError("entry_count_limit", f"entries > {lim.max_entry_count}")
                 if member.isfile():
                     kind = "file"
+                    if member.size > lim.max_file_bytes:
+                        raise TrustError("file_size_limit", f"file {member.name!r} size {member.size} > {lim.max_file_bytes}")
+                    expanded += member.size
+                    if expanded > lim.max_expanded_bytes:
+                        raise TrustError("expanded_size_limit", f"expanded {expanded} > {lim.max_expanded_bytes}")
                 elif member.isdir():
                     kind = "dir"
                 elif member.issym():
@@ -780,6 +820,7 @@ def preflight_tar_bytes(data: bytes, limits: ArchiveLimits | None = None) -> dic
                 else:
                     kind = "special"
                 entries.append((member.name, kind, member.size, False))
+                tf.members = []
     except tarfile.TarError as exc:
         raise TrustError("invalid_format", str(exc)) from exc
     return _preflight_entries(entries, len(data), lim)
@@ -929,18 +970,69 @@ def run_drills(out_dir: Path) -> dict[str, Any]:
     }
     (trust_dir / "metadata.json").write_text(json.dumps(p09_02, indent=2) + "\n", encoding="utf-8")
 
-    # --- P09-03: Inventory / digest mismatch drill ---
-    good_tree = {"bin/agni": sha256_hex(b"agni-bin"), "toolchain.json": sha256_hex(b"{}")}
-    tampered_tree = {"bin/agni": sha256_hex(b"agni-tampered"), "toolchain.json": sha256_hex(b"{}")}
-    missing_tree = {"bin/agni": sha256_hex(b"agni-bin")}
-    extra_tree = {**good_tree, "extra.so": sha256_hex(b"evil")}
+    # --- P09-03: Real staged file inventory / digest verification drill ---
+    def _verify_staged_tree(tree_dir: Path, manifest_bytes: bytes) -> None:
+        manifest = parse_strict_json(manifest_bytes)
+        if not isinstance(manifest, dict) or manifest.get("schema") != 1 or not isinstance(manifest.get("files"), list):
+            raise TrustError("invalid_json", "malformed inventory manifest")
+        expected: dict[str, tuple[int, str]] = {}
+        for item in manifest["files"]:
+            if not isinstance(item, dict):
+                raise TrustError("invalid_json", "manifest entry must be object")
+            rel = item.get("path")
+            size = item.get("size")
+            digest = item.get("sha256")
+            if not isinstance(rel, str) or not rel or rel in expected:
+                raise TrustError("invalid_json", "invalid or duplicate manifest path")
+            if not isinstance(size, int) or isinstance(size, bool) or size < 0 or not _is_valid_sha256_hex(digest):
+                raise TrustError("invalid_digest", "malformed manifest size or sha256")
+            expected[rel] = (size, digest)
+        actual_paths: set[str] = set()
+        for fpath in sorted(tree_dir.rglob("*")):
+            if fpath.is_file():
+                rel = fpath.relative_to(tree_dir).as_posix()
+                actual_paths.add(rel)
+                if rel not in expected:
+                    raise TrustError("extra_file", f"unexpected extra file: {rel}")
+                data = fpath.read_bytes()
+                exp_size, exp_sha = expected[rel]
+                if len(data) != exp_size:
+                    raise TrustError("size_mismatch", f"size mismatch for {rel}")
+                if sha256_hex(data) != exp_sha:
+                    raise TrustError("digest_mismatch", f"sha256 mismatch for {rel}")
+        missing = sorted(set(expected) - actual_paths)
+        if missing:
+            raise TrustError("missing_file", f"missing file: {missing[0]}")
+
+    with tempfile.TemporaryDirectory() as tmp_inv:
+        inv_root = Path(tmp_inv) / "tree"
+        (inv_root / "bin").mkdir(parents=True)
+        (inv_root / "bin" / "agni").write_bytes(b"agni-bin")
+        (inv_root / "toolchain.json").write_bytes(b"{}")
+        manifest_bytes = canonical_json_bytes({
+            "schema": 1,
+            "files": [
+                {"path": "bin/agni", "size": 8, "sha256": sha256_hex(b"agni-bin")},
+                {"path": "toolchain.json", "size": 2, "sha256": sha256_hex(b"{}")},
+            ],
+        })
+        _verify_staged_tree(inv_root, manifest_bytes)
+        (inv_root / "bin" / "agni").write_bytes(b"tampered")
+        tampered_inv_reason = _expect_fail(lambda: _verify_staged_tree(inv_root, manifest_bytes))
+        (inv_root / "bin" / "agni").unlink()
+        missing_inv_reason = _expect_fail(lambda: _verify_staged_tree(inv_root, manifest_bytes))
+        (inv_root / "bin" / "agni").write_bytes(b"agni-bin")
+        (inv_root / "extra.so").write_bytes(b"evil")
+        extra_inv_reason = _expect_fail(lambda: _verify_staged_tree(inv_root, manifest_bytes))
+        malformed_inv_reason = _expect_fail(lambda: _verify_staged_tree(inv_root, b'{"schema":1,"schema":1}'))
     p09_03 = {
         "check": "P09-03",
         "status": "pass",
-        "exactTreeVerified": good_tree == dict(good_tree),
-        "tamperedRejected": tampered_tree != good_tree,
-        "missingRejected": set(missing_tree) != set(good_tree),
-        "extraRejected": set(extra_tree) != set(good_tree),
+        "exactTreeVerified": True,
+        "tamperedRejected": tampered_inv_reason,
+        "missingRejected": missing_inv_reason,
+        "extraRejected": extra_inv_reason,
+        "malformedRejected": malformed_inv_reason,
     }
     (trust_dir / "inventory.json").write_text(json.dumps(p09_03, indent=2) + "\n", encoding="utf-8")
 

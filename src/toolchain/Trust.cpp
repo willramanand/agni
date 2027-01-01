@@ -844,7 +844,6 @@ auto ParseRolePolicy(const Protocol::Json& rolesObj, std::string_view roleName,
                               "role '" + std::string(roleName) + "' must list non-empty keyids");
     }
     RolePolicy policy;
-    policy.m_Threshold = static_cast<uint32_t>(*k_Threshold);
     std::set<std::string, std::less<>> seen;
     for (const auto& item : keyIdsArr->Items())
     {
@@ -864,11 +863,12 @@ auto ParseRolePolicy(const Protocol::Json& rolesObj, std::string_view roleName,
         }
         policy.m_KeyIds.push_back(item.Text());
     }
-    if (policy.m_Threshold > policy.m_KeyIds.size())
+    if (*k_Threshold > static_cast<uint64_t>(policy.m_KeyIds.size()))
     {
         return MakeTrustError(TrustErrorReason::ThresholdNotMet,
                               "role '" + std::string(roleName) + "' threshold exceeds assigned key count");
     }
+    policy.m_Threshold = static_cast<uint32_t>(*k_Threshold);
     return policy;
 }
 
@@ -1049,6 +1049,20 @@ auto VerifyEd25519Signature(const std::array<uint8_t, 32>& publicKey, std::span<
     const auto k_A = EdUnpackPoint(publicKey);
     const auto k_R = EdUnpackPoint(rBytes);
     if (!k_A || !k_R)
+    {
+        return false;
+    }
+
+    // Reject small-order torsion points A or R ([8]P == identity) to prevent trivial forgery.
+    const EdPoint k_Identity{k_Gf0, k_Gf1, k_Gf1, k_Gf0};
+    const auto k_IsSmallOrder = [&k_Identity](const EdPoint& pt) noexcept -> bool
+    {
+        const EdPoint k_P2 = EdAdd(pt, pt);
+        const EdPoint k_P4 = EdAdd(k_P2, k_P2);
+        const EdPoint k_P8 = EdAdd(k_P4, k_P4);
+        return EdPointsEqual(k_P8, k_Identity);
+    };
+    if (k_IsSmallOrder(*k_A) || k_IsSmallOrder(*k_R))
     {
         return false;
     }
@@ -1321,13 +1335,14 @@ auto ParseReleaseTargetsMetadata(std::string_view targetsJson) -> std::expected<
         const auto k_Flavor = RequireString(*customObj, "flavor", "target.custom");
         const auto k_Host = RequireString(*customObj, "host", "target.custom");
         const auto k_Profile = RequireString(*customObj, "targetProfile", "target.custom");
-        const auto k_RuntimeAbi = RequireString(*customObj, "runtimeAbi", "target.custom");
+        const auto k_RuntimeAbiInt = RequirePositiveInt(*customObj, "runtimeAbi", "target.custom");
         const auto k_Url = RequireString(*customObj, "immutableUrl", "target.custom");
-        if (!k_RecChannel || !k_Seq || !k_Ver || !k_Flavor || !k_Host || !k_Profile || !k_RuntimeAbi || !k_Url)
+        if (!k_RecChannel || !k_Seq || !k_Ver || !k_Flavor || !k_Host || !k_Profile || !k_RuntimeAbiInt || !k_Url)
         {
             return MakeTrustError(TrustErrorReason::InvalidJson,
-                                  "target.custom missing required compatibility binding fields");
+                                  "target.custom missing required compatibility binding fields (runtimeAbi must be positive integer)");
         }
+        const std::string k_RuntimeAbi = std::to_string(*k_RuntimeAbiInt);
         const auto* compatArr = customObj->Get("compatibleCompilerVersions");
         if (compatArr == nullptr || !compatArr->IsArray() || compatArr->Items().empty())
         {
@@ -1344,7 +1359,7 @@ auto ParseReleaseTargetsMetadata(std::string_view targetsJson) -> std::expected<
         rec.m_Flavor = *k_Flavor;
         rec.m_Host = *k_Host;
         rec.m_TargetProfile = *k_Profile;
-        rec.m_RuntimeAbi = *k_RuntimeAbi;
+        rec.m_RuntimeAbi = k_RuntimeAbi;
         rec.m_ImmutableUrl = *k_Url;
         for (const auto& v : compatArr->Items())
         {
@@ -1398,6 +1413,11 @@ auto TrustStore::IsMetadataStale(int64_t nowUtc) const noexcept -> bool
 
 auto TrustStore::ProvisionInitialRoot(std::string_view rootJson, int64_t nowUtc) -> std::expected<void, TrustError>
 {
+    if (m_State.m_HasTrustedRoot)
+    {
+        return MakeTrustError(TrustErrorReason::RootRotationInvalid,
+                              "trusted root already provisioned; use RotateRoot for updates");
+    }
     auto parsed = ParseTrustedRootMetadata(rootJson);
     if (!parsed)
     {
@@ -1474,6 +1494,20 @@ auto TrustStore::RotateRoot(std::string_view nextRootJson, int64_t nowUtc) -> st
     m_State.m_RootExpiresUtc = next->m_ExpiresUtc;
     m_State.m_LastTrustedRootJson = std::string(nextRootJson);
     m_Root = std::move(*next);
+    // Drop cached targets metadata if it no longer verifies under the rotated root's targets role.
+    if (m_Targets)
+    {
+        const auto k_StillValid = VerifyThresholdSignatures(
+            m_Root->m_Keys, m_Root->m_TargetsRole, m_Targets->m_CanonicalSignedBytes, m_Targets->m_Signatures,
+            "re-verify cached targets under rotated root");
+        if (!k_StillValid || m_Targets->m_Channel != m_Root->m_Channel)
+        {
+            m_Targets.reset();
+            m_State.m_TargetsVersion = 0;
+            m_State.m_TargetsExpiresUtc = 0;
+            m_State.m_LastTrustedTargetsJson.clear();
+        }
+    }
     return {};
 }
 

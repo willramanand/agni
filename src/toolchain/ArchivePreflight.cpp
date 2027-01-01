@@ -569,7 +569,9 @@ auto PreflightZipGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadChu
                                     "invalid ZIP central directory entry signature");
         }
         const uint16_t k_VersionMadeBy = ReadLe16(k_Hdr, 4U);
+        (void)k_VersionMadeBy;
         const uint16_t k_Flags = ReadLe16(k_Hdr, 8U);
+        const uint16_t k_Method = ReadLe16(k_Hdr, 10U);
         uint64_t compSize = ReadLe32(k_Hdr, 20U);
         uint64_t uncompSize = ReadLe32(k_Hdr, 24U);
         const uint16_t k_NameLen = ReadLe16(k_Hdr, 28U);
@@ -620,17 +622,59 @@ auto PreflightZipGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadChu
                                     k_Name);
         }
         const uint16_t k_LfhFlags = ReadLe16(lfh, 6U);
+        const uint16_t k_LfhMethod = ReadLe16(lfh, 8U);
+        uint64_t lfhCompSize = ReadLe32(lfh, 18U);
+        uint64_t lfhUncompSize = ReadLe32(lfh, 22U);
         const uint16_t k_LfhNameLen = ReadLe16(lfh, 26U);
+        const uint16_t k_LfhExtraLen = ReadLe16(lfh, 28U);
         if ((k_LfhFlags & 0x0001U) != (k_Flags & 0x0001U))
         {
             return MakeArchiveError(ArchiveErrorReason::InvalidFormat,
                                     "ZIP encryption flag mismatch between local and central headers", k_Name);
         }
-        if (k_LfhNameLen != k_NameLen ||
-            !CheckZipEntryOffsetBounds(localOffset + k_ZipLocalHeaderMinSize, cdOffset, k_LfhNameLen))
+        if (k_LfhMethod != k_Method)
         {
             return MakeArchiveError(ArchiveErrorReason::InvalidFormat,
-                                    "ZIP filename length mismatch between local and central headers", k_Name);
+                                    "ZIP compression method mismatch between local and central headers", k_Name);
+        }
+        if (k_LfhNameLen != k_NameLen ||
+            !CheckZipEntryOffsetBounds(localOffset + k_ZipLocalHeaderMinSize, cdOffset,
+                                       static_cast<uint64_t>(k_LfhNameLen) + k_LfhExtraLen))
+        {
+            return MakeArchiveError(ArchiveErrorReason::InvalidFormat,
+                                    "ZIP local header variable fields exceed bounds or mismatch central header",
+                                    k_Name);
+        }
+        const bool k_HasDataDescriptor = (k_LfhFlags & 0x0008U) != 0U;
+        if (!k_HasDataDescriptor && (lfhUncompSize == 0xFFFFFFFFU || lfhCompSize == 0xFFFFFFFFU))
+        {
+            std::vector<uint8_t> lfhExtra;
+            if (const auto k_Ok =
+                    readAt(localOffset + k_ZipLocalHeaderMinSize + k_LfhNameLen, k_LfhExtraLen, lfhExtra);
+                !k_Ok)
+            {
+                return std::unexpected(k_Ok.error());
+            }
+            uint64_t dummyOff = 0;
+            if (const auto k_Ok = ParseZip64CentralExtra(lfhExtra, lfhUncompSize, lfhCompSize, dummyOff,
+                                                          lfhUncompSize == 0xFFFFFFFFU, lfhCompSize == 0xFFFFFFFFU,
+                                                          false);
+                !k_Ok)
+            {
+                return std::unexpected(k_Ok.error());
+            }
+        }
+        if (!k_HasDataDescriptor && (lfhCompSize != compSize || lfhUncompSize != uncompSize))
+        {
+            return MakeArchiveError(ArchiveErrorReason::InvalidFormat,
+                                    "ZIP size mismatch between local and central headers", k_Name);
+        }
+        const uint64_t k_PayloadStart =
+            localOffset + k_ZipLocalHeaderMinSize + k_LfhNameLen + k_LfhExtraLen;
+        if (!CheckZipEntryOffsetBounds(k_PayloadStart, cdOffset, compSize))
+        {
+            return MakeArchiveError(ArchiveErrorReason::TruncatedArchive,
+                                    "ZIP local file payload extends beyond central directory", k_Name);
         }
         std::vector<uint8_t> lfhNameBytes;
         if (const auto k_Ok = readAt(localOffset + k_ZipLocalHeaderMinSize, k_LfhNameLen, lfhNameBytes); !k_Ok)
@@ -644,25 +688,24 @@ auto PreflightZipGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadChu
                                     "ZIP filename mismatch between local and central headers", k_Name);
         }
 
+        if ((k_ExternalAttrs & 0x0400U) != 0U)
+        {
+            return MakeArchiveError(ArchiveErrorReason::UnsupportedEntryType,
+                                    "ZIP entry carries Windows reparse point attribute (forbidden)", k_Name);
+        }
+
         ArchiveEntryMeta meta;
         meta.m_Path = std::string(k_Name);
         meta.m_CompressedBytes = compSize;
         meta.m_UncompressedBytes = uncompSize;
         meta.m_Encrypted = (k_Flags & 0x0001U) != 0U;
-        const bool k_IsUnix = (k_VersionMadeBy >> 8U) == 3U;
         const bool k_EndsWithSlash = !k_Name.empty() && k_Name.back() == '/';
-        if (k_IsUnix)
+        const uint32_t k_PosixMode = k_ExternalAttrs >> 16U;
+        if (const auto k_ModeKind = ClassifyPosixMode(k_PosixMode))
         {
             meta.m_HasPosixMode = true;
-            meta.m_PosixMode = k_ExternalAttrs >> 16U;
-            if (const auto k_ModeKind = ClassifyPosixMode(meta.m_PosixMode))
-            {
-                meta.m_Kind = *k_ModeKind;
-            }
-            else
-            {
-                meta.m_Kind = k_EndsWithSlash ? ArchiveEntryKind::Directory : ArchiveEntryKind::RegularFile;
-            }
+            meta.m_PosixMode = k_PosixMode;
+            meta.m_Kind = *k_ModeKind;
         }
         else
         {
@@ -849,7 +892,8 @@ auto PreflightTarGeneric(uint64_t fileSize, const ArchiveLimits& limits, ReadBlo
         {
             entrySize = *globalPax.m_Size;
         }
-        const bool k_HasLinkPath = pendingLongLink.has_value() || pendingPax.m_LinkPath.has_value();
+        const bool k_HasLinkPath =
+            pendingLongLink.has_value() || pendingPax.m_LinkPath.has_value() || globalPax.m_LinkPath.has_value();
         pendingLongLink.reset();
         pendingPax = {};
 
@@ -969,7 +1013,7 @@ auto ArchivePreflightValidator::AddEntry(const ArchiveEntryMeta& entry) -> std::
                                 "archive entry collides under Windows case folding: '" + path + "'", path);
     }
 
-    // Check file/directory prefix conflicts under case-folded paths.
+    // Check file/directory prefix conflicts and directory case consistency under case-folded paths.
     if (entry.m_Kind == ArchiveEntryKind::Directory)
     {
         if (m_FoldedFiles.contains(k_Folded))
@@ -977,7 +1021,14 @@ auto ArchivePreflightValidator::AddEntry(const ArchiveEntryMeta& entry) -> std::
             return MakeArchiveError(ArchiveErrorReason::FileDirectoryConflict,
                                     "directory conflicts with existing file '" + path + "'", path);
         }
+        if (const auto k_DirIt = m_FoldedDirOriginal.find(k_Folded);
+            k_DirIt != m_FoldedDirOriginal.end() && k_DirIt->second != path)
+        {
+            return MakeArchiveError(ArchiveErrorReason::CaseCollision,
+                                    "directory collides in case with ancestor '" + k_DirIt->second + "'", path);
+        }
         m_FoldedDirs.insert(k_Folded);
+        m_FoldedDirOriginal.emplace(k_Folded, path);
     }
     else
     {
@@ -989,23 +1040,34 @@ auto ArchivePreflightValidator::AddEntry(const ArchiveEntryMeta& entry) -> std::
         m_FoldedFiles.insert(k_Folded);
     }
 
-    // Every strict ancestor prefix must not already be a regular file, and we record ancestors as implicit dirs.
-    std::string_view prefix = k_Folded;
+    // Every strict ancestor prefix must not already be a regular file, and must agree on exact case.
+    std::string_view origPrefix = path;
+    std::string_view foldPrefix = k_Folded;
     while (true)
     {
-        const size_t k_Slash = prefix.rfind('/');
+        const size_t k_Slash = foldPrefix.rfind('/');
         if (k_Slash == std::string_view::npos)
         {
             break;
         }
-        prefix = prefix.substr(0, k_Slash);
-        const std::string k_Ancestor(prefix);
+        origPrefix = origPrefix.substr(0, k_Slash);
+        foldPrefix = foldPrefix.substr(0, k_Slash);
+        const std::string k_Ancestor(foldPrefix);
         if (m_FoldedFiles.contains(k_Ancestor))
         {
             return MakeArchiveError(ArchiveErrorReason::FileDirectoryConflict,
                                     "archive entry parent conflicts with existing file: '" + path + "'", path);
         }
+        if (const auto k_DirIt = m_FoldedDirOriginal.find(k_Ancestor);
+            k_DirIt != m_FoldedDirOriginal.end() && k_DirIt->second != origPrefix)
+        {
+            return MakeArchiveError(ArchiveErrorReason::CaseCollision,
+                                    "archive entry ancestor directory collides in case: '" + k_DirIt->second +
+                                        "' vs '" + std::string(origPrefix) + "'",
+                                    path);
+        }
         m_FoldedDirs.insert(k_Ancestor);
+        m_FoldedDirOriginal.emplace(k_Ancestor, std::string(origPrefix));
     }
 
     if (m_Limits.m_SingleEnclosingRoot)
@@ -1026,6 +1088,13 @@ auto ArchivePreflightValidator::AddEntry(const ArchiveEntryMeta& entry) -> std::
         {
             return MakeArchiveError(ArchiveErrorReason::MultipleEnclosingRoots,
                                     "archive has multiple enclosing roots: '" + m_EnclosingRoot + "' and '" +
+                                        std::string(k_Root) + "'",
+                                    path);
+        }
+        else if (m_EnclosingRoot != k_Root)
+        {
+            return MakeArchiveError(ArchiveErrorReason::CaseCollision,
+                                    "archive enclosing root differs in case: '" + m_EnclosingRoot + "' vs '" +
                                         std::string(k_Root) + "'",
                                     path);
         }
@@ -1052,6 +1121,11 @@ auto ArchivePreflightValidator::AddEntry(const ArchiveEntryMeta& entry) -> std::
     }
     else
     {
+        if (entry.m_UncompressedBytes != 0U)
+        {
+            return MakeArchiveError(ArchiveErrorReason::InvalidFormat,
+                                    "directory entry must have zero uncompressed size", path);
+        }
         ++m_DirectoryCount;
     }
 
