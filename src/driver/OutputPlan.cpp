@@ -108,9 +108,10 @@ auto PrepareBuildOutput(FileSession& session, const FilePlan& filePlan, const Bu
         naming.m_LibraryKind = filePlan.m_Library ? fileRequest.m_LibraryKind : std::string{};
         fileRequest.m_Output = ResolveDefaultOutputPath(naming);
         // The working directory may be an untrusted checkout: a planted `.agni`
-        // link must not redirect the output, its lock or staged link products
-        // elsewhere.
-        if (auto ok = TryRequireNoLinks({}, fileRequest.m_Output.parent_path(), "build output directory"); !ok)
+        // link (or a link at the default `--emit-obj` directory itself) must not
+        // redirect the output, its lock or staged link products elsewhere.
+        const Fs::path k_CheckedDir = fileRequest.m_EmitObj ? fileRequest.m_Output : fileRequest.m_Output.parent_path();
+        if (auto ok = TryRequireNoLinks({}, k_CheckedDir, "build output directory"); !ok)
         {
             return k_Fail("E9000", ok.error());
         }

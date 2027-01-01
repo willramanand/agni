@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -259,6 +260,13 @@ auto ElfBuildId(const Reader& r) -> std::string
     {
         return {};
     }
+    // Aggregate work bounds across all PT_NOTE program headers so crafted
+    // overlapping or repeated segments cannot force repeated full-file scans.
+    constexpr uint64_t k_MaxNoteEntries = 4096;
+    constexpr uint64_t k_MaxTotalNoteBytes = uint64_t{4} << 20U;
+    std::set<std::pair<uint64_t, uint64_t>> seenRanges;
+    uint64_t totalNotes = 0;
+    uint64_t totalBytes = 0;
     for (uint64_t i = 0; i < k_Count; ++i)
     {
         if (k_Phoff > r.m_Bytes.size() || i > (r.m_Bytes.size() - k_Phoff) / k_Entsize)
@@ -272,21 +280,37 @@ auto ElfBuildId(const Reader& r) -> std::string
         }
         auto note = r.Number(k_At + 8, 8);
         const auto k_Size = r.Number(k_At + 32, 8);
-        if (!r.Fits(note, k_Size))
+        if (k_Size < 12 || !r.Fits(note, k_Size))
+        {
+            continue;
+        }
+        if (!seenRanges.emplace(note, k_Size).second)
         {
             continue;
         }
         const auto k_Limit = note + k_Size;
         while (k_Limit - note >= 12)
         {
+            if (totalNotes >= k_MaxNoteEntries || k_MaxTotalNoteBytes - totalBytes < 12)
+            {
+                return {};
+            }
+            ++totalNotes;
             const auto k_NameSize = r.Number(note, 4);
             const auto k_DescSize = r.Number(note + 4, 4);
             const auto k_Type = r.Number(note + 8, 4);
             const auto k_Name = note + 12;
-            const auto k_Desc = k_Name + ((k_NameSize + 3) & ~uint64_t{3});
+            const auto k_NameAligned = (k_NameSize + 3) & ~uint64_t{3};
+            const auto k_Desc = k_Name + k_NameAligned;
             if (k_Desc > k_Limit || k_DescSize > k_Limit - k_Desc)
             {
+                totalBytes += 12;
                 break;
+            }
+            const auto k_PayloadEnd = k_Desc + k_DescSize;
+            if (k_PayloadEnd - note > k_MaxTotalNoteBytes - totalBytes)
+            {
+                return {};
             }
             if (k_Type == 3 && k_NameSize == 4 && r.m_Bytes.substr(k_Name, 4) == std::string_view("GNU\0", 4))
             {
@@ -295,8 +319,14 @@ auto ElfBuildId(const Reader& r) -> std::string
             const auto k_Next = k_Desc + ((k_DescSize + 3) & ~uint64_t{3});
             if (k_Next > k_Limit)
             {
+                totalBytes += std::min(k_Limit - note, k_MaxTotalNoteBytes - totalBytes);
                 break;
             }
+            if (k_Next - note > k_MaxTotalNoteBytes - totalBytes)
+            {
+                return {};
+            }
+            totalBytes += k_Next - note;
             note = k_Next;
         }
     }

@@ -2,12 +2,14 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 
 #include "backend/llvm/Emit.hpp"
 #include "backend/llvm/LlvmApi.hpp"
 #include "backend/llvm/Optimization.hpp"
 #include "backend/llvm/Ownership.hpp"
+#include "backend/llvm/Targets.hpp"
 #include "base/Hash.hpp"
 #include "platform/Environment.hpp"
 #include "Target.hpp"
@@ -118,10 +120,127 @@ void CheckRecipes()
     }
     Require(Agni::ProcessVariable(k_Pipeline).Apply(), "clear override");
 }
+
+auto EmitModuleIr(const std::string& ir, const Agni::EmitOptions& options) -> Agni::EmitResult
+{
+    const auto& api = Agni::GetLlvmApi();
+    Agni::LlvmModule owned(api);
+    const Agni::LlvmBuffer k_Buffer(api, ir, "fixture.ll");
+    char* parseMessage = nullptr;
+    const bool k_Failed =
+        api.m_LlvmParseIrInContext2(owned.m_Context, k_Buffer.m_Buffer, &owned.m_Module, &parseMessage);
+    const std::string k_ParseError = Agni::TakeLlvmMessage(api, parseMessage, "");
+    Require(!k_Failed && owned.m_Module != nullptr, ("parse IR fixture: " + k_ParseError).c_str());
+    return Agni::EmitObject(owned.m_Module, options);
+}
+
+void CheckLoadLlvmApiClearsOnFailure()
+{
+    Agni::LlvmApi table = Agni::GetLlvmApi();
+    Require(table.m_LlvmGetVersion != nullptr && table.m_LlvmContextCreate != nullptr, "populated table");
+    Require(!Agni::LoadLlvmApi(std::filesystem::path("relative/LLVM-C.dll"), table).empty(), "relative path refused");
+    Require(table.m_LlvmGetVersion == nullptr && table.m_LlvmContextCreate == nullptr,
+            "relative path failure clears api");
+
+    table = Agni::GetLlvmApi();
+    Require(!Agni::LoadLlvmApi({}, table).empty(), "empty path refused");
+    Require(table.m_LlvmGetVersion == nullptr && table.m_LlvmContextCreate == nullptr, "empty path failure clears api");
+
+    table = Agni::GetLlvmApi();
+    const std::filesystem::path k_Missing =
+        std::filesystem::temp_directory_path() / "agni-nonexistent-llvm-library-cr275.dll";
+    Require(!Agni::LoadLlvmApi(k_Missing, table).empty(), "missing library refused");
+    Require(table.m_LlvmGetVersion == nullptr && table.m_LlvmContextCreate == nullptr,
+            "missing library failure clears api");
+}
+
+void CheckRemarkClassificationIgnoresSymbols()
+{
+    static constexpr char k_Ir[] = R"(
+define i32 @missed_helper(i32 %x) {
+entry:
+  %r = add i32 %x, 7
+  ret i32 %r
+}
+define i32 @slp_caller(i32 %x) {
+entry:
+  %r = call i32 @missed_helper(i32 %x)
+  ret i32 %r
+}
+)";
+    Agni::EmitOptions options;
+    options.m_Triple = Agni::HostTarget().m_LlvmTriple;
+    options.m_Optimize = true;
+    options.m_OptLevel = 2;
+    options.m_CaptureRemarks = true;
+    const auto k_All = EmitModuleIr(k_Ir, options);
+    Require(k_All.m_Error.empty() && !k_All.m_Object.empty(), "remark emission succeeded");
+    bool sawInline = false;
+    for (const auto& remark : k_All.m_Remarks)
+    {
+        if (remark.m_Message.find("missed_helper") != std::string::npos &&
+            remark.m_Message.find("inlined into") != std::string::npos &&
+            remark.m_Message.find("slp_caller") != std::string::npos)
+        {
+            sawInline = true;
+            Require(remark.m_Pass == "inline", "inline pass not hijacked by caller symbol 'slp'");
+            Require(remark.m_Decision == "applied", "inline decision not hijacked by callee symbol 'missed'");
+            Require(remark.m_Function == "slp_caller", "inline remark caller extracted");
+        }
+    }
+    Require(sawInline, "observed inline remark for missed_helper -> slp_caller");
+
+    options.m_ExplainInlining = true;
+    const auto k_Filtered = EmitModuleIr(k_Ir, options);
+    Require(k_Filtered.m_Error.empty() && !k_Filtered.m_Object.empty(), "filtered remark emission succeeded");
+    bool sawFiltered = false;
+    for (const auto& remark : k_Filtered.m_Remarks)
+    {
+        if (remark.m_Pass == "inline" && remark.m_Decision == "applied" && remark.m_Function == "slp_caller")
+        {
+            sawFiltered = true;
+        }
+    }
+    Require(sawFiltered, "explain-inlining keeps remark for slp_caller");
+}
+
+void CheckUnavailableTargetReturnsFalse()
+{
+    Require(!Agni::InitializeLlvmTarget("bogus-unknown-none"), "unsupported triple returns false");
+    Require(Agni::InitializeLlvmTarget(Agni::HostTarget().m_LlvmTriple), "host triple initializes");
+}
+
+void CheckDiagnosticErrorSuppressesOutput()
+{
+    static constexpr char k_BadAsmIr[] = R"(
+define void @bad_asm() {
+entry:
+  call void asm sideeffect ".error \22agni-u028\22", ""()
+  ret void
+}
+)";
+    Agni::EmitOptions options;
+    options.m_Triple = Agni::HostTarget().m_LlvmTriple;
+    options.m_PgoMode = Agni::PgoMode::Off;
+    options.m_CaptureRemarks = false;
+    const auto k_Quiet = EmitModuleIr(k_BadAsmIr, options);
+    Require(k_Quiet.m_Object.empty() && !k_Quiet.m_Error.empty(), "non-PGO diagnostic error fails emission");
+
+    options.m_CaptureRemarks = true;
+    options.m_Optimize = true;
+    options.m_OptLevel = 1;
+    const auto k_WithRemarks = EmitModuleIr(k_BadAsmIr, options);
+    Require(k_WithRemarks.m_Object.empty() && !k_WithRemarks.m_Error.empty(),
+            "diagnostic error with remarks enabled fails emission");
+}
 } // namespace
 auto main() -> int
 {
+    CheckLoadLlvmApiClearsOnFailure();
+    CheckUnavailableTargetReturnsFalse();
     CheckRecipes();
     CheckMachineReuse();
+    CheckRemarkClassificationIgnoresSymbols();
+    CheckDiagnosticErrorSuppressesOutput();
     return 0;
 }

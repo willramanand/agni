@@ -438,6 +438,10 @@ auto UpToDate(const Manifest& old, const Options& options, const std::vector<Fs:
     {
         return false; // an older manifest without `options` regenerates once
     }
+    if (LookupsMayHaveChanged(old, roots))
+    {
+        return false;
+    }
     std::vector<ManifestInput> current;
     current.reserve(old.m_Inputs.size());
     for (const ManifestInput& input : old.m_Inputs)

@@ -2,8 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -25,6 +27,53 @@
 namespace Agni::SnapshotInternal
 {
 
+namespace
+{
+template <typename Vec, typename MatchFn, typename GetPtrFn>
+auto ResolveUniqueByIdentity(Vec& vec, std::string_view name, const MatchFn& matches, const GetPtrFn& getPtr)
+    -> decltype(getPtr(vec[0]))
+{
+    if (name.empty())
+    {
+        return nullptr;
+    }
+    decltype(getPtr(vec[0])) found = nullptr;
+    size_t matchCount = 0;
+    for (size_t i = 0; i < vec.size(); ++i)
+    {
+        if (matches(vec[i], name))
+        {
+            ++matchCount;
+            if (matchCount > 1)
+            {
+                return nullptr;
+            }
+            found = getPtr(vec[i]);
+        }
+    }
+    return matchCount == 1 ? found : nullptr;
+}
+
+auto MatchesFnIdentity(const Function& fn, std::string_view name) -> bool
+{
+    return (fn.m_LinkName.empty() ? std::string_view(fn.m_Name) : std::string_view(fn.m_LinkName)) == name;
+}
+} // namespace
+
+auto ResolveUnitIface(const Unit& u, const SnapIfaceRef& ref) -> const Interface*
+{
+    return ResolveUniqueByIdentity(
+        u.m_Module.m_Interfaces, ref.m_Name,
+        [](const Interface& iface, std::string_view name)
+        {
+            return iface.m_Name == name;
+        },
+        [](const Interface& iface)
+        {
+            return &iface;
+        });
+}
+
 // A live unit's function named by `ref` (kind 1 / 2 / 3), else null. Kind 3 =
 // the poll of `module.functions[fn_idx]` (G5.0), attached by hydration before
 // any ref resolves.
@@ -32,24 +81,99 @@ auto ResolveUnitFn(Unit& u, const SnapFnRef& ref) -> Function*
 {
     if (ref.m_Kind == 1)
     {
-        return ref.m_FnIdx < u.m_Module.m_Functions.size() ? &u.m_Module.m_Functions[ref.m_FnIdx] : nullptr;
+        return ResolveUniqueByIdentity(u.m_Module.m_Functions, ref.m_Name, MatchesFnIdentity,
+                                       [](Function& fn)
+                                       {
+                                           return &fn;
+                                       });
     }
     if (ref.m_Kind == 2)
     {
-        return ref.m_FnIdx < u.m_Module.m_SynthesizedMethods.size() ? u.m_Module.m_SynthesizedMethods[ref.m_FnIdx].get()
-                                                                    : nullptr;
+        return ResolveUniqueByIdentity(
+            u.m_Module.m_SynthesizedMethods, ref.m_Name,
+            [](const std::unique_ptr<Function>& fn, std::string_view name)
+            {
+                return fn && MatchesFnIdentity(*fn, name);
+            },
+            [](const std::unique_ptr<Function>& fn)
+            {
+                return fn.get();
+            });
     }
     if (ref.m_Kind == 3)
     {
-        return ref.m_FnIdx < u.m_Module.m_Functions.size() ? u.m_Module.m_Functions[ref.m_FnIdx].m_AsyncPoll : nullptr;
+        return ResolveUniqueByIdentity(u.m_Module.m_Functions, ref.m_Name, MatchesFnIdentity,
+                                       [](Function& fn)
+                                       {
+                                           return fn.m_AsyncPoll;
+                                       });
     }
     return nullptr;
+}
+
+auto ResolveUnitStruct(const Unit& u, const SnapStructRef& ref) -> const Structure*
+{
+    return ResolveUniqueByIdentity(
+        u.m_Module.m_Structures, ref.m_Name,
+        [](const Structure& st, std::string_view name)
+        {
+            return (st.m_Type.m_Name.Empty() ? std::string_view(st.m_Name)
+                                             : std::string_view(st.m_Type.m_Name.Str())) == name;
+        },
+        [](const Structure& st)
+        {
+            return &st;
+        });
+}
+
+auto ResolveUnitEnum(const Unit& u, const SnapEnumRef& ref) -> const Enumeration*
+{
+    return ResolveUniqueByIdentity(
+        u.m_Module.m_Enumerations, ref.m_Name,
+        [](const Enumeration& en, std::string_view name)
+        {
+            return (en.m_Type.m_Name.Empty() ? std::string_view(en.m_Name)
+                                             : std::string_view(en.m_Type.m_Name.Str())) == name;
+        },
+        [](const Enumeration& en)
+        {
+            return &en;
+        });
+}
+
+auto ResolveUnitConst(const Unit& u, const SnapConstRef& ref) -> const Constant*
+{
+    return ResolveUniqueByIdentity(
+        u.m_Module.m_Constants, ref.m_Name,
+        [](const Constant& c, std::string_view name)
+        {
+            return (c.m_LinkName.empty() ? std::string_view(c.m_Name) : std::string_view(c.m_LinkName)) == name;
+        },
+        [](const Constant& c)
+        {
+            return &c;
+        });
 }
 
 auto AstReader::ReadUnitRef() -> SnapUnitRef
 {
     return SnapUnitRef{m_R.ReadString()};
 }
+
+namespace
+{
+auto ReadIndexU32(BinReader& r, uint32_t& out) -> bool
+{
+    const uint64_t k_Raw = r.ReadVarUint();
+    if (r.m_Failed || k_Raw > std::numeric_limits<uint32_t>::max())
+    {
+        r.Fail();
+        return false;
+    }
+    out = static_cast<uint32_t>(k_Raw);
+    return true;
+}
+} // namespace
 
 auto AstReader::ReadIfaceRef() -> SnapIfaceRef
 {
@@ -65,7 +189,15 @@ auto AstReader::ReadIfaceRef() -> SnapIfaceRef
     }
     SnapIfaceRef ref;
     ref.m_ModuleName = m_R.ReadString();
-    ref.m_IfaceIdx = static_cast<uint32_t>(m_R.ReadVarUint());
+    if (!ReadIndexU32(m_R, ref.m_IfaceIdx))
+    {
+        return {};
+    }
+    ref.m_Name = m_R.ReadString();
+    if (m_R.m_Failed)
+    {
+        return {};
+    }
     return ref;
 }
 
@@ -93,7 +225,15 @@ auto AstReader::ReadFnRef(bool* wrapped) -> SnapFnRef
     SnapFnRef ref;
     ref.m_Kind = kind;
     ref.m_ModuleName = m_R.ReadString();
-    ref.m_FnIdx = static_cast<uint32_t>(m_R.ReadVarUint());
+    if (!ReadIndexU32(m_R, ref.m_FnIdx))
+    {
+        return {};
+    }
+    ref.m_Name = m_R.ReadString();
+    if (m_R.m_Failed)
+    {
+        return {};
+    }
     return ref;
 }
 
@@ -120,7 +260,15 @@ auto AstReader::ReadStructRef() -> SnapStructRef
         }
         return ref;
     }
-    ref.m_StructIdx = static_cast<uint32_t>(m_R.ReadVarUint());
+    if (!ReadIndexU32(m_R, ref.m_StructIdx))
+    {
+        return {};
+    }
+    ref.m_Name = m_R.ReadString();
+    if (m_R.m_Failed)
+    {
+        return {};
+    }
     return ref;
 }
 
@@ -138,7 +286,15 @@ auto AstReader::ReadEnumRef() -> SnapEnumRef
     }
     SnapEnumRef ref;
     ref.m_ModuleName = m_R.ReadString();
-    ref.m_EnumIdx = static_cast<uint32_t>(m_R.ReadVarUint());
+    if (!ReadIndexU32(m_R, ref.m_EnumIdx))
+    {
+        return {};
+    }
+    ref.m_Name = m_R.ReadString();
+    if (m_R.m_Failed)
+    {
+        return {};
+    }
     return ref;
 }
 
@@ -156,7 +312,15 @@ auto AstReader::ReadConstRef() -> SnapConstRef
     }
     SnapConstRef ref;
     ref.m_ModuleName = m_R.ReadString();
-    ref.m_ConstIdx = static_cast<uint32_t>(m_R.ReadVarUint());
+    if (!ReadIndexU32(m_R, ref.m_ConstIdx))
+    {
+        return {};
+    }
+    ref.m_Name = m_R.ReadString();
+    if (m_R.m_Failed)
+    {
+        return {};
+    }
     return ref;
 }
 
@@ -186,11 +350,12 @@ auto AstReader::ResolveIface(const SnapIfaceRef& ref) const -> std::pair<Unit*, 
         return {nullptr, nullptr};
     }
     Unit* u = m_LiveProgram->m_Units[k_It->second].get();
-    if (ref.m_IfaceIdx >= u->m_Module.m_Interfaces.size())
+    const Interface* iface = ResolveUnitIface(*u, ref);
+    if (!iface)
     {
         return {nullptr, nullptr};
     }
-    return {u, &u->m_Module.m_Interfaces[ref.m_IfaceIdx]};
+    return {u, iface};
 }
 
 auto AstReader::ResolveFn(const SnapFnRef& ref) const -> Function*
@@ -234,7 +399,7 @@ auto AstReader::ResolveStruct(const SnapStructRef& ref) const -> const Structure
                    : nullptr;
     }
     const Unit& u = *m_LiveProgram->m_Units[k_It->second];
-    return ref.m_StructIdx < u.m_Module.m_Structures.size() ? &u.m_Module.m_Structures[ref.m_StructIdx] : nullptr;
+    return ResolveUnitStruct(u, ref);
 }
 
 auto AstReader::ResolveEnum(const SnapEnumRef& ref) const -> const Enumeration*
@@ -249,7 +414,7 @@ auto AstReader::ResolveEnum(const SnapEnumRef& ref) const -> const Enumeration*
         return nullptr;
     }
     const Unit& u = *m_LiveProgram->m_Units[k_It->second];
-    return ref.m_EnumIdx < u.m_Module.m_Enumerations.size() ? &u.m_Module.m_Enumerations[ref.m_EnumIdx] : nullptr;
+    return ResolveUnitEnum(u, ref);
 }
 
 auto AstReader::ResolveConst(const SnapConstRef& ref) const -> const Constant*
@@ -264,7 +429,7 @@ auto AstReader::ResolveConst(const SnapConstRef& ref) const -> const Constant*
         return nullptr;
     }
     const Unit& u = *m_LiveProgram->m_Units[k_It->second];
-    return ref.m_ConstIdx < u.m_Module.m_Constants.size() ? &u.m_Module.m_Constants[ref.m_ConstIdx] : nullptr;
+    return ResolveUnitConst(u, ref);
 }
 
 void AstReader::ReadTargetPred(TargetPredicate& p)

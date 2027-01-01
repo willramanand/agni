@@ -336,6 +336,28 @@ auto FileRequest::ParseLinkOption(const std::string& arg, Source& source) -> boo
                                         "at most " + std::to_string(k_MaxLinkLibraries) + " --link-lib");
         }
     }
+    else if (arg.starts_with("--link-dir="))
+    {
+        const auto k_Dir = arg.substr(11);
+#ifdef _WIN32
+        const bool k_OptionLike = k_Dir.starts_with('/');
+#else
+        constexpr bool k_OptionLike = false;
+#endif
+        if (k_Dir.empty() || k_OptionLike || !Fs::path(k_Dir).is_absolute())
+        {
+            return RecordRequestFailure(source, "E0005", "--link-dir requires an absolute directory path");
+        }
+        if (std::find(m_LinkLibraryDirs.begin(), m_LinkLibraryDirs.end(), k_Dir) == m_LinkLibraryDirs.end())
+        {
+            m_LinkLibraryDirs.push_back(k_Dir);
+        }
+        if (m_LinkLibraryDirs.size() > k_MaxLinkLibraries)
+        {
+            return RecordRequestFailure(source, "E0005",
+                                        "at most " + std::to_string(k_MaxLinkLibraries) + " --link-dir entries");
+        }
+    }
     else if (arg.starts_with("--link-archive="))
     {
         const auto k_Archive = arg.substr(15);
@@ -1191,10 +1213,11 @@ auto FileRequest::ValidateBuildOptions(Source& source) const -> bool
     {
         return RecordRequestFailure(source, "E0005", "--sanitize is a build option (check emits no code)");
     }
-    if (m_Command == "check" && (!m_LinkLibraries.empty() || !m_LinkArchives.empty() || m_LinkCpp))
+    if (m_Command == "check" &&
+        (!m_LinkLibraries.empty() || !m_LinkLibraryDirs.empty() || !m_LinkArchives.empty() || m_LinkCpp))
     {
         return RecordRequestFailure(source, "E0005",
-                                    "--link-lib/--link-archive are build options (check links nothing)");
+                                    "--link-lib/--link-dir/--link-archive are build options (check links nothing)");
     }
     // H7.0b (D919): objects only, so the commands that link or run refuse it.
     if (m_EmitObj && m_Command != "build")

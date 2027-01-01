@@ -576,6 +576,33 @@ auto PackageBindings::Bind(const BindingJob& job, const std::vector<Fs::path>& p
         }
     }
 
+    const auto k_CheckVendorNoLinks = [&]() -> std::expected<void, Cp::Error>
+    {
+        const Fs::path k_VendCx = Cp::CImportVendored(root, synth);
+        const Fs::path k_VendMan = Agni::BindC::ManifestPath(k_VendCx);
+        for (const Fs::path& vendPath : {k_VendCx, k_VendMan})
+        {
+            const Fs::path k_Rel = vendPath.lexically_relative(root);
+            if (k_Rel.empty() || *k_Rel.begin() == ".." || k_Rel.is_absolute())
+            {
+                return std::unexpected(Cp::Error(
+                    "PKG0002", "refusing to use c-import vendor path outside project root: " + vendPath.string()));
+            }
+            if (const auto k_Ok = Agni::TryRequireNoLinks(root, k_Rel, "c-import vendor path"); !k_Ok)
+            {
+                return std::unexpected(Cp::Error("PKG0002", k_Ok.error()));
+            }
+        }
+        return {};
+    };
+    if (m_IsRoot && m_Request.m_Vendor)
+    {
+        if (const auto k_Ok = k_CheckVendorNoLinks(); !k_Ok)
+        {
+            return k_Ok;
+        }
+    }
+
     const bool k_VendoredRoot = m_IsRoot && Cp::CImportIsVendored(root, synth);
     std::optional<Agni::BindC::CImportCacheHit> hit;
     if (k_VendoredRoot)
@@ -643,9 +670,26 @@ auto PackageBindings::Bind(const BindingJob& job, const std::vector<Fs::path>& p
                                              k_Req->m_Roots);
         if (!hit)
         {
-            return std::unexpected(Cp::Error("PKG0002", "package " + m_Pkg.m_Name +
-                                                            " [c-interop] cache output "
-                                                            "missing after generation"));
+            // An uncacheable header (e.g. computed `#include MACRO`) still writes
+            // valid output with `lookups_complete = false` so subsequent runs
+            // regenerate conservatively while this run consumes what was generated.
+            std::string manWhy;
+            const auto k_Man = Agni::BindC::ReadManifest(k_Req->m_Paths.m_ManifestPath, manWhy);
+            const auto k_CxBytes = Agni::ReadBounded(k_Req->m_Paths.m_CxPath, Agni::BindC::k_HeaderMaxBytes);
+            if (k_Man && !k_Man->m_LookupsComplete && k_Man->m_Generator == Agni::BindC::k_GeneratorVersion &&
+                k_Man->m_Target == k_Req->m_TargetProfile && k_Man->m_Module == k_Req->m_Module &&
+                k_Man->m_Options == k_Req->m_KeyInput.m_OptionsDigest &&
+                k_CxBytes.m_Status == Agni::BoundedRead::Status::Ok &&
+                Agni::BindC::TextDigest(k_CxBytes.m_Text) == k_Man->m_Output)
+            {
+                hit = Agni::BindC::CImportCacheHit{k_Req->m_Paths, *k_Man, k_CxBytes.m_Text};
+            }
+            else
+            {
+                return std::unexpected(Cp::Error("PKG0002", "package " + m_Pkg.m_Name +
+                                                                " [c-interop] cache output "
+                                                                "missing after generation"));
+            }
         }
     }
 
@@ -693,20 +737,25 @@ auto PackageBindings::Bind(const BindingJob& job, const std::vector<Fs::path>& p
 
     if (m_IsRoot && m_Request.m_Vendor)
     {
-        const auto k_VendCx = Cp::CImportVendored(root, synth);
-        if (const auto k_Ok = Agni::Cli::WriteGeneratedFileIfChanged(k_VendCx, hit->m_CxText); !k_Ok)
+        if (const auto k_Ok = k_CheckVendorNoLinks(); !k_Ok)
         {
-            return std::unexpected(k_Ok.error());
+            return k_Ok;
         }
+        const auto k_VendCx = Cp::CImportVendored(root, synth);
         const auto k_ManBytes = Agni::ReadBounded(hit->m_Paths.m_ManifestPath, Agni::BindC::k_ManifestMaxBytes);
-        if (k_ManBytes.m_Status == Agni::BoundedRead::Status::Ok)
+        if (k_ManBytes.m_Status != Agni::BoundedRead::Status::Ok)
         {
-            if (const auto k_Ok =
-                    Agni::Cli::WriteGeneratedFileIfChanged(Agni::BindC::ManifestPath(k_VendCx), k_ManBytes.m_Text);
-                !k_Ok)
-            {
-                return std::unexpected(k_Ok.error());
-            }
+            return std::unexpected(Cp::Error("PKG0002", "[c-interop] cached manifest unreadable or too large: " +
+                                                            hit->m_Paths.m_ManifestPath.string()));
+        }
+        if (const auto k_Ok = Agni::TryReplaceFileContents(k_VendCx, hit->m_CxText); !k_Ok)
+        {
+            return std::unexpected(Cp::Error("PKG0002", k_Ok.error()));
+        }
+        if (const auto k_Ok = Agni::TryReplaceFileContents(Agni::BindC::ManifestPath(k_VendCx), k_ManBytes.m_Text);
+            !k_Ok)
+        {
+            return std::unexpected(Cp::Error("PKG0002", k_Ok.error()));
         }
     }
 
@@ -814,6 +863,20 @@ auto PackageBindings::ResolveLinks(const Cp::CInteropConfig& cfg, const std::vec
             m_Out.m_LinkArchives.push_back(arch);
         }
     };
+    const auto k_PushLinkLibraryDir = [&](const Fs::path& dir)
+    {
+        std::error_code dirEc;
+        const Fs::path k_Canon = Agni::BindC::CanonicalConfinedPath(dir);
+        if (k_Canon.empty() || !Fs::is_directory(k_Canon, dirEc))
+        {
+            return;
+        }
+        if (std::find(m_Out.m_LinkLibraryDirs.begin(), m_Out.m_LinkLibraryDirs.end(), k_Canon) ==
+            m_Out.m_LinkLibraryDirs.end())
+        {
+            m_Out.m_LinkLibraryDirs.push_back(k_Canon);
+        }
+    };
 
     const bool k_Windows = std::string_view(m_Request.m_Target.m_Os) == "windows";
     if (!m_IsRoot && !cfg.m_PkgConfig.empty())
@@ -880,9 +943,16 @@ auto PackageBindings::ResolveLinks(const Cp::CInteropConfig& cfg, const std::vec
         {
             k_PushLinkArchive(*staticArch);
         }
-        else if (const auto k_Ok = k_PushLinkLib(libName); !k_Ok)
+        else
         {
-            return k_Ok;
+            for (const auto& ldir : effLibDirs)
+            {
+                k_PushLinkLibraryDir(ldir);
+            }
+            if (const auto k_Ok = k_PushLinkLib(libName); !k_Ok)
+            {
+                return k_Ok;
+            }
         }
     }
     return {};
@@ -950,11 +1020,22 @@ auto PackageBindings::Prepare(const std::vector<Fs::path>& rootCsIncludeDirs) co
         if (const auto k_Found = byModule.find(k_Key); k_Found != byModule.end())
         {
             const auto& prev = jobs[k_Found->second];
-            const bool k_SameResolved =
-                !prev.m_ResolvedHeader.empty() && !job.m_ResolvedHeader.empty()
-                    ? (prev.m_ResolvedHeader == job.m_ResolvedHeader)
-                    : (prev.m_HeaderSpec == job.m_HeaderSpec && prev.m_CallerDir == job.m_CallerDir);
-            if (!k_SameResolved || prev.m_Cfg.m_Defines != job.m_Cfg.m_Defines ||
+            bool sameResolved = false;
+            if (!prev.m_ResolvedHeader.empty() && !job.m_ResolvedHeader.empty())
+            {
+                sameResolved = (prev.m_ResolvedHeader == job.m_ResolvedHeader);
+            }
+            else if (prev.m_ResolvedHeader.empty() && job.m_ResolvedHeader.empty() &&
+                     prev.m_HeaderSpec == job.m_HeaderSpec)
+            {
+                std::string specErr;
+                const auto k_Spec = Agni::BindC::ValidateHeaderSpec(job.m_HeaderSpec, specErr);
+                sameResolved = (k_Spec && k_Spec->m_IsAngledSystem) || (prev.m_CallerDir == job.m_CallerDir);
+            }
+            if (!sameResolved || prev.m_IncDirs != job.m_IncDirs || prev.m_SysDirs != job.m_SysDirs ||
+                prev.m_IncConfine != job.m_IncConfine || prev.m_Cfg.m_Defines != job.m_Cfg.m_Defines ||
+                prev.m_Cfg.m_ClangBuiltins.value_or(true) != job.m_Cfg.m_ClangBuiltins.value_or(true) ||
+                prev.m_Cfg.m_PkgConfig != job.m_Cfg.m_PkgConfig ||
                 prev.m_Cfg.m_StripPrefix != job.m_Cfg.m_StripPrefix ||
                 prev.m_Cfg.m_DylibTable != job.m_Cfg.m_DylibTable || prev.m_Overlay != job.m_Overlay)
             {

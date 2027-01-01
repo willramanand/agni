@@ -24,7 +24,11 @@
 namespace Agni::SnapshotInternal
 {
 
+auto ResolveUnitIface(const Unit& u, const SnapIfaceRef& ref) -> const Interface*;
 auto ResolveUnitFn(Unit& u, const SnapFnRef& ref) -> Function*;
+auto ResolveUnitStruct(const Unit& u, const SnapStructRef& ref) -> const Structure*;
+auto ResolveUnitEnum(const Unit& u, const SnapEnumRef& ref) -> const Enumeration*;
+auto ResolveUnitConst(const Unit& u, const SnapConstRef& ref) -> const Constant*;
 
 struct AstReader
 {

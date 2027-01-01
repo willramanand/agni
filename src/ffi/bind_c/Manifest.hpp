@@ -6,6 +6,7 @@
 // paths are relative and confined, an unknown schema_version is refused.
 #pragma once
 
+#include <compare>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -46,6 +47,23 @@ struct ManifestInput
     std::string m_Path;
     std::string m_Digest;
 };
+// One header lookup directive (`#include`, `#include_next`, `__has_include`,
+// `__has_include_next`) whose outcome can change when a file appears in a
+// higher-priority search root or the includer's directory without editing any
+// already-opened header.
+struct ManifestLookup
+{
+    bool m_Angled = false;
+    bool m_Next = false;
+    bool m_Resolved = false;
+    bool m_ResolvedIncluder = false;
+    size_t m_ResolvedRoot = 0;
+    size_t m_IncluderRoot = 0;
+    std::string m_IncluderDir; // "" or SafeRelativePath
+    std::string m_Path;        // SafeRelativePath
+    auto operator==(const ManifestLookup&) const -> bool = default;
+    auto operator<=>(const ManifestLookup&) const = default;
+};
 struct ManifestSkip
 {
     std::string m_Kind;
@@ -64,7 +82,9 @@ struct Manifest
     // table compares it with its current [c-import] config.
     std::string m_Options;
     std::string m_Output;
+    bool m_LookupsComplete = false;
     std::vector<ManifestInput> m_Inputs;
+    std::vector<ManifestLookup> m_Lookups;
     std::vector<ManifestSkip> m_Skipped;
 };
 
@@ -84,6 +104,25 @@ auto TextDigest(std::string_view bytes) -> std::string;
 // Non-empty printable ASCII path of `/`-separated components, none empty, `.`
 // or `..`; no leading `/`, no backslash, no drive colon.
 auto SafeRelativePath(std::string_view path) -> bool;
+
+// Scans C header text for literal `#include`, `#include_next`, `__has_include`,
+// and `__has_include_next` directives (skipping C comments and non-directive
+// string/char literals). Returns false if a non-literal/computed include
+// directive or unsafe path is encountered (caller marks lookups incomplete for
+// conservative cache invalidation).
+auto CollectHeaderLookups(std::string_view headerText, size_t includerRoot, std::string_view includerRelPath,
+                          const std::vector<std::filesystem::path>& roots, std::vector<ManifestLookup>& outLookups)
+    -> bool;
+
+// Returns true when any recorded lookup may now resolve differently (a missing
+// header appeared or a higher-priority root / includer directory gained a
+// candidate).
+auto LookupsMayHaveChanged(const Manifest& manifest, const std::vector<std::filesystem::path>& roots) -> bool;
+
+// Formats `lookups_complete` and `[[lookup]]` TOML fragments. Omits them when
+// `rootCount <= 1 && lookups.empty() && complete` so single-root golden
+// manifests remain byte-identical.
+auto FormatManifestLookups(const std::vector<ManifestLookup>& lookups, bool complete, size_t rootCount) -> std::string;
 
 // Target-aware pkg-config resolution. For foreign targets (triple != host),
 // refuses host pkg-config unless BOTH PKG_CONFIG_SYSROOT_DIR and PKG_CONFIG_LIBDIR

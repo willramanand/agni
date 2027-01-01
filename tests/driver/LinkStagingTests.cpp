@@ -1,6 +1,8 @@
 #include "driver/LinkStaging.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -13,6 +15,16 @@
 namespace
 {
 namespace Fs = std::filesystem;
+
+auto ToLower(std::string text) -> std::string
+{
+    std::transform(text.begin(), text.end(), text.begin(),
+                   [](unsigned char ch)
+                   {
+                       return static_cast<char>(std::tolower(ch));
+                   });
+    return text;
+}
 
 auto Check(bool ok, const char* failure) -> bool
 {
@@ -31,8 +43,8 @@ auto TestStaging(const Fs::path& root) -> bool
     const auto k_Sibling = root / ".image.pdb";
     std::ofstream(k_Sibling) << "untouched";
     const auto k_Stable = Agni::StageLinkOutput(k_Output);
-    if (!Check(k_Stable.m_Executable == root / ".image.agni-staged-link", "name") ||
-        !Check(k_Stable.m_Pdb == root / ".image.agni-staged-link.pdb", "symbols"))
+    if (!Check(k_Stable.m_Executable == root / ".image.agni-staged-link-exe", "name") ||
+        !Check(k_Stable.m_Pdb == root / ".image.agni-staged-link-pdb.pdb", "symbols"))
     {
         return false;
     }
@@ -82,6 +94,33 @@ auto TestStaging(const Fs::path& root) -> bool
         !Check(k_SiblingSizeOk && k_SiblingSize == 9, "unrelated debug file changed"))
     {
         return false;
+    }
+
+    // CR-108: executable and PDB staging paths must remain disjoint even when
+    // the output itself has a `.pdb` / `.PDB` suffix (fixed and fallback).
+    for (const char* name : {"symbols.pdb", "symbols.PDB", "app.exe", "lib.so"})
+    {
+        const auto k_Target = root / name;
+        const auto k_Pair = Agni::StageLinkOutput(k_Target);
+        if (!Check(ToLower(k_Pair.m_Executable.string()) != ToLower(k_Pair.m_Pdb.string()),
+                   "disjoint fixed executable/pdb staging paths"))
+        {
+            return false;
+        }
+        Fs::create_directory(k_Pair.m_Executable, ec);
+        if (!Check(!ec, "occupy role executable staging path"))
+        {
+            return false;
+        }
+        const auto k_Fallback = Agni::StageLinkOutput(k_Target);
+        if (!Check(ToLower(k_Fallback.m_Executable.string()) != ToLower(k_Fallback.m_Pdb.string()),
+                   "disjoint fallback executable/pdb staging paths") ||
+            !Check(k_Fallback.m_Executable != k_Pair.m_Executable && k_Fallback.m_Pdb != k_Pair.m_Pdb,
+                   "fallback must differ from occupied fixed staging paths"))
+        {
+            return false;
+        }
+        Fs::remove(k_Pair.m_Executable, ec);
     }
 
     std::array<std::string, 16> names;

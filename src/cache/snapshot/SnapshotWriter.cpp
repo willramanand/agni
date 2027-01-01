@@ -24,6 +24,7 @@
 #include "cache/snapshot/PointerLookup.hpp"
 #include "cache/snapshot/ProgramTables.hpp"
 #include "cache/snapshot/SnapshotStore.hpp"
+#include "cache/snapshot/SourceStamp.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Program.hpp"
@@ -154,7 +155,8 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
         const auto& u = *program.m_Units[k_Idx];
         const std::error_code k_Ec;
         const Fs::path k_Rel = Fs::path(u.m_Source->m_Path).lexically_relative(rootDir);
-        if (k_Rel.empty() || *k_Rel.begin() == "..")
+        const std::string k_RelStr = k_Rel.generic_string();
+        if (!SnapshotInternal::ValidExportRelPath(k_RelStr))
         {
             return k_FailSnap("bad_rel_path");
         }
@@ -197,7 +199,7 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
 
         SnapshotUnitRecord rec;
         rec.m_Index.m_ModuleName = u.m_Module.m_Name;
-        rec.m_Index.m_RelPath = k_Rel.generic_string();
+        rec.m_Index.m_RelPath = k_RelStr;
         rec.m_Index.m_RuntimePath = u.m_RuntimePath;
         Hasher sh;
         sh.Update(u.m_Source->m_Text);

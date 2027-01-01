@@ -39,6 +39,7 @@ auto Configured() -> const Loaded&
 
 auto LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api) -> std::string
 {
+    api = LlvmApi{};
     const std::string shown = library.string();
     std::string osError;
     // Only an absolute path: a bare name would go through the loader search
@@ -59,7 +60,6 @@ auto LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api) -> std::str
     void* versionPtr = handle.Find("LLVMGetVersion");
     if (!versionPtr)
     {
-        api = LlvmApi{};
         return "LLVM library " + shown + " lacks LLVMGetVersion";
     }
     Bind(loaded.m_LlvmGetVersion, versionPtr);
@@ -71,7 +71,6 @@ auto LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api) -> std::str
     {
         // Keep the LLVM library loaded so teardown cannot crash in its destructors/TLS (FR-115).
         handle.KeepLoaded();
-        api = LlvmApi{};
         return versionError;
     }
 #define AGNI_LLVM_FN(member, symbol)                                                                                   \
@@ -84,7 +83,6 @@ auto LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api) -> std::str
         else                                                                                                           \
         {                                                                                                              \
             handle.KeepLoaded();                                                                                       \
-            api = LlvmApi{};                                                                                           \
             return "LLVM library " + shown + " lacks " #symbol;                                                        \
         }                                                                                                              \
     }

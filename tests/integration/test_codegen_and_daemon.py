@@ -8605,6 +8605,504 @@ fn main(): i32 {
     return [("W2BL4LoweringFixTests", W2BL4LoweringFixTests)]
 
 
+def _section_w3a_l3_publication_safety() -> list[tuple[str, type[unittest.TestCase]]]:
+    """Wave 3A Lane 3 publication safety regression tests (CR-051, CR-065,
+    CR-068, CR-069, CR-070, CR-104, CR-105, CR-106, CR-107, CR-109, CR-119).
+    """
+
+    import concurrent.futures
+    import os
+    from pathlib import Path
+    import shutil
+    import subprocess
+    import unittest
+
+    EXE_EXT = ".exe" if os.name == "nt" else ""
+    LIB_EXT = ".lib" if os.name == "nt" else ".a"
+
+    class W3AL3PublicationSafetyTests(unittest.TestCase):
+        def setUp(self) -> None:
+            self.agni = get_compiler()
+            self.case_dir = get_work_dir() / "w3a_l3" / self._testMethodName
+            if self.case_dir.exists():
+                shutil.rmtree(self.case_dir)
+            self.case_dir.mkdir(parents=True)
+            self.std_cache = self.case_dir / "std-cache"
+            self.std_cache.mkdir()
+
+        def _env(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+            env = os.environ.copy()
+            env.pop("AGNI_INTERNAL_TIMINGS_DETAIL", None)
+            env.pop("AGNI_NO_INCREMENTAL", None)
+            env["AGNI_DAEMON"] = "off"
+            env["AGNI_STD_CACHE"] = str(self.std_cache)
+            if extra:
+                env.update(extra)
+            return env
+
+        def _run(
+            self,
+            args: list[str],
+            *,
+            cwd: Path | None = None,
+            extra_env: dict[str, str] | None = None,
+        ) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [str(self.agni), *args],
+                cwd=str(cwd or self.case_dir),
+                env=self._env(extra_env),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=180,
+                check=False,
+            )
+
+        def test_cr051_timings_detail_overlap_refused_before_writing_either(self) -> None:
+            src_dir = self.case_dir / "ws"
+            src_dir.mkdir()
+            timings_path = src_dir / "report.json"
+            # Embed `<timings>.detail.json` so detail publication would clobber
+            # a protected build input on every platform (no symlink privileges needed).
+            detail_as_input = src_dir / "report.json.detail.json"
+            original_payload = "protected-input-bytes"
+            detail_as_input.write_text(original_payload, encoding="utf-8")
+            main_src = src_dir / "main.agni"
+            main_src.write_text(
+                "module main;\n"
+                'fn main(): i32 { discard @build::embed_text("report.json.detail.json"); return 0; }\n',
+                encoding="utf-8",
+            )
+            cache = self.case_dir / "cache"
+            out_exe = self.case_dir / f"app{EXE_EXT}"
+
+            # Slow path (build).
+            res = self._run(
+                [
+                    "build",
+                    str(main_src),
+                    "-o",
+                    str(out_exe),
+                    "--cache-root",
+                    str(cache),
+                    "--timings",
+                    str(timings_path),
+                    "--no-daemon",
+                ],
+                cwd=src_dir,
+                extra_env={"AGNI_INTERNAL_TIMINGS_DETAIL": "1"},
+            )
+            self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("E0005", res.stdout + res.stderr)
+            self.assertFalse(timings_path.exists(), "timings report must not be written when detail path overlaps input")
+            self.assertEqual(detail_as_input.read_text(encoding="utf-8"), original_payload)
+
+            # Warm check cache, then verify check-cache hit also refuses before writing either report.
+            warm = self._run(
+                ["check", str(main_src), "--cache-root", str(cache), "--no-daemon"],
+                cwd=src_dir,
+            )
+            self.assertEqual(warm.returncode, 0, warm.stdout + warm.stderr)
+            hit_refused = self._run(
+                [
+                    "check",
+                    str(main_src),
+                    "--cache-root",
+                    str(cache),
+                    "--timings",
+                    str(timings_path),
+                    "--no-daemon",
+                ],
+                cwd=src_dir,
+                extra_env={"AGNI_INTERNAL_TIMINGS_DETAIL": "1"},
+            )
+            self.assertNotEqual(hit_refused.returncode, 0, hit_refused.stdout + hit_refused.stderr)
+            self.assertIn("E0005", hit_refused.stdout + hit_refused.stderr)
+            self.assertFalse(timings_path.exists(), "check cache hit must not write timings when detail overlaps input")
+            self.assertEqual(detail_as_input.read_text(encoding="utf-8"), original_payload)
+
+        def test_cr065_concurrent_json_project_builds_unique_timings_cleanup(self) -> None:
+            proj = self.case_dir / "proj"
+            new_res = self._run(["new", str(proj)])
+            self.assertEqual(new_res.returncode, 0, new_res.stdout + new_res.stderr)
+            manifest = proj / "agni.toml"
+            cache = proj / ".agni" / "compiler"
+
+            def _build_once(idx: int) -> subprocess.CompletedProcess[str]:
+                return self._run(
+                    [
+                        "build",
+                        "--manifest-path",
+                        str(manifest),
+                        "--offline",
+                        "--format",
+                        "json",
+                    ],
+                    cwd=proj,
+                    extra_env={"AGNI_INTERNAL_TIMINGS_DETAIL": "1"},
+                )
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(_build_once, (0, 1)))
+            for res in results:
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            leftovers = list(cache.glob(".timings-phase-*"))
+            self.assertEqual(leftovers, [], f"unexpected leaked timings scratch files: {leftovers}")
+
+        def test_cr068_cr070_copy_to_preflight_without_integration_and_exclusive_staging(self) -> None:
+            proj = self.case_dir / "copy-proj"
+            new_res = self._run(["new", str(proj)])
+            self.assertEqual(new_res.returncode, 0, new_res.stdout + new_res.stderr)
+            manifest = proj / "agni.toml"
+            base = manifest.read_text(encoding="utf-8")
+
+            # CR-068: copy_to pointing to an existing regular file must fail preflight
+            # even for an ordinary project without an integration.
+            blocking_file = proj / "not-a-dir"
+            blocking_file.write_text("file", encoding="utf-8")
+            manifest.write_text(
+                base + '\n[build]\ncopy_to = "not-a-dir"\n',
+                encoding="utf-8",
+            )
+            bad = self._run(["build", "--manifest-path", str(manifest), "--offline"], cwd=proj)
+            self.assertNotEqual(bad.returncode, 0, bad.stdout + bad.stderr)
+            self.assertIn("PKG0002", bad.stdout + bad.stderr)
+
+            # CR-070: pre-existing `.agni-copy.tmp` file in copy_to must never be
+            # overwritten or deleted by publication.
+            dist = proj / "dist"
+            dist.mkdir()
+            exe_name = f"copy-proj{EXE_EXT}"
+            sentinel = dist / f".{exe_name}.agni-copy.tmp"
+            sentinel.write_text("keep-me", encoding="utf-8")
+            manifest.write_text(
+                base + '\n[build]\ncopy_to = "dist"\n',
+                encoding="utf-8",
+            )
+            good = self._run(["build", "--manifest-path", str(manifest), "--offline"], cwd=proj)
+            self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
+            self.assertTrue((dist / exe_name).is_file())
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep-me")
+
+        def test_cr069_publish_failure_preserves_prior_artifact_set(self) -> None:
+            lib_proj = self.case_dir / "lib-copy-proj"
+            new_res = self._run(["new", str(lib_proj), "--lib"])
+            self.assertEqual(new_res.returncode, 0, new_res.stdout + new_res.stderr)
+            manifest = lib_proj / "agni.toml"
+            base = manifest.read_text(encoding="utf-8")
+            dist = lib_proj / "lib-dist"
+            dist.mkdir()
+            manifest.write_text(
+                base
+                + '\n[lib]\nkind = "static"\nname = "demo"\nheader = "include/demo.h"\n'
+                + '\n[build]\ncopy_to = "lib-dist"\n',
+                encoding="utf-8",
+            )
+            lib_src = lib_proj / "src" / "lib.agni"
+            lib_src.write_text(
+                "module demo;\nexport C fn add_one(x: c_int): c_int { return x +% 1; }\n",
+                encoding="utf-8",
+            )
+            lib_name = f"{'' if os.name == 'nt' else 'lib'}demo{LIB_EXT}"
+            dist_lib = dist / lib_name
+            dist_hdr = dist / "demo.h"
+
+            v1 = self._run(["build", "--manifest-path", str(manifest), "--offline"], cwd=lib_proj)
+            self.assertEqual(v1.returncode, 0, v1.stdout + v1.stderr)
+            self.assertTrue(dist_lib.is_file(), list(dist.iterdir()))
+            self.assertTrue(dist_hdr.is_file(), list(dist.iterdir()))
+            v1_lib_bytes = dist_lib.read_bytes()
+            v1_hdr_text = dist_hdr.read_text(encoding="utf-8")
+            self.assertIn("add_one", v1_hdr_text)
+
+            # Force sidecar/header publication failure during v2 build by occupying
+            # `dist/demo.h` with a directory, then verify the prior v1 library is
+            # preserved intact (no mixed generation) and no staging temps leak.
+            dist_hdr.unlink()
+            dist_hdr.mkdir()
+            lib_src.write_text(
+                "module demo;\nexport C fn add_two(x: c_int): c_int { return x +% 2; }\n",
+                encoding="utf-8",
+            )
+            v2_fail = self._run(["build", "--manifest-path", str(manifest), "--offline"], cwd=lib_proj)
+            self.assertNotEqual(v2_fail.returncode, 0, v2_fail.stdout + v2_fail.stderr)
+            self.assertIn("PKG0002", v2_fail.stdout + v2_fail.stderr)
+            self.assertEqual(dist_lib.read_bytes(), v1_lib_bytes, "prior library must remain intact on failed publish")
+            self.assertTrue(dist_hdr.is_dir())
+            leaked_temps = [p for p in dist.iterdir() if ".agni-copy-" in p.name or ".agni-backup-" in p.name]
+            self.assertEqual(leaked_temps, [], f"leaked staging/backup files: {leaked_temps}")
+
+            # Removing the blocking directory allows v2 to publish cleanly as a complete set.
+            dist_hdr.rmdir()
+            v2_ok = self._run(["build", "--manifest-path", str(manifest), "--offline"], cwd=lib_proj)
+            self.assertEqual(v2_ok.returncode, 0, v2_ok.stdout + v2_ok.stderr)
+            self.assertTrue(dist_hdr.is_file())
+            self.assertIn("add_two", dist_hdr.read_text(encoding="utf-8"))
+            leaked_temps = [p for p in dist.iterdir() if ".agni-copy-" in p.name or ".agni-backup-" in p.name]
+            self.assertEqual(leaked_temps, [], f"leaked staging/backup files after recovery: {leaked_temps}")
+
+        def test_cr104_emit_artifacts_preflight_complete_set(self) -> None:
+            ws = self.case_dir / "emit-ws"
+            ws.mkdir()
+            helper = ws / "helper.agni"
+            helper.write_text(
+                "module helper;\npub fn bump(x: i32): i32 { return x +% 1; }\n",
+                encoding="utf-8",
+            )
+            main_src = ws / "main.agni"
+            main_src.write_text(
+                "module main;\nimport helper;\nfn main(): i32 { return helper::bump(0) -% 1; }\n",
+                encoding="utf-8",
+            )
+            emit_dir = self.case_dir / "emit-out"
+            emit_dir.mkdir()
+            # Late conflicting output: `<stem>.s` is a directory while `mir` precedes `asm`.
+            conflict_s = emit_dir / "app.s"
+            conflict_s.mkdir()
+            out_exe = self.case_dir / f"app{EXE_EXT}"
+            res = self._run(
+                [
+                    "build",
+                    str(main_src),
+                    "-o",
+                    str(out_exe),
+                    "--cache-root",
+                    str(self.case_dir / "cache"),
+                    "--emit=mir,asm",
+                    f"--emit-dir={emit_dir}",
+                    "--no-daemon",
+                ],
+                cwd=ws,
+            )
+            self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertFalse((emit_dir / "app.mir").exists(), "earlier emit artifact must not be written on conflict")
+            self.assertTrue(conflict_s.is_dir())
+
+        def test_cr105_cr106_cr107_library_header_validation_and_noop(self) -> None:
+            ws = self.case_dir / "lib-ws"
+            ws.mkdir()
+            src = ws / "demo.agni"
+            src_text = (
+                "module demo;\n"
+                "export C fn add_one(x: c_int): c_int { return x +% 1; }\n"
+            )
+            src.write_text(src_text, encoding="utf-8")
+            out_lib = self.case_dir / f"libdemo{LIB_EXT}"
+            cache = self.case_dir / "lib-cache"
+
+            # CR-105: header aliasing the library output via normalized path.
+            alias_dir = self.case_dir / "sub"
+            alias_dir.mkdir()
+            aliased_header = alias_dir / ".." / out_lib.name
+            res_alias = self._run(
+                [
+                    "build",
+                    str(src),
+                    "--lib",
+                    "static",
+                    "-o",
+                    str(out_lib),
+                    "--emit-header",
+                    str(aliased_header),
+                    "--cache-root",
+                    str(cache),
+                    "--no-daemon",
+                ],
+                cwd=ws,
+            )
+            self.assertNotEqual(res_alias.returncode, 0, res_alias.stdout + res_alias.stderr)
+            self.assertIn("E0005", res_alias.stdout + res_alias.stderr)
+            self.assertFalse(out_lib.exists(), "library must not be produced when header aliases output")
+
+            # CR-106: header overlapping an input source must be refused without modifying input.
+            res_input = self._run(
+                [
+                    "build",
+                    str(src),
+                    "--lib",
+                    "static",
+                    "-o",
+                    str(out_lib),
+                    "--emit-header",
+                    str(src),
+                    "--cache-root",
+                    str(cache),
+                    "--no-daemon",
+                ],
+                cwd=ws,
+            )
+            self.assertNotEqual(res_input.returncode, 0, res_input.stdout + res_input.stderr)
+            self.assertIn("E0005", res_input.stdout + res_input.stderr)
+            self.assertEqual(src.read_text(encoding="utf-8"), src_text)
+
+            # Distinct header control + CR-107 same-length edit detection.
+            hdr = self.case_dir / "demo.h"
+            build1 = self._run(
+                [
+                    "build",
+                    str(src),
+                    "--lib",
+                    "static",
+                    "-o",
+                    str(out_lib),
+                    "--emit-header",
+                    str(hdr),
+                    "--cache-root",
+                    str(cache),
+                    "--no-daemon",
+                ],
+                cwd=ws,
+            )
+            self.assertEqual(build1.returncode, 0, build1.stdout + build1.stderr)
+            expected_hdr = hdr.read_text(encoding="utf-8")
+            self.assertIn("add_one", expected_hdr)
+            st_clean = hdr.stat()
+
+            # Rebuild unchanged: header must remain untouched.
+            build2 = self._run(
+                [
+                    "build",
+                    str(src),
+                    "--lib",
+                    "static",
+                    "-o",
+                    str(out_lib),
+                    "--emit-header",
+                    str(hdr),
+                    "--cache-root",
+                    str(cache),
+                    "--no-daemon",
+                ],
+                cwd=ws,
+            )
+            self.assertEqual(build2.returncode, 0, build2.stdout + build2.stderr)
+            self.assertEqual(hdr.read_text(encoding="utf-8"), expected_hdr)
+            self.assertEqual(hdr.stat().st_mtime_ns, st_clean.st_mtime_ns)
+
+            # Edit header WITHOUT changing length AND preserve mtime.
+            corrupted = expected_hdr.replace("add_one", "bad_one", 1)
+            self.assertEqual(len(corrupted), len(expected_hdr))
+            hdr.write_text(corrupted, encoding="utf-8")
+            os.utime(hdr, ns=(st_clean.st_atime_ns, st_clean.st_mtime_ns))
+
+            build3 = self._run(
+                [
+                    "build",
+                    str(src),
+                    "--lib",
+                    "static",
+                    "-o",
+                    str(out_lib),
+                    "--emit-header",
+                    str(hdr),
+                    "--cache-root",
+                    str(cache),
+                    "--no-daemon",
+                ],
+                cwd=ws,
+            )
+            self.assertEqual(build3.returncode, 0, build3.stdout + build3.stderr)
+            self.assertEqual(hdr.read_text(encoding="utf-8"), expected_hdr)
+
+        def test_cr109_concurrent_cold_runtime_staging(self) -> None:
+            ws = self.case_dir / "rt-ws"
+            ws.mkdir()
+            src = ws / "main.agni"
+            src.write_text("module main;\nfn main(): i32 { return 7; }\n", encoding="utf-8")
+            shared_cache = self.case_dir / "rt-cache"
+            rt_dir = shared_cache / "embedded-runtime"
+            rt_dir.mkdir(parents=True)
+            sentinel = rt_dir / ".rt-sentinel.tmp-0-1"
+            sentinel.write_text("do-not-touch", encoding="utf-8")
+
+            def _build_exe(idx: int) -> Path:
+                out_exe = self.case_dir / f"rt_{idx}{EXE_EXT}"
+                res = self._run(
+                    [
+                        "build",
+                        str(src),
+                        "-o",
+                        str(out_exe),
+                        "--cache-root",
+                        str(shared_cache),
+                        "--no-daemon",
+                    ],
+                    cwd=ws,
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                return out_exe
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                exes = list(pool.map(_build_exe, (0, 1)))
+            for exe in exes:
+                run_res = subprocess.run([str(exe)], capture_output=True, timeout=30, check=False)
+                self.assertEqual(run_res.returncode, 7)
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "do-not-touch")
+
+        def test_cr119_emit_obj_retires_stale_cgu_objects_after_success(self) -> None:
+            ws = self.case_dir / "obj-ws"
+            ws.mkdir()
+            src = ws / "main.agni"
+            src.write_text("module main;\nfn main(): i32 { return 0; }\n", encoding="utf-8")
+            obj_dir = self.case_dir / "objs"
+            obj_dir.mkdir()
+            stale_files = [obj_dir / f"cgu-{i}.o" for i in range(2, 6)]
+            for sf in stale_files:
+                sf.write_bytes(b"stale-obj")
+            unrelated = [
+                obj_dir / "keep.o",
+                obj_dir / "cgu-02.o",
+                obj_dir / "notes.txt",
+            ]
+            for uf in unrelated:
+                uf.write_bytes(b"preserve")
+
+            # Failing rebuild must retain the entire prior generation.
+            bad_src = ws / "bad.agni"
+            bad_src.write_text("module main;\nfn main(: i32 { return 0; }\n", encoding="utf-8")
+            fail = self._run(
+                [
+                    "build",
+                    str(bad_src),
+                    "--emit-obj",
+                    "-o",
+                    str(obj_dir),
+                    "--cache-root",
+                    str(self.case_dir / "obj-cache"),
+                    "--no-daemon",
+                ],
+                cwd=ws,
+            )
+            self.assertNotEqual(fail.returncode, 0)
+            for sf in stale_files:
+                self.assertTrue(sf.is_file(), f"failed rebuild must retain {sf}")
+
+            # Successful rebuild retires only canonical superseded `cgu-<n>.o`.
+            ok = self._run(
+                [
+                    "build",
+                    str(src),
+                    "--emit-obj",
+                    "-o",
+                    str(obj_dir),
+                    "--cache-root",
+                    str(self.case_dir / "obj-cache"),
+                    "--no-daemon",
+                ],
+                cwd=ws,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertTrue((obj_dir / "cgu-0.o").is_file())
+            for sf in stale_files:
+                self.assertFalse(sf.exists(), f"stale object {sf} should have been retired after success")
+            for uf in unrelated:
+                self.assertTrue(uf.is_file(), f"unrelated file {uf} must be preserved")
+                self.assertEqual(uf.read_bytes(), b"preserve")
+
+    return [("W3AL3PublicationSafetyTests", W3AL3PublicationSafetyTests)]
+
+
 for _factory in (
     _section_daemon_budgets,
     _section_generics_partition,
@@ -8623,6 +9121,7 @@ for _factory in (
     _section_specialization_plan,
     _section_release_closure_inline,
     _section_w2b_l4_lowering_fixes,
+    _section_w3a_l3_publication_safety,
 ):
     for _pub_name, _cls in _factory():
         _cls.__name__ = _pub_name

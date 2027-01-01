@@ -11,10 +11,12 @@ namespace Agni
 void ReadLlvmHostCpu(std::string& name, std::string& features);
 
 // Registers the LLVM target for `triple` (X86, AArch64, RISCV; once per
-// process) and returns whether it is available. EmitObject calls it too; the
-// driver calls it on the main thread before the CGU pool starts (P1c 13), so
-// workers only read LLVM's target registry. Throws std::runtime_error only when
-// the LLVM library cannot be loaded (GetLlvmApi()).
+// process) and returns whether it is available. Returns false when the LLVM
+// library cannot be loaded (TryGetLlvmApi()) or when `triple` has no supported
+// target; callers must check the return value and query TryGetLlvmApi() if they
+// need the load error diagnostic. EmitObject calls it too; the driver calls it
+// on the main thread before the CGU pool starts (P1c 13), so workers only read
+// LLVM's target registry.
 auto InitializeLlvmTarget(std::string_view triple) -> bool;
 // True when `triple` targets AArch64 / ARM64.
 auto IsAArch64Triple(std::string_view triple) noexcept -> bool;

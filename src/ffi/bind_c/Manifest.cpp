@@ -3,11 +3,13 @@
 #include <stdlib.h>
 #endif
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -257,6 +259,16 @@ auto ParseManifest(std::string_view text, std::string& error) -> std::optional<M
         }
         manifest.m_Options = std::move(*options);
     }
+    if (doc.contains("lookups_complete"))
+    {
+        const auto k_Complete = doc["lookups_complete"].value_exact<bool>();
+        if (!k_Complete)
+        {
+            error = "lookups_complete is not a boolean";
+            return std::nullopt;
+        }
+        manifest.m_LookupsComplete = *k_Complete;
+    }
     const toml::array* inputs = TableArray(doc, "input", true, error);
     if (!inputs)
     {
@@ -289,6 +301,83 @@ auto ParseManifest(std::string_view text, std::string& error) -> std::optional<M
             return std::nullopt;
         }
         manifest.m_Inputs.push_back({static_cast<size_t>(*k_Root), std::move(*path), std::move(*digest)});
+    }
+    const toml::array* lookups = TableArray(doc, "lookup", false, error);
+    if (!error.empty())
+    {
+        return std::nullopt;
+    }
+    if (lookups)
+    {
+        for (const toml::node& node : *lookups)
+        {
+            const toml::table& table = *node.as_table();
+            const auto k_Angled = table["angled"].value_exact<bool>();
+            const auto k_Resolved = table["resolved"].value_exact<bool>();
+            const auto k_IncluderRoot = table["includer_root"].value_exact<int64_t>();
+            if (!k_Angled || !k_Resolved || !k_IncluderRoot || *k_IncluderRoot < 0 ||
+                *k_IncluderRoot > k_ManifestMaxRoot)
+            {
+                error = "lookup: angled/resolved must be booleans and includer_root in 0..65535";
+                return std::nullopt;
+            }
+            ManifestLookup lookup;
+            lookup.m_Angled = *k_Angled;
+            lookup.m_Resolved = *k_Resolved;
+            lookup.m_IncluderRoot = static_cast<size_t>(*k_IncluderRoot);
+            if (table.contains("next"))
+            {
+                const auto k_Next = table["next"].value_exact<bool>();
+                if (!k_Next)
+                {
+                    error = "lookup: next must be a boolean";
+                    return std::nullopt;
+                }
+                lookup.m_Next = *k_Next;
+            }
+            if (table.contains("resolved_includer"))
+            {
+                const auto k_ResInc = table["resolved_includer"].value_exact<bool>();
+                if (!k_ResInc)
+                {
+                    error = "lookup: resolved_includer must be a boolean";
+                    return std::nullopt;
+                }
+                lookup.m_ResolvedIncluder = *k_ResInc;
+            }
+            if (lookup.m_Resolved && !lookup.m_ResolvedIncluder)
+            {
+                const auto k_ResRoot = table["root"].value_exact<int64_t>();
+                if (!k_ResRoot || *k_ResRoot < 0 || *k_ResRoot > k_ManifestMaxRoot)
+                {
+                    error = "lookup: root must be an integer in 0..65535";
+                    return std::nullopt;
+                }
+                lookup.m_ResolvedRoot = static_cast<size_t>(*k_ResRoot);
+            }
+            if (table.contains("includer_dir"))
+            {
+                const auto k_IncDir = table["includer_dir"].value_exact<std::string>();
+                if (!k_IncDir || (!k_IncDir->empty() && !SafeRelativePath(*k_IncDir)))
+                {
+                    error = "lookup: includer_dir must be empty or a safe relative path";
+                    return std::nullopt;
+                }
+                lookup.m_IncluderDir = *k_IncDir;
+            }
+            auto path = StringField(table, "path", error, "lookup");
+            if (!path)
+            {
+                return std::nullopt;
+            }
+            if (!SafeRelativePath(*path))
+            {
+                error = "lookup: path must be relative inside its root";
+                return std::nullopt;
+            }
+            lookup.m_Path = std::move(*path);
+            manifest.m_Lookups.push_back(std::move(lookup));
+        }
     }
     const toml::array* skipped = TableArray(doc, "skipped", false, error);
     if (!error.empty())
@@ -402,6 +491,16 @@ auto ValidPkgConfigDir(std::string_view dir) -> bool
            dir.front() != '@' && !HasParentSegment(dir);
 }
 
+auto IsPkgConfigEscape(char next) -> bool
+{
+#ifdef _WIN32
+    return next == ' ' || next == '\t' || next == '"' || next == '\'' || next == '\\';
+#else
+    (void)next;
+    return true;
+#endif
+}
+
 auto TokenizeFlags(std::string_view text, std::vector<std::string>& out, std::string& error) -> bool
 {
     std::string cur;
@@ -429,12 +528,7 @@ auto TokenizeFlags(std::string_view text, std::vector<std::string>& out, std::st
             {
                 inDouble = false;
             }
-            else if (k_Ch == '\\' && i + 1 < text.size() &&
-                     (text[i + 1] == '"'
-#ifndef _WIN32
-                      || text[i + 1] == '\\'
-#endif
-                      ))
+            else if (k_Ch == '\\' && i + 1 < text.size() && (text[i + 1] == '"' || text[i + 1] == '\\'))
             {
                 cur.push_back(text[++i]);
             }
@@ -462,12 +556,10 @@ auto TokenizeFlags(std::string_view text, std::vector<std::string>& out, std::st
         else if (k_Ch == '"')
         {
             inDouble = true;
-#ifndef _WIN32
         }
-        else if (k_Ch == '\\' && i + 1 < text.size())
+        else if (k_Ch == '\\' && i + 1 < text.size() && IsPkgConfigEscape(text[i + 1]))
         {
             cur.push_back(text[++i]);
-#endif
         }
         else
         {
@@ -1075,6 +1167,541 @@ auto BuildCImportCachePaths(const Fs::path& cacheDir, std::string_view targetPro
     };
 }
 
+namespace
+{
+auto CandidateMayShadow(const Fs::path& candidate) -> bool
+{
+    std::error_code statusEc;
+    const Fs::file_status k_Status = Fs::symlink_status(candidate, statusEc);
+    if (statusEc)
+    {
+        return statusEc != std::errc::no_such_file_or_directory && statusEc != std::errc::not_a_directory;
+    }
+    return Fs::exists(k_Status);
+}
+
+auto IsIdentStart(char c) -> bool
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+auto IsIdentChar(char c) -> bool
+{
+    return IsIdentStart(c) || (c >= '0' && c <= '9');
+}
+
+auto NormalizeIncludeSpec(std::string_view raw) -> std::optional<std::string>
+{
+    if (raw.empty() || raw.size() > k_ManifestMaxString || !Printable(raw))
+    {
+        return std::nullopt;
+    }
+    if (raw.front() == '/' || raw.find('\\') != std::string_view::npos || raw.find(':') != std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    std::string norm = Fs::path(raw).lexically_normal().generic_string();
+    if (!SafeRelativePath(norm))
+    {
+        return std::nullopt;
+    }
+    return norm;
+}
+
+auto MatchRegularUnderRoot(const Fs::path& root, std::string_view relPath) -> bool
+{
+    std::error_code ec;
+    const Fs::path k_CanonRoot = CanonicalConfinedPath(root);
+    const Fs::path k_Cand = CanonicalConfinedPath(k_CanonRoot / Fs::path(relPath));
+    return !k_CanonRoot.empty() && !k_Cand.empty() && PathWithinRoot(k_Cand, k_CanonRoot) &&
+           Fs::is_regular_file(k_Cand, ec);
+}
+
+auto RecordOneLookup(std::string_view rawSpec, bool angled, bool isNext, size_t includerRoot,
+                     std::string_view includerDir, const std::vector<Fs::path>& roots,
+                     std::vector<ManifestLookup>& outLookups) -> bool
+{
+    auto normSpec = NormalizeIncludeSpec(rawSpec);
+    std::string effectiveIncluderDir(includerDir);
+    if (!normSpec && !angled && !isNext && !includerDir.empty() && !rawSpec.empty() &&
+        rawSpec.size() <= k_ManifestMaxString && Printable(rawSpec) && rawSpec.front() != '/' &&
+        rawSpec.find('\\') == std::string_view::npos && rawSpec.find(':') == std::string_view::npos)
+    {
+        const std::string k_Combined = (Fs::path(includerDir) / Fs::path(rawSpec)).lexically_normal().generic_string();
+        if (SafeRelativePath(k_Combined))
+        {
+            normSpec = k_Combined;
+            effectiveIncluderDir.clear();
+        }
+    }
+    if (!normSpec)
+    {
+        return false;
+    }
+    ManifestLookup entry;
+    entry.m_Angled = angled;
+    entry.m_Next = isNext;
+    entry.m_IncluderRoot = includerRoot;
+    entry.m_IncluderDir = effectiveIncluderDir;
+    entry.m_Path = *normSpec;
+
+    if (!angled && !isNext && includerRoot < roots.size())
+    {
+        const Fs::path k_Base =
+            effectiveIncluderDir.empty() ? roots[includerRoot] : (roots[includerRoot] / Fs::path(effectiveIncluderDir));
+        if (MatchRegularUnderRoot(k_Base, *normSpec))
+        {
+            // Resolved in the includer's own directory (highest possible priority).
+            return true;
+        }
+    }
+
+    size_t effectiveIncluderRoot = includerRoot;
+    if (isNext && includerRoot == 0 && !roots.empty())
+    {
+        const Fs::path k_Root0 = CanonicalConfinedPath(roots[0]);
+        for (size_t k = 1; k < roots.size(); ++k)
+        {
+            if (!k_Root0.empty() && CanonicalConfinedPath(roots[k]) == k_Root0)
+            {
+                effectiveIncluderRoot = k;
+                break;
+            }
+        }
+    }
+    entry.m_IncluderRoot = effectiveIncluderRoot;
+    const size_t k_Start = isNext ? (effectiveIncluderRoot + 1) : 1;
+    for (size_t r = k_Start; r < roots.size(); ++r)
+    {
+        if (MatchRegularUnderRoot(roots[r], *normSpec))
+        {
+            entry.m_Resolved = true;
+            entry.m_ResolvedRoot = r;
+            if (!isNext && angled && r == 1)
+            {
+                // First angled search root won; nothing has higher priority.
+                return true;
+            }
+            if (isNext && r == k_Start)
+            {
+                // First #include_next search root won; nothing has higher priority.
+                return true;
+            }
+            outLookups.push_back(std::move(entry));
+            return true;
+        }
+    }
+    // Unresolved (failed) lookup or roots[0]-only fallback: keep m_Resolved = false
+    // so LookupsMayHaveChanged checks roots[1..] and includerDir.
+    entry.m_Resolved = false;
+    outLookups.push_back(std::move(entry));
+    return true;
+}
+
+auto ScanHasIncludeInLine(std::string_view line, size_t includerRoot, std::string_view includerDir,
+                          const std::vector<Fs::path>& roots, std::vector<ManifestLookup>& outLookups) -> bool
+{
+    size_t pos = 0;
+    while (pos < line.size())
+    {
+        const char k_C = line[pos];
+        if (k_C == '"' || k_C == '\'')
+        {
+            const char k_Quote = k_C;
+            ++pos;
+            while (pos < line.size() && line[pos] != k_Quote)
+            {
+                if (line[pos] == '\\' && pos + 1 < line.size())
+                {
+                    ++pos;
+                }
+                ++pos;
+            }
+            if (pos < line.size())
+            {
+                ++pos;
+            }
+            continue;
+        }
+        if (!IsIdentStart(k_C))
+        {
+            ++pos;
+            continue;
+        }
+        const size_t k_Start = pos;
+        while (pos < line.size() && IsIdentChar(line[pos]))
+        {
+            ++pos;
+        }
+        const std::string_view k_Ident = line.substr(k_Start, pos - k_Start);
+        if (k_Ident == "defined")
+        {
+            while (pos < line.size() && (line[pos] == ' ' || line[pos] == '\t'))
+            {
+                ++pos;
+            }
+            if (pos < line.size() && line[pos] == '(')
+            {
+                ++pos;
+                while (pos < line.size() && (line[pos] == ' ' || line[pos] == '\t'))
+                {
+                    ++pos;
+                }
+                while (pos < line.size() && IsIdentChar(line[pos]))
+                {
+                    ++pos;
+                }
+                while (pos < line.size() && (line[pos] == ' ' || line[pos] == '\t'))
+                {
+                    ++pos;
+                }
+                if (pos < line.size() && line[pos] == ')')
+                {
+                    ++pos;
+                }
+            }
+            else
+            {
+                while (pos < line.size() && IsIdentChar(line[pos]))
+                {
+                    ++pos;
+                }
+            }
+            continue;
+        }
+        const bool k_IsHas = k_Ident == "__has_include";
+        const bool k_IsHasNext = k_Ident == "__has_include_next";
+        if (!k_IsHas && !k_IsHasNext)
+        {
+            continue;
+        }
+        while (pos < line.size() && (line[pos] == ' ' || line[pos] == '\t'))
+        {
+            ++pos;
+        }
+        if (pos >= line.size() || line[pos] != '(')
+        {
+            return false;
+        }
+        ++pos;
+        while (pos < line.size() && (line[pos] == ' ' || line[pos] == '\t'))
+        {
+            ++pos;
+        }
+        if (pos >= line.size())
+        {
+            return false;
+        }
+        if (line[pos] != '"' && line[pos] != '<')
+        {
+            return false; // Computed __has_include(MACRO)
+        }
+        const bool k_Angled = line[pos] == '<';
+        const char k_End = k_Angled ? '>' : '"';
+        ++pos;
+        const size_t k_SpecStart = pos;
+        while (pos < line.size() && line[pos] != k_End)
+        {
+            ++pos;
+        }
+        if (pos >= line.size())
+        {
+            return false;
+        }
+        const std::string_view k_Spec = line.substr(k_SpecStart, pos - k_SpecStart);
+        ++pos;
+        if (!RecordOneLookup(k_Spec, k_Angled, k_IsHasNext, includerRoot, includerDir, roots, outLookups))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+auto CollectHeaderLookups(std::string_view headerText, size_t includerRoot, std::string_view includerRelPath,
+                          const std::vector<Fs::path>& roots, std::vector<ManifestLookup>& outLookups) -> bool
+{
+    std::string includerDir = Fs::path(includerRelPath).parent_path().generic_string();
+    if (includerDir == ".")
+    {
+        includerDir.clear();
+    }
+    if (!includerDir.empty() && !SafeRelativePath(includerDir))
+    {
+        return false;
+    }
+
+    // Build comment-stripped logical lines (joining `\\\n` continuations).
+    std::string clean;
+    clean.reserve(headerText.size());
+    bool inBlockComment = false;
+    bool inLineComment = false;
+    bool inString = false;
+    char quoteChar = '\0';
+    bool inDirective = false;
+    bool atLineStart = true;
+
+    for (size_t i = 0; i < headerText.size(); ++i)
+    {
+        const char k_Ch = headerText[i];
+        const char k_Next = (i + 1 < headerText.size()) ? headerText[i + 1] : '\0';
+        if (inBlockComment)
+        {
+            if (k_Ch == '*' && k_Next == '/')
+            {
+                inBlockComment = false;
+                clean.push_back(' ');
+                ++i;
+            }
+            else if (k_Ch == '\n')
+            {
+                if (!inDirective)
+                {
+                    clean.push_back('\n');
+                    atLineStart = true;
+                }
+                else
+                {
+                    clean.push_back(' ');
+                }
+            }
+            continue;
+        }
+        if (inLineComment)
+        {
+            if (k_Ch == '\n')
+            {
+                inLineComment = false;
+                inDirective = false;
+                atLineStart = true;
+                clean.push_back('\n');
+            }
+            continue;
+        }
+        if (k_Ch == '\\' &&
+            (k_Next == '\n' || (k_Next == '\r' && i + 2 < headerText.size() && headerText[i + 2] == '\n')))
+        {
+            i += (k_Next == '\r') ? 2 : 1;
+            continue;
+        }
+        if (!inString && k_Ch == '/' && k_Next == '*')
+        {
+            inBlockComment = true;
+            ++i;
+            continue;
+        }
+        if (!inString && k_Ch == '/' && k_Next == '/')
+        {
+            inLineComment = true;
+            ++i;
+            continue;
+        }
+        if (inString)
+        {
+            clean.push_back(k_Ch);
+            if (k_Ch == '\\' && i + 1 < headerText.size())
+            {
+                clean.push_back(headerText[++i]);
+                continue;
+            }
+            if (k_Ch == quoteChar)
+            {
+                inString = false;
+            }
+            else if (k_Ch == '\n')
+            {
+                inString = false;
+                inDirective = false;
+                atLineStart = true;
+            }
+            continue;
+        }
+        if (k_Ch == '\n')
+        {
+            inDirective = false;
+            atLineStart = true;
+            clean.push_back('\n');
+            continue;
+        }
+        if (k_Ch == '\r')
+        {
+            continue;
+        }
+        if (k_Ch == '"' || k_Ch == '\'')
+        {
+            inString = true;
+            quoteChar = k_Ch;
+            clean.push_back(k_Ch);
+            atLineStart = false;
+            continue;
+        }
+        if (atLineStart && (k_Ch == ' ' || k_Ch == '\t'))
+        {
+            clean.push_back(k_Ch);
+            continue;
+        }
+        if (atLineStart && k_Ch == '#')
+        {
+            inDirective = true;
+        }
+        atLineStart = false;
+        clean.push_back(k_Ch);
+    }
+
+    size_t lineStart = 0;
+    while (lineStart < clean.size())
+    {
+        const size_t k_LineEnd = clean.find('\n', lineStart);
+        const std::string_view k_Line = std::string_view(clean).substr(
+            lineStart, k_LineEnd == std::string::npos ? std::string_view::npos : k_LineEnd - lineStart);
+        lineStart = (k_LineEnd == std::string::npos) ? clean.size() : (k_LineEnd + 1);
+
+        size_t p = 0;
+        while (p < k_Line.size() && (k_Line[p] == ' ' || k_Line[p] == '\t'))
+        {
+            ++p;
+        }
+        if (p >= k_Line.size() || k_Line[p] != '#')
+        {
+            continue;
+        }
+        ++p;
+        while (p < k_Line.size() && (k_Line[p] == ' ' || k_Line[p] == '\t'))
+        {
+            ++p;
+        }
+        const size_t k_DirStart = p;
+        while (p < k_Line.size() && IsIdentChar(k_Line[p]))
+        {
+            ++p;
+        }
+        const std::string_view k_Dir = k_Line.substr(k_DirStart, p - k_DirStart);
+        if (k_Dir == "include" || k_Dir == "include_next")
+        {
+            const bool k_IsNext = (k_Dir == "include_next");
+            while (p < k_Line.size() && (k_Line[p] == ' ' || k_Line[p] == '\t'))
+            {
+                ++p;
+            }
+            if (p >= k_Line.size() || (k_Line[p] != '"' && k_Line[p] != '<'))
+            {
+                return false; // Computed #include MACRO
+            }
+            const bool k_Angled = k_Line[p] == '<';
+            const char k_End = k_Angled ? '>' : '"';
+            ++p;
+            const size_t k_SpecStart = p;
+            while (p < k_Line.size() && k_Line[p] != k_End)
+            {
+                ++p;
+            }
+            if (p >= k_Line.size())
+            {
+                return false;
+            }
+            const std::string_view k_Spec = k_Line.substr(k_SpecStart, p - k_SpecStart);
+            if (!RecordOneLookup(k_Spec, k_Angled, k_IsNext, includerRoot, includerDir, roots, outLookups))
+            {
+                return false;
+            }
+        }
+        else if (k_Dir == "if" || k_Dir == "elif")
+        {
+            if (!ScanHasIncludeInLine(k_Line.substr(p), includerRoot, includerDir, roots, outLookups))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+auto LookupsMayHaveChanged(const Manifest& manifest, const std::vector<Fs::path>& roots) -> bool
+{
+    if (!manifest.m_LookupsComplete && roots.size() > 1)
+    {
+        return true;
+    }
+    for (const ManifestLookup& lookup : manifest.m_Lookups)
+    {
+        if (lookup.m_IncluderRoot >= roots.size())
+        {
+            return true;
+        }
+        if (lookup.m_Resolved && lookup.m_ResolvedIncluder)
+        {
+            continue;
+        }
+        if (lookup.m_Resolved && lookup.m_ResolvedRoot >= roots.size())
+        {
+            return true;
+        }
+        const Fs::path k_RelPath(lookup.m_Path);
+        if (!lookup.m_Angled && !lookup.m_Next)
+        {
+            const Fs::path k_IncBase = lookup.m_IncluderDir.empty()
+                                           ? roots[lookup.m_IncluderRoot]
+                                           : (roots[lookup.m_IncluderRoot] / Fs::path(lookup.m_IncluderDir));
+            if (CandidateMayShadow(k_IncBase / k_RelPath))
+            {
+                return true;
+            }
+        }
+        const size_t k_Start = lookup.m_Next ? (lookup.m_IncluderRoot + 1) : 1;
+        const size_t k_End = lookup.m_Resolved ? lookup.m_ResolvedRoot : roots.size();
+        for (size_t r = k_Start; r < k_End; ++r)
+        {
+            if (CandidateMayShadow(roots[r] / k_RelPath))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+auto FormatManifestLookups(const std::vector<ManifestLookup>& lookups, bool complete, size_t rootCount) -> std::string
+{
+    if (rootCount <= 1 && lookups.empty() && complete)
+    {
+        return {};
+    }
+    std::vector<ManifestLookup> sorted = lookups;
+    std::sort(sorted.begin(), sorted.end());
+    sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+    std::ostringstream out;
+    out << "lookups_complete = " << (complete ? "true" : "false") << "\n";
+    for (const ManifestLookup& l : sorted)
+    {
+        out << "\n[[lookup]]\n"
+            << "angled = " << (l.m_Angled ? "true" : "false") << "\n";
+        if (l.m_Next)
+        {
+            out << "next = true\n";
+        }
+        out << "resolved = " << (l.m_Resolved ? "true" : "false") << "\n";
+        if (l.m_Resolved)
+        {
+            if (l.m_ResolvedIncluder)
+            {
+                out << "resolved_includer = true\n";
+            }
+            else
+            {
+                out << "root = " << l.m_ResolvedRoot << "\n";
+            }
+        }
+        out << "includer_root = " << l.m_IncluderRoot << "\n";
+        if (!l.m_IncluderDir.empty())
+        {
+            out << "includer_dir = " << TomlQuote(l.m_IncluderDir) << "\n";
+        }
+        out << "path = " << TomlQuote(l.m_Path) << "\n";
+    }
+    return out.str();
+}
+
 auto ProbeCImportCache(const CImportCachePaths& paths, const CImportRequestKeyInput& input,
                        std::string_view targetProfile, std::string_view expectedModule,
                        const std::vector<Fs::path>& roots) -> std::optional<CImportCacheHit>
@@ -1096,6 +1723,26 @@ auto ProbeCImportCache(const CImportCachePaths& paths, const CImportRequestKeyIn
         k_Manifest->m_Options != input.m_OptionsDigest)
     {
         return std::nullopt;
+    }
+    if (k_Manifest->m_Inputs.empty())
+    {
+        return std::nullopt;
+    }
+    if (LookupsMayHaveChanged(*k_Manifest, roots))
+    {
+        return std::nullopt;
+    }
+    if (!input.m_HeaderSpec.empty() && !input.m_CallerDir.empty() && !roots.empty())
+    {
+        std::string specErr;
+        if (const auto k_Spec = ValidateHeaderSpec(input.m_HeaderSpec, specErr); k_Spec && !k_Spec->m_IsAngledSystem)
+        {
+            const Fs::path k_CallerCand = Fs::path(input.m_CallerDir) / Fs::path(k_Spec->m_InnerPath);
+            if (CanonicalConfinedPath(k_CallerCand.parent_path()) != roots[0] && CandidateMayShadow(k_CallerCand))
+            {
+                return std::nullopt;
+            }
+        }
     }
     for (const ManifestInput& entry : k_Manifest->m_Inputs)
     {

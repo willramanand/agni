@@ -11,12 +11,27 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h> // IWYU pragma: keep
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 #include "base/Digest.hpp"
 #include "CSource.hpp"
@@ -39,6 +54,7 @@
 #include "package/PackageGraph.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
+#include "platform/ProcessTuning.hpp"
 #include "platform/Subprocess.hpp"
 #include "Progress.hpp"
 #include "source/SourceFile.hpp"
@@ -52,6 +68,95 @@ namespace Agni::Cli
 namespace Fs = std::filesystem;
 namespace
 {
+auto DetailTimingsPathIfEnabled(const Fs::path& timingsPath) -> std::optional<Fs::path>
+{
+    if (timingsPath.empty())
+    {
+        return std::nullopt;
+    }
+    const auto k_DetailEnv = Agni::TryEnvironmentValue("AGNI_INTERNAL_TIMINGS_DETAIL");
+    if (!k_DetailEnv || !*k_DetailEnv || **k_DetailEnv != "1")
+    {
+        return std::nullopt;
+    }
+    Fs::path detailPath = timingsPath;
+    detailPath += ".detail.json";
+    return detailPath;
+}
+
+auto TryReserveExclusiveEmptyFile(const Fs::path& path, bool& alreadyExists) -> bool
+{
+    alreadyExists = false;
+#ifdef _WIN32
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        const DWORD k_Err = GetLastError();
+        alreadyExists = (k_Err == ERROR_FILE_EXISTS || k_Err == ERROR_ALREADY_EXISTS);
+        return false;
+    }
+    return CloseHandle(file) != 0;
+#else
+    int file = -1;
+    do
+    {
+        file = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    } while (file < 0 && errno == EINTR);
+    if (file < 0)
+    {
+        alreadyExists = (errno == EEXIST);
+        return false;
+    }
+    return ::close(file) == 0;
+#endif
+}
+
+auto TryReserveTimingsPair(const Fs::path& cacheRoot) -> std::expected<std::pair<Fs::path, Fs::path>, Project::Error>
+{
+    std::error_code dirEc;
+    Fs::create_directories(cacheRoot, dirEc);
+    if (dirEc)
+    {
+        return std::unexpected(
+            Project::Error("PKG0002", "cannot create cache directory for timings: " + dirEc.message()));
+    }
+    static std::atomic<uint64_t> timingsSeq{0};
+    const uint64_t k_Pid = Agni::NativeProcessId();
+    std::random_device random;
+    for (std::size_t attempt = 0; attempt < 32; ++attempt)
+    {
+        const uint64_t k_Seq = timingsSeq.fetch_add(1, std::memory_order_relaxed);
+        const Fs::path k_Main = cacheRoot / (".timings-phase-" + std::to_string(k_Pid) + "-" + std::to_string(k_Seq) +
+                                             "-" + std::to_string(random()) + ".json");
+        const Fs::path k_Detail(k_Main.string() + ".detail.json");
+        bool mainExists = false;
+        if (!TryReserveExclusiveEmptyFile(k_Main, mainExists))
+        {
+            if (mainExists)
+            {
+                continue;
+            }
+            return std::unexpected(
+                Project::Error("PKG0002", "cannot reserve timings scratch file: " + k_Main.string()));
+        }
+        bool detailExists = false;
+        if (!TryReserveExclusiveEmptyFile(k_Detail, detailExists))
+        {
+            std::error_code rmEc;
+            Fs::remove(k_Main, rmEc);
+            if (detailExists)
+            {
+                continue;
+            }
+            return std::unexpected(
+                Project::Error("PKG0002", "cannot reserve timings detail scratch file: " + k_Detail.string()));
+        }
+        return std::pair<Fs::path, Fs::path>{k_Main, k_Detail};
+    }
+    return std::unexpected(Project::Error("PKG0002", "cannot reserve unique timings scratch files"));
+}
+
 // D70: run the compiler cache check in the project driver (src/noop.hpp).
 // A hit returns the same report without starting a compiler request.
 // The compiler handles misses and undecided cases. Test-only:
@@ -81,7 +186,7 @@ struct BuildPlan
     int m_Opt = 0;
     int m_DefaultOpt = 0;
     std::vector<std::string> m_TestModules;
-    std::vector<std::string> m_LinkLibraries, m_LinkArchives;
+    std::vector<std::string> m_LinkLibraries, m_LinkLibraryDirs, m_LinkArchives;
     std::string m_Cpu;
     std::vector<std::string> m_TargetFeatures;
     bool m_EffectiveDevSharedDeps = false;
@@ -396,6 +501,20 @@ auto BuildPlan::ResolveLinks() -> std::expected<void, Project::Error>
         {
             m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + k_Key;
         }
+        for (const auto& dir : m_Build.m_InteropLibraryDirs)
+        {
+            const std::string k_S = dir.string();
+            if (std::find(m_LinkLibraryDirs.begin(), m_LinkLibraryDirs.end(), k_S) == m_LinkLibraryDirs.end())
+            {
+                m_LinkLibraryDirs.push_back(k_S);
+            }
+        }
+        if (m_LinkLibraryDirs.size() > Agni::k_MaxLinkLibraries)
+        {
+            return std::unexpected(Project::Error(
+                "PKG0001", "the package graph names more than " + std::to_string(Agni::k_MaxLinkLibraries) +
+                               " library search directories for target " + m_Build.m_Selected.m_Name));
+        }
     }
     if (!m_Build.m_Checking)
     {
@@ -543,6 +662,7 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     request.m_RuntimeAbi = "1";
     request.m_RuntimeVariant = Agni::ResolveRuntimeVariantKey(option, false, m_SanitizeKey);
     request.m_SdkRoot = m_Options.m_Build.m_TargetSdk;
+    request.m_SearchRoots = m_LinkLibraryDirs;
     request.m_LinkFlags = m_LinkLibraries;
     const auto& jobs = m_Options.m_Build.m_Jobs;
     const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
@@ -707,6 +827,48 @@ auto BuildPlan::CheckCachedCheck(const std::string& option, const std::string& b
     {
         m_CheckCacheMissed = true;
         return std::nullopt;
+    }
+    if (const auto k_DetailPath = DetailTimingsPathIfEnabled(m_ReportPath))
+    {
+        bool detailConflict = false;
+        for (const auto& [k_Id, k_Package] : k_Plan->m_Packages)
+        {
+            (void)k_Id;
+            if (!k_Package.m_Entry.empty() && Agni::SamePath(*k_DetailPath, k_Package.m_Entry))
+            {
+                detailConflict = true;
+                break;
+            }
+        }
+        if (!detailConflict)
+        {
+            std::error_code absent;
+            const auto k_DestSize = Fs::file_size(*k_DetailPath, absent);
+            if (!absent)
+            {
+                for (const auto& file : probe.m_Hit->m_Manifest.m_Files)
+                {
+                    if (file.m_Size == k_DestSize && Agni::SamePath(*k_DetailPath, file.m_Path))
+                    {
+                        detailConflict = true;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                std::error_code existsEc;
+                if (Fs::exists(*k_DetailPath, existsEc) || existsEc)
+                {
+                    detailConflict = true;
+                }
+            }
+        }
+        if (detailConflict)
+        {
+            // Fall through to the compiler so it refuses before writing either report.
+            return std::nullopt;
+        }
     }
     timings.m_Hit = true;
     if (!m_ReportPath.empty())
@@ -1090,6 +1252,10 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
     {
         command.push_back("--link-lib=" + library); // R6a.8
     }
+    for (const auto& dir : m_LinkLibraryDirs)
+    {
+        command.push_back("--link-dir=" + dir);
+    }
     for (const auto& archive : m_LinkArchives)
     {
         command.push_back("--link-archive=" + archive); // VG G3a
@@ -1172,14 +1338,14 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
     }
     else if (m_Build.m_Json || !m_Options.m_Build.m_Timings.empty())
     {
-        static std::atomic<uint64_t> timingsSeq{0};
-        const uint64_t k_Seq = timingsSeq.fetch_add(1, std::memory_order_relaxed);
-        std::error_code dirEc;
-        Fs::create_directories(m_CacheRoot, dirEc);
-        Fs::path tmpTimings = m_CacheRoot / (".timings-phase-" + std::to_string(k_Seq) + ".json");
-        tempTimingsGuard.m_Path = tmpTimings;
-        tempTimingsDetailGuard.m_Path = Fs::path(tmpTimings.string() + ".detail.json");
-        effectiveTimingsPath = std::move(tmpTimings);
+        auto reserved = TryReserveTimingsPair(m_CacheRoot);
+        if (!reserved)
+        {
+            return std::unexpected(reserved.error());
+        }
+        tempTimingsGuard.m_Path = reserved->first;
+        tempTimingsDetailGuard.m_Path = reserved->second;
+        effectiveTimingsPath = std::move(reserved->first);
     }
     if (effectiveTimingsPath)
     {

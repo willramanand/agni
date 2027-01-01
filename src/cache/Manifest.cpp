@@ -258,12 +258,13 @@ auto NextCopies(const std::vector<CopyRecord>& current, const std::vector<CopyRe
         {
             continue;
         }
-        size += CopyRecordSize(record);
+        const size_t k_More = CopyRecordSize(record);
+        if (k_More > k_Bound - size)
+        {
+            return std::nullopt;
+        }
+        size += k_More;
         next.push_back(record);
-    }
-    if (size > k_Bound)
-    {
-        return std::nullopt;
     }
     if (previous)
     {
@@ -274,16 +275,18 @@ auto NextCopies(const std::vector<CopyRecord>& current, const std::vector<CopyRe
             {
                 break;
             }
+            if (!WellFormed(record) || kept.contains(record.m_Base))
+            {
+                continue;
+            }
             const size_t k_More = CopyRecordSize(record);
-            if (size + k_More > k_Bound)
+            if (k_More > k_Bound - size)
             {
                 break;
             }
-            if (WellFormed(record) && kept.insert(record.m_Base).second)
-            {
-                size += k_More;
-                next.push_back(record);
-            }
+            kept.insert(record.m_Base);
+            size += k_More;
+            next.push_back(record);
         }
     }
     return next;

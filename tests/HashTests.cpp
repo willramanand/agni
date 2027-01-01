@@ -486,10 +486,10 @@ auto SecretReuseChecks(const Fs::path& scratch) -> int
 #else
     // Lasting denial: a wrong-size key that may not be replaced (read-only).
     const auto k_Locked = scratch / "locked" / "cache-key";
-    Fs::create_directories(k_Locked.parent_path());
+    SetSecretFile(k_Locked);
+    (void)LoadSecretOrThrow(); // creates the owner-only directory and protected DACL
     WriteBytes(k_Locked, "short");
     Require(SetFileAttributesW(k_Locked.c_str(), FILE_ATTRIBUTE_READONLY) != 0, "set read-only");
-    SetSecretFile(k_Locked);
     const auto k_Started = std::chrono::steady_clock::now();
     const bool k_Denied = Refuses("access denied");
     const auto k_Elapsed = std::chrono::steady_clock::now() - k_Started;

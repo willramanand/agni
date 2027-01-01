@@ -676,6 +676,8 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
     // The include closure with digests (cache inputs); a path the manifest cannot
     // carry safely (non-ASCII, `:`) only disables caching for this output.
     std::vector<ManifestInput> inputs;
+    std::vector<ManifestLookup> lookups;
+    bool lookupsComplete = true;
     bool cacheable = true;
     for (const auto& [k_Root, k_Relative] : inclusions.m_Inside)
     {
@@ -683,9 +685,18 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
         if (k_Bytes.m_Status != BoundedRead::Status::Ok || !SafeRelativePath(k_Relative))
         {
             cacheable = false;
+            lookupsComplete = false;
             continue;
         }
+        if (!CollectHeaderLookups(k_Bytes.m_Text, k_Root, k_Relative, roots, lookups))
+        {
+            lookupsComplete = false;
+        }
         inputs.push_back({k_Root, k_Relative, TextDigest(k_Bytes.m_Text)});
+    }
+    if (!lookupsComplete)
+    {
+        cacheable = false;
     }
     std::ofstream file(out, std::ios::binary);
     file << k_Output;
@@ -709,11 +720,22 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
              << "\n"
              << "options = " << TomlQuote(OptionsDigest(options)) << "\n"
              << "output = " << TomlQuote(TextDigest(k_Output)) << "\n";
+    const std::string k_LookupsToml = FormatManifestLookups(lookups, lookupsComplete, roots.size());
+    std::string lookupsHeader;
+    std::string lookupsTables;
+    if (!k_LookupsToml.empty())
+    {
+        const size_t k_Nl = k_LookupsToml.find('\n');
+        lookupsHeader = k_LookupsToml.substr(0, k_Nl + 1);
+        lookupsTables = k_LookupsToml.substr(k_Nl + 1);
+    }
+    manifest << lookupsHeader;
     for (const ManifestInput& input : inputs)
     {
         manifest << "\n[[input]]\nroot = " << input.m_Root << "\npath = " << TomlQuote(input.m_Path)
                  << "\ndigest = " << TomlQuote(input.m_Digest) << "\n";
     }
+    manifest << lookupsTables;
     for (const std::string& item : generator.ManifestItems())
     {
         manifest << item;
@@ -826,14 +848,25 @@ auto RunBindC(int argc, char** argv) -> int
     std::optional<Overlay> overlay;
     if (options->m_Overlay)
     {
+        const BoundedRead k_OverlayBytes = ReadBounded(*options->m_Overlay, k_OverlayMaxBytes);
+        if (k_OverlayBytes.m_Status == BoundedRead::Status::TooLarge)
+        {
+            std::cerr << "error: bind-c: --overlay: overlay exceeds 8 MiB\n";
+            return 1;
+        }
+        if (k_OverlayBytes.m_Status != BoundedRead::Status::Ok)
+        {
+            std::cerr << "error: bind-c: --overlay: cannot read overlay " << options->m_Overlay->string() << "\n";
+            return 1;
+        }
         std::string error;
-        overlay = ReadOverlay(*options->m_Overlay, error);
+        overlay = ParseOverlay(k_OverlayBytes.m_Text, error);
         if (!overlay)
         {
             std::cerr << "error: bind-c: --overlay: " << error << "\n";
             return 1;
         }
-        options->m_OverlayDigest = TextDigest(ReadBounded(*options->m_Overlay, k_OverlayMaxBytes).m_Text);
+        options->m_OverlayDigest = TextDigest(k_OverlayBytes.m_Text);
     }
     auto result = Generate(std::move(*options), overlay ? &*overlay : nullptr);
     if (!result)

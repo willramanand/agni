@@ -1,12 +1,28 @@
 #include "driver/LinkRuntime.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <system_error>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h> // IWYU pragma: keep
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 #include "cache/Products.hpp"
 #include "cache/StatIndex.hpp"
@@ -36,22 +52,87 @@ namespace
 // `stat_index` or streaming BLAKE3, atomic temp+publish on miss), falling back
 // to private staging.
 
+auto TryWriteExclusiveTemp(const Fs::path& path, std::string_view bytes, bool& alreadyExists) -> bool
+{
+    alreadyExists = false;
+#ifdef _WIN32
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        const DWORD k_Err = GetLastError();
+        alreadyExists = (k_Err == ERROR_FILE_EXISTS || k_Err == ERROR_ALREADY_EXISTS);
+        return false;
+    }
+    std::size_t total = 0;
+    bool written = true;
+    while (written && total < bytes.size())
+    {
+        DWORD chunk = 0;
+        const auto k_Request = static_cast<DWORD>(std::min<std::size_t>(bytes.size() - total, 1U << 20U));
+        written = WriteFile(file, bytes.data() + total, k_Request, &chunk, nullptr) && chunk != 0;
+        total += chunk;
+    }
+    written = CloseHandle(file) && written;
+#else
+    int file = -1;
+    do
+    {
+        file = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666);
+    } while (file < 0 && errno == EINTR);
+    if (file < 0)
+    {
+        alreadyExists = (errno == EEXIST);
+        return false;
+    }
+    std::size_t total = 0;
+    bool written = true;
+    while (written && total < bytes.size())
+    {
+        const auto k_Chunk = ::write(file, bytes.data() + total, bytes.size() - total);
+        if (k_Chunk < 0 && errno == EINTR)
+        {
+            continue;
+        }
+        written = k_Chunk > 0;
+        total += written ? static_cast<std::size_t>(k_Chunk) : 0;
+    }
+    written = ::close(file) == 0 && written;
+#endif
+    if (!written)
+    {
+        // We created this file exclusively; remove our partial entry.
+        std::error_code ignored;
+        Fs::remove(path, ignored);
+        return false;
+    }
+    return true;
+}
+
 auto Materialize(const Fs::path& root, StatIndex& statIndex, bool usePersistentLinkCache,
                  const Fs::path& stagedFallback, const std::string& cachedName, std::string_view bytes,
                  const std::string& expectedFp, Source& source) -> Fs::path
 {
     if (usePersistentLinkCache)
     {
-        Fs::path tmp;
-        std::error_code ec;
-        const auto k_FailCache = [&]()
+        struct OwnedTemp
         {
-            if (!tmp.empty())
+            Fs::path m_Path;
+            OwnedTemp() = default;
+            OwnedTemp(const OwnedTemp&) = delete;
+            auto operator=(const OwnedTemp&) -> OwnedTemp& = delete;
+            OwnedTemp(OwnedTemp&&) = delete;
+            auto operator=(OwnedTemp&&) -> OwnedTemp& = delete;
+            ~OwnedTemp()
             {
-                Fs::remove(tmp, ec);
-                tmp.clear();
+                if (!m_Path.empty())
+                {
+                    std::error_code ignored;
+                    Fs::remove(m_Path, ignored);
+                }
             }
         };
+        std::error_code ec;
         if (TryRequireNoLinks(root, Fs::path("embedded-runtime"), "embedded runtime cache directory"))
         {
             const Fs::path k_RtDir = root / "embedded-runtime";
@@ -81,22 +162,36 @@ auto Materialize(const Fs::path& root, StatIndex& statIndex, bool usePersistentL
                     {
                         return k_Cached;
                     }
-                    tmp = k_RtDir / ("." + cachedName + ".tmp-" + UniqueStagingSuffix());
-                    if (TryWriteWholeFile(tmp, bytes))
+                    OwnedTemp ownedTmp;
+                    std::random_device random;
+                    for (std::size_t attempt = 0; attempt < 32; ++attempt)
                     {
-                        if (TryPublishFile(tmp, k_Cached))
+                        const Fs::path k_Candidate = k_RtDir / ("." + cachedName + ".tmp-" + UniqueStagingSuffix() +
+                                                                "-" + std::to_string(random()));
+                        bool alreadyExists = false;
+                        if (TryWriteExclusiveTemp(k_Candidate, bytes, alreadyExists))
                         {
+                            ownedTmp.m_Path = k_Candidate;
+                            break;
+                        }
+                        if (!alreadyExists)
+                        {
+                            break;
+                        }
+                    }
+                    if (!ownedTmp.m_Path.empty())
+                    {
+                        if (TryPublishFile(ownedTmp.m_Path, k_Cached))
+                        {
+                            ownedTmp.m_Path.clear();
                             return k_Cached;
                         }
-                        k_FailCache();
+                        // TryPublishFile already unlinks ownedTmp.m_Path on failure.
+                        ownedTmp.m_Path.clear();
                         if (k_Verified())
                         {
                             return k_Cached;
                         }
-                    }
-                    else
-                    {
-                        k_FailCache();
                     }
                 }
             }

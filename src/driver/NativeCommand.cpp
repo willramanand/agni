@@ -116,8 +116,14 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
         }
         linkExtra.insert(linkExtra.end(), k_Extra->begin(), k_Extra->end());
     }
+    // CR-054: declared library search directories (`--link-dir=`), in precedence order.
+    for (const auto& dir : m_FileRequest.m_LinkLibraryDirs)
+    {
+        linkExtra.push_back(std::string_view(m_FilePlan.m_Selected->m_Os) == "windows" ? "/LIBPATH:" + dir
+                                                                                       : "-L" + dir);
+    }
     // R6a.8 (D988): validated bare names -> `name.lib` / `-lname`, resolved by
-    // the linker's own SDK / toolchain search paths only.
+    // the linker's own SDK / toolchain search paths (or declared `--link-dir=`).
     for (const auto& named : m_FileRequest.m_LinkLibraries)
     {
         linkExtra.push_back(LinkLibraryArgument(*m_FilePlan.m_Selected, named));

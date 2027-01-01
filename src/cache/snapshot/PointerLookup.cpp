@@ -56,24 +56,43 @@ auto PtrLookup::BuildFiltered(const Program& program, const std::unordered_set<s
         }
         p.m_UnitToMod.emplace(&u, mname);
         p.m_ModToName.emplace(&u.m_Module, mname);
+        const auto k_FnIdentity = [](const Function& fn) -> std::string
+        {
+            return fn.m_LinkName.empty() ? fn.m_Name : fn.m_LinkName;
+        };
+        const auto k_StructIdentity = [](const Structure& st) -> std::string
+        {
+            return st.m_Type.m_Name.Empty() ? st.m_Name : st.m_Type.m_Name.Str();
+        };
+        const auto k_EnumIdentity = [](const Enumeration& en) -> std::string
+        {
+            return en.m_Type.m_Name.Empty() ? en.m_Name : en.m_Type.m_Name.Str();
+        };
+        const auto k_ConstIdentity = [](const Constant& c) -> std::string
+        {
+            return c.m_LinkName.empty() ? c.m_Name : c.m_LinkName;
+        };
         for (size_t k = 0; k < u.m_Module.m_Interfaces.size(); ++k)
         {
-            p.m_IfaceToRef.emplace(&u.m_Module.m_Interfaces[k], SnapIfaceRef{mname, static_cast<uint32_t>(k)});
+            const auto& iface = u.m_Module.m_Interfaces[k];
+            p.m_IfaceToRef.emplace(&iface, SnapIfaceRef{mname, static_cast<uint32_t>(k), iface.m_Name});
         }
         for (size_t k = 0; k < u.m_Module.m_Functions.size(); ++k)
         {
-            p.m_FnToRef.emplace(&u.m_Module.m_Functions[k], SnapFnRef{mname, 1, static_cast<uint32_t>(k)});
+            const std::string k_Id = k_FnIdentity(u.m_Module.m_Functions[k]);
+            p.m_FnToRef.emplace(&u.m_Module.m_Functions[k], SnapFnRef{mname, 1, static_cast<uint32_t>(k), k_Id});
             if (const Function* poll = u.m_Module.m_Functions[k].m_AsyncPoll)
             {
-                p.m_FnToRef.emplace(poll, SnapFnRef{mname, 3, static_cast<uint32_t>(k)});
+                p.m_FnToRef.emplace(poll, SnapFnRef{mname, 3, static_cast<uint32_t>(k), k_Id});
             }
         }
         for (size_t k = 0; k < u.m_Module.m_SynthesizedMethods.size(); ++k)
         {
             if (u.m_Module.m_SynthesizedMethods[k])
             {
-                p.m_FnToRef.emplace(u.m_Module.m_SynthesizedMethods[k].get(),
-                                    SnapFnRef{mname, 2, static_cast<uint32_t>(k)});
+                p.m_FnToRef.emplace(
+                    u.m_Module.m_SynthesizedMethods[k].get(),
+                    SnapFnRef{mname, 2, static_cast<uint32_t>(k), k_FnIdentity(*u.m_Module.m_SynthesizedMethods[k])});
             }
         }
         const auto k_IndexNominalName = [&](const std::string& nm)
@@ -90,17 +109,20 @@ auto PtrLookup::BuildFiltered(const Program& program, const std::unordered_set<s
         };
         for (size_t k = 0; k < u.m_Module.m_Structures.size(); ++k)
         {
-            p.m_StructToRef.emplace(&u.m_Module.m_Structures[k], SnapStructRef{mname, static_cast<uint32_t>(k), {}});
-            k_IndexNominalName(u.m_Module.m_Structures[k].m_Type.m_Name.Str());
+            const auto& st = u.m_Module.m_Structures[k];
+            p.m_StructToRef.emplace(&st, SnapStructRef{mname, static_cast<uint32_t>(k), {}, k_StructIdentity(st)});
+            k_IndexNominalName(st.m_Type.m_Name.Str());
         }
         for (size_t k = 0; k < u.m_Module.m_Enumerations.size(); ++k)
         {
-            p.m_EnumToRef.emplace(&u.m_Module.m_Enumerations[k], SnapEnumRef{mname, static_cast<uint32_t>(k)});
-            k_IndexNominalName(u.m_Module.m_Enumerations[k].m_Type.m_Name.Str());
+            const auto& en = u.m_Module.m_Enumerations[k];
+            p.m_EnumToRef.emplace(&en, SnapEnumRef{mname, static_cast<uint32_t>(k), k_EnumIdentity(en)});
+            k_IndexNominalName(en.m_Type.m_Name.Str());
         }
         for (size_t k = 0; k < u.m_Module.m_Constants.size(); ++k)
         {
-            p.m_ConstToRef.emplace(&u.m_Module.m_Constants[k], SnapConstRef{mname, static_cast<uint32_t>(k)});
+            const auto& c = u.m_Module.m_Constants[k];
+            p.m_ConstToRef.emplace(&c, SnapConstRef{mname, static_cast<uint32_t>(k), k_ConstIdentity(c)});
         }
     };
 

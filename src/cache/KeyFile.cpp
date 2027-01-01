@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -32,8 +33,11 @@
 #include <securitybaseapi.h>
 
 #include <climits>
+#include <cwctype>
+#include <memory>
 #else
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/random.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -280,10 +284,12 @@ auto CheckKeyOwner(const Fs::path& key) -> std::expected<OwnerCheck, std::string
         return std::unexpected(user.error());
     }
     PSID owner = nullptr;
+    PACL dacl = nullptr;
     PSECURITY_DESCRIPTOR descriptor = nullptr;
-    const DWORD k_Status = GetNamedSecurityInfoW(key.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner,
-                                                 nullptr, nullptr, nullptr, &descriptor);
-    if (k_Status == ERROR_FILE_NOT_FOUND)
+    const DWORD k_Status =
+        GetNamedSecurityInfoW(key.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                              &owner, nullptr, &dacl, nullptr, &descriptor);
+    if (k_Status == ERROR_FILE_NOT_FOUND || k_Status == ERROR_PATH_NOT_FOUND)
     {
         return OwnerCheck::Missing;
     }
@@ -299,14 +305,95 @@ auto CheckKeyOwner(const Fs::path& key) -> std::expected<OwnerCheck, std::string
         return std::unexpected("cannot read the owner of cache key " + key.string() + " (error " +
                                std::to_string(k_Status) + ")");
     }
+    const std::unique_ptr<void, decltype(&LocalFree)> k_DescGuard(descriptor, &LocalFree);
     const PSID k_UserSid = UserSid(*user);
-    const bool k_Mine = owner != nullptr && k_UserSid != nullptr && EqualSid(owner, k_UserSid);
-    LocalFree(descriptor);
-    if (!k_Mine)
+    if (k_UserSid == nullptr)
+    {
+        return std::unexpected("cannot read the user SID of the process token");
+    }
+    if (owner == nullptr || !EqualSid(owner, k_UserSid))
     {
         return std::unexpected("refusing to use cache key " + key.string() +
                                ": owned by another account; remove it so a new key can be "
                                "created");
+    }
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    if (!GetSecurityDescriptorControl(descriptor, &control, &revision) || (control & SE_DACL_PROTECTED) == 0)
+    {
+        return std::unexpected("refusing to use cache key " + key.string() +
+                               ": DACL is not protected against inheritance; remove it so a new key can be created");
+    }
+    BOOL daclPresent = FALSE;
+    PACL daclPtr = nullptr;
+    BOOL daclDefaulted = FALSE;
+    if (!GetSecurityDescriptorDacl(descriptor, &daclPresent, &daclPtr, &daclDefaulted) || !daclPresent ||
+        daclPtr == nullptr)
+    {
+        return std::unexpected("refusing to use cache key " + key.string() +
+                               ": missing or null DACL; remove it so a new key can be created");
+    }
+    ACL_SIZE_INFORMATION sizeInfo{};
+    if (!GetAclInformation(daclPtr, &sizeInfo, sizeof(sizeInfo), AclSizeInformation))
+    {
+        return std::unexpected("refusing to use cache key " + key.string() +
+                               ": cannot inspect DACL; remove it so a new key can be created");
+    }
+    for (DWORD i = 0; i < sizeInfo.AceCount; ++i)
+    {
+        LPVOID rawAce = nullptr;
+        if (!GetAce(daclPtr, i, &rawAce) || rawAce == nullptr)
+        {
+            return std::unexpected("refusing to use cache key " + key.string() +
+                                   ": cannot inspect access-control entry; remove it so a new key can be created");
+        }
+        const auto* header = static_cast<const ACE_HEADER*>(rawAce);
+        if (header->AceSize < sizeof(ACE_HEADER))
+        {
+            return std::unexpected("refusing to use cache key " + key.string() +
+                                   ": malformed access-control entry; remove it so a new key can be created");
+        }
+        if (header->AceType == ACCESS_DENIED_ACE_TYPE)
+        {
+            if (header->AceSize < sizeof(ACCESS_DENIED_ACE))
+            {
+                return std::unexpected("refusing to use cache key " + key.string() +
+                                       ": malformed access-control entry; remove it so a new key can be created");
+            }
+            continue;
+        }
+        if (header->AceType != ACCESS_ALLOWED_ACE_TYPE || header->AceSize < sizeof(ACCESS_ALLOWED_ACE))
+        {
+            return std::unexpected("refusing to use cache key " + key.string() +
+                                   ": unsupported or malformed access-control entry; remove it so a new key can be "
+                                   "created");
+        }
+        const auto* allowed = static_cast<const ACCESS_ALLOWED_ACE*>(rawAce);
+        constexpr size_t k_SidOffset = offsetof(ACCESS_ALLOWED_ACE, SidStart);
+        const auto k_AceSize = static_cast<size_t>(header->AceSize);
+        if (k_AceSize < k_SidOffset)
+        {
+            return std::unexpected("refusing to use cache key " + key.string() +
+                                   ": malformed access-control entry; remove it so a new key can be created");
+        }
+        const size_t k_SidSize = k_AceSize - k_SidOffset;
+        BYTE sidCopy[SECURITY_MAX_SID_SIZE]{};
+        if (k_SidSize == 0 || k_SidSize > sizeof(sidCopy))
+        {
+            return std::unexpected("refusing to use cache key " + key.string() +
+                                   ": malformed access-control entry; remove it so a new key can be created");
+        }
+        std::memcpy(sidCopy, &allowed->SidStart, k_SidSize);
+        if (!IsValidSid(sidCopy) || GetLengthSid(sidCopy) > k_SidSize)
+        {
+            return std::unexpected("refusing to use cache key " + key.string() +
+                                   ": malformed access-control entry; remove it so a new key can be created");
+        }
+        if (!EqualSid(sidCopy, k_UserSid))
+        {
+            return std::unexpected("refusing to use cache key " + key.string() +
+                                   ": accessible to another account or group; remove it so a new key can be created");
+        }
     }
     return OwnerCheck::Mine;
 #else
@@ -419,6 +506,288 @@ auto WriteNewKeyFile(const Fs::path& path, const Digest& key) -> std::expected<v
     return {};
 }
 
+#ifdef _WIN32
+void AppendBytes(std::vector<unsigned char>& out, const void* data, size_t size)
+{
+    const size_t k_Old = out.size();
+    out.resize(k_Old + size);
+    if (size > 0)
+    {
+        std::memcpy(out.data() + k_Old, data, size);
+    }
+}
+
+void AppendLowerWide(std::vector<unsigned char>& out, const std::wstring& text)
+{
+    for (const wchar_t k_Ch : text)
+    {
+        const auto k_Lower = static_cast<wchar_t>(std::towlower(static_cast<wint_t>(k_Ch)));
+        AppendBytes(out, &k_Lower, sizeof(k_Lower));
+    }
+}
+
+auto MutexNameForKey(const Fs::path& keyPath) -> std::expected<std::wstring, std::string>
+{
+    std::vector<unsigned char> material;
+    if (const auto k_DirId = GetFileIdentity(keyPath.parent_path()))
+    {
+        AppendBytes(material, &k_DirId->m_Volume, sizeof(k_DirId->m_Volume));
+        AppendBytes(material, k_DirId->m_Id.data(), k_DirId->m_Id.size());
+    }
+    else
+    {
+        std::error_code ec;
+        const Fs::path k_Norm = Fs::weakly_canonical(keyPath.parent_path(), ec);
+        AppendLowerWide(material, (ec ? keyPath.parent_path() : k_Norm).wstring());
+    }
+    material.push_back(0);
+    AppendLowerWide(material, keyPath.filename().wstring());
+    if (material.size() > ULONG_MAX)
+    {
+        return std::unexpected("cache key path exceeds supported length");
+    }
+
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0)
+    {
+        return std::unexpected("cannot open SHA-256 provider for cache key lock");
+    }
+    struct AlgGuard
+    {
+        BCRYPT_ALG_HANDLE m_Alg;
+        ~AlgGuard()
+        {
+            BCryptCloseAlgorithmProvider(m_Alg, 0);
+        }
+    } const k_AlgGuard{alg};
+
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    if (BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) != 0)
+    {
+        return std::unexpected("cannot create SHA-256 hash for cache key lock");
+    }
+    struct HashGuard
+    {
+        BCRYPT_HASH_HANDLE m_Hash;
+        ~HashGuard()
+        {
+            BCryptDestroyHash(m_Hash);
+        }
+    } const k_HashGuard{hash};
+
+    std::array<unsigned char, 32> digest{};
+    if (BCryptHashData(hash, material.data(), static_cast<ULONG>(material.size()), 0) != 0 ||
+        BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) != 0)
+    {
+        return std::unexpected("cannot hash cache key path for lock");
+    }
+    std::wstring lockName = L"Local\\agni-cache-key-";
+    static constexpr wchar_t k_Digits[] = L"0123456789abcdef";
+    for (const unsigned char k_Byte : digest)
+    {
+        lockName.push_back(k_Digits[static_cast<unsigned>(k_Byte) >> 4U]);
+        lockName.push_back(k_Digits[static_cast<unsigned>(k_Byte) & 15U]);
+    }
+    return lockName;
+}
+#endif
+
+// Cross-process / cross-thread serialization for cache key creation and repair
+// without leaving an extra lock file beside the key.
+// Windows: owner-only named mutex keyed by directory FileIdentity + filename.
+// POSIX: advisory flock() on the validated key directory descriptor.
+class KeyPublishLock
+{
+public:
+    [[nodiscard]]
+    static auto TryAcquire(const Fs::path& keyPath) -> std::expected<std::optional<KeyPublishLock>, std::string>
+    {
+        const Fs::path k_Dir = keyPath.parent_path();
+        if (k_Dir.empty())
+        {
+            return std::unexpected("cannot lock cache key without parent directory: " + keyPath.string());
+        }
+#ifdef _WIN32
+        const auto k_Name = MutexNameForKey(keyPath);
+        if (!k_Name)
+        {
+            return std::unexpected(k_Name.error());
+        }
+        const auto k_Sddl = KeyFileSddl();
+        if (!k_Sddl)
+        {
+            return std::unexpected(k_Sddl.error());
+        }
+        PSECURITY_DESCRIPTOR descriptor = nullptr;
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(k_Sddl->c_str(), SDDL_REVISION_1, &descriptor,
+                                                                  nullptr))
+        {
+            return std::unexpected("cannot build the cache key lock security descriptor");
+        }
+        const std::unique_ptr<void, decltype(&LocalFree)> k_DescGuard(descriptor, &LocalFree);
+        SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
+        HANDLE mutex = CreateMutexW(&attributes, FALSE, k_Name->c_str());
+        if (mutex == nullptr)
+        {
+            const DWORD k_Err = GetLastError();
+            return std::unexpected("cannot create lock for cache key " + keyPath.string() + " (error " +
+                                   std::to_string(k_Err) + ")");
+        }
+        DWORD wait = WaitForSingleObject(mutex, 2000);
+        if (wait == WAIT_TIMEOUT)
+        {
+            std::fprintf(stderr, "waiting for lock %s\n", keyPath.string().c_str());
+            std::fflush(stderr);
+            wait = WaitForSingleObject(mutex, INFINITE);
+        }
+        if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED)
+        {
+            CloseHandle(mutex);
+            return std::unexpected("cannot lock cache key " + keyPath.string());
+        }
+        return std::optional<KeyPublishLock>(KeyPublishLock(mutex));
+#else
+        int dirFd = -1;
+        do
+        {
+            dirFd = ::open(k_Dir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        } while (dirFd < 0 && errno == EINTR);
+        if (dirFd < 0)
+        {
+            if (errno == ENOENT)
+            {
+                return std::optional<KeyPublishLock>(std::nullopt);
+            }
+            return std::unexpected("cannot open cache key directory " + k_Dir.string() + ": " + std::strerror(errno));
+        }
+        struct stat info{};
+        if (::fstat(dirFd, &info) != 0)
+        {
+            const int k_Err = errno;
+            ::close(dirFd);
+            return std::unexpected("cannot inspect cache key directory " + k_Dir.string() + ": " +
+                                   std::strerror(k_Err));
+        }
+        if (info.st_uid != ::geteuid())
+        {
+            ::close(dirFd);
+            return std::unexpected("refusing to use cache key directory " + k_Dir.string() + ": owned by another user" +
+                                   ForeignOwnerFix("directory"));
+        }
+        if ((static_cast<unsigned>(info.st_mode) & 022U) != 0)
+        {
+            ::close(dirFd);
+            return std::unexpected("refusing to use cache key directory " + k_Dir.string() +
+                                   ": writable by other users (mode " + OctalMode(info.st_mode) +
+                                   "); make it owner-only (chmod 700) or remove it");
+        }
+        const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (true)
+        {
+            int status = 0;
+            do
+            {
+                status = ::flock(dirFd, LOCK_EX | LOCK_NB);
+            } while (status != 0 && errno == EINTR);
+            if (status == 0)
+            {
+                break;
+            }
+            if (errno != EWOULDBLOCK)
+            {
+                const int k_Err = errno;
+                ::close(dirFd);
+                return std::unexpected("cannot lock cache key directory " + k_Dir.string() + ": " +
+                                       std::strerror(k_Err));
+            }
+            if (std::chrono::steady_clock::now() >= k_Deadline)
+            {
+                std::fprintf(stderr, "waiting for lock %s\n", k_Dir.string().c_str());
+                std::fflush(stderr);
+                do
+                {
+                    status = ::flock(dirFd, LOCK_EX);
+                } while (status != 0 && errno == EINTR);
+                if (status != 0)
+                {
+                    const int k_Err = errno;
+                    ::close(dirFd);
+                    return std::unexpected("cannot lock cache key directory " + k_Dir.string() + ": " +
+                                           std::strerror(k_Err));
+                }
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        return std::optional<KeyPublishLock>(KeyPublishLock(dirFd));
+#endif
+    }
+
+    KeyPublishLock(const KeyPublishLock&) = delete;
+    auto operator=(const KeyPublishLock&) -> KeyPublishLock& = delete;
+
+    KeyPublishLock(KeyPublishLock&& other) noexcept : m_Handle(other.m_Handle)
+    {
+#ifdef _WIN32
+        other.m_Handle = nullptr;
+#else
+        other.m_Handle = -1;
+#endif
+    }
+
+    auto operator=(KeyPublishLock&& other) noexcept -> KeyPublishLock&
+    {
+        if (this == &other)
+        {
+            return *this;
+        }
+        Release();
+        m_Handle = other.m_Handle;
+#ifdef _WIN32
+        other.m_Handle = nullptr;
+#else
+        other.m_Handle = -1;
+#endif
+        return *this;
+    }
+
+    ~KeyPublishLock()
+    {
+        Release();
+    }
+
+private:
+#ifdef _WIN32
+    explicit KeyPublishLock(HANDLE handle) noexcept : m_Handle(handle)
+    {
+    }
+    void Release() noexcept
+    {
+        if (m_Handle != nullptr)
+        {
+            ReleaseMutex(m_Handle);
+            CloseHandle(m_Handle);
+            m_Handle = nullptr;
+        }
+    }
+    HANDLE m_Handle = nullptr;
+#else
+    explicit KeyPublishLock(int handle) noexcept : m_Handle(handle)
+    {
+    }
+    void Release() noexcept
+    {
+        if (m_Handle >= 0)
+        {
+            ::flock(m_Handle, LOCK_UN);
+            ::close(m_Handle);
+            m_Handle = -1;
+        }
+    }
+    int m_Handle = -1;
+#endif
+};
+
 enum class Published
 {
     Done,
@@ -464,8 +833,22 @@ auto Publish(const Fs::path& temp, const Fs::path& target, bool replace, [[maybe
         {
             return Published::Lost;
         }
-        // File systems without hard links: fall back to rename (last writer wins;
-        // every creator re-reads, so all of them continue with the key on disk).
+        if (errno != EOPNOTSUPP && errno != ENOTSUP && errno != ENOSYS && errno != EPERM && errno != EMLINK &&
+            errno != EXDEV && errno != EINVAL)
+        {
+            return std::unexpected("cannot publish cache key " + target.string() + ": " + std::strerror(errno));
+        }
+        // File systems without hard links: caller holds KeyPublishLock so
+        // checking absence before rename preserves single-winner semantics.
+        struct stat existing{};
+        if (::lstat(target.c_str(), &existing) == 0)
+        {
+            return Published::Lost;
+        }
+        if (errno != ENOENT)
+        {
+            return std::unexpected("cannot inspect cache key " + target.string() + ": " + std::strerror(errno));
+        }
     }
     if (::rename(temp.c_str(), target.c_str()) != 0)
     {
@@ -559,6 +942,38 @@ auto LoadOrCreateCacheSecret() -> std::expected<Digest, std::string>
                 return std::unexpected(ok.error());
             }
         }
+        auto lockRes = KeyPublishLock::TryAcquire(k_Path);
+        if (!lockRes)
+        {
+            return std::unexpected(lockRes.error());
+        }
+        if (!*lockRes)
+        {
+            continue; // directory vanished before locking; retry creation
+        }
+        // Revalidate under the publication lock so concurrent creation or
+        // repair converges on one committed generation.
+        if (auto ok = TryRequireNoLinks(k_Location->m_Base, k_Location->m_Relative, "cache key"); !ok)
+        {
+            return std::unexpected(ok.error());
+        }
+        const auto k_LockedState = ReadKey(k_Path, key);
+        if (!k_LockedState)
+        {
+            return std::unexpected(k_LockedState.error());
+        }
+        if (*k_LockedState == KeyState::Valid)
+        {
+            return key;
+        }
+        busy = *k_LockedState == KeyState::Busy;
+        if (busy)
+        {
+            denied = 0;
+            lockRes->reset();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            continue;
+        }
         if (auto ok = RandomBytes(key.data(), key.size()); !ok)
         {
             return std::unexpected(ok.error());
@@ -578,7 +993,7 @@ auto LoadOrCreateCacheSecret() -> std::expected<Digest, std::string>
             Fs::remove(temp, ignored);
             return std::unexpected(ok.error());
         }
-        const auto k_Published = Publish(temp, k_Path, *k_State == KeyState::WrongSize, denied);
+        const auto k_Published = Publish(temp, k_Path, *k_LockedState == KeyState::WrongSize, denied);
         if (!k_Published)
         {
             std::error_code ignored;
@@ -588,11 +1003,25 @@ auto LoadOrCreateCacheSecret() -> std::expected<Digest, std::string>
         result = *k_Published;
         std::error_code ignored;
         Fs::remove(temp, ignored); // still there after link() or a lost race
+        if (result == Published::Done)
+        {
+            const auto k_Verify = ReadKey(k_Path, key);
+            if (!k_Verify)
+            {
+                return std::unexpected(k_Verify.error());
+            }
+            if (*k_Verify == KeyState::Valid)
+            {
+                return key;
+            }
+            busy = *k_Verify == KeyState::Busy;
+        }
+        lockRes->reset();
         // D62: a denied replace is a lost race (a reader holds the old key open
         // without FILE_SHARE_DELETE, or another process is publishing): retried
         // like any lost race. Only a denial that lasts to the last round is
         // reported as one (read-only file, ACL).
-        if (result != Published::Done)
+        if (result != Published::Done || busy)
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }

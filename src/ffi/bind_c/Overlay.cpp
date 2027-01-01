@@ -244,9 +244,21 @@ auto ParseOverlay(std::string_view text, std::string& error) -> std::optional<Ov
                         "unknown";
                 return std::nullopt;
             }
-            contract.m_Len = entry["len"].value_exact<std::string>().value_or("");
             const bool k_Sized = contract.m_Kind.starts_with("reads") || contract.m_Kind.starts_with("writes");
-            if (k_Sized != !contract.m_Len.empty() || (k_Sized && !LengthExpression(contract.m_Len)))
+            const toml::node* lenNode = entry.get("len");
+            if (k_Sized)
+            {
+                const std::optional<std::string> k_Len = lenNode ? lenNode->value_exact<std::string>() : std::nullopt;
+                if (!k_Len || !LengthExpression(*k_Len))
+                {
+                    error = "[[param]]: len (a parameter, a->b path or a constant) is required "
+                            "for "
+                            "reads / writes and refused otherwise";
+                    return std::nullopt;
+                }
+                contract.m_Len = *k_Len;
+            }
+            else if (lenNode != nullptr)
             {
                 error = "[[param]]: len (a parameter, a->b path or a constant) is required "
                         "for "

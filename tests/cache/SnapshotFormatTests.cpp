@@ -1,34 +1,49 @@
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "base/Digest.hpp"
 #include "base/FileMetadata.hpp"
 #include "base/Hash.hpp"
+#include "base/StringHash.hpp"
+#include "cache/snapshot/Binary.hpp"
 #include "cache/snapshot/Format.hpp"
 #include "cache/snapshot/Manifest.hpp"
+#include "cache/snapshot/ModelReader.hpp"
+#include "cache/snapshot/ModelWriter.hpp"
 #include "cache/snapshot/PackageStore.hpp"
+#include "cache/snapshot/PointerLookup.hpp"
 #include "cache/snapshot/References.hpp"
 #include "cache/snapshot/SnapshotStore.hpp"
+#include "model/Arena.hpp"
+#include "model/Ast.hpp"
+#include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
+#include "platform/FileStat.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
 namespace
 {
-static_assert(Agni::k_StdSnapshotVersion == 27);
-static_assert(Agni::k_PkgSnapshotVersion == 16);
+static_assert(Agni::k_StdSnapshotVersion == 28);
+static_assert(Agni::k_PkgSnapshotVersion == 17);
 
 auto Require(bool ok, const char* message) -> bool
 {
@@ -234,8 +249,470 @@ auto CheckSnapshot(bool package) -> bool
                        inactive.front().m_Start == 1 && inactive.front().m_End == 4,
                    "decoded unit fields");
 }
+
+auto CheckRefIndexBounds() -> bool
+{
+    constexpr uint64_t k_MaxU32 = std::numeric_limits<uint32_t>::max();
+    constexpr uint64_t k_OverU32 = k_MaxU32 + 1ULL;
+    const auto k_RoundTrip = [](uint8_t tag, uint64_t idx, bool expectOk, int kind) -> bool
+    {
+        Agni::SnapshotInternal::BinWriter bw;
+        bw.WriteU8(tag);
+        bw.WriteString("m");
+        bw.WriteVarUint(idx);
+        bw.WriteString("decl");
+        const std::string k_Bytes = bw.FinishWithStrings();
+        Agni::SnapshotInternal::BinReader br(k_Bytes.data(), k_Bytes.size());
+        if (!br.ReadStringTable())
+        {
+            return false;
+        }
+        Agni::SnapshotInternal::AstReader ar{br};
+        uint32_t got = 0;
+        switch (kind)
+        {
+        case 0:
+            got = ar.ReadIfaceRef().m_IfaceIdx;
+            break;
+        case 1:
+            got = ar.ReadFnRef().m_FnIdx;
+            break;
+        case 2:
+            got = ar.ReadStructRef().m_StructIdx;
+            break;
+        case 3:
+            got = ar.ReadEnumRef().m_EnumIdx;
+            break;
+        default:
+            got = ar.ReadConstRef().m_ConstIdx;
+            break;
+        }
+        if (expectOk)
+        {
+            return !br.m_Failed && got == static_cast<uint32_t>(idx);
+        }
+        return br.m_Failed;
+    };
+    for (int kind = 0; kind < 5; ++kind)
+    {
+        if (!Require(k_RoundTrip(1, 0, true, kind) && k_RoundTrip(1, k_MaxU32, true, kind) &&
+                         k_RoundTrip(1, k_OverU32, false, kind),
+                     "ref index uint32 bounds check"))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+auto CheckCanonicalLocalSym() -> bool
+{
+    const auto k_Encode = [](int s0, int s1, int parentSym) -> std::string
+    {
+        const Agni::SnapshotInternal::PtrLookup k_Ptrs;
+        Agni::SnapshotInternal::BinWriter bw;
+        bw.m_NormalizeLocals = true;
+        Agni::SnapshotInternal::AstWriter aw{bw, k_Ptrs, true};
+        Agni::MatchArm arm;
+        arm.m_Symbols = {s0, s1};
+        aw.WriteMatchArm(arm);
+        Agni::Stmt st;
+        st.m_Kind = Agni::Stmt::Kind::ConstFor;
+        st.m_ConstFor = std::make_shared<Agni::Stmt::ConstForInfo>();
+        st.m_ConstFor->m_ParentVariantSymbol = parentSym;
+        aw.WriteStmt(st);
+        return bw.FinishWithStrings();
+    };
+    const std::string k_A = k_Encode(42, 99, 77);
+    const std::string k_B = k_Encode(1004, 2008, 3005);
+    const std::string k_C = k_Encode(1004, 1004, 3005);
+    return Require(k_A == k_B && k_A != k_C, "canonical local symbol normalization");
+}
+
+auto CheckRelPathValidation() -> bool
+{
+    const std::filesystem::path k_Root = "fixture";
+    const auto k_TryWrite = [&](const std::filesystem::path& filePath) -> bool
+    {
+        Agni::Program program;
+        program.m_PhasesComplete = true;
+        program.m_BorrowsChecked = true;
+        program.m_Units.push_back(std::make_unique<Agni::Unit>());
+        auto unit = std::make_unique<Agni::Unit>();
+        unit->m_Storage = std::make_unique<Agni::Source>();
+        unit->m_Source = unit->m_Storage.get();
+        unit->m_Source->m_Text = "module std::sample;\n";
+        unit->m_Source->m_Path = filePath.string();
+        unit->m_Origin.m_ReadStat = Agni::FileStatMeta{};
+        unit->m_Origin.m_ReadStat->m_Size = unit->m_Source->m_Text.size();
+        unit->m_Module.m_Name = "std.sample";
+        unit->m_ShippedStd = true;
+        program.m_Units.push_back(std::move(unit));
+        const auto k_Secret = Agni::HashBytes("rel-secret");
+        const auto k_Context = Agni::HashBytes("rel-context");
+        return Agni::SerializeStdSnapshot(k_Secret, k_Context, program, k_Root).has_value();
+    };
+    if (!Require(!k_TryWrite(k_Root / "sub" / ".." / "sample.agni"), "non-canonical inner dotdot rejected"))
+    {
+        return false;
+    }
+    if (!Require(!k_TryWrite(k_Root / "." / "sample.agni"), "non-canonical dot rejected"))
+    {
+        return false;
+    }
+    return Require(k_TryWrite(k_Root / "sample.agni"), "canonical relative path accepted");
+}
+
+auto CheckHydrateRejectsDuplicatePackage() -> bool
+{
+    Agni::PackageSnapshot snap;
+    snap.m_PackageId = "dup_pkg";
+    snap.m_Bundle.m_Units.emplace_back();
+    Agni::Program program;
+    auto& existing = *program.m_Units.emplace_back(std::make_unique<Agni::Unit>());
+    existing.m_PackageId = "dup_pkg";
+    existing.m_ShippedStd = false;
+    existing.m_SnapshotHydrated = true;
+    const bool k_Ok = Agni::HydratePackageSnapshotUnits(snap, "pkg_root", program);
+    return Require(!k_Ok && program.m_Units.size() == 1 && existing.m_SnapshotHydrated,
+                   "double package hydration rejected without clobbering prior unit");
+}
+
+// CR-211: HydratePackageSnapshotUnits must forward pkgRoots to PackageInputsFresh.
+auto CheckHydrateForwardsPkgRoots() -> bool
+{
+    namespace Fs = std::filesystem;
+    std::error_code ec;
+    const Fs::path k_TempDir =
+        Fs::temp_directory_path(ec) / ("agni_snap_cr211_" + std::to_string(Agni::StdSnapshotNowNs()));
+    if (ec)
+    {
+        return Require(false, "CR-211: temp_directory_path failed");
+    }
+    struct TempGuard
+    {
+        Fs::path m_Dir;
+        ~TempGuard()
+        {
+            std::error_code rmEc;
+            Fs::remove_all(m_Dir, rmEc);
+        }
+    };
+    const TempGuard k_Guard{k_TempDir};
+    const Fs::path k_PkgRoot = k_TempDir / "demo_pkg";
+    const Fs::path k_UpRoot = k_TempDir / "up_pkg";
+    Fs::create_directories(k_PkgRoot, ec);
+    Fs::create_directories(k_UpRoot, ec);
+    if (ec)
+    {
+        return Require(false, "CR-211: create_directories failed");
+    }
+
+    const Fs::path k_MainFile = k_PkgRoot / "main.agni";
+    const std::string k_MainText = "module demo::mod;\npub fn answer(): i32;\n";
+    {
+        std::ofstream out(k_MainFile, std::ios::binary);
+        out << k_MainText;
+    }
+    const Fs::path k_FacadeFile = k_UpRoot / "facade.agni";
+    const std::string k_FacadeText = "pub import up::inner;\n";
+    {
+        std::ofstream out(k_FacadeFile, std::ios::binary);
+        out << k_FacadeText;
+    }
+    const auto k_MainStat = Agni::QueryFileStat(k_MainFile);
+    const auto k_FacadeStat = Agni::QueryFileStat(k_FacadeFile);
+    if (!k_MainStat || !k_FacadeStat)
+    {
+        return Require(false, "CR-211: stat fixture files failed");
+    }
+
+    Agni::Program buildProg;
+    buildProg.m_PhasesComplete = true;
+    buildProg.m_BorrowsChecked = true;
+    buildProg.m_Units.push_back(std::make_unique<Agni::Unit>());
+    auto unit = std::make_unique<Agni::Unit>();
+    unit->m_Storage = std::make_unique<Agni::Source>();
+    unit->m_Source = unit->m_Storage.get();
+    unit->m_Source->m_Text = k_MainText;
+    unit->m_Source->m_Path = k_MainFile.string();
+    unit->m_Origin.m_ReadStat = *k_MainStat;
+    unit->m_Module.m_Name = "demo.mod";
+    unit->m_PackageId = "demo";
+    unit->m_ShippedStd = false;
+    auto& fn = unit->m_Module.m_Functions.emplace_back();
+    fn.m_Name = "answer";
+    fn.m_LinkName = "demo.mod.answer";
+    fn.m_PublicSymbol = true;
+    fn.m_Result = Agni::Type{"i32"};
+    buildProg.m_Units.push_back(std::move(unit));
+
+    const auto k_Secret = Agni::HashBytes("cr211-secret");
+    const auto k_Context = Agni::HashBytes("cr211-context");
+    const auto k_Bytes = Agni::SerializePackageSnapshot(k_Secret, k_Context, "demo", k_PkgRoot, {}, {}, buildProg);
+    if (!k_Bytes)
+    {
+        return Require(false, "CR-211: SerializePackageSnapshot failed");
+    }
+    auto snap = Agni::ParsePackageSnapshot(k_Secret, "demo", k_Context, *k_Bytes);
+    if (!snap)
+    {
+        return Require(false, "CR-211: ParsePackageSnapshot failed");
+    }
+    snap->m_UpstreamFacadeInputs.emplace_back(
+        "up_pkg", Agni::PackageSourceInput{"facade.agni", Agni::HashBytes(k_FacadeText), *k_FacadeStat, 0});
+
+    const int64_t k_Now = Agni::StdSnapshotNowNs();
+    Agni::Program progMissing;
+    progMissing.m_Units.push_back(std::make_unique<Agni::Unit>());
+    if (!Require(!Agni::HydratePackageSnapshotUnits(*snap, k_PkgRoot, progMissing, {}, false, k_Now, nullptr),
+                 "CR-211: hydration must fail when pkgRoots omits upstream facade root"))
+    {
+        return false;
+    }
+
+    const std::unordered_map<std::string, Fs::path> k_PkgRoots{{"up_pkg", k_UpRoot}};
+    Agni::Program progOk;
+    progOk.m_Units.push_back(std::make_unique<Agni::Unit>());
+    return Require(Agni::HydratePackageSnapshotUnits(*snap, k_PkgRoot, progOk, {}, false, k_Now, &k_PkgRoots) &&
+                       progOk.m_Units.size() == 2 && progOk.m_Units[1]->m_SnapshotHydrated,
+                   "CR-211: hydration must succeed when pkgRoots provides upstream facade root");
+}
+
+// CR-212: Upstream cross-package refs must resolve by stable declaration identity,
+// not raw vector position, even after private declarations shift indices.
+auto CheckStableIdentityRefResolution() -> bool
+{
+    Agni::Program orig;
+    orig.m_Units.push_back(std::make_unique<Agni::Unit>());
+    auto up = std::make_unique<Agni::Unit>();
+    up->m_Module.m_Name = "up.mod";
+    up->m_PackageId = "up_pkg";
+    {
+        auto& iface = up->m_Module.m_Interfaces.emplace_back();
+        iface.m_Name = "PubIface";
+        iface.m_PublicSymbol = true;
+
+        auto& fn = up->m_Module.m_Functions.emplace_back();
+        fn.m_Name = "pub_fn";
+        fn.m_LinkName = "up.pub_fn";
+        fn.m_PublicSymbol = true;
+
+        auto synth = std::make_unique<Agni::Function>();
+        synth->m_Name = "pub_synth";
+        synth->m_LinkName = "up.pub_synth";
+        synth->m_PublicSymbol = true;
+        up->m_Module.m_SynthesizedMethods.push_back(std::move(synth));
+
+        auto& st = up->m_Module.m_Structures.emplace_back();
+        st.m_Name = "PubStruct";
+        st.m_Type.m_Name = "up.PubStruct";
+        st.m_PublicSymbol = true;
+
+        auto& en = up->m_Module.m_Enumerations.emplace_back();
+        en.m_Name = "PubEnum";
+        en.m_Type.m_Name = "up.PubEnum";
+        en.m_PublicSymbol = true;
+
+        auto& cst = up->m_Module.m_Constants.emplace_back();
+        cst.m_Name = "PUB_CONST";
+        cst.m_LinkName = "up.PUB_CONST";
+        cst.m_PublicSymbol = true;
+    }
+    orig.m_Units.push_back(std::move(up));
+
+    const std::unordered_set<size_t> k_Owned{1};
+    const auto k_Ptrs = Agni::SnapshotInternal::PtrLookup::BuildFiltered(orig, k_Owned, false);
+    const auto& origMod = orig.m_Units[1]->m_Module;
+
+    Agni::SnapshotInternal::BinWriter bw;
+    Agni::SnapshotInternal::AstWriter aw{bw, k_Ptrs, true};
+    aw.WriteIfaceRef(&origMod.m_Interfaces[0]);
+    aw.WriteFnRef(&origMod.m_Functions[0]);
+    aw.WriteFnRef(origMod.m_SynthesizedMethods[0].get());
+    aw.WriteStructRef(&origMod.m_Structures[0]);
+    aw.WriteEnumRef(&origMod.m_Enumerations[0]);
+    aw.WriteConstRef(&origMod.m_Constants[0]);
+    if (!aw.m_Ok)
+    {
+        return Require(false, "CR-212: AstWriter failed");
+    }
+    const std::string k_Bytes = bw.FinishWithStrings();
+
+    // Rebuild upstream with a private declaration inserted BEFORE each exported one (shifts index 0 -> 1).
+    Agni::Program shifted;
+    shifted.m_Units.push_back(std::make_unique<Agni::Unit>());
+    auto upShifted = std::make_unique<Agni::Unit>();
+    upShifted->m_Module.m_Name = "up.mod";
+    upShifted->m_PackageId = "up_pkg";
+    {
+        auto& privIface = upShifted->m_Module.m_Interfaces.emplace_back();
+        privIface.m_Name = "PrivIface";
+        auto& pubIface = upShifted->m_Module.m_Interfaces.emplace_back();
+        pubIface.m_Name = "PubIface";
+        pubIface.m_PublicSymbol = true;
+
+        auto& privFn = upShifted->m_Module.m_Functions.emplace_back();
+        privFn.m_Name = "priv_fn";
+        privFn.m_LinkName = "up.priv_fn";
+        auto& pubFn = upShifted->m_Module.m_Functions.emplace_back();
+        pubFn.m_Name = "pub_fn";
+        pubFn.m_LinkName = "up.pub_fn";
+        pubFn.m_PublicSymbol = true;
+
+        auto privSynth = std::make_unique<Agni::Function>();
+        privSynth->m_Name = "priv_synth";
+        privSynth->m_LinkName = "up.priv_synth";
+        upShifted->m_Module.m_SynthesizedMethods.push_back(std::move(privSynth));
+        auto pubSynth = std::make_unique<Agni::Function>();
+        pubSynth->m_Name = "pub_synth";
+        pubSynth->m_LinkName = "up.pub_synth";
+        pubSynth->m_PublicSymbol = true;
+        upShifted->m_Module.m_SynthesizedMethods.push_back(std::move(pubSynth));
+
+        auto& privSt = upShifted->m_Module.m_Structures.emplace_back();
+        privSt.m_Name = "PrivStruct";
+        privSt.m_Type.m_Name = "up.PrivStruct";
+        auto& pubSt = upShifted->m_Module.m_Structures.emplace_back();
+        pubSt.m_Name = "PubStruct";
+        pubSt.m_Type.m_Name = "up.PubStruct";
+        pubSt.m_PublicSymbol = true;
+
+        auto& privEn = upShifted->m_Module.m_Enumerations.emplace_back();
+        privEn.m_Name = "PrivEnum";
+        privEn.m_Type.m_Name = "up.PrivEnum";
+        auto& pubEn = upShifted->m_Module.m_Enumerations.emplace_back();
+        pubEn.m_Name = "PubEnum";
+        pubEn.m_Type.m_Name = "up.PubEnum";
+        pubEn.m_PublicSymbol = true;
+
+        auto& privC = upShifted->m_Module.m_Constants.emplace_back();
+        privC.m_Name = "PRIV_CONST";
+        privC.m_LinkName = "up.PRIV_CONST";
+        auto& pubC = upShifted->m_Module.m_Constants.emplace_back();
+        pubC.m_Name = "PUB_CONST";
+        pubC.m_LinkName = "up.PUB_CONST";
+        pubC.m_PublicSymbol = true;
+    }
+    shifted.m_Units.push_back(std::move(upShifted));
+
+    Agni::StringUnorderedMap<size_t> liveByMod;
+    liveByMod.emplace("up.mod", 1);
+
+    Agni::SnapshotInternal::BinReader br(k_Bytes.data(), k_Bytes.size());
+    if (!br.ReadStringTable())
+    {
+        return Require(false, "CR-212: ReadStringTable failed");
+    }
+    Agni::SnapshotInternal::AstReader ar{br, nullptr, &liveByMod, &shifted};
+    const auto k_IfaceRef = ar.ReadIfaceRef();
+    const auto k_FnRef = ar.ReadFnRef();
+    const auto k_SynthRef = ar.ReadFnRef();
+    const auto k_StructRef = ar.ReadStructRef();
+    const auto k_EnumRef = ar.ReadEnumRef();
+    const auto k_ConstRef = ar.ReadConstRef();
+    if (br.m_Failed)
+    {
+        return Require(false, "CR-212: Read*Ref failed");
+    }
+
+    const auto& shiftedMod = shifted.m_Units[1]->m_Module;
+    if (!Require(ar.ResolveIface(k_IfaceRef).second == &shiftedMod.m_Interfaces[1] &&
+                     ar.ResolveFn(k_FnRef) == &shiftedMod.m_Functions[1] &&
+                     ar.ResolveFn(k_SynthRef) == shiftedMod.m_SynthesizedMethods[1].get() &&
+                     ar.ResolveStruct(k_StructRef) == &shiftedMod.m_Structures[1] &&
+                     ar.ResolveEnum(k_EnumRef) == &shiftedMod.m_Enumerations[1] &&
+                     ar.ResolveConst(k_ConstRef) == &shiftedMod.m_Constants[1],
+                 "CR-212: shifted upstream declarations must resolve to exported identity"))
+    {
+        return false;
+    }
+
+    // Empty identity must never fall back to raw index.
+    Agni::SnapIfaceRef noIdIface = k_IfaceRef;
+    noIdIface.m_Name.clear();
+    if (!Require(ar.ResolveIface(noIdIface).second == nullptr, "CR-212: empty identity must miss"))
+    {
+        return false;
+    }
+
+    // Missing exported symbol must return nullptr (miss).
+    Agni::SnapIfaceRef missingIface = k_IfaceRef;
+    missingIface.m_Name = "RemovedIface";
+    if (!Require(ar.ResolveIface(missingIface).second == nullptr, "CR-212: removed identity must miss"))
+    {
+        return false;
+    }
+
+    // Ambiguous duplicate identity after shift must return nullptr (never misbind).
+    Agni::Program dup;
+    dup.m_Units.push_back(std::make_unique<Agni::Unit>());
+    auto upDup = std::make_unique<Agni::Unit>();
+    upDup->m_Module.m_Name = "up.mod";
+    upDup->m_Module.m_Interfaces.emplace_back().m_Name = "PrivIface";
+    upDup->m_Module.m_Interfaces.emplace_back().m_Name = "PubIface";
+    upDup->m_Module.m_Interfaces.emplace_back().m_Name = "PubIface";
+    dup.m_Units.push_back(std::move(upDup));
+    const Agni::SnapshotInternal::AstReader k_ArDup{br, nullptr, &liveByMod, &dup};
+    return Require(k_ArDup.ResolveIface(k_IfaceRef).second == nullptr, "CR-212: ambiguous identity must miss");
+}
+
+// CR-213 (Stmt::m_AsyncLet) and CR-219 / U-024 (Stmt::m_ConsumeSelf) round-trip.
+auto CheckStmtAsyncLetAndConsumeSelfRoundTrip() -> bool
+{
+    Agni::Module m;
+    Agni::EnsureArena(m);
+    const Agni::AstArenaScope k_Scope(m.m_Arena.get());
+    const Agni::SnapshotInternal::PtrLookup k_Ptrs;
+
+    for (const bool k_AsyncLet : {false, true})
+    {
+        for (const bool k_ConsumeSelf : {false, true})
+        {
+            Agni::Stmt in;
+            in.m_Kind = Agni::Stmt::Kind::Binding;
+            in.m_MutableBinding = true;
+            in.m_AsyncLet = k_AsyncLet;
+            in.m_ConsumeSelf = k_ConsumeSelf;
+            in.m_Name = "x";
+            in.m_Op = "move";
+            in.m_Label = "lbl";
+            in.m_Span = {10, 20};
+            in.m_Symbol = 7;
+
+            Agni::SnapshotInternal::BinWriter bw;
+            Agni::SnapshotInternal::AstWriter aw{bw, k_Ptrs, true};
+            aw.WriteStmt(in);
+            if (!aw.m_Ok)
+            {
+                return Require(false, "CR-213/CR-219: WriteStmt failed");
+            }
+            const std::string k_Bytes = bw.FinishWithStrings();
+            Agni::SnapshotInternal::BinReader br(k_Bytes.data(), k_Bytes.size());
+            if (!br.ReadStringTable())
+            {
+                return Require(false, "CR-213/CR-219: ReadStringTable failed");
+            }
+            Agni::SnapshotInternal::AstReader ar{br};
+            Agni::Stmt out;
+            ar.ReadStmt(out);
+            if (!Require(!br.m_Failed && out.m_AsyncLet == k_AsyncLet && out.m_ConsumeSelf == k_ConsumeSelf &&
+                             out.m_MutableBinding && out.m_Op == "move" && out.m_Label == "lbl" && out.m_Name == "x" &&
+                             out.m_Symbol == 7,
+                         "CR-213/CR-219/U-024: Stmt m_AsyncLet/m_ConsumeSelf round-trip mismatch"))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
 } // namespace
 auto main() -> int
 {
-    return (CheckSnapshot(false) && CheckSnapshot(true)) ? 0 : 1;
+    return (CheckSnapshot(false) && CheckSnapshot(true) && CheckRefIndexBounds() && CheckCanonicalLocalSym() &&
+            CheckRelPathValidation() && CheckHydrateRejectsDuplicatePackage() && CheckHydrateForwardsPkgRoots() &&
+            CheckStableIdentityRefResolution() && CheckStmtAsyncLetAndConsumeSelfRoundTrip())
+               ? 0
+               : 1;
 }

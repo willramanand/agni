@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "base/concurrency/WorkerLimits.hpp"
+#include "link/FlagMatch.hpp"
 #include "NativeTools.hpp"
 
 namespace Agni
@@ -20,7 +21,7 @@ namespace
 auto ThinLtoLinkerSupported() -> bool
 {
     const std::string k_Name = NativeTools::Linker().filename().string();
-    return k_Name.find("lld") != std::string::npos;
+    return LinkInternal::AsciiIContains(k_Name, "lld");
 }
 } // namespace
 auto ThinLtoLinkArguments(std::string_view os, const Fs::path& cacheDir, int optLevel, std::size_t jobs)

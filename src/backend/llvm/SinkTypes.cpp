@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -240,7 +241,15 @@ auto LlvmSink::StaticStorage(const std::string& name, Lowering::IrType ir, const
     }
     m_Api.m_LlvmSetLinkage(variable, LLVMExternalLinkage);
     m_Api.m_LlvmSetVisibility(variable, LLVMHiddenVisibility);
-    m_Api.m_LlvmSetAlignment(variable, static_cast<unsigned>(align));
+    if (align == 0 || align > std::numeric_limits<unsigned>::max() || !std::has_single_bit(align))
+    {
+        RecordError("static storage " + name + " alignment " + std::to_string(align) +
+                    " is not representable by LLVMSetAlignment");
+    }
+    else
+    {
+        m_Api.m_LlvmSetAlignment(variable, static_cast<unsigned>(align));
+    }
     if (tls != Lowering::ThreadLocal::None)
     {
         m_Api.m_LlvmSetThreadLocalMode(variable, tls == Lowering::ThreadLocal::LocalExec ? LLVMLocalExecTLSModel

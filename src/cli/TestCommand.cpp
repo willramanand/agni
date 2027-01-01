@@ -2122,6 +2122,7 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
             .m_ProjectLinks = activePlan->m_ProjectLinks,
             .m_CsBuild = activePlan->m_CsBuild,
             .m_InteropLibraries = activePlan->m_InteropLibraries,
+            .m_InteropLibraryDirs = activePlan->m_InteropLibraryDirs,
             .m_InteropArchives = activePlan->m_InteropArchives,
             .m_Integration = activePlan->m_Integration ? &*activePlan->m_Integration : nullptr,
             .m_FuzzDirectory = fallbackBuild.m_FuzzDirectory,

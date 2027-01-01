@@ -595,28 +595,28 @@ auto ParseSummaries(const Digest& secret, std::string_view bytes, size_t maxByte
             }
             ivLine->remove_prefix(k_IrvTag.size());
             const auto k_FnTok = k_NextTok(*ivLine);
-            const auto k_NameTok = k_NextTok(*ivLine);
+            while (!ivLine->empty() && ivLine->front() == ' ')
+            {
+                ivLine->remove_prefix(1);
+            }
+            const auto k_Name = ParseSizedField(*ivLine, k_SummaryNameLimit, true);
             const auto k_SynthTok = k_NextTok(*ivLine);
             const auto k_ActTok = k_NextTok(*ivLine);
             const auto k_CntTok = k_NextTok(*ivLine);
-            if (!k_FnTok || !k_NameTok || !k_SynthTok || !k_ActTok || !k_CntTok)
+            if (!k_FnTok || !k_Name || !k_SynthTok || !k_ActTok || !k_CntTok)
             {
                 return std::nullopt;
             }
             const auto k_FnIdx = ParseCount(*k_FnTok, k_SummaryFunctionLimit - 1);
-            const auto k_Colon = k_NameTok->find(':');
-            const auto k_NameLen = k_Colon == std::string_view::npos
-                                       ? std::nullopt
-                                       : ParseCount(k_NameTok->substr(0, k_Colon), k_SummaryNameLimit);
             const auto k_Cnt = ParseCount(*k_CntTok, k_SummaryParameterLimit);
-            if (!k_FnIdx || !k_NameLen || k_NameTok->size() != k_Colon + 1 + *k_NameLen ||
-                (*k_SynthTok != "0" && *k_SynthTok != "1") || (*k_ActTok != "0" && *k_ActTok != "1") || !k_Cnt)
+            if (!k_FnIdx || (*k_SynthTok != "0" && *k_SynthTok != "1") || (*k_ActTok != "0" && *k_ActTok != "1") ||
+                !k_Cnt)
             {
                 return std::nullopt;
             }
             SummaryReceiverView iv;
             iv.m_FnIndex = static_cast<uint32_t>(*k_FnIdx);
-            iv.m_LinkName = std::string(k_NameTok->substr(k_Colon + 1));
+            iv.m_LinkName = std::string(*k_Name);
             iv.m_IsSynthesized = (*k_SynthTok == "1");
             iv.m_View.m_Active = (*k_ActTok == "1");
             iv.m_View.m_Entries.reserve(*k_Cnt);

@@ -7,12 +7,14 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
 #include "cache/Products.hpp"
+#include "link/CoffInspection.hpp"
 #include "link/CrossLinkPlan.hpp"
 #include "link/DevDeps.hpp"
 #include "link/ElfInspection.hpp"
@@ -20,7 +22,23 @@
 #include "link/LinkPlan.hpp"
 #include "link/ResponseFile.hpp"
 #include "link/StdBundle.hpp"
+#include "link/ThinLto.hpp"
+#include "link/VendorNotices.hpp"
+#include "platform/Environment.hpp"
 #include "platform/Files.hpp"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h> // IWYU pragma: keep
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace
 {
@@ -684,6 +702,318 @@ void CheckElfValidation()
     Require(!Agni::ValidateArchiveMachine("!<thin>\n", Agni::k_ElfMachineAArch64, "libthin.a", true).has_value(),
             "thin archive rejected");
 }
+
+auto ReadBe32(std::string_view bytes, std::size_t off) -> std::uint32_t
+{
+    return (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[off])) << 24U) |
+           (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[off + 1])) << 16U) |
+           (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[off + 2])) << 8U) |
+           static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[off + 3]));
+}
+
+auto ParseArchiveSymbolIndex(std::string_view archive) -> std::vector<std::string>
+{
+    Require(archive.size() >= 8U + 60U + 4U && archive.starts_with("!<arch>\n"), "archive header");
+    const std::string_view k_Hdr = archive.substr(8U, 60U);
+    Require(k_Hdr[0] == '/' && k_Hdr[1] == ' ', "COFF archive symbol member '/'");
+    const std::string_view k_SizeStr = k_Hdr.substr(48U, 10U);
+    std::size_t bodySize = 0;
+    for (const char k_C : k_SizeStr)
+    {
+        if (k_C >= '0' && k_C <= '9')
+        {
+            bodySize = bodySize * 10U + static_cast<std::size_t>(k_C - '0');
+        }
+    }
+    Require(8U + 60U + bodySize <= archive.size() && bodySize >= 4U, "archive symbol body bounds");
+    const std::string_view k_Body = archive.substr(8U + 60U, bodySize);
+    const std::uint32_t k_Count = ReadBe32(k_Body, 0U);
+    std::size_t cursor = 4U + static_cast<std::size_t>(k_Count) * 4U;
+    Require(cursor <= k_Body.size(), "archive symbol offsets bounds");
+    std::vector<std::string> names;
+    names.reserve(k_Count);
+    for (std::uint32_t i = 0; i < k_Count; ++i)
+    {
+        const std::size_t k_Nul = k_Body.find('\0', cursor);
+        Require(k_Nul != std::string_view::npos, "archive symbol NUL terminator");
+        names.emplace_back(k_Body.substr(cursor, k_Nul - cursor));
+        cursor = k_Nul + 1U;
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+void AppendCoffSymbol(std::string& obj, std::string_view shortName, std::uint32_t value, std::uint16_t sectionNumber,
+                      std::uint8_t storageClass)
+{
+    char sym[18];
+    std::memset(sym, 0, sizeof(sym));
+    std::memcpy(sym, shortName.data(), std::min<std::size_t>(shortName.size(), 8U));
+    obj.append(sym, 8U);
+    AppendLe32(obj, value);
+    AppendLe16(obj, sectionNumber);
+    AppendLe16(obj, 0U); // type
+    obj.push_back(static_cast<char>(storageClass));
+    obj.push_back(0); // aux count
+}
+
+auto MakeCoffWithSections(std::uint16_t numSections,
+                          const std::vector<std::tuple<std::string_view, std::uint32_t, std::uint16_t>>& symbols)
+    -> std::string
+{
+    const std::uint32_t k_SymOff = 20U + static_cast<std::uint32_t>(numSections) * 40U;
+    std::string obj;
+    obj.reserve(static_cast<std::size_t>(k_SymOff) + symbols.size() * 18U + 4U);
+    AppendLe16(obj, 0x8664U); // IMAGE_FILE_MACHINE_AMD64
+    AppendLe16(obj, numSections);
+    AppendLe32(obj, 0U); // timestamp
+    AppendLe32(obj, k_SymOff);
+    AppendLe32(obj, static_cast<std::uint32_t>(symbols.size()));
+    AppendLe16(obj, 0U); // optional header size
+    AppendLe16(obj, 0U); // characteristics
+    obj.resize(k_SymOff, '\0');
+    if (numSections >= 0x8000U)
+    {
+        // Mark 1-based section 0x8000 as code (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE).
+        const std::size_t k_CodeSecOff = 20U + (static_cast<std::size_t>(0x8000U) - 1U) * 40U + 36U;
+        obj[k_CodeSecOff] = static_cast<char>(0x20U);
+        obj[k_CodeSecOff + 3U] = static_cast<char>(0x20U);
+    }
+    if (numSections >= 0xFEFFU)
+    {
+        // Mark 1-based section 0xFEFF as initialized data.
+        const std::size_t k_DataSecOff = 20U + (static_cast<std::size_t>(0xFEFFU) - 1U) * 40U + 36U;
+        obj[k_DataSecOff] = static_cast<char>(0x40U);
+        obj[k_DataSecOff + 3U] = static_cast<char>(0x40U);
+    }
+    for (const auto& [k_Name, k_Val, k_Sec] : symbols)
+    {
+        AppendCoffSymbol(obj, k_Name, k_Val, k_Sec, 2U /*IMAGE_SYM_CLASS_EXTERNAL*/);
+    }
+    AppendLe32(obj, 4U); // empty COFF string table
+    return obj;
+}
+
+void CheckCoffHighSectionIndices(const Fs::path& root)
+{
+    const std::string k_Coff = MakeCoffWithSections(0xFEFFU, {
+                                                                 {"fn_hi", 0U, 0x8000U},
+                                                                 {"dat_top", 0U, 0xFEFFU},
+                                                                 {"abs_sym", 1U, 0xFFFFU},
+                                                                 {"com_sym", 4U, 0x0000U},
+                                                                 {"und_sym", 0U, 0x0000U},
+                                                                 {"dbg_sym", 0U, 0xFFFEU},
+                                                                 {"rsv_low", 0U, 0xFF00U},
+                                                                 {"rsv_hi", 0U, 0xFFFDU},
+                                                             });
+    Agni::CoffSymbolSummary summary;
+    Require(Agni::InspectCoffObject(k_Coff, summary), "inspect high-section COFF");
+    Require(summary.m_DefinedCode == std::vector<std::string>{"fn_hi"}, "0x8000 code symbol preserved");
+    const std::vector<std::string> k_ExpectedData{"abs_sym", "com_sym", "dat_top"};
+    Require(summary.m_DefinedData == k_ExpectedData, "0xFEFF/abs/common data symbols preserved and sentinels ignored");
+    Require(summary.m_Undefined == std::vector<std::string>{"und_sym"}, "undefined symbol preserved");
+
+    // Archive index must expose the exact same defined externals as InspectCoffObject (CR-129/CR-130).
+    const Agni::Digest k_Secret = Agni::HashBytes("high section coff fixture");
+    const Fs::path k_ObjPath = root / "high-sec.obj";
+    Require(Agni::TryWriteWholeFile(k_ObjPath, k_Coff).has_value(), "write high-section COFF");
+    const std::vector<Agni::StdBundleMember> k_Members{
+        {Agni::HashBytes(k_Coff), Agni::ProductDigest(k_Secret, k_Coff), k_ObjPath}};
+    const Fs::path k_ArPath = root / "high-sec.lib";
+    Require(Agni::WriteStdBundleArchive(k_Secret, k_Members, k_ArPath, true).has_value(),
+            "write indexed COFF archive with high section indices");
+    const auto k_ArBytes = Agni::TryReadWholeFile(k_ArPath);
+    Require(k_ArBytes.has_value(), "read high-section archive");
+    std::vector<std::string> expectedDefined = summary.m_DefinedCode;
+    expectedDefined.insert(expectedDefined.end(), summary.m_DefinedData.begin(), summary.m_DefinedData.end());
+    std::sort(expectedDefined.begin(), expectedDefined.end());
+    Require(ParseArchiveSymbolIndex(*k_ArBytes) == expectedDefined,
+            "archive symbol index matches InspectCoffObject defined externals");
+
+    // Out-of-range high section index (0x8001 with only 1 section) must fail in both consumers.
+    const std::string k_BadCoff = MakeCoffWithSections(1U, {{"oob", 0U, 0x8001U}});
+    Agni::CoffSymbolSummary badSummary;
+    Require(!Agni::InspectCoffObject(k_BadCoff, badSummary), "InspectCoffObject rejects out-of-range 0x8001");
+    const Fs::path k_BadObjPath = root / "oob.obj";
+    Require(Agni::TryWriteWholeFile(k_BadObjPath, k_BadCoff).has_value(), "write oob COFF");
+    const std::vector<Agni::StdBundleMember> k_BadMembers{
+        {Agni::HashBytes(k_BadCoff), Agni::ProductDigest(k_Secret, k_BadCoff), k_BadObjPath}};
+    Require(!Agni::WriteStdBundleArchive(k_Secret, k_BadMembers, root / "oob.lib", true).has_value(),
+            "WriteStdBundleArchive rejects out-of-range 0x8001");
+}
+
+struct ScopedEnv
+{
+    Agni::ProcessVariable m_Restore;
+
+    ScopedEnv(const std::string& key, const std::string& value) : m_Restore(MakeRestore(key))
+    {
+        Require(Agni::ProcessVariable(key, value).Apply(), "apply scoped env var");
+    }
+    ScopedEnv(const ScopedEnv&) = delete;
+    auto operator=(const ScopedEnv&) -> ScopedEnv& = delete;
+    ScopedEnv(ScopedEnv&&) = delete;
+    auto operator=(ScopedEnv&&) -> ScopedEnv& = delete;
+    ~ScopedEnv()
+    {
+        (void)m_Restore.Apply();
+    }
+
+    static auto MakeRestore(const std::string& key) -> Agni::ProcessVariable
+    {
+        const auto k_Prev = Agni::TryEnvironmentValue(key.c_str());
+        if (k_Prev && *k_Prev)
+        {
+            return Agni::ProcessVariable(key, **k_Prev);
+        }
+        return Agni::ProcessVariable(key);
+    }
+};
+
+void CheckThinLtoLinkerCase(const Fs::path& root)
+{
+    const Fs::path k_Tools = root / "lto-tools";
+    std::error_code ec;
+    Fs::create_directories(k_Tools, ec);
+    Require(!ec, "create lto-tools dir");
+    const Fs::path k_UpperWin = Fs::absolute(k_Tools / "LLD-LINK.EXE");
+    const Fs::path k_MixedElf = Fs::absolute(k_Tools / "Ld.Lld");
+    const Fs::path k_Other = Fs::absolute(k_Tools / "link.exe");
+    for (const auto& p : {k_UpperWin, k_MixedElf, k_Other})
+    {
+        Require(Agni::TryWriteWholeFile(p, "stub").has_value(), "write dummy linker");
+    }
+    const Fs::path k_Cache = root / "lto-cache";
+    {
+        const ScopedEnv k_Env("AGNI_LLD", k_UpperWin.string());
+        Require(!Agni::ThinLtoLinkArguments("windows", k_Cache, 2, 4).empty(), "LLD-LINK.EXE gets Windows LTO args");
+        Require(!Agni::ThinLtoLinkArguments("linux", k_Cache, 2, 4).empty(), "LLD-LINK.EXE gets Linux LTO args");
+    }
+    {
+        const ScopedEnv k_Env("AGNI_LLD", k_MixedElf.string());
+        Require(!Agni::ThinLtoLinkArguments("linux", k_Cache, 2, 4).empty(), "Ld.Lld gets Linux LTO args");
+        Require(!Agni::ThinLtoLinkArguments("windows", k_Cache, 2, 4).empty(), "Ld.Lld gets Windows LTO args");
+    }
+    {
+        const ScopedEnv k_Env("AGNI_LLD", k_Other.string());
+        Require(Agni::ThinLtoLinkArguments("windows", k_Cache, 2, 4).empty(), "link.exe gets no Windows LTO args");
+        Require(Agni::ThinLtoLinkArguments("linux", k_Cache, 2, 4).empty(), "link.exe gets no Linux LTO args");
+    }
+}
+
+void CheckResponseFileEncoding(const Fs::path& root)
+{
+    const ScopedEnv k_Env("AGNI_INTERNAL_LINK_RSP_THRESHOLD", "0");
+    const std::vector<std::string> k_Args{
+        "lld-link.exe",
+        "C:\\dir with space\\日本語\\a.o",
+        "C:\\dir \"quoted\"\\",
+        std::string("dir/raw\xE9/b.o"),
+    };
+    const Fs::path k_Rsp = root / "mixed-win.rsp";
+    const auto k_Res = Agni::WithResponseFile(k_Args, k_Rsp, Agni::ResponseFileFlavor::Windows);
+    Require(k_Res.has_value() && k_Res->size() == 2 && (*k_Res)[1] == "@" + k_Rsp.string(),
+            "mixed args use response file");
+    const auto k_Bytes = Agni::TryReadWholeFile(k_Rsp);
+    Require(k_Bytes.has_value(), "read mixed response file");
+    // Valid UTF-8 argument must survive verbatim even when another argument holds non-UTF-8 bytes.
+    Require(k_Bytes->find("\"C:\\dir with space\\日本語\\a.o\"\n") != std::string::npos,
+            "per-arg transcode preserves valid UTF-8 arg");
+    Require(k_Bytes->find("\"C:\\dir \\\"quoted\\\"\\\\\"\n") != std::string::npos,
+            "Windows quote + trailing backslash escaped");
+}
+
+void CheckVendorNotices(const Fs::path& root)
+{
+    const Fs::path k_Vendor = root / "vendor";
+    const Fs::path k_Out = root / "notices-out" / "app.exe";
+    std::error_code ec;
+    Fs::remove_all(k_Out.parent_path(), ec);
+    ec.clear();
+    Fs::create_directories(k_Out.parent_path(), ec);
+    Require(!ec, "create notices-out dir");
+    Fs::create_directories(k_Vendor / "libempty", ec);
+    Fs::create_directories(k_Vendor / "libok", ec);
+    Fs::create_directories(k_Vendor / "libdir" / "NOTICE.txt", ec);
+    Require(!ec, "create vendor notice dirs");
+    Require(Agni::TryWriteWholeFile(k_Vendor / "libempty" / "NOTICE.txt", "").has_value(), "write empty NOTICE.txt");
+    Require(Agni::TryWriteWholeFile(k_Vendor / "libok" / "NOTICE.txt", "ok license\n").has_value(), "write ok NOTICE");
+
+    const Fs::path k_Notices = Agni::ThirdPartyNoticesPath(k_Out);
+    std::string error;
+
+    // Absent notices file (existing and missing parent dir) -> ok.
+    Require(Agni::WriteThirdPartyNotices(k_Out, {}, k_Vendor, error), "absent notices ok");
+    Require(Agni::WriteThirdPartyNotices(root / "no-such-parent" / "app.exe", {}, k_Vendor, error),
+            "absent notices in missing parent ok");
+
+    // Valid empty NOTICE.txt succeeds cleanly.
+    Require(Agni::WriteThirdPartyNotices(k_Out, {"libempty"}, k_Vendor, error), "empty NOTICE.txt accepted");
+    const auto k_Initial = Agni::TryReadWholeFile(k_Notices);
+    Require(k_Initial.has_value() && k_Initial->find("==== libempty ====\n") != std::string::npos,
+            "empty NOTICE.txt section emitted");
+
+    // Read failure on second lib must fail and never publish a partial bundle.
+    error.clear();
+    Require(!Agni::WriteThirdPartyNotices(k_Out, {"libok", "libdir"}, k_Vendor, error) && !error.empty(),
+            "directory NOTICE.txt fails read");
+    Require(Agni::TryReadWholeFile(k_Notices) == *k_Initial, "failed notice read leaves prior file untouched");
+
+    // Missing NOTICE.txt on second lib reports missing and leaves prior file untouched.
+    error.clear();
+    Require(!Agni::WriteThirdPartyNotices(k_Out, {"libok", "libmissing"}, k_Vendor, error) &&
+                error.find("has no NOTICE.txt") != std::string::npos,
+            "missing NOTICE.txt reported");
+    Require(Agni::TryReadWholeFile(k_Notices) == *k_Initial, "missing notice leaves prior file untouched");
+
+    // Generated notices file removed when libs become empty.
+    Require(Agni::WriteThirdPartyNotices(k_Out, {}, k_Vendor, error), "remove generated notices");
+    Require(!Fs::exists(k_Notices, ec) && !ec, "generated notices deleted");
+
+    // Unrelated and empty user-owned regular files are preserved.
+    Require(Agni::TryWriteWholeFile(k_Notices, "user owned\n").has_value(), "write user notices");
+    Require(Agni::WriteThirdPartyNotices(k_Out, {}, k_Vendor, error), "preserve unrelated notices");
+    Require(Agni::TryReadWholeFile(k_Notices) == std::string("user owned\n"), "unrelated notices intact");
+
+    Require(Agni::TryWriteWholeFile(k_Notices, "").has_value(), "write empty user notices");
+    Require(Agni::WriteThirdPartyNotices(k_Out, {}, k_Vendor, error), "preserve empty user notices");
+    Require(Agni::TryReadWholeFile(k_Notices) == std::string(""), "empty user notices intact");
+
+    // Unreadable regular file must surface an I/O error and never be removed.
+    Require(Agni::TryWriteWholeFile(k_Notices, "locked user notices\n").has_value(), "write locked user notices");
+#ifdef _WIN32
+    HANDLE lockHandle =
+        CreateFileW(k_Notices.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    Require(lockHandle != INVALID_HANDLE_VALUE, "lock notices file exclusively");
+    error.clear();
+    const bool k_LockedOk = Agni::WriteThirdPartyNotices(k_Out, {}, k_Vendor, error);
+    CloseHandle(lockHandle);
+    Require(!k_LockedOk && !error.empty(), "unreadable locked notices fails");
+    Require(Agni::TryReadWholeFile(k_Notices) == std::string("locked user notices\n"), "locked notices intact");
+#else
+    if (::geteuid() != 0)
+    {
+        Require(::chmod(k_Notices.c_str(), 0) == 0, "chmod 000 notices");
+        error.clear();
+        const bool k_UnreadableOk = Agni::WriteThirdPartyNotices(k_Out, {}, k_Vendor, error);
+        Require(::chmod(k_Notices.c_str(), 0644) == 0, "restore chmod notices");
+        Require(!k_UnreadableOk && !error.empty(), "unreadable notices fails");
+        Require(Agni::TryReadWholeFile(k_Notices) == std::string("locked user notices\n"), "unreadable notices intact");
+    }
+#endif
+
+    // Directory at notices path fails and is not deleted.
+    Fs::remove(k_Notices, ec);
+    Require(!ec, "remove user notices before dir test");
+    Fs::create_directories(k_Notices, ec);
+    Require(!ec, "create directory at notices path");
+    error.clear();
+    Require(!Agni::WriteThirdPartyNotices(k_Out, {}, k_Vendor, error) && !error.empty(),
+            "directory at notices path fails");
+    Require(Fs::is_directory(k_Notices, ec) && !ec, "directory at notices path preserved");
+    Fs::remove_all(k_Out.parent_path(), ec);
+    Require(!ec, "clean up notices-out dir");
+}
 } // namespace
 
 // Standard main signature requires char**. NOLINTNEXTLINE(misc-const-correctness)
@@ -706,5 +1036,9 @@ auto main(int argc, char** argv) -> int
     CheckCrossLinkPlan(k_Root);
     CheckOutputNaming();
     CheckElfValidation();
+    CheckCoffHighSectionIndices(k_Root);
+    CheckThinLtoLinkerCase(k_Root);
+    CheckResponseFileEncoding(k_Root);
+    CheckVendorNotices(k_Root);
     return 0;
 }

@@ -75,6 +75,7 @@ void AstWriter::WriteIfaceRef(const Interface* iface)
     m_W.WriteU8(1);
     m_W.WriteString(k_It->second.m_ModuleName);
     m_W.WriteVarUint(k_It->second.m_IfaceIdx);
+    m_W.WriteString(k_It->second.m_Name);
 }
 
 void AstWriter::WriteFnRef(const Function* fn)
@@ -95,6 +96,7 @@ void AstWriter::WriteFnRef(const Function* fn)
     m_W.WriteU8(k_It->second.m_Kind);
     m_W.WriteString(k_It->second.m_ModuleName);
     m_W.WriteVarUint(k_It->second.m_FnIdx);
+    m_W.WriteString(k_It->second.m_Name);
 }
 
 void AstWriter::WriteStructRef(const Structure* st)
@@ -123,6 +125,7 @@ void AstWriter::WriteStructRef(const Structure* st)
     m_W.WriteU8(1);
     m_W.WriteString(k_It->second.m_ModuleName);
     m_W.WriteVarUint(k_It->second.m_StructIdx);
+    m_W.WriteString(k_It->second.m_Name);
 }
 
 void AstWriter::WriteEnumRef(const Enumeration* en)
@@ -143,6 +146,7 @@ void AstWriter::WriteEnumRef(const Enumeration* en)
     m_W.WriteU8(1);
     m_W.WriteString(k_It->second.m_ModuleName);
     m_W.WriteVarUint(k_It->second.m_EnumIdx);
+    m_W.WriteString(k_It->second.m_Name);
 }
 
 void AstWriter::WriteConstRef(const Constant* c)
@@ -163,6 +167,7 @@ void AstWriter::WriteConstRef(const Constant* c)
     m_W.WriteU8(1);
     m_W.WriteString(k_It->second.m_ModuleName);
     m_W.WriteVarUint(k_It->second.m_ConstIdx);
+    m_W.WriteString(k_It->second.m_Name);
 }
 
 void AstWriter::WriteUnitBlob(const Unit& u, bool allowBypassedHops)

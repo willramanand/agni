@@ -77,6 +77,7 @@ struct ProjectBuild
     const Project::LinkInputs& m_ProjectLinks;
     const Project::CSourceBuildResult& m_CsBuild;
     std::span<const std::string> m_InteropLibraries;
+    std::span<const std::filesystem::path> m_InteropLibraryDirs = {};
     std::span<const std::filesystem::path> m_InteropArchives;
     const Project::ProjectArtifacts* m_Integration;
     const std::string& m_FuzzDirectory;
