@@ -83,7 +83,7 @@ PROFILE_EXPECTATIONS: dict[str, dict[str, Any]] = {
 }
 
 FORBIDDEN_MSVC_DEFAULTLIB_RE = re.compile(
-    r"/(?:DEFAULTLIB):\"?(?:libcmt\w*|msvcrt\w*|libcpmt\w*|msvcprt\w*|oldnames)(?:\.lib)?\"?",
+    r"[-/](?:DEFAULTLIB):\"?(?:libcmt\w*|msvcrt\w*|libcpmt\w*|msvcprt\w*|oldnames)(?:\.lib)?\"?",
     re.IGNORECASE,
 )
 FORBIDDEN_MSVC_DLL_RE = re.compile(
@@ -826,12 +826,32 @@ def _readelf_output(readelf: str, binary: Path, flags: list[str], env: dict[str,
     return _run(cmd, env=env).stdout
 
 
+def _version_tuple(label: str) -> tuple[int, ...]:
+    nums = re.findall(r"\d+", label)
+    return tuple(int(n) for n in nums)
+
+
 def _extract_symbol_versions(readelf: str, binary: Path, env: dict[str, str]) -> list[str]:
     out = _readelf_output(readelf, binary, ["-V"], env)
     found: set[str] = set()
     for match in re.finditer(r"(?:GLIBC|GCC|CXXABI|GLIBCXX)_\d+(?:\.\d+)+", out):
         found.add(match.group(0))
     return sorted(found)
+
+
+def _check_glibc_floor(versions: list[str], glibc_floor: str, label: str) -> None:
+    """Reject any required GLIBC_* symbol version newer than manifest glibcFloor."""
+    floor_tuple = _version_tuple(glibc_floor)
+    if not floor_tuple:
+        raise SdkVerifyError(f"invalid glibcFloor {glibc_floor!r} when checking {label}")
+    for sym in versions:
+        if not sym.startswith("GLIBC_"):
+            continue
+        ver_tuple = _version_tuple(sym)
+        if ver_tuple > floor_tuple:
+            raise SdkVerifyError(
+                f"{label} requires {sym}, exceeding declared glibcFloor {glibc_floor}"
+            )
 
 
 def _probe_link_and_inspect_coff(
@@ -1097,6 +1117,9 @@ def _probe_link_and_inspect(
 
         exe_versions = _extract_symbol_versions(readelf, exe_out, env)
         dso_versions = _extract_symbol_versions(readelf, dso_out, env)
+        glibc_floor = manifest.get("glibcFloor", "")
+        _check_glibc_floor(exe_versions, glibc_floor, "probe PIE")
+        _check_glibc_floor(dso_versions, glibc_floor, "probe DSO")
 
         qemu_exit: int | None = None
         if run_qemu:

@@ -1109,6 +1109,39 @@ class WindowsUcrtProbeTests(unittest.TestCase):
             self.assertNotEqual(summary["decision"], "GO")
             self.assertIn("MinGW-w64/UCRT", decision_md)
 
+            # Decision must NOT return GO when PRIORITY_VENDORS are omitted from vendor_doc.
+            ok_doc = {"status": "passed", "missingPrerequisites": [], "vcRuntimeImports": {}}
+            subset_vendor = {"status": "passed", "vendors": {"zlib-ng": {"status": "passed"}}}
+            dec, _ = ucrt_probe.render_decision_md(ok_doc, ok_doc, ok_doc, subset_vendor)
+            self.assertNotEqual(dec, "GO")
+
+            # Supplied agni failing to launch must mark host status failed.
+            bad_agni = root / "bad_agni.cmd"
+            bad_agni.write_text("@exit /b 9\r\n", encoding="utf-8")
+            h_bad = ucrt_probe.probe_host(agni=bad_agni, clang=None, lld=None, ar=None, readobj=None)
+            self.assertIn("agni", h_bad["launchFailures"])
+
+    def test_hyphen_defaultlib_and_glibc_floor_checks(self) -> None:
+        # GLIBC floor validation
+        verifier._check_glibc_floor(["GLIBC_2.17", "GLIBC_2.39", "GCC_3.0"], "2.39", "probe PIE")
+        with self.assertRaisesRegex(verifier.SdkVerifyError, "exceeding declared glibcFloor"):
+            verifier._check_glibc_floor(["GLIBC_2.40"], "2.39", "probe PIE")
+        with self.assertRaisesRegex(verifier.SdkVerifyError, "invalid glibcFloor"):
+            verifier._check_glibc_floor(["GLIBC_2.17"], "", "probe PIE")
+
+        # Hyphen-prefixed -defaultlib: caught in all 4 tools
+        obj_hyphen = _make_coff_obj(0x8664, " -defaultlib:libcmt.lib ")
+        with self.assertRaisesRegex(producer.SdkBuildError, "forbidden MSVC directive"):
+            producer._check_coff_object(obj_hyphen, 0x8664, "hyphen.o")
+        with self.assertRaisesRegex(verifier.SdkVerifyError, "forbidden MSVC directive"):
+            verifier._check_coff_object(obj_hyphen, 0x8664, "hyphen.o")
+        with self.assertRaisesRegex(stage_vendors.vendor_c.Refused, "MSVC directive"):
+            stage_vendors._inspect_coff_member(obj_hyphen, 0x8664, "ucrt", "hyphen.o")
+        with tempfile.TemporaryDirectory(prefix="agni-hyp-") as td:
+            p = Path(td) / "hyphen.o"
+            p.write_bytes(obj_hyphen)
+            self.assertTrue(ucrt_probe._check_coff_drectve_clean(p))
+
 
 if __name__ == "__main__":
     unittest.main()

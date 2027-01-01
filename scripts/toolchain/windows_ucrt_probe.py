@@ -96,7 +96,7 @@ VC_RUNTIME_DLL_RE = re.compile(
 )
 API_SET_DLL_RE = re.compile(r"^(?:api-ms-win-|ext-ms-win-)", re.IGNORECASE)
 FORBIDDEN_MSVC_DEFAULTLIB_RE = re.compile(
-    r"/(?:DEFAULTLIB):\"?(?:libcmt\w*|msvcrt\w*|libcpmt\w*|msvcprt\w*|oldnames)(?:\.lib)?\"?",
+    r"[-/](?:DEFAULTLIB):\"?(?:libcmt\w*|msvcrt\w*|libcpmt\w*|msvcprt\w*|oldnames)(?:\.lib)?\"?",
     re.IGNORECASE,
 )
 
@@ -372,7 +372,7 @@ def probe_host(
         if vc_hits:
             vc_runtime_deps[label] = vc_hits
         ok = run["returncode"] == 0
-        if not ok and label != "agni":
+        if not ok:
             launch_failed.append(label)
         results[label] = {
             "status": "passed" if ok else "failed",
@@ -751,17 +751,48 @@ def probe_abi(
 
         if agni is not None and agni.is_file():
             agni_src = work / "probe.agni"
-            agni_obj = work / "probe_agni.o"
+            agni_obj_dir = work / "agni_obj"
+            agni_obj_dir.mkdir(parents=True, exist_ok=True)
+            agni_exe = work / "probe_agni.exe"
             agni_src.write_text("fn main() -> i32 { return 42 }\n", encoding="utf-8")
             rc_a = _run_cmd(
-                [str(agni), "build", str(agni_src), "--target", TARGET_PROFILE, "--emit-obj", "-o", str(agni_obj)],
+                [str(agni), "build", str(agni_src), "--target", TARGET_PROFILE, "--emit-obj", "-o", str(agni_obj_dir)],
                 env=env,
             )
-            probes["agni_compile_link_run"] = {
-                "status": "passed" if rc_a["returncode"] == 0 and agni_obj.is_file() else "failed",
-                "compileRc": rc_a["returncode"],
-                "stderr": rc_a["stderr"][:500],
-            }
+            emitted_objs = sorted(agni_obj_dir.rglob("*.o")) + sorted(agni_obj_dir.rglob("*.obj"))
+            if rc_a["returncode"] != 0 or not emitted_objs:
+                probes["agni_compile_link_run"] = {
+                    "status": "failed",
+                    "stage": "compile",
+                    "compileRc": rc_a["returncode"],
+                    "stderr": rc_a["stderr"][:500],
+                }
+            else:
+                drectve = []
+                for obj_path in emitted_objs:
+                    drectve.extend(_check_coff_drectve_clean(obj_path))
+                rc_l = _run_cmd(
+                    [*l_base, *(str(p) for p in emitted_objs), "-o", str(agni_exe)],
+                    env=env,
+                )
+                run_exit = None
+                if os.name == "nt" and rc_l["returncode"] == 0 and agni_exe.is_file():
+                    run_exit = _run_cmd([str(agni_exe)], env=env, timeout=20)["returncode"]
+                ok = (
+                    rc_l["returncode"] == 0
+                    and not drectve
+                    and (run_exit == 42 if os.name == "nt" else True)
+                )
+                probes["agni_compile_link_run"] = {
+                    "status": "passed" if ok else "failed",
+                    "stage": "run" if rc_l["returncode"] == 0 else "link",
+                    "compileRc": rc_a["returncode"],
+                    "linkRc": rc_l["returncode"],
+                    "drectveIssues": drectve,
+                    "expectedExit": 42,
+                    "actualExit": run_exit,
+                    "stderr": rc_l["stderr"][:500],
+                }
         else:
             probes["agni_compile_link_run"] = {
                 "status": "skipped",
@@ -869,7 +900,6 @@ def render_decision_md(
     priority_ok = all(
         vendor_doc["vendors"].get(name, {}).get("status") == "passed"
         for name in PRIORITY_VENDORS
-        if name in vendor_doc["vendors"]
     )
     all_passed = (
         host_doc["status"] == "passed"

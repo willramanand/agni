@@ -30,8 +30,8 @@ TARGET_METADATA = {
 TRIPLE_TO_PROFILE = {spec[0]: prof for prof, spec in TARGET_METADATA.items()}
 
 _FORBIDDEN_UCRT_DIRECTIVE_RE = re.compile(
-    r"/(?:DEFAULTLIB):\"?(?:libcmt\w*|msvcrt\w*|libcpmt\w*|msvcprt\w*|oldnames)(?:\.lib)?\"?"
-    r"|/FAILIFMISMATCH:RuntimeLibrary=\w+",
+    r"[-/](?:DEFAULTLIB):\"?(?:libcmt\w*|msvcrt\w*|libcpmt\w*|msvcprt\w*|oldnames)(?:\.lib)?\"?"
+    r"|[-/]FAILIFMISMATCH:RuntimeLibrary=\w+",
     re.IGNORECASE,
 )
 

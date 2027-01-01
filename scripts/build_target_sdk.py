@@ -167,7 +167,7 @@ MULTIARCH_LIB_ALLOW_RE = re.compile(
 
 # Forbidden MSVC CRT directive markers for windows-x64-gnu (UCRT) objects/archives.
 FORBIDDEN_MSVC_DEFAULTLIB_RE = re.compile(
-    r"/(?:DEFAULTLIB):\"?(?:libcmt\w*|msvcrt\w*|libcpmt\w*|msvcprt\w*|oldnames)(?:\.lib)?\"?",
+    r"[-/](?:DEFAULTLIB):\"?(?:libcmt\w*|msvcrt\w*|libcpmt\w*|msvcprt\w*|oldnames)(?:\.lib)?\"?",
     re.IGNORECASE,
 )
 
