@@ -101,13 +101,15 @@ auto Utf8ToWide(std::string_view text) -> std::expected<std::wstring, std::strin
     {
         return std::wstring{};
     }
-    const int k_Needed = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    const int k_Needed =
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
     if (k_Needed <= 0)
     {
         return std::unexpected("invalid UTF-8 tool argument");
     }
     std::wstring out(static_cast<size_t>(k_Needed), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), k_Needed);
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), out.data(),
+                        k_Needed);
     return out;
 }
 auto QuoteWindowsCommand(const std::vector<std::string>& arguments) -> std::string
@@ -379,19 +381,41 @@ auto TryRunProcess(const std::vector<std::string>& arguments, unsigned timeoutMs
     {
         return std::unexpected(envBlock.error());
     }
+    std::wstring wideApp;
+    const wchar_t* appNamePtr = nullptr;
+    if (arguments[0].find('\\') != std::string::npos || arguments[0].find('/') != std::string::npos ||
+        arguments[0].find(':') != std::string::npos)
+    {
+        auto maybeApp = Detail::Utf8ToWide(arguments[0]);
+        if (!maybeApp)
+        {
+            return std::unexpected(maybeApp.error());
+        }
+        const DWORD k_Attrs = GetFileAttributesW(maybeApp->c_str());
+        if (k_Attrs != INVALID_FILE_ATTRIBUTES && (k_Attrs & FILE_ATTRIBUTE_DIRECTORY) == 0U)
+        {
+            wideApp = std::move(*maybeApp);
+            appNamePtr = wideApp.c_str();
+        }
+    }
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
     BOOL launched = FALSE;
+    DWORD launchErr = 0;
     {
         const std::lock_guard<std::mutex> k_Lock(Detail::SpawnMutex());
         const DWORD k_Flags = CREATE_UNICODE_ENVIRONMENT | (tool ? CREATE_SUSPENDED : 0);
-        launched = CreateProcessW(nullptr, wideCmd->data(), nullptr, nullptr, TRUE, k_Flags,
+        launched = CreateProcessW(appNamePtr, wideCmd->data(), nullptr, nullptr, TRUE, k_Flags,
                                   static_cast<void*>(envBlock->data()), nullptr, &si, &pi);
+        if (!launched)
+        {
+            launchErr = GetLastError();
+        }
     }
     if (!launched)
     {
-        return std::unexpected("cannot launch " + arguments[0]);
+        return std::unexpected("cannot launch " + arguments[0] + " (win32 error " + std::to_string(launchErr) + ")");
     }
     const ProcessHandleGuard k_ChildThread(pi.hThread);
     const ProcessHandleGuard k_Child(pi.hProcess);

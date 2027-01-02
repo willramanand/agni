@@ -266,6 +266,17 @@ auto HostTarget() noexcept -> const TargetDescription&
     return k_Unavailable;
 #endif
 }
+auto ResolveDefaultTarget(std::string_view bundledDefault) noexcept -> const TargetDescription&
+{
+    if (!bundledDefault.empty())
+    {
+        if (const TargetDescription* const k_Found = FindTarget(bundledDefault))
+        {
+            return *k_Found;
+        }
+    }
+    return HostTarget();
+}
 namespace
 {
 [[nodiscard]]

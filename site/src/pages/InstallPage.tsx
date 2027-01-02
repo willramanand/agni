@@ -81,19 +81,34 @@ const TABS: { id: InstallTabId; label: string; subtitle: string }[] = [
 
 const RELEASE_ASSETS = [
   {
-    platform: "Windows (x64)",
+    platform: "Windows (x64, Portable UCRT)",
+    filename: "agni-<ver>-portable-windows-x64-ucrt.zip",
+    notes: "Self-contained portable archive (private LLVM/Clang/LLD + UCRT SDK + 11 vendored libs; no Visual Studio or VC Redistributable)",
+  },
+  {
+    platform: "Linux (x64, Portable)",
+    filename: "agni-<ver>-portable-linux-x64-gnu.tar.gz",
+    notes: "Self-contained portable archive (private LLVM/Clang/LLD + glibc SDK + 11 vendored libs; no system LLVM required)",
+  },
+  {
+    platform: "Linux (ARM64, Portable)",
+    filename: "agni-<ver>-portable-linux-arm64-gnu.tar.gz",
+    notes: "Self-contained portable archive for native Linux ARM64 hosts (private LLVM/Clang/LLD + glibc SDK + 11 vendored libs)",
+  },
+  {
+    platform: "Windows (x64, Legacy MSVC)",
     filename: "agni-<ver>-windows-x64.zip",
-    notes: "bin/agni.exe, standard library, debugger support and native libraries",
+    notes: "bin/agni.exe, standard library, debugger support and native libraries (requires host LLVM 23 + MSVC Build Tools)",
   },
   {
-    platform: "Linux (x64)",
+    platform: "Linux (x64, Legacy)",
     filename: "agni-<ver>-linux-x64.tar.gz",
-    notes: "bin/agni, standard library, debugger support and native libraries",
+    notes: "bin/agni, standard library, debugger support and native libraries (requires host LLVM 23 + GCC/glibc dev)",
   },
   {
-    platform: "Checksums",
-    filename: "SHA256SUMS.txt",
-    notes: "SHA-256 digests (<sha256>  <filename>) verified by all installers and agni upgrade",
+    platform: "Checksums & SBOM",
+    filename: "SHA256SUMS.txt / SHA256SUMS-portable.txt",
+    notes: "SHA-256 digests (<sha256>  <filename>) and SPDX SBOM (sbom.spdx.json) verified by installers and agni upgrade",
   },
 ];
 

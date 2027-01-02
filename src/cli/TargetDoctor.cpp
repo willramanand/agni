@@ -491,12 +491,9 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
         }
         if (!explicitPath.empty())
         {
-            info.m_Path = explicitPath.string();
+            info.m_Path = PathToUtf8(explicitPath);
             info.m_Provenance = "custom";
-            if (probeVersion)
-            {
-                info.m_Version = ProbeToolVersion(info.m_Path);
-            }
+            info.m_Version = probeVersion ? ProbeToolVersion(info.m_Path) : std::string("unprobed");
             return info;
         }
         info.m_Provenance = "missing";
@@ -506,12 +503,10 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
     {
         if (const Fs::path k_Bundled = NativeTools::BundledTool(bundledRole); !k_Bundled.empty())
         {
-            info.m_Path = k_Bundled.string();
+            info.m_Path = PathToUtf8(k_Bundled);
             info.m_Provenance = "bundled";
-            if (probeVersion)
-            {
-                info.m_Version = ProbeToolVersion(info.m_Path);
-            }
+            info.m_Version =
+                probeVersion ? ProbeToolVersion(info.m_Path) : (std::string("manifest:") + AGNI_LLVM_VERSION);
             return info;
         }
         info.m_Provenance = "missing";
@@ -526,7 +521,7 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
     {
         if (const auto* configured = sdkTools->StringAt(logicalName); configured && !configured->empty())
         {
-            Fs::path p(*configured);
+            Fs::path p = Utf8ToPath(*configured);
             std::error_code ec;
             if (!p.is_absolute())
             {
@@ -541,12 +536,9 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
             }
             if (!p.empty() && Fs::is_regular_file(p, ec) && !ec)
             {
-                info.m_Path = p.string();
+                info.m_Path = PathToUtf8(p);
                 info.m_Provenance = "sdk";
-                if (probeVersion)
-                {
-                    info.m_Version = ProbeToolVersion(info.m_Path);
-                }
+                info.m_Version = probeVersion ? ProbeToolVersion(info.m_Path) : std::string("unprobed");
                 return info;
             }
         }
@@ -560,12 +552,9 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
             const auto k_Candidate = k_ExeDir / std::string(k_Name);
             if (Fs::is_regular_file(k_Candidate, ec) && !ec)
             {
-                info.m_Path = k_Candidate.string();
+                info.m_Path = PathToUtf8(k_Candidate);
                 info.m_Provenance = "compiler_dir";
-                if (probeVersion)
-                {
-                    info.m_Version = ProbeToolVersion(info.m_Path);
-                }
+                info.m_Version = probeVersion ? ProbeToolVersion(info.m_Path) : std::string("unprobed");
                 return info;
             }
         }
@@ -574,16 +563,13 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
     {
         info.m_Path = k_Found;
         info.m_Provenance = "path";
-        if (probeVersion)
-        {
-            info.m_Version = ProbeToolVersion(info.m_Path);
-        }
+        info.m_Version = probeVersion ? ProbeToolVersion(info.m_Path) : std::string("unprobed");
         return info;
     }
     const std::string_view k_ConfiguredClang = AGNI_CLANG_PATH;
     if (!k_ConfiguredClang.empty())
     {
-        const auto k_LlvmBinDir = Fs::path(k_ConfiguredClang).parent_path();
+        const auto k_LlvmBinDir = Utf8ToPath(k_ConfiguredClang).parent_path();
         if (!k_LlvmBinDir.empty())
         {
             for (const auto k_Name : candidateNames)
@@ -592,12 +578,9 @@ auto ResolveTool(const std::string& logicalName, std::span<const std::string_vie
                 const auto k_Candidate = k_LlvmBinDir / std::string(k_Name);
                 if (Fs::is_regular_file(k_Candidate, ec) && !ec)
                 {
-                    info.m_Path = k_Candidate.string();
+                    info.m_Path = PathToUtf8(k_Candidate);
                     info.m_Provenance = "configured_llvm";
-                    if (probeVersion)
-                    {
-                        info.m_Version = ProbeToolVersion(info.m_Path);
-                    }
+                    info.m_Version = probeVersion ? ProbeToolVersion(info.m_Path) : std::string("unprobed");
                     return info;
                 }
             }
@@ -836,8 +819,9 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
             report.m_Verify.m_FilesVerified = false;
             return;
         }
-        const auto k_Bytes = ReadBounded(k_File, k_MaxProbeObjectBytes);
-        if (k_Bytes.m_Status != BoundedRead::Status::Ok)
+        std::uint64_t actualSize = 0;
+        const auto k_ActualSha = Sha256FileHex(k_File, actualSize);
+        if (!k_ActualSha)
         {
             AddReason(report, "verify", k_ReasonSdkChanged, "cannot read host file: " + *rel);
             AddOrReplaceStage(report.m_Verify, {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
@@ -846,8 +830,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
             report.m_Verify.m_FilesVerified = false;
             return;
         }
-        if (const auto k_Sz = entry.IntegerAt("size");
-            k_Sz && static_cast<std::uint64_t>(*k_Sz) != k_Bytes.m_Text.size())
+        if (const auto k_Sz = entry.IntegerAt("size"); k_Sz && static_cast<std::uint64_t>(*k_Sz) != actualSize)
         {
             AddReason(report, "verify", k_ReasonSdkChanged, "size mismatch for host file: " + *rel);
             AddOrReplaceStage(report.m_Verify, {"inventory", ProbeStatus::Failed, ElapsedMsSince(k_Start),
@@ -856,7 +839,7 @@ void InspectPortableHostManifest(TargetDoctorReport& report, const Fs::path& pre
             report.m_Verify.m_FilesVerified = false;
             return;
         }
-        if (Sha256Hex(k_Bytes.m_Text) != ToLowerAscii(*sha))
+        if (*k_ActualSha != ToLowerAscii(*sha))
         {
             AddReason(report, "verify", k_ReasonSdkChanged, "SHA-256 mismatch for host file: " + *rel);
             AddOrReplaceStage(report.m_Verify,
@@ -1019,8 +1002,9 @@ void VerifyFilesInventory(TargetDoctorReport& report, const Fs::path& sdkRootCan
             allOk = false;
             continue;
         }
-        const auto k_FileBytes = ReadBounded(k_File, k_MaxProbeObjectBytes);
-        if (k_FileBytes.m_Status != BoundedRead::Status::Ok)
+        std::uint64_t actualSize = 0;
+        const auto k_ActualSha = Sha256FileHex(k_File, actualSize);
+        if (!k_ActualSha)
         {
             const std::string k_Msg = "cannot read SDK file: " + *relPath;
             AddReason(report, "verify", k_ReasonSdkChanged, k_Msg);
@@ -1032,7 +1016,7 @@ void VerifyFilesInventory(TargetDoctorReport& report, const Fs::path& sdkRootCan
             continue;
         }
         if (const auto k_ExpectedSize = entry.IntegerAt("size");
-            k_ExpectedSize && static_cast<std::uint64_t>(*k_ExpectedSize) != k_FileBytes.m_Text.size())
+            k_ExpectedSize && static_cast<std::uint64_t>(*k_ExpectedSize) != actualSize)
         {
             const std::string k_Msg = "size mismatch for SDK file: " + *relPath;
             AddReason(report, "verify", k_ReasonSdkChanged, k_Msg);
@@ -1043,8 +1027,7 @@ void VerifyFilesInventory(TargetDoctorReport& report, const Fs::path& sdkRootCan
             allOk = false;
             continue;
         }
-        const std::string k_ActualSha = Sha256Hex(k_FileBytes.m_Text);
-        if (ToLowerAscii(*expectedSha) != k_ActualSha)
+        if (ToLowerAscii(*expectedSha) != *k_ActualSha)
         {
             const std::string k_Msg = "SHA256 mismatch for SDK file: " + *relPath;
             AddReason(report, "verify", k_ReasonSdkChanged, k_Msg);
@@ -1171,32 +1154,29 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
     // Inherit explicit toolchain overrides (e.g. AGNI_LLD / AGNI_CLANG / AGNI_LLVM_LIBRARY)
     // so deliberately broken/disabled tools MUST fail the real link probe.
     const std::vector<std::pair<std::string, std::string>> k_ProbeEnv = {
-        {"AGNI_HOME", k_HomeDir.string()},
-        {"AGNI_STD_CACHE", k_StdCacheDir.string()},
-        {"AGNI_PARTITION_CACHE", k_PartCacheDir.string()},
+        {"AGNI_HOME", PathToUtf8(k_HomeDir)},
+        {"AGNI_STD_CACHE", PathToUtf8(k_StdCacheDir)},
+        {"AGNI_PARTITION_CACHE", PathToUtf8(k_PartCacheDir)},
         {"AGNI_DAEMON", "off"},
         {std::string(k_DoctorProbeGuardEnv), "1"},
     };
 
     const auto k_AppendTargetArgs = [&](std::vector<std::string>& args)
     {
-        if (!isHost)
-        {
-            args.emplace_back("--target");
-            args.push_back(target.m_Name);
-        }
+        args.emplace_back("--target");
+        args.push_back(target.m_Name);
         if (!report.m_Sdk.m_Path.empty())
         {
             args.emplace_back("--target-sdk");
-            args.push_back(report.m_Sdk.m_Path.string());
+            args.push_back(PathToUtf8(report.m_Sdk.m_Path));
         }
     };
 
     // 1. Compile stage (real LLVM-backed release object emission).
     const auto k_CompileStart = SteadyClock::now();
     std::vector<std::string> compileArgs = {
-        agniExe.string(), "build",        k_Src.string(),          "--release", "--backend=llvm",
-        "--emit-obj",     "--cache-root", k_PartCacheDir.string(), "-o",        k_ObjDir.string(),
+        PathToUtf8(agniExe), "build",        PathToUtf8(k_Src),          "--release", "--backend=llvm",
+        "--emit-obj",        "--cache-root", PathToUtf8(k_PartCacheDir), "-o",        PathToUtf8(k_ObjDir),
     };
     k_AppendTargetArgs(compileArgs);
     const auto k_CompileRes = TryCaptureProcess(compileArgs, k_MaxProbeStderrBytes, false, options.m_BuildTimeoutMs,
@@ -1232,8 +1212,8 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
     // 2. Link stage (real LLVM-backed release executable build + link).
     const auto k_LinkStart = SteadyClock::now();
     std::vector<std::string> linkArgs = {
-        agniExe.string(),        "build", k_Src.string(), "--release", "--backend=llvm", "--cache-root",
-        k_PartCacheDir.string(), "-o",    k_Exe.string(),
+        PathToUtf8(agniExe),        "build", PathToUtf8(k_Src), "--release", "--backend=llvm", "--cache-root",
+        PathToUtf8(k_PartCacheDir), "-o",    PathToUtf8(k_Exe),
     };
     k_AppendTargetArgs(linkArgs);
     const auto k_LinkRes = TryCaptureProcess(linkArgs, k_MaxProbeStderrBytes, false, options.m_BuildTimeoutMs, nullptr,
@@ -1292,12 +1272,13 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
         report.m_Verify.m_LinkProbe = "passed";
     }
 
-    // 4. Execution stage (native on host; explicit runner for foreign targets).
+    // 4. Execution stage (local execution when CanRunOnHost(target); explicit runner otherwise).
     const auto k_RunStart = SteadyClock::now();
     if (isHost)
     {
-        const auto k_RunRes = TryCaptureProcess({k_Exe.string()}, k_MaxProbeStderrBytes, false, options.m_RunTimeoutMs,
-                                                nullptr, nullptr, &k_ProbeEnv, nullptr, false, true);
+        const auto k_RunRes =
+            TryCaptureProcess({PathToUtf8(k_Exe)}, k_MaxProbeStderrBytes, false, options.m_RunTimeoutMs, nullptr,
+                              nullptr, &k_ProbeEnv, nullptr, false, true);
         const auto k_RunMs = ElapsedMsSince(k_RunStart);
         if (!k_RunRes)
         {
@@ -1356,13 +1337,13 @@ void RunAgniPipelineProbe(TargetDoctorReport& report, const TargetDescription& t
         return;
     }
     std::vector<std::string> runArgs = {runner};
-    const std::string k_RunnerLeaf = ToLowerAscii(Fs::path(runner).filename().string());
+    const std::string k_RunnerLeaf = ToLowerAscii(PathToUtf8(Utf8ToPath(runner).filename()));
     if (k_RunnerLeaf.starts_with("qemu-") && !report.m_Sdk.m_Path.empty() && !report.m_Sdk.m_Sysroot.empty())
     {
         runArgs.emplace_back("-L");
-        runArgs.push_back((report.m_Sdk.m_Path / report.m_Sdk.m_Sysroot).string());
+        runArgs.push_back(PathToUtf8(report.m_Sdk.m_Path / report.m_Sdk.m_Sysroot));
     }
-    runArgs.push_back(k_Exe.string());
+    runArgs.push_back(PathToUtf8(k_Exe));
     const auto k_RunRes = TryCaptureProcess(runArgs, k_MaxProbeStderrBytes, false, options.m_RunTimeoutMs, nullptr,
                                             nullptr, &k_ProbeEnv, nullptr, false, true);
     const auto k_RunMs = ElapsedMsSince(k_RunStart);
@@ -1878,7 +1859,7 @@ auto ResolveSdkSelection(const TargetDescription& target, std::string_view expli
     {
         // CLI always wins and NEVER falls back to env, user store, conventional, or host native.
         info.m_Source = SdkSource::Cli;
-        info.m_Path = Fs::path(explicitSdkPath);
+        info.m_Path = Utf8ToPath(explicitSdkPath);
         return info;
     }
     if (!Agni::IsHostTarget(target))
@@ -1887,7 +1868,7 @@ auto ResolveSdkSelection(const TargetDescription& target, std::string_view expli
         if (const auto k_Env = TryEnvironmentValue("AGNI_TARGET_SDK"); k_Env && *k_Env && !(*k_Env)->empty())
         {
             info.m_Source = SdkSource::Env;
-            info.m_Path = Fs::path(**k_Env);
+            info.m_Path = Utf8ToPath(**k_Env);
             return info;
         }
     }
@@ -1972,11 +1953,16 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     report.m_Sdk = ResolveSdkSelection(target, explicitSdkPath, options.m_AgniHome, options.m_BundledTargetsDir);
 
     const bool k_IsHost = Agni::IsHostTarget(target);
+    const bool k_CanRunLocally = Agni::CanRunOnHost(target);
+    const bool k_ProbeVersions = options.m_ProbeVersions || options.m_Verify;
     const Fs::path k_HostPrefix = options.m_HostPrefixDir.empty() ? DefaultHostPrefixDir() : options.m_HostPrefixDir;
-    InspectPortableHostManifest(report, k_HostPrefix, options.m_Verify && k_IsHost);
+    InspectPortableHostManifest(report, k_HostPrefix,
+                                options.m_Verify &&
+                                    (k_IsHost || k_CanRunLocally || NativeTools::ToolchainModeName() == "bundled"));
 
     // Host native path when no explicit --target-sdk overrides it.
-    if (Agni::IsHostTarget(target) && report.m_Sdk.m_Source == SdkSource::None)
+    if (Agni::IsHostTarget(target) && report.m_Sdk.m_Source == SdkSource::None &&
+        !NativeTools::IsBundledManifestBroken())
     {
         const bool k_NativeOk = NativeTargetAvailable(target);
         report.m_Provider = k_NativeOk ? TargetProvider::HostNative : TargetProvider::Unavailable;
@@ -1988,9 +1974,9 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
         static constexpr std::array<std::string_view, 1> k_ClangNames = {k_IsWindowsHost ? "clang.exe" : "clang"};
         static constexpr std::array<std::string_view, 1> k_LldNames = {k_IsWindowsHost ? "lld-link.exe" : "ld.lld"};
         static constexpr std::array<std::string_view, 1> k_ArNames = {k_IsWindowsHost ? "llvm-ar.exe" : "llvm-ar"};
-        report.m_Tools.push_back(ResolveTool("clang", k_ClangNames, nullptr, {}, options.m_ProbeVersions));
-        report.m_Tools.push_back(ResolveTool("lld", k_LldNames, nullptr, {}, options.m_ProbeVersions));
-        report.m_Tools.push_back(ResolveTool("llvm-ar", k_ArNames, nullptr, {}, options.m_ProbeVersions));
+        report.m_Tools.push_back(ResolveTool("clang", k_ClangNames, nullptr, {}, k_ProbeVersions));
+        report.m_Tools.push_back(ResolveTool("lld", k_LldNames, nullptr, {}, k_ProbeVersions));
+        report.m_Tools.push_back(ResolveTool("llvm-ar", k_ArNames, nullptr, {}, k_ProbeVersions));
         if (options.m_Verify)
         {
             if (!report.m_Verify.FindStage("inventory"))
@@ -2115,10 +2101,10 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     const auto& doc = *k_Parsed.m_Value;
     const auto k_Schema = doc.IntegerAt("schema");
     report.m_Sdk.m_Schema = k_Schema;
-    if (!k_Schema || *k_Schema != 1)
+    if (!k_Schema || (*k_Schema != 1 && *k_Schema != 2))
     {
         AddReason(report, "link.executable", k_ReasonUnsupportedMode,
-                  "unsupported target-sdk.json schema (expected 1)");
+                  "unsupported target-sdk.json schema (expected 1 or 2)");
         AddReason(report, "link.static", k_ReasonUnsupportedMode);
         AddReason(report, "link.shared", k_ReasonUnsupportedMode);
         AddReason(report, "execution", k_ReasonUnsupportedMode);
@@ -2310,13 +2296,12 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     static constexpr std::array<std::string_view, 2> k_ArNames = {"llvm-ar", "llvm-ar-23"};
 #endif
     static constexpr std::array<std::string_view, 1> k_QemuNames = {"qemu-aarch64"};
-    report.m_Tools.push_back(ResolveTool("clang", k_ClangNames, sdkTools, k_SdkRootCanon, options.m_ProbeVersions));
-    report.m_Tools.push_back(ResolveTool("ld.lld", k_LldNames, sdkTools, k_SdkRootCanon, options.m_ProbeVersions));
-    report.m_Tools.push_back(ResolveTool("llvm-ar", k_ArNames, sdkTools, k_SdkRootCanon, options.m_ProbeVersions));
+    report.m_Tools.push_back(ResolveTool("clang", k_ClangNames, sdkTools, k_SdkRootCanon, k_ProbeVersions));
+    report.m_Tools.push_back(ResolveTool("ld.lld", k_LldNames, sdkTools, k_SdkRootCanon, k_ProbeVersions));
+    report.m_Tools.push_back(ResolveTool("llvm-ar", k_ArNames, sdkTools, k_SdkRootCanon, k_ProbeVersions));
     if (!k_IsWindowsHost && std::string_view(target.m_Os) == "linux" && std::string_view(target.m_Arch) == "aarch64")
     {
-        report.m_Tools.push_back(
-            ResolveTool("qemu-aarch64", k_QemuNames, sdkTools, k_SdkRootCanon, options.m_ProbeVersions));
+        report.m_Tools.push_back(ResolveTool("qemu-aarch64", k_QemuNames, sdkTools, k_SdkRootCanon, k_ProbeVersions));
     }
     const auto* clangTool = FindTool(report.m_Tools, "clang");
     const auto* lldTool = FindTool(report.m_Tools, "ld.lld");
@@ -2366,12 +2351,13 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
         AddReason(report, "link.shared", k_ReasonSysrootIncomplete, sysrootDetail);
     }
 
-    // Execution: host targets execute directly; foreign targets require explicit runner or Linux qemu-user.
+    // Execution: directly runnable targets execute natively; foreign targets require explicit runner or Linux
+    // qemu-user.
     if (!options.m_RunnerPath.empty())
     {
         report.m_Execution = {false, options.m_RunnerPath};
     }
-    else if (k_IsHost)
+    else if (k_CanRunLocally)
     {
         report.m_Execution = {true, "none"};
     }
@@ -2407,7 +2393,17 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
                 verifyLease = std::move(*lease);
             }
         }
+        const auto* hostInvStage = report.m_Verify.FindStage("inventory");
+        const bool k_HostInvFailed = hostInvStage != nullptr && hostInvStage->m_Status == ProbeStatus::Failed;
+        const std::string k_HostInvReason = k_HostInvFailed ? hostInvStage->m_Reason : std::string{};
+        const std::string k_HostInvDetail = k_HostInvFailed ? hostInvStage->m_Detail : std::string{};
         VerifyFilesInventory(report, k_SdkRootCanon);
+        if (k_HostInvFailed)
+        {
+            report.m_Verify.m_FilesVerified = false;
+            AddOrReplaceStage(report.m_Verify,
+                              {"inventory", ProbeStatus::Failed, 0, k_HostInvReason, k_HostInvDetail, {}});
+        }
         if (k_IsElfTarget)
         {
             if (k_HasClang && sysrootOk)
@@ -2422,14 +2418,15 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
         }
         if (options.m_ProbeAgniExecutable && report.m_Verify.m_FilesVerified)
         {
-            RunAgniPipelineProbe(report, target, options, k_IsHost);
+            RunAgniPipelineProbe(report, target, options, k_CanRunLocally);
         }
         else if (!k_IsElfTarget && !options.m_ProbeAgniExecutable)
         {
             report.m_Verify.m_LinkProbe = "skipped";
             report.m_Verify.m_Detail = "Agni executable probe disabled by caller";
         }
-        report.m_Verify.m_Passed = ComputeVerifyPassed(report, k_IsHost, options.m_RunRequested || k_IsHost);
+        report.m_Verify.m_Passed =
+            ComputeVerifyPassed(report, k_CanRunLocally, options.m_RunRequested || k_CanRunLocally);
         report.m_Verify.m_ElapsedMs = ElapsedMsSince(k_TotalStart);
     }
     return report;
@@ -2481,7 +2478,7 @@ auto FormatTargetDoctorJson(const TargetDoctorReport& report) -> std::string
         out += '}';
     }
     out += "],\"sdk\":{\"source\":" + Agni::Support::JsonString(SdkSourceName(report.m_Sdk.m_Source)) +
-           ",\"path\":" + Agni::Support::JsonString(report.m_Sdk.m_Path.generic_string()) +
+           ",\"path\":" + Agni::Support::JsonString(PathToUtf8(report.m_Sdk.m_Path)) +
            ",\"schema\":" + (report.m_Sdk.m_Schema ? std::to_string(*report.m_Sdk.m_Schema) : std::string("null")) +
            ",\"id\":" + Agni::Support::JsonString(report.m_Sdk.m_Id) +
            ",\"profile\":" + Agni::Support::JsonString(report.m_Sdk.m_Profile) +
@@ -2728,7 +2725,8 @@ auto RunDoctorCommand(std::span<const char* const> arguments) -> int
     }
     if (!parseError.empty())
     {
-        auto report = UnknownTargetDoctorReport(HostTarget().m_Name, sdkPath, options.m_Verify);
+        auto report = UnknownTargetDoctorReport(ResolveDefaultTarget(NativeTools::BundledDefaultProfile()).m_Name,
+                                                sdkPath, options.m_Verify);
         report.m_Reasons.clear();
         AddReason(report, "check", k_ReasonUnsupportedMode, parseError);
         if (json)
@@ -2742,7 +2740,7 @@ auto RunDoctorCommand(std::span<const char* const> arguments) -> int
         }
         return 1;
     }
-    const auto k_Report = InspectTarget(HostTarget(), sdkPath, options);
+    const auto k_Report = InspectTarget(ResolveDefaultTarget(NativeTools::BundledDefaultProfile()), sdkPath, options);
     if (json)
     {
         std::cout << FormatDoctorJson(k_Report);
@@ -3183,7 +3181,7 @@ auto RunTargetCommand(std::span<const char* const> arguments) -> int
     }
     if (targetName.empty())
     {
-        targetName = HostTarget().m_Name;
+        targetName = ResolveDefaultTarget(NativeTools::BundledDefaultProfile()).m_Name;
     }
     const auto* selected = FindTarget(targetName);
     if (!selected)

@@ -208,10 +208,12 @@ auto ValidateDaemonTargetSelection(const DaemonTargetSelection& selection, std::
     {
         return {};
     }
+    const TargetDescription& defaultTarget = ResolveDefaultTarget(NativeTools::BundledDefaultProfile());
     const TargetDescription* const k_Target =
-        selection.m_Target.empty() ? &HostTarget() : FindTarget(selection.m_Target);
+        selection.m_Target.empty() ? &defaultTarget : FindTarget(selection.m_Target);
     // Env AGNI_TARGET_SDK applies only to foreign targets; never fail native host builds.
-    if (!selection.m_SdkFromCli && k_Target && std::string_view(k_Target->m_Name) == HostTarget().m_Name)
+    if (!selection.m_SdkFromCli && k_Target && std::string_view(k_Target->m_Name) == defaultTarget.m_Name &&
+        NativeTools::ToolchainModeName() != "bundled")
     {
         return {};
     }

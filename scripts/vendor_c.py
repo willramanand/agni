@@ -369,6 +369,7 @@ TARGET_PROFILE_TO_TRIPLE = {
     "linux-x64": "x86_64-unknown-linux-gnu",
     "linux-arm64": "aarch64-unknown-linux-gnu",
     "windows-x64": "x86_64-pc-windows-msvc",
+    "windows-x64-gnu": "x86_64-w64-windows-gnu",
     "windows-arm64": "aarch64-pc-windows-msvc",
     "macos-x64": "x86_64-apple-darwin",
     "macos-arm64": "aarch64-apple-darwin",
@@ -392,7 +393,9 @@ def normalize_target(spec):
         return "linux-x64", s
     if "windows" in low and ("aarch64" in low or "arm64" in low):
         return "windows-arm64", s
-    if "windows" in low and ("x86_64" in low or "amd64" in low):
+    if ("windows" in low or "mingw" in low) and ("x86_64" in low or "amd64" in low):
+        if "gnu" in low or "mingw" in low or "ucrt" in low:
+            return "windows-x64-gnu", "x86_64-w64-windows-gnu"
         return "windows-x64", s
     if ("apple" in low or "darwin" in low) and ("aarch64" in low or "arm64" in low):
         return "macos-arm64", s
@@ -447,17 +450,67 @@ def sysroot_include_dirs(sysroot, triple):
     if not root.is_dir():
         raise Refused(f"--sysroot is not a directory: {sysroot}")
     dirs = []
-    if "linux" in triple.lower():
-        arch = "aarch64" if ("aarch64" in triple.lower() or "arm64" in triple.lower()) else "x86_64"
+    low = triple.lower()
+    if "linux" in low:
+        arch = "aarch64" if ("aarch64" in low or "arm64" in low) else "x86_64"
         for cand in (root / "usr" / "include" / f"{arch}-linux-gnu", root / "usr" / "include", root / "include"):
             if cand.is_dir() and cand not in dirs:
                 dirs.append(cand)
         if not dirs:
             raise Refused(f"--sysroot {root} has no usr/include or include directory for {triple}")
+    elif "windows" in low and ("gnu" in low or "mingw" in low):
+        for cand in (root / "x86_64-w64-mingw32" / "include", root / "include", root / "usr" / "include"):
+            if cand.is_dir() and cand not in dirs:
+                dirs.append(cand)
+        if not dirs:
+            raise Refused(f"--sysroot {root} has no MinGW/UCRT include directory for {triple}")
     else:
         for cand in (root / "usr" / "include", root / "include"):
             if cand.is_dir() and cand not in dirs:
                 dirs.append(cand)
+    return dirs
+
+
+def sysroot_cxx_include_dirs(sysroot, triple):
+    """Explicit C++ header directories for header-only C++ vendor sources (e.g. AWS-LC libssl)."""
+    root = Path(sysroot).resolve()
+    dirs = []
+    for cand in (
+        root / "include" / "c++" / "v1",
+        root / "x86_64-w64-mingw32" / "include" / "c++" / "v1",
+        root / "usr" / "include" / "c++" / "v1",
+    ):
+        if cand.is_dir() and cand not in dirs:
+            dirs.append(cand)
+    if dirs:
+        return dirs
+    # Clean Linux C sysroots intentionally omit libstdc++ (cxxRuntimePolicy=none); header-only C++17
+    # vendor archives (verified by --check-symbols to carry zero C++ runtime references) may read
+    # builder-host libstdc++ headers matching the target multiarch.
+    if "linux" in triple:
+        multiarch = "aarch64-linux-gnu" if triple.startswith("aarch64") else "x86_64-linux-gnu"
+        search_bases = (
+            (root / "include" / "c++", root / "include" / multiarch / "c++"),
+            (Path("/usr/include/c++"), Path(f"/usr/include/{multiarch}/c++")),
+            (Path(f"/usr/{multiarch}/include/c++"), Path(f"/usr/{multiarch}/include/c++")),
+        )
+        for base, arch_base in search_bases:
+            if not base.is_dir():
+                continue
+            versions = sorted(
+                (p for p in base.iterdir() if p.is_dir() and p.name.split(".")[0].isdigit()),
+                key=lambda p: tuple(int(x) for x in p.name.split(".") if x.isdigit()),
+                reverse=True,
+            )
+            for ver_dir in versions:
+                arch_dir = arch_base / ver_dir.name
+                arch_sub = ver_dir / multiarch
+                if arch_dir.is_dir():
+                    return [ver_dir, arch_dir]
+                if arch_sub.is_dir():
+                    return [ver_dir, arch_sub]
+                if (ver_dir / "memory").is_file():
+                    return [ver_dir]
     return dirs
 
 
@@ -504,9 +557,10 @@ def generate(recipe, src, windows):
         (src / entry["output"]).write_text(text, encoding="utf-8", newline="\n")
 
 
-# MSVC-ABI COMDAT constants clang emits for C too (string literals, FP / vector constants). They are
-# `selectany` and named by content, so two copies always fold to identical bytes: never renamed.
-COMDAT_CONSTANT = re.compile(r"^(\?\?_C@_|__real@|__xmm@|__ymm@|__zmm@|"
+# MSVC-ABI and MinGW/COFF COMDAT constants clang emits for C too (string literals, FP / vector
+# constants, and MinGW `.refptr.<sym>` auto-import pointer slots). They are `selectany` and named
+# by content/target, so two copies always fold to identical bytes: never renamed.
+COMDAT_CONSTANT = re.compile(r"^(\.refptr\.|\?\?_C@_|__real@|__xmm@|__ymm@|__zmm@|"
                              # UCRT stdio inline functions (D-C21): <stdio.h> defines them `inline`,
                              # clang emits COMDAT any copies; renaming them breaks the SDK's
                              # "#define snprintf" guard, and every copy is the same SDK body.
@@ -534,7 +588,9 @@ aligned_alloc _aligned_malloc _aligned_free __stack_chk_fail __stack_chk_guard _
 __security_cookie __security_check_cookie __report_rangecheckfailure
 atexit bsearch clearerr fclose feof ferror fgets fopen fputc fread fseek ftell signal strerror strpbrk
 __acrt_iob_func __stdio_common_vfprintf __stdio_common_vsprintf _close _fileno _lseek _read _setmode
-_time64 _wassert _write qsort_s _ftime64 __stdio_common_vsscanf RtlVirtualUnwind
+_time64 _wassert _assert _write qsort_s _ftime64 __stdio_common_vsscanf RtlVirtualUnwind _tls_used
+___chkstk_ms __mingw_fprintf __mingw_vfprintf __mingw_snprintf __mingw_vsnprintf __mingw_sprintf
+__mingw_vsprintf __mingw_printf __mingw_vprintf __mingw_sscanf __mingw_vsscanf gai_strerrorA
 AcquireSRWLockExclusive AcquireSRWLockShared ReleaseSRWLockExclusive ReleaseSRWLockShared
 TryAcquireSRWLockShared InitializeSRWLock InitOnceExecuteOnce TlsAlloc TlsGetValue TlsSetValue
 FormatMessageA GetConsoleMode SetConsoleMode GetStdHandle ReadConsoleW GetLastError SetLastError
@@ -629,6 +685,20 @@ def std_header_only(name, prefix):
                 "?load@?$_Atomic_storage@H$03@std@@QEBAHW4memory_order@2@@Z"):
         return True
     inner = prefix.rstrip("_")
+    is_libcxx = name.startswith(("_ZNSt3__1", "_ZNKSt3__1"))
+    if is_libcxx:
+        # libc++ marks header-only _LIBCPP_HIDE_FROM_ABI instantiations (unique_ptr, bitset, algorithm
+        # helpers) with an ABI tag `B<len><flags><VVMMpp>` (e.g. `B9nqn230108`). `check_symbols` only
+        # consults `std_header_only` for *defined* symbols; any undefined C++ runtime symbol still fails.
+        if re.search(r"B[1-9]\d*[a-z]{1,6}\d{6}", name):
+            return True
+        if f"N4bssl{len(inner)}{inner}" in name:
+            return bool(re.fullmatch(
+                rf"_ZNK?St3__1(?:10unique_ptr|17__compressed_pair|22__compressed_pair_elem|14default_delete)"
+                rf"I.*N4bssl{len(inner)}{inner}[A-Za-z0-9_]+E.*",
+                name,
+            ))
+        return False
     head = f"_ZNSt10unique_ptrIN4bssl{len(inner)}{inner}"
     if not name.startswith(head):
         return False
@@ -782,6 +852,10 @@ def check_symbols(archive, prefix, nm=None, cxx_namespace=None, allowed_prefixes
     def neutral(directive):
         if directive.upper().startswith("/INCLUDE:"):
             return directive[len("/INCLUDE:"):] in defined | {"_tls_used"}
+        if directive.startswith("-exclude-symbols:"):
+            # MinGW COFF emits -exclude-symbols:<sym> for visibility("hidden") definitions.
+            syms = [s for s in directive[len("-exclude-symbols:"):].split(",") if s]
+            return bool(syms) and all(s in defined for s in syms)
         return bool(CRT_NEUTRAL_DIRECTIVE.match(directive))
     directives_by_member, kind = archive_info(archive, expected_target=expected_target)
     problems = [f"linker directive in {Path(member).name}: {' '.join(bad)}"
@@ -939,10 +1013,15 @@ def build(name, out, cache_arg=None, target=None, clang=None, ar=None, asm=None,
     ar = find_tool(ar, ["llvm-ar"])
     nm = find_tool(None, ["llvm-nm"])
     target_profile, target_triple = normalize_target(target) if target else (None, None)
-    if target_triple and "windows" not in target_triple:
+    is_windows_msvc = bool(
+        (not target_triple and os.name == "nt")
+        or (target_triple and "windows" in target_triple and "gnu" not in target_triple and "mingw" not in target_triple)
+    )
+    if not is_windows_msvc:
         env = dict(os.environ)
         for leak in ("CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH",
-                     "OBJCPLUS_INCLUDE_PATH", "LIBRARY_PATH", "INCLUDE", "LIB"):
+                     "OBJCPLUS_INCLUDE_PATH", "LIBRARY_PATH", "INCLUDE", "LIB", "LIBPATH",
+                     "VCToolsInstallDir", "WindowsSdkDir", "VCINSTALLDIR"):
             env.pop(leak, None)
     else:
         env = msvc_environment()
@@ -951,7 +1030,9 @@ def build(name, out, cache_arg=None, target=None, clang=None, ar=None, asm=None,
         target_profile, target_triple = normalize_target(detected)
     target = target_triple
     windows = "windows" in target
+    windows_gnu = windows and ("gnu" in target or "mingw" in target)
     sysroot_flags = []
+    cxx_sysroot_flags = []
     if sysroot:
         sysroot_path = Path(sysroot).resolve()
         inc_dirs = sysroot_include_dirs(sysroot_path, target)
@@ -963,12 +1044,14 @@ def build(name, out, cache_arg=None, target=None, clang=None, ar=None, asm=None,
             sysroot_flags.extend(["-isystem", str(builtin_inc)])
         for d in inc_dirs:
             sysroot_flags.extend(["-isystem", str(d)])
-    elif not windows:
-        # Check if cross-compiling without an explicit sysroot.
+        for d in sysroot_cxx_include_dirs(sysroot_path, target):
+            cxx_sysroot_flags.extend(["-isystem", str(d)])
+    elif not windows or windows_gnu:
+        # Check if cross-compiling or building Windows GNU without an explicit sysroot.
         host_triple = subprocess.run([clang, "-dumpmachine"], capture_output=True, text=True, env=env).stdout.strip()
         host_profile, _ = normalize_target(host_triple)
-        if target_profile and host_profile and target_profile != host_profile:
-            raise Refused(f"cross-building {manifest['name']} for {target} requires --sysroot")
+        if windows_gnu or (target_profile and host_profile and target_profile != host_profile):
+            raise Refused(f"building {manifest['name']} for {target} requires --sysroot")
     out = Path(out).resolve()
     # Vendored dependencies (recipe `deps`, curl -> aws-lc / nghttp2 / c-ares) are built first into
     # sibling dirs `<out>/../<dep>`; their installed (prefixed) headers are what this build sees.
@@ -1027,19 +1110,22 @@ def build(name, out, cache_arg=None, target=None, clang=None, ar=None, asm=None,
                 return rel, str(obj), subprocess.run(command, capture_output=True, text=True)
             if rel.endswith(".S"):
                 lang = ["-x", "assembler-with-cpp"]
+                extra_sysroot = []
             elif rel.endswith(".cc"):
                 # C++ (libssl, D-C24): no exceptions, no RTTI -> no C++ runtime references.
                 lang = ["-x", "c++", f"-std={entry.get('std', 'c++17') if entry else 'c++17'}", "-fno-rtti"]
+                extra_sysroot = cxx_sysroot_flags
             else:
                 lang = ["-x", "c", f"-std={recipe.get('std', 'c11')}"]
+                extra_sysroot = []
             sanitize_flags = []
             if sanitize:
                 sanitize_flags = ["-fsanitize=address", "-fno-omit-frame-pointer"]
                 if not windows:
                     sanitize_flags.append("-fsanitize=fuzzer-no-link")
             per_file_flags = recipe.get("source_flags", {}).get(rel, [])
-            command = [clang, "--no-default-config", f"--target={target}", *sysroot_flags, *lang, "-O2",
-                       *SECTION_FLAGS, "-fno-exceptions", prefix_map, "-I", str(src),
+            command = [clang, "--no-default-config", f"--target={target}", *extra_sysroot, *sysroot_flags, *lang,
+                       "-O2", *SECTION_FLAGS, "-fno-exceptions", prefix_map, "-I", str(src),
                        *includes, *[f"-D{d}" for d in defines], *recipe.get("flags", []),
                        *per_file_flags, *sanitize_flags, *extra,
                        "-c", str(src / rel), "-o", str(obj)]

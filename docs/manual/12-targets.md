@@ -313,7 +313,7 @@ a SHA-256 inventory in `files.json`.
 | `linux-arm64` / `aarch64-unknown-linux-gnu` | ELF64 LSB, LP64, AAPCS64, glibc (Ubuntu 24.04 ARM64 baseline), CPU `generic` (FP+NEON, no unintended LSE/SVE) | `/lib/ld-linux-aarch64.so.1`, asm-generic Linux syscalls | Native link on Linux ARM64; cross-link from Windows x64 and Linux x64 with target SDK; run natively or via explicit `--runner qemu-user` on Linux |
 | `linux-x64` / `x86_64-unknown-linux-gnu` | ELF64 LSB, LP64, System V, glibc | `/lib64/ld-linux-x86-64.so.2` | Native on Linux x64; `check` and `--emit-obj` elsewhere |
 | `windows-x64` / `x86_64-pc-windows-msvc` | COFF, LLP64, MSVC | Windows SDK / MSVC CRT | Native default on Windows x64 (legacy/system mode); `check` and `--emit-obj` elsewhere; never silently replaced by UCRT |
-| `windows-x64-gnu` / `x86_64-w64-windows-gnu` | COFF, LLP64, MinGW-w64 / UCRT | Windows UCRT (no VC redistributable) | Experimental portable Windows target; separate profile and archive (`portable-windows-x64-ucrt.zip`); requires explicit selection |
+| `windows-x64-gnu` / `x86_64-w64-windows-gnu` | COFF, LLP64, MinGW-w64 / UCRT | Windows UCRT (no VC redistributable) | Default profile of portable Windows archive (`agni-<ver>-portable-windows-x64-ucrt.zip`); runs natively on Windows x64; legacy MSVC (`windows-x64`) preserved via `--target windows-x64` / `AGNI_TOOLCHAIN_MODE=system` |
 | `windows-arm64`, `macos-x64`, `macos-arm64` | Existing profiles | Existing definitions | `check` and `--emit-obj` |
 
 ### SDK selection precedence

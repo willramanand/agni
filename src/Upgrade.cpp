@@ -58,8 +58,8 @@ constexpr std::string_view k_DefaultGithubApiUrl = "https://api.github.com";
 constexpr size_t k_MaxUpgradeUrlBytes = 2048;
 constexpr size_t k_MaxApiResponseBytes = size_t{4} * 1024 * 1024;
 constexpr size_t k_MaxChecksumFileBytes = size_t{1} * 1024 * 1024;
-constexpr size_t k_MaxArchiveDownloadBytes = size_t{512} * 1024 * 1024;
-constexpr size_t k_MaxArchiveEntries = 32768;
+constexpr size_t k_MaxArchiveDownloadBytes = size_t{768} * 1024 * 1024;
+constexpr size_t k_MaxArchiveEntries = 65536;
 constexpr size_t k_MaxPortableManifestBytes = size_t{16} * 1024 * 1024;
 constexpr uint64_t k_MaxPortableExpandedBytes = uint64_t{2} * 1024 * 1024 * 1024;
 constexpr uint64_t k_MaxPortableFileBytes = uint64_t{512} * 1024 * 1024;
@@ -1867,8 +1867,8 @@ auto ExtractArchiveChecked(const Fs::path& archivePath, const Fs::path& extractD
 #endif
 
     // 1. Validate all entry paths before extraction.
-    const auto k_ListRes = TryCaptureProcess({*k_TarExe, listFlag, archivePath.string()}, size_t{8} * 1024 * 1024,
-                                             false, k_UpgradeHttpTimeoutMs);
+    const auto k_ListRes = TryCaptureProcess({*k_TarExe, listFlag, Agni::PathToUtf8(archivePath)},
+                                             size_t{8} * 1024 * 1024, false, k_UpgradeHttpTimeoutMs);
     if (!k_ListRes)
     {
         return MakeError("PKG0007", "cannot inspect release archive: " + Shown(k_ListRes.error()));
@@ -1895,8 +1895,8 @@ auto ExtractArchiveChecked(const Fs::path& archivePath, const Fs::path& extractD
     }
 
     // 2. Reject symlinks / hardlinks / special files before extracting.
-    const auto k_VlistRes = TryCaptureProcess({*k_TarExe, verboseFlag, archivePath.string()}, size_t{16} * 1024 * 1024,
-                                              false, k_UpgradeHttpTimeoutMs);
+    const auto k_VlistRes = TryCaptureProcess({*k_TarExe, verboseFlag, Agni::PathToUtf8(archivePath)},
+                                              size_t{16} * 1024 * 1024, false, k_UpgradeHttpTimeoutMs);
     if (!k_VlistRes)
     {
         return MakeError("PKG0007", "cannot inspect release archive metadata: " + Shown(k_VlistRes.error()));
@@ -2877,6 +2877,14 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
     if (!k_WantSha256)
     {
         return MakeError("PKG0007", "SHA256SUMS.txt does not list checksum for '" + expectedAsset + "'");
+    }
+    if (k_IsPortable && options.m_ExpectedSha256.empty())
+    {
+        return MakeError("PKG0007",
+                         "unauthenticated remote portable staging is refused without signed metadata verification: "
+                         "verify the release attestation independently and re-run with --expected-sha256 <64-hex>, "
+                         "or download and extract '" +
+                             expectedAsset + "' side-by-side manually");
     }
     if (!options.m_ExpectedSha256.empty() && AsciiLower(options.m_ExpectedSha256) != *k_WantSha256)
     {

@@ -1,0 +1,206 @@
+{
+  "schema": 1,
+  "planId": "agni-portable-release-plan",
+  "baselineRelease": {
+    "tag": "v0.21.0",
+    "version": "0.21.0",
+    "sourceCommit": "0110d5e66bf51f10b15fb3450d35e9020f80b254",
+    "mergeCommit": "b01141d779fb8885cca86971558631d02c07d8e9",
+    "releaseRunId": "53190267009",
+    "portablePrRunId": "53182047717",
+    "assets": {
+      "agni-0.21.0-windows-x64.zip": 18055701,
+      "agni-0.21.0-linux-x64.tar.gz": 19431642,
+      "agni-0.21.0-linux-arm64.tar.gz": 18147175,
+      "agni-target-sdk-0.21.0-linux-arm64.tar.gz": 8018680,
+      "SHA256SUMS.txt": 394
+    }
+  },
+  "requiredHosts": [
+    "linux-x64",
+    "linux-arm64",
+    "windows-x64-gnu"
+  ],
+  "mandatoryVendors": [
+    "argon2",
+    "aws-lc",
+    "blake3",
+    "c-ares",
+    "llhttp",
+    "lz4",
+    "nghttp2",
+    "ngtcp2",
+    "sqlite",
+    "zlib-ng",
+    "zstd"
+  ],
+  "mandatoryVendorArchiveCount": 12,
+  "benchmarkPolicy": {
+    "hardGates": [
+      "B01",
+      "B02",
+      "B03",
+      "B04",
+      "B05",
+      "B06",
+      "B07",
+      "B08",
+      "B09",
+      "B10",
+      "B12",
+      "B17",
+      "B18",
+      "B19",
+      "B20"
+    ],
+    "advisoryTargets": [
+      "B11",
+      "B13",
+      "B15",
+      "B16"
+    ],
+    "conditionalTargets": [
+      "B14"
+    ],
+    "b20RequiredSources": [
+      "B01",
+      "B02",
+      "B03",
+      "B04",
+      "B05",
+      "B06",
+      "B07",
+      "B10",
+      "B12",
+      "B19"
+    ],
+    "budgets": {
+      "B01": 1.02,
+      "B02": 1.02,
+      "B03": 1.05,
+      "B04": 1.03,
+      "B05": 1.02,
+      "B06": 1.05,
+      "B07": 1.02,
+      "B08": 1.05,
+      "B09": 1.05,
+      "B10": 1.05,
+      "B11_ms": 2.0,
+      "B12": 1.05,
+      "B13_host_bytes": 209715200,
+      "B13_sdk_bytes": 78643200,
+      "B15_summary_ms": 250.0,
+      "B15_verify_ms": 15000.0,
+      "B16_ms": 30000.0,
+      "B17_violations": 0,
+      "B18": 1.05,
+      "B19": 1.05,
+      "B20": 1.10
+    }
+  },
+  "hosts": {
+    "linux-x64": {
+      "host": "linux-x64",
+      "profile": "linux-x64",
+      "triple": "x86_64-unknown-linux-gnu",
+      "abi": "sysv",
+      "libc": "glibc",
+      "runtimeAbi": 1,
+      "flavor": "portable",
+      "archivePattern": "agni-{version}-portable-linux-x64-gnu.tar.gz",
+      "requiredJobs": [
+        "build-host",
+        "inspect",
+        "consumer",
+        "deploy",
+        "compatibility",
+        "performance",
+        "trust"
+      ],
+      "requiredVerifications": [
+        "V01", "V02", "V03", "V04", "V05", "V06", "V07", "V08", "V09", "V10",
+        "V11", "V12", "V13", "V14", "V15", "V16", "V17", "V18", "V20"
+      ],
+      "excludedVerifications": {
+        "V19": "Windows MSVC/GNU mixed archive compatibility check applies to Windows hosts only"
+      },
+      "requiredReleaseChecks": [
+        "R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R09", "R11",
+        "R16", "R17", "R18", "R19", "R20", "R21", "R22", "R23", "R24", "R25",
+        "R26", "R27", "R28", "R29", "R30", "R31", "R32"
+      ],
+      "osFloors": [
+        "ubuntu-24.04",
+        "debian-13"
+      ]
+    },
+    "linux-arm64": {
+      "host": "linux-arm64",
+      "profile": "linux-arm64",
+      "triple": "aarch64-unknown-linux-gnu",
+      "abi": "aapcs64",
+      "libc": "glibc",
+      "runtimeAbi": 1,
+      "flavor": "portable",
+      "archivePattern": "agni-{version}-portable-linux-arm64-gnu.tar.gz",
+      "requiredJobs": [
+        "build-host",
+        "inspect",
+        "consumer",
+        "deploy",
+        "compatibility",
+        "performance",
+        "trust"
+      ],
+      "requiredVerifications": [
+        "V01", "V02", "V03", "V04", "V05", "V06", "V07", "V08", "V09", "V10",
+        "V11", "V12", "V13", "V14", "V15", "V16", "V17", "V18", "V20"
+      ],
+      "excludedVerifications": {
+        "V19": "Windows MSVC/GNU mixed archive compatibility check applies to Windows hosts only"
+      },
+      "requiredReleaseChecks": [
+        "R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R10", "R11",
+        "R16", "R17", "R18", "R19", "R20", "R21", "R22", "R23", "R24", "R25",
+        "R26", "R27", "R28", "R29", "R30", "R31", "R32"
+      ],
+      "osFloors": [
+        "ubuntu-24.04-arm",
+        "debian-13-arm64"
+      ]
+    },
+    "windows-x64-gnu": {
+      "host": "windows-x64",
+      "profile": "windows-x64-gnu",
+      "triple": "x86_64-w64-windows-gnu",
+      "abi": "gnu",
+      "libc": "ucrt",
+      "runtimeAbi": 1,
+      "flavor": "portable",
+      "archivePattern": "agni-{version}-portable-windows-x64-ucrt.zip",
+      "requiredJobs": [
+        "build-host",
+        "inspect",
+        "consumer",
+        "deploy",
+        "compatibility",
+        "performance",
+        "trust"
+      ],
+      "requiredVerifications": [
+        "V01", "V02", "V03", "V04", "V05", "V06", "V07", "V08", "V09", "V10",
+        "V11", "V12", "V13", "V14", "V15", "V16", "V17", "V18", "V19", "V20"
+      ],
+      "excludedVerifications": {},
+      "requiredReleaseChecks": [
+        "R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R12", "R13",
+        "R14", "R15", "R16", "R17", "R18", "R19", "R20", "R21", "R22", "R23",
+        "R24", "R25", "R26", "R27", "R28", "R29", "R30", "R31", "R32"
+      ],
+      "osFloors": [
+        "windows-10-x64",
+        "windows-11-x64"
+      ]
+    }
+  }
+}

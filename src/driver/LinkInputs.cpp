@@ -102,7 +102,8 @@ auto OrderLinkInputs(const SharedDependencyPlan& plan, const SharedDependencies&
         // --start-lib/--end-lib so programs that never call panic/runtime helpers do not eagerly
         // pull libgcc outline-atomics constructors (e.g. aarch64 init_have_lse_atomics) or dead
         // mapping symbols into the output image.
-        const bool k_LazyElfRuntime = !coffIndexedBundle && plan.m_FileRequest.m_Sanitize.empty() &&
+        const bool k_LazyElfRuntime = std::string_view(plan.m_FilePlan.m_Selected->m_Os) != "windows" &&
+                                      !coffIndexedBundle && plan.m_FileRequest.m_Sanitize.empty() &&
                                       plan.m_FileRequest.m_LibraryKind.empty() && !shared.m_Result;
         if (k_LazyElfRuntime)
         {

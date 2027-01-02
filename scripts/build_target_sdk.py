@@ -24,6 +24,7 @@ import io
 import json
 import os
 from pathlib import Path, PurePosixPath
+import platform
 import re
 import shutil
 import stat
@@ -666,33 +667,45 @@ def _stage_mingw_sysroot_from_dir(
         actual_root = src_root / "x86_64-w64-mingw32"
     src_include = actual_root / "include"
     src_lib = actual_root / "lib"
+    # llvm-mingw places shared headers in <root>/include (including c++/v1) and arch CRT/import libs
+    # in <root>/x86_64-w64-mingw32/lib, plus compiler-rt builtins in <root>/lib/clang/<ver>/lib/windows/.
+    if not (src_lib / "crt2.o").is_file() and (src_root / "x86_64-w64-mingw32" / "lib" / "crt2.o").is_file():
+        src_lib = src_root / "x86_64-w64-mingw32" / "lib"
     if not src_include.is_dir() or not src_lib.is_dir():
         raise SdkBuildError(f"MinGW-w64 sysroot source missing include/ or lib/: {src_root}")
 
-    for dirpath, dirnames, filenames in os.walk(src_include, followlinks=False):
-        dirnames.sort()
-        filenames.sort()
-        for dname in dirnames:
-            dir_entry = Path(dirpath) / dname
-            if dir_entry.is_symlink():
-                raise SdkBuildError(f"unexpected directory symlink in include/: {dir_entry}")
-        for fname in filenames:
-            src_file = Path(dirpath) / fname
-            rel_inside = src_file.relative_to(actual_root).as_posix()
-            resolved = _resolve_contained_symlink(src_file, actual_root)
-            if resolved.is_dir():
-                raise SdkBuildError(f"unexpected directory symlink in include/: {src_file}")
-            _copy_file_regular(resolved, dst_sysroot / rel_inside, executable=False)
+    include_roots: list[Path] = [src_include]
+    arch_include = src_root / "x86_64-w64-mingw32" / "include"
+    if arch_include.is_dir() and arch_include.resolve() != src_include.resolve():
+        include_roots.append(arch_include)
+
+    for inc_root in include_roots:
+        inc_parent = inc_root.parent
+        for dirpath, dirnames, filenames in os.walk(inc_root, followlinks=False):
+            dirnames.sort()
+            filenames.sort()
+            for dname in dirnames:
+                dir_entry = Path(dirpath) / dname
+                if dir_entry.is_symlink():
+                    raise SdkBuildError(f"unexpected directory symlink in include/: {dir_entry}")
+            for fname in filenames:
+                src_file = Path(dirpath) / fname
+                rel_inside = src_file.relative_to(inc_parent).as_posix()
+                resolved = _resolve_contained_symlink(src_file, inc_parent)
+                if resolved.is_dir():
+                    raise SdkBuildError(f"unexpected directory symlink in include/: {src_file}")
+                _copy_file_regular(resolved, dst_sysroot / rel_inside, executable=False)
 
     crt_startup: list[str] = []
     import_libs: list[str] = []
+    lib_contain_root = src_lib.parent
     for item in sorted(src_lib.iterdir(), key=lambda p: p.name):
         info = item.lstat()
         if stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode):
             continue
         if not item.name.endswith((".o", ".a", ".def")):
             continue
-        resolved = _resolve_contained_symlink(item, actual_root)
+        resolved = _resolve_contained_symlink(item, lib_contain_root)
         if not resolved.is_file():
             continue
         dst_file = dst_sysroot / "lib" / item.name
@@ -701,6 +714,15 @@ def _stage_mingw_sysroot_from_dir(
             crt_startup.append(f"sysroot/lib/{item.name}")
         elif item.name in MINGW_COMMON_IMPORT_LIBS:
             import_libs.append(f"sysroot/lib/{item.name}")
+
+    # Copy compiler-rt x86_64 builtins archive if present in an llvm-mingw distribution.
+    clang_lib_root = src_root / "lib" / "clang"
+    if clang_lib_root.is_dir():
+        for builtins in sorted(clang_lib_root.glob("*/lib/windows/libclang_rt.builtins-x86_64.a")):
+            if builtins.is_file():
+                _copy_file_regular(builtins, dst_sysroot / "lib" / builtins.name, executable=False)
+                import_libs.append(f"sysroot/lib/{builtins.name}")
+                break
 
     if gcc_lib_dir is not None and gcc_lib_dir.is_dir():
         dst_gcc = dst_sysroot / "lib/gcc"
@@ -1418,11 +1440,97 @@ def _normalize_clang_version(clang_out: str) -> str:
     return first
 
 
+def _effective_profile_spec(profile: str, sysroot_arg: str) -> tuple[dict[str, Any], str]:
+    """Resolve effective profile spec, supporting both cross and native multiarch for linux-arm64."""
+    base = dict(PROFILE_DEFAULTS[profile])
+    if profile != "linux-arm64":
+        return base, sysroot_arg or str(base["defaultSysroot"])
+    host_arch = platform.machine().lower()
+    is_native_arm64_host = host_arch in ("aarch64", "arm64")
+    use_native_multiarch = (
+        sysroot_arg == "/usr"
+        or (not sysroot_arg and is_native_arm64_host and not Path("/usr/aarch64-linux-gnu/include").is_dir())
+    )
+    if use_native_multiarch:
+        base["defaultSysroot"] = "/usr"
+        base["multiarchIncludeDirs"] = (
+            "/usr/include/aarch64-linux-gnu",
+            "/usr/include",
+        )
+        base["multiarchLibDir"] = "/usr/lib/aarch64-linux-gnu"
+        base["defaultGccLib"] = ""
+        base["gccLibGlobs"] = (
+            "/usr/lib/gcc/aarch64-linux-gnu/*",
+            "/usr/lib/gcc-cross/aarch64-linux-gnu/*",
+        )
+        base["debianPackages"] = (
+            "libc6",
+            "libc6-dev",
+            "libgcc-s1",
+            "linux-libc-dev",
+        )
+        base["licenseDocs"] = (
+            "/usr/share/doc/libc6/copyright",
+            "/usr/share/doc/libgcc-s1/copyright",
+            "/usr/share/doc/linux-libc-dev/copyright",
+        )
+        return base, sysroot_arg or "/usr"
+    return base, sysroot_arg or str(base["defaultSysroot"])
+
+
+def _verify_mandatory_vendors(dst_vendor: Path, runtime_root: Path) -> None:
+    """Enforce that every mandatory vendor provider & archive from PortableReleasePlan.json is staged."""
+    plan_path = runtime_root / "cmake" / "PortableReleasePlan.json"
+    if not plan_path.is_file():
+        raise SdkBuildError(f"missing PortableReleasePlan.json at {plan_path}")
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    mandatory = plan.get("mandatoryVendors", [])
+    if isinstance(mandatory, dict):
+        providers = mandatory.get("providers", [])
+        min_archives = int(mandatory.get("archiveCount", len(providers)))
+    else:
+        providers = list(mandatory)
+        min_archives = int(plan.get("mandatoryVendorArchiveCount", len(providers)))
+    if not providers:
+        raise SdkBuildError("PortableReleasePlan.json declares no mandatoryVendors")
+    missing_providers: list[str] = []
+    missing_meta: list[str] = []
+    total_archives = 0
+    for name in providers:
+        pdir = dst_vendor / name
+        if not pdir.is_dir():
+            missing_providers.append(name)
+            continue
+        for req in ("ARCHIVES", "DEPS", "NOTICE.txt", "TARGET", "RECIPE", "PROVENANCE.json"):
+            if not (pdir / req).is_file():
+                missing_meta.append(f"{name}/{req}")
+        archives = [
+            line.strip()
+            for line in (pdir / "ARCHIVES").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ] if (pdir / "ARCHIVES").is_file() else []
+        if not archives:
+            missing_meta.append(f"{name}:empty-ARCHIVES")
+        for arch in archives:
+            if not (pdir / arch).is_file():
+                missing_meta.append(f"{name}/{arch}")
+            else:
+                total_archives += 1
+    if missing_providers:
+        raise SdkBuildError(f"missing mandatory vendor providers in SDK: {', '.join(missing_providers)}")
+    if missing_meta:
+        raise SdkBuildError(f"incomplete mandatory vendor stage in SDK: {', '.join(missing_meta[:12])}")
+    if total_archives < min_archives:
+        raise SdkBuildError(
+            f"expected at least {min_archives} vendor archives in SDK, found {total_archives}"
+        )
+
+
 def build_sdk(args: argparse.Namespace) -> dict[str, Any]:
     profile = args.profile
     if profile not in PROFILE_DEFAULTS:
         raise SdkBuildError(f"unsupported profile: {profile!r}")
-    spec = PROFILE_DEFAULTS[profile]
+    spec, sysroot_arg = _effective_profile_spec(profile, args.sysroot_source)
     is_coff = spec["format"] == "coff"
     schema = args.schema if args.schema is not None else int(spec["defaultSchema"])
     if is_coff and schema != SCHEMA_VERSION_V2:
@@ -1439,14 +1547,18 @@ def build_sdk(args: argparse.Namespace) -> dict[str, Any]:
     epoch = int(args.source_date_epoch)
     env = _sanitized_env(epoch)
 
-    clang = _find_tool(args.clang, ("clang-23", "clang"))
-    lld = _find_tool(args.lld, ("ld.lld-23", "ld.lld"))
-    ar = _find_tool(args.ar, ("llvm-ar-23", "llvm-ar"))
+    prepare_sysroot_only = bool(getattr(args, "prepare_sysroot_only", False))
+    clang = ""
+    lld = ""
+    ar = ""
     readelf: str | None = None
-    if not is_coff:
-        readelf = _find_tool(args.readelf, ("llvm-readelf-23", "llvm-readelf", "llvm-readobj-23", "llvm-readobj"))
+    if not prepare_sysroot_only:
+        clang = _find_tool(args.clang, ("clang-23", "clang"))
+        lld = _find_tool(args.lld, ("ld.lld-23", "ld.lld"))
+        ar = _find_tool(args.ar, ("llvm-ar-23", "llvm-ar"))
+        if not is_coff:
+            readelf = _find_tool(args.readelf, ("llvm-readelf-23", "llvm-readelf", "llvm-readobj-23", "llvm-readobj"))
 
-    sysroot_arg = args.sysroot_source or spec["defaultSysroot"]
     if not sysroot_arg:
         raise SdkBuildError(f"--sysroot-source is required for profile {profile!r}")
     sysroot_src = Path(sysroot_arg).resolve()
@@ -1469,7 +1581,7 @@ def build_sdk(args: argparse.Namespace) -> dict[str, Any]:
             extracted_root = sysroot_src
             sysroot_id = args.sysroot_id or f"dir:{sysroot_src.name}"
 
-        dst_sysroot = candidate / "sysroot"
+        dst_sysroot = candidate if prepare_sysroot_only else (candidate / "sysroot")
         normalized_scripts: list[str] = []
         dropped_collisions: list[str] = []
         crt_startup: list[str] = []
@@ -1525,9 +1637,36 @@ def build_sdk(args: argparse.Namespace) -> dict[str, Any]:
                     drop_known_case_collisions=not args.strict_case_collisions,
                     cxx_runtime=args.cxx_runtime,
                 )
+            if prepare_sysroot_only:
+                check_tree_portability(candidate)
+                _normalize_mtimes(candidate, epoch)
+                _atomic_publish(candidate, out_dir, overwrite=args.overwrite)
+                return {
+                    "profile": profile,
+                    "triple": triple,
+                    "schema": schema,
+                    "libc": spec["libc"],
+                    "glibcFloor": "",
+                    "runtimeAbi": RUNTIME_ABI_VERSION,
+                    "sysrootOnly": True,
+                }
             assert readelf is not None
             glibc_floor, highest_versions = _probe_symbol_versions(dst_sysroot / "lib", readelf, env)
             libc_version = glibc_floor
+
+        if prepare_sysroot_only:
+            check_tree_portability(candidate)
+            _normalize_mtimes(candidate, epoch)
+            _atomic_publish(candidate, out_dir, overwrite=args.overwrite)
+            return {
+                "profile": profile,
+                "triple": triple,
+                "schema": schema,
+                "libc": spec["libc"],
+                "glibcFloor": "",
+                "runtimeAbi": RUNTIME_ABI_VERSION,
+                "sysrootOnly": True,
+            }
 
         variant_entries, builtins_entry, builtins_members, compiler_flags = _compile_runtime(
             runtime_root=runtime_root,
@@ -1552,6 +1691,10 @@ def build_sdk(args: argparse.Namespace) -> dict[str, Any]:
                 env,
                 is_coff=is_coff,
             )
+        if getattr(args, "require_mandatory_vendors", False):
+            if not args.vendor_stage:
+                raise SdkBuildError("--require-mandatory-vendors requires --vendor-stage")
+            _verify_mandatory_vendors(candidate / "vendor", runtime_root)
 
         licenses = _collect_licenses(
             runtime_root=runtime_root,
@@ -1569,7 +1712,7 @@ def build_sdk(args: argparse.Namespace) -> dict[str, Any]:
 
         clang_version = _normalize_clang_version(_run([clang, "--version"], env=env).stdout)
         pkg_names = list(spec["debianPackages"])
-        if gcc_lib_dir is not None and profile == "linux-x64":
+        if gcc_lib_dir is not None and profile in ("linux-x64", "linux-arm64") and sysroot_src == Path("/usr"):
             gcc_major = re.findall(r"\d+", gcc_lib_dir.name)
             if gcc_major:
                 dyn_pkg = f"libgcc-{gcc_major[0]}-dev"
@@ -1624,7 +1767,7 @@ def build_sdk(args: argparse.Namespace) -> dict[str, Any]:
             else:
                 manifest["elfMachineId"] = spec["elfMachineId"]
             if vendor_entries:
-                manifest["vendorCatalog"] = "vendor"
+                manifest["vendorCatalog"] = {"mode": "sdk-only", "path": "vendor"}
         if vendor_entries:
             manifest["vendor"] = vendor_entries
 
@@ -1678,6 +1821,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--gcc-lib-dir", default="", help="Directory holding crtbegin*/crtend*/libgcc*")
     parser.add_argument("--runtime-root", default=str(repo_root), help="Agni repository root with runtime/ and third_party/")
     parser.add_argument("--vendor-stage", default="", help="Optional pre-staged target vendor library directory")
+    parser.add_argument("--require-mandatory-vendors", action="store_true",
+                        help="Fail closed unless all 11 mandatory vendor providers / 12 archives are present")
+    parser.add_argument("--prepare-sysroot-only", action="store_true",
+                        help="Stage only the clean target sysroot into --out-dir (for building vendors against it)")
     parser.add_argument("--support-runtime", default="libgcc", choices=("libgcc", "compiler-rt"))
     parser.add_argument("--cxx-runtime", default="none", choices=("none", "libstdc++"))
     parser.add_argument("--clang", default="", help="Path/name of clang driver")

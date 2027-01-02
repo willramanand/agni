@@ -396,8 +396,9 @@ struct CachedBundledState
     Fs::path m_Root;
     Fs::path m_ManifestPath;
     std::string m_ManifestId;
-    Fs::path m_ResourceDir;
-    std::vector<std::pair<std::string, Fs::path>> m_Tools;
+    std::string m_DefaultProfile;
+    std::string m_ResourceDirRel;
+    std::vector<std::pair<std::string, std::string>> m_ToolRels;
 };
 
 inline auto LoadBundledState() -> CachedBundledState
@@ -511,6 +512,15 @@ inline auto LoadBundledState() -> CachedBundledState
                         next.m_ManifestId = std::move(id);
                     }
                 }
+                if (ExtractTopLevelSection(k_Read.m_Text, "defaultProfile", sec, isObj) && !isObj)
+                {
+                    size_t p = 0;
+                    std::string profile;
+                    if (ParseJsonStringToken(sec, p, profile))
+                    {
+                        next.m_DefaultProfile = std::move(profile);
+                    }
+                }
                 if (ExtractTopLevelSection(k_Read.m_Text, "llvm", sec, isObj) && isObj)
                 {
                     std::vector<std::pair<std::string, std::string>> llvmPairs;
@@ -520,17 +530,7 @@ inline auto LoadBundledState() -> CachedBundledState
                         {
                             if (k_Key == "resourceDir" && SafeRelativeToolPath(k_Val))
                             {
-                                const Fs::path k_Rel(k_Val);
-                                const Fs::path k_Full = root / k_Rel;
-                                if (TryRequireNoLinks(root, k_Rel, "bundled resource dir"))
-                                {
-                                    const auto k_Canon = Fs::canonical(k_Full, ec);
-                                    if (!ec && Fs::is_directory(k_Canon, ec) && !ec && IsPathInsideRoot(k_Canon, root))
-                                    {
-                                        next.m_ResourceDir = k_Canon;
-                                    }
-                                }
-                                ec.clear();
+                                next.m_ResourceDirRel = k_Val;
                             }
                         }
                     }
@@ -547,23 +547,7 @@ inline auto LoadBundledState() -> CachedBundledState
                             {
                                 continue;
                             }
-                            const Fs::path k_Rel(k_Val);
-                            if (!TryRequireNoLinks(root, k_Rel, "bundled tool"))
-                            {
-                                continue;
-                            }
-                            const Fs::path k_Full = root / k_Rel;
-                            const auto k_SymSt = Fs::symlink_status(k_Full, ec);
-                            if (ec || !Fs::exists(k_SymSt) || Fs::is_symlink(k_SymSt) || !Fs::is_regular_file(k_SymSt))
-                            {
-                                ec.clear();
-                                continue;
-                            }
-                            const auto k_Resolved = Regular(k_Full, true);
-                            if (!k_Resolved.empty() && IsPathInsideRoot(k_Resolved, root))
-                            {
-                                next.m_Tools.emplace_back(k_Key, k_Resolved);
-                            }
+                            next.m_ToolRels.emplace_back(k_Key, k_Val);
                         }
                     }
                 }
@@ -573,6 +557,60 @@ inline auto LoadBundledState() -> CachedBundledState
 
     cache = std::move(next);
     return cache;
+}
+
+inline auto ResolveBundledToolPath(const CachedBundledState& state, std::string_view roleKey) -> Fs::path
+{
+    if (state.m_Mode != "bundled" || !state.m_ManifestValid || state.m_Root.empty())
+    {
+        return {};
+    }
+    for (const auto& [k_Key, k_Val] : state.m_ToolRels)
+    {
+        if (k_Key != roleKey)
+        {
+            continue;
+        }
+        const Fs::path k_Rel(k_Val);
+        if (!TryRequireNoLinks(state.m_Root, k_Rel, "bundled tool"))
+        {
+            return {};
+        }
+        std::error_code ec;
+        const Fs::path k_Full = state.m_Root / k_Rel;
+        const auto k_SymSt = Fs::symlink_status(k_Full, ec);
+        if (ec || !Fs::exists(k_SymSt) || Fs::is_symlink(k_SymSt) || !Fs::is_regular_file(k_SymSt))
+        {
+            return {};
+        }
+        auto resolved = Regular(k_Full, true);
+        if (!resolved.empty() && IsPathInsideRoot(resolved, state.m_Root))
+        {
+            return resolved;
+        }
+        return {};
+    }
+    return {};
+}
+
+inline auto ResolveBundledResourceDir(const CachedBundledState& state) -> Fs::path
+{
+    if (state.m_Mode != "bundled" || state.m_ResourceDirRel.empty() || state.m_Root.empty())
+    {
+        return {};
+    }
+    const Fs::path k_Rel(state.m_ResourceDirRel);
+    if (!TryRequireNoLinks(state.m_Root, k_Rel, "bundled resource dir"))
+    {
+        return {};
+    }
+    std::error_code ec;
+    auto canon = Fs::canonical(state.m_Root / k_Rel, ec);
+    if (!ec && Fs::is_directory(canon, ec) && !ec && IsPathInsideRoot(canon, state.m_Root))
+    {
+        return canon;
+    }
+    return {};
 }
 
 inline auto BundledRoleForEnvKey(std::string_view key) noexcept -> const char*
@@ -645,6 +683,22 @@ inline auto BundledToolchainId() -> std::string
     return (k_State.m_Mode == "bundled") ? k_State.m_ManifestId : std::string{};
 }
 
+inline auto BundledDefaultProfile() -> std::string
+{
+    const auto k_State = Detail::LoadBundledState();
+    if (k_State.m_Mode == "bundled" && k_State.m_ManifestValid && !k_State.m_DefaultProfile.empty())
+    {
+        return k_State.m_DefaultProfile;
+    }
+    return {};
+}
+
+inline auto IsBundledManifestBroken() -> bool
+{
+    const auto k_State = Detail::LoadBundledState();
+    return k_State.m_Mode == "invalid" || (k_State.m_Mode == "bundled" && !k_State.m_ManifestValid);
+}
+
 inline auto BundledTargetsRoot() -> Fs::path
 {
     const auto k_State = Detail::LoadBundledState();
@@ -658,29 +712,13 @@ inline auto BundledTargetsRoot() -> Fs::path
 inline auto BundledTool(std::string_view roleKey) -> Fs::path
 {
     const auto k_State = Detail::LoadBundledState();
-    if (k_State.m_Mode != "bundled" || !k_State.m_ManifestValid)
-    {
-        return {};
-    }
-    for (const auto& [k_Key, k_Path] : k_State.m_Tools)
-    {
-        if (k_Key == roleKey)
-        {
-            return Regular(k_Path, true);
-        }
-    }
-    return {};
+    return Detail::ResolveBundledToolPath(k_State, roleKey);
 }
 
 inline auto BundledResourceDir() -> Fs::path
 {
     const auto k_State = Detail::LoadBundledState();
-    if (k_State.m_Mode != "bundled" || k_State.m_ResourceDir.empty())
-    {
-        return {};
-    }
-    std::error_code ec;
-    return (Fs::is_directory(k_State.m_ResourceDir, ec) && !ec) ? k_State.m_ResourceDir : Fs::path{};
+    return Detail::ResolveBundledResourceDir(k_State);
 }
 
 inline auto SelectTool(const char* key, const char* configured, const char* windows, const char* linuxName,
@@ -698,15 +736,9 @@ inline auto SelectTool(const char* key, const char* configured, const char* wind
     if (k_State.m_Mode == "bundled")
     {
         const char* const k_Role = bundledRole ? bundledRole : (key ? Detail::BundledRoleForEnvKey(key) : nullptr);
-        if (k_Role && k_State.m_ManifestValid)
+        if (k_Role)
         {
-            for (const auto& [k_Key, k_Path] : k_State.m_Tools)
-            {
-                if (k_Key == k_Role)
-                {
-                    return Regular(k_Path, true);
-                }
-            }
+            return Detail::ResolveBundledToolPath(k_State, k_Role);
         }
         return {};
     }
@@ -890,15 +922,9 @@ inline auto SelectSiblingTool(const char* envKey, const char* windows, const cha
     {
         const char* const k_Role =
             bundledRole ? bundledRole : (envKey ? Detail::BundledRoleForEnvKey(envKey) : nullptr);
-        if (k_Role && k_State.m_ManifestValid)
+        if (k_Role)
         {
-            for (const auto& [k_Key, k_Path] : k_State.m_Tools)
-            {
-                if (k_Key == k_Role)
-                {
-                    return Regular(k_Path, true);
-                }
-            }
+            return Detail::ResolveBundledToolPath(k_State, k_Role);
         }
         return {};
     }

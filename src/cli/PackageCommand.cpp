@@ -97,8 +97,8 @@ auto RunNew(const ProjectOptions& options, const ProjectReport& report) -> std::
         if (k_Mode == Agni::LanguageMode::Beta2026)
         {
             const auto k_Entry = options.m_Library ? (k_Dest / "src" / "lib.agni") : (k_Dest / "src" / "main.agni");
-            const std::string k_Source = options.m_Library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
-                                                           : "module main;\n\nfn main(): i32 { return 0; }\n";
+            const std::string k_Source = options.m_Library ? "module lib;\n\npub fn value(): i32 {\n    return 42;\n}\n"
+                                                           : "module main;\n\nfn main(): i32 {\n    return 0;\n}\n";
             if (auto ok = Agni::TryReplaceFileContents(k_Entry, k_Source); !ok)
             {
                 return std::unexpected(Cp::Error("", ok.error()));
@@ -432,6 +432,10 @@ auto RunUpgrade(const ProjectOptions& options, ProjectReport& report) -> std::ex
     {
         return std::unexpected(Cp::Error("PKG0001", "--api-url takes a URL"));
     }
+    if (options.m_Upgrade.m_HasExpectedSha256 && options.m_Upgrade.m_ExpectedSha256.empty())
+    {
+        return std::unexpected(Cp::Error("PKG0001", "--expected-sha256 takes a 64-character hex SHA-256 digest"));
+    }
     Cp::UpgradeOptions opts;
     opts.m_CheckOnly = options.m_Upgrade.m_Check;
     opts.m_Force = options.m_Upgrade.m_Force;
@@ -441,6 +445,7 @@ auto RunUpgrade(const ProjectOptions& options, ProjectReport& report) -> std::ex
     opts.m_Version = options.m_Git.m_Version;
     opts.m_Repo = options.m_Upgrade.m_Repo;
     opts.m_ApiUrl = options.m_Upgrade.m_ApiUrl;
+    opts.m_ExpectedSha256 = options.m_Upgrade.m_ExpectedSha256;
     auto res = Cp::RunUpgrade(opts);
     if (!res)
     {

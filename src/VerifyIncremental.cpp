@@ -226,22 +226,6 @@ auto CaptureAllowlistedBuildLegEnv() -> EnvSnapshot
     return out;
 }
 
-auto PathToUtf8(const Fs::path& path) -> std::string
-{
-#ifdef _WIN32
-    const auto k_U8 = path.u8string();
-    std::string out;
-    out.reserve(k_U8.size());
-    for (const char8_t k_Ch : k_U8)
-    {
-        out.push_back(static_cast<char>(k_Ch));
-    }
-    return out;
-#else
-    return path.string();
-#endif
-}
-
 auto PathFromUtf8(std::string_view text) -> Fs::path
 {
 #ifdef _WIN32

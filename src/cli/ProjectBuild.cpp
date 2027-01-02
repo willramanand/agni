@@ -325,7 +325,8 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
     if (!m_Build.m_Checking)
     {
         const std::string_view k_TargetExeSuffix = k_WindowsTarget ? ".exe" : "";
-        const bool k_IsForeignTarget = std::string_view(m_Build.m_Selected.m_Name) != Agni::HostTarget().m_Name;
+        const bool k_IsForeignTarget = std::string_view(m_Build.m_Selected.m_Name) !=
+                                       Agni::ResolveDefaultTarget(Agni::NativeTools::BundledDefaultProfile()).m_Name;
         const Fs::path k_TargetBuildRoot = k_IsForeignTarget
                                                ? (m_Build.m_EffectiveBuildRoot / m_Build.m_Selected.m_Name)
                                                : m_Build.m_EffectiveBuildRoot;

@@ -32,7 +32,7 @@ TARGET_PROFILE = "windows-x64-gnu"
 TARGET_TRIPLE = "x86_64-w64-windows-gnu"
 COFF_MACHINE_AMD64 = 0x8664
 
-PRIORITY_VENDORS: tuple[str, ...] = ("sqlite", "blake3", "lz4")
+PRIORITY_VENDORS: tuple[str, ...] = ("sqlite", "blake3", "lz4", "aws-lc")
 ALL_VENDORS: tuple[str, ...] = (
     "argon2",
     "aws-lc",
@@ -87,6 +87,7 @@ WINDOWS_OS_BASELINE_DLLS: frozenset[str] = frozenset({
     "ucrtbase.dll",
     "user32.dll",
     "version.dll",
+    "winhttp.dll",
     "winmm.dll",
     "ws2_32.dll",
 })
@@ -223,11 +224,18 @@ def _find_tool(explicit: str | None, name: str) -> Path | None:
     return None
 
 
-def _run_cmd(cmd: list[str], *, env: dict[str, str] | None = None, timeout: int = 60) -> dict[str, Any]:
+def _run_cmd(
+    cmd: list[str],
+    *,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+    timeout: int = 60,
+) -> dict[str, Any]:
     t0 = time.monotonic()
     try:
         proc = subprocess.run(
             cmd,
+            cwd=str(cwd) if cwd is not None else None,
             env=env,
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -304,6 +312,8 @@ def _inspect_sysroot(sysroot: Path | None) -> dict[str, Any]:
         root = root / "x86_64-w64-mingw32"
     inc = root / "include"
     lib = root / "lib"
+    if not (lib / "crt2.o").is_file() and (root / "x86_64-w64-mingw32" / "lib" / "crt2.o").is_file():
+        lib = root / "x86_64-w64-mingw32" / "lib"
     missing: list[str] = []
     if not inc.is_dir():
         missing.append(f"missing include directory: {inc}")
@@ -321,6 +331,13 @@ def _inspect_sysroot(sysroot: Path | None) -> dict[str, Any]:
             if not (lib / imp).is_file():
                 missing.append(f"missing import library: lib/{imp}")
     found_gcc_crt = [c for c in OPTIONAL_GCC_CRT_OBJECTS if (lib / c).is_file() or (lib / "gcc" / c).is_file()]
+    has_libgcc = (lib / "libgcc.a").is_file() or (lib / "gcc" / "libgcc.a").is_file()
+    builtins_dirs: list[str] = []
+    if (root / "lib" / "clang").is_dir():
+        for b in sorted((root / "lib" / "clang").glob("*/lib/windows/libclang_rt.builtins-x86_64.a")):
+            if b.is_file():
+                builtins_dirs.append(str(b.parent))
+                break
     return {
         "present": not missing,
         "path": str(sysroot),
@@ -328,8 +345,37 @@ def _inspect_sysroot(sysroot: Path | None) -> dict[str, Any]:
         "includeDir": str(inc),
         "libDir": str(lib),
         "gccCrtFound": found_gcc_crt,
+        "hasLibgcc": has_libgcc,
+        "builtinsDirs": builtins_dirs,
         "missing": missing,
     }
+
+
+def _mingw_link_extra_flags(sysroot_info: dict[str, Any]) -> list[str]:
+    root = Path(sysroot_info["root"])
+    lib_dir = Path(sysroot_info["libDir"])
+    flags: list[str] = [f"-L{lib_dir}"]
+    if (root / "lib" / "gcc").is_dir():
+        flags.append(f"-L{root / 'lib' / 'gcc'}")
+    for bdir in sysroot_info.get("builtinsDirs", []):
+        flags.append(f"-L{bdir}")
+    if not sysroot_info.get("hasLibgcc", False):
+        flags.append("-nodefaultlibs")
+    return flags
+
+
+def _mingw_link_tail_libs(sysroot_info: dict[str, Any]) -> list[str]:
+    if sysroot_info.get("hasLibgcc", False):
+        return []
+    libs = [
+        "-lmingw32", "-lmingwex", "-lucrt",
+        "-lkernel32", "-lsynchronization", "-ladvapi32", "-lbcrypt", "-lws2_32",
+    ]
+    if sysroot_info.get("builtinsDirs"):
+        libs.append("-lclang_rt.builtins-x86_64")
+    if (Path(sysroot_info["libDir"]) / "libunwind.a").is_file():
+        libs.append("-lunwind")
+    return libs
 
 
 def probe_host(
@@ -436,9 +482,7 @@ def probe_link(
     assert clang is not None and lld is not None
     env = _sanitized_env()
     sysroot_root = Path(sysroot_info["root"])
-    lib_dirs = [sysroot_root / "lib"]
-    if (sysroot_root / "lib" / "gcc").is_dir():
-        lib_dirs.append(sysroot_root / "lib" / "gcc")
+    extra_link = _mingw_link_extra_flags(sysroot_info)
 
     with tempfile.TemporaryDirectory(prefix="agni-ucrt-link-") as td:
         work = Path(td)
@@ -467,17 +511,18 @@ def probe_link(
         exe_out = work / "ref_exe.exe"
 
         c_base = [str(clang), "--no-default-config", f"--target={TARGET_TRIPLE}", f"--sysroot={sysroot_root}", "-O2"]
-        l_base = [*c_base, f"--ld-path={lld}", *(f"-L{d}" for d in lib_dirs)]
+        l_base = [*c_base, "-fuse-ld=lld", f"--ld-path={lld}", *extra_link]
+        l_tail = _mingw_link_tail_libs(sysroot_info)
 
         r_dll_c = _run_cmd([*c_base, "-c", str(dll_src), "-o", str(dll_obj)], env=env)
         r_dll_l = _run_cmd(
-            [*l_base, "-shared", str(dll_obj), f"-Wl,--out-implib,{implib_out}", "-o", str(dll_out)],
+            [*l_base, "-shared", str(dll_obj), f"-Wl,--out-implib,{implib_out}", *l_tail, "-o", str(dll_out)],
             env=env,
         ) if r_dll_c["returncode"] == 0 else {"returncode": -1, "stderr": "skipped"}
 
         r_exe_c = _run_cmd([*c_base, "-c", str(exe_src), "-o", str(exe_obj)], env=env)
         r_exe_l = _run_cmd(
-            [*l_base, str(exe_obj), str(implib_out), "-o", str(exe_out)],
+            [*l_base, str(exe_obj), str(implib_out), *l_tail, "-o", str(exe_out)],
             env=env,
         ) if r_exe_c["returncode"] == 0 and r_dll_l["returncode"] == 0 else {"returncode": -1, "stderr": "skipped"}
 
@@ -638,6 +683,7 @@ def probe_abi(
     agni: Path | None,
     clang: Path | None,
     lld: Path | None,
+    target_sdk: Path | None = None,
 ) -> dict[str, Any]:
     missing = list(sysroot_info["missing"])
     if clang is None:
@@ -665,14 +711,13 @@ def probe_abi(
     assert clang is not None and lld is not None
     env = _sanitized_env()
     sysroot_root = Path(sysroot_info["root"])
-    lib_flags = [f"-L{sysroot_root / 'lib'}"]
-    if (sysroot_root / "lib" / "gcc").is_dir():
-        lib_flags.append(f"-L{sysroot_root / 'lib' / 'gcc'}")
+    lib_flags = _mingw_link_extra_flags(sysroot_info)
 
     with tempfile.TemporaryDirectory(prefix="agni-ucrt-abi-") as td:
         work = Path(td)
         c_base = [str(clang), "--no-default-config", f"--target={TARGET_TRIPLE}", f"--sysroot={sysroot_root}", "-O2"]
-        l_base = [*c_base, f"--ld-path={lld}", *lib_flags]
+        l_base = [*c_base, "-fuse-ld=lld", f"--ld-path={lld}", *lib_flags]
+        l_tail = _mingw_link_tail_libs(sysroot_info)
 
         for name, (src_text, expected_exit) in ABI_C_PROBES.items():
             src = work / f"{name}.c"
@@ -685,7 +730,7 @@ def probe_abi(
                 continue
             drectve = _check_coff_drectve_clean(obj)
             extra_libs = ["-lshell32"] if name == "unicode_args" else []
-            rc_l = _run_cmd([*l_base, str(obj), *extra_libs, "-o", str(exe)], env=env)
+            rc_l = _run_cmd([*l_base, str(obj), *extra_libs, *l_tail, "-o", str(exe)], env=env)
             if rc_l["returncode"] != 0:
                 probes[name] = {"status": "failed", "stage": "link", "stderr": rc_l["stderr"][:500]}
                 continue
@@ -738,8 +783,8 @@ def probe_abi(
         bnd_dll = work / "boundary.dll"
         bnd_imp = work / "libboundary.dll.a"
         bnd_exe = work / "boundary.exe"
-        r1 = _run_cmd([*l_base, "-shared", str(bnd_dll_c), f"-Wl,--out-implib,{bnd_imp}", "-o", str(bnd_dll)], env=env)
-        r2 = _run_cmd([*l_base, str(bnd_exe_c), str(bnd_imp), "-o", str(bnd_exe)], env=env) if r1["returncode"] == 0 else {"returncode": -1, "stderr": "skipped"}
+        r1 = _run_cmd([*l_base, "-shared", str(bnd_dll_c), f"-Wl,--out-implib,{bnd_imp}", *l_tail, "-o", str(bnd_dll)], env=env)
+        r2 = _run_cmd([*l_base, str(bnd_exe_c), str(bnd_imp), *l_tail, "-o", str(bnd_exe)], env=env) if r1["returncode"] == 0 else {"returncode": -1, "stderr": "skipped"}
         b_exit = _run_cmd([str(bnd_exe)], env=env, timeout=20)["returncode"] if (os.name == "nt" and r2["returncode"] == 0) else None
         probes["msvc_host_dll_boundary"] = {
             "status": "passed" if (r1["returncode"] == 0 and r2["returncode"] == 0 and (b_exit == 42 if os.name == "nt" else True)) else "failed",
@@ -754,44 +799,118 @@ def probe_abi(
             agni_obj_dir = work / "agni_obj"
             agni_obj_dir.mkdir(parents=True, exist_ok=True)
             agni_exe = work / "probe_agni.exe"
-            agni_src.write_text("fn main() -> i32 { return 42 }\n", encoding="utf-8")
-            rc_a = _run_cmd(
-                [str(agni), "build", str(agni_src), "--target", TARGET_PROFILE, "--emit-obj", "-o", str(agni_obj_dir)],
+            agni_src.write_text(
+                "module main;\nimport std::math;\n\nfn main(): i32 {\n"
+                "    if (math::PI > 3.0) { return 42; }\n"
+                "    return 1;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            # 1. Run `agni check` FIRST so syntax errors cannot masquerade as linker errors.
+            rc_chk = _run_cmd(
+                [str(agni), "check", str(agni_src), "--target", TARGET_PROFILE],
                 env=env,
             )
-            emitted_objs = sorted(agni_obj_dir.rglob("*.o")) + sorted(agni_obj_dir.rglob("*.obj"))
-            if rc_a["returncode"] != 0 or not emitted_objs:
+            if rc_chk["returncode"] != 0:
                 probes["agni_compile_link_run"] = {
                     "status": "failed",
-                    "stage": "compile",
-                    "compileRc": rc_a["returncode"],
-                    "stderr": rc_a["stderr"][:500],
+                    "stage": "check",
+                    "checkRc": rc_chk["returncode"],
+                    "stderr": (rc_chk["stderr"] or rc_chk["stdout"])[:500],
                 }
             else:
-                drectve = []
-                for obj_path in emitted_objs:
-                    drectve.extend(_check_coff_drectve_clean(obj_path))
-                rc_l = _run_cmd(
-                    [*l_base, *(str(p) for p in emitted_objs), "-o", str(agni_exe)],
+                rc_a = _run_cmd(
+                    [str(agni), "build", str(agni_src), "--target", TARGET_PROFILE, "--emit-obj", "-o", str(agni_obj_dir)],
                     env=env,
                 )
-                run_exit = None
-                if os.name == "nt" and rc_l["returncode"] == 0 and agni_exe.is_file():
-                    run_exit = _run_cmd([str(agni_exe)], env=env, timeout=20)["returncode"]
-                ok = (
-                    rc_l["returncode"] == 0
-                    and not drectve
-                    and (run_exit == 42 if os.name == "nt" else True)
+                emitted_objs = sorted(agni_obj_dir.rglob("*.o")) + sorted(agni_obj_dir.rglob("*.obj"))
+                if rc_a["returncode"] != 0 or not emitted_objs:
+                    probes["agni_compile_link_run"] = {
+                        "status": "failed",
+                        "stage": "emit-obj",
+                        "checkRc": 0,
+                        "compileRc": rc_a["returncode"],
+                        "stderr": (rc_a["stderr"] or rc_a["stdout"])[:500],
+                    }
+                else:
+                    drectve = []
+                    for obj_path in emitted_objs:
+                        drectve.extend(_check_coff_drectve_clean(obj_path))
+                    # Compile Agni's panic runtime object for x86_64-w64-windows-gnu when linking raw emitted objects.
+                    extra_rt_objs: list[str] = []
+                    panic_src = Path(__file__).resolve().parents[2] / "runtime" / "panic.c"
+                    if panic_src.is_file():
+                        panic_obj = work / "panic.o"
+                        rc_p = _run_cmd(
+                            [*c_base, "-DAGNI_TRACE_RESOURCES=0", "-c", str(panic_src), "-o", str(panic_obj)],
+                            env=env,
+                        )
+                        if rc_p["returncode"] == 0:
+                            extra_rt_objs.append(str(panic_obj))
+                    rc_l = _run_cmd(
+                        [*l_base, *(str(p) for p in emitted_objs), *extra_rt_objs, *l_tail, "-o", str(agni_exe)],
+                        env=env,
+                    )
+                    run_exit = None
+                    if os.name == "nt" and rc_l["returncode"] == 0 and agni_exe.is_file():
+                        run_exit = _run_cmd([str(agni_exe)], env=env, timeout=20)["returncode"]
+                    ok = (
+                        rc_l["returncode"] == 0
+                        and not drectve
+                        and (os.name == "nt" and run_exit == 42)
+                    )
+                    probes["agni_compile_link_run"] = {
+                        "status": "passed" if ok else ("cross_observed" if (os.name != "nt" and rc_l["returncode"] == 0 and not drectve) else "failed"),
+                        "stage": "run" if rc_l["returncode"] == 0 else "link",
+                        "checkRc": 0,
+                        "compileRc": rc_a["returncode"],
+                        "linkRc": rc_l["returncode"],
+                        "drectveIssues": drectve,
+                        "expectedExit": 42,
+                        "actualExit": run_exit,
+                        "stderr": rc_l["stderr"][:500],
+                    }
+
+            # 2. Full end-to-end Agni driver flow (`agni build`, `--release`, `run`, `test`) when SDK is given.
+            if target_sdk is not None and target_sdk.is_dir():
+                drv_proj = work / "agni_drv_proj"
+                drv_proj.mkdir(parents=True, exist_ok=True)
+                (drv_proj / "agni.toml").write_text(
+                    '[package]\nname = "ucrt_drv_probe"\nversion = "0.1.0"\nentry = "src/main.agni"\n',
+                    encoding="utf-8",
                 )
-                probes["agni_compile_link_run"] = {
-                    "status": "passed" if ok else "failed",
-                    "stage": "run" if rc_l["returncode"] == 0 else "link",
-                    "compileRc": rc_a["returncode"],
-                    "linkRc": rc_l["returncode"],
-                    "drectveIssues": drectve,
-                    "expectedExit": 42,
-                    "actualExit": run_exit,
-                    "stderr": rc_l["stderr"][:500],
+                (drv_proj / "src").mkdir(exist_ok=True)
+                (drv_proj / "src" / "main.agni").write_text(
+                    "module main;\nimport std::math;\n\nfn main(): i32 {\n"
+                    "    if (math::PI > 3.0) { return 42; }\n"
+                    "    return 1;\n"
+                    "}\n\ntest \"ucrt_unit\" { assert(20 + 22 == 42); }\n",
+                    encoding="utf-8",
+                )
+                drv_env = dict(env)
+                drv_env["AGNI_DAEMON"] = "off"
+                drv_env["AGNI_HOME"] = str(work / "drv_home")
+                drv_env["AGNI_STD_CACHE"] = str(work / "drv_std")
+                drv_env["AGNI_PARTITION_CACHE"] = str(work / "drv_parts")
+                sdk_flags = ["--target", TARGET_PROFILE, "--target-sdk", str(target_sdk), "--offline"]
+                r_bdev = _run_cmd([str(agni), "build", *sdk_flags], cwd=drv_proj, env=drv_env, timeout=180)
+                r_brel = _run_cmd([str(agni), "build", "--release", *sdk_flags], cwd=drv_proj, env=drv_env, timeout=180)
+                r_run = _run_cmd([str(agni), "run", "--release", *sdk_flags], cwd=drv_proj, env=drv_env, timeout=120) if os.name == "nt" else {"returncode": None, "stderr": "non-windows"}
+                r_tst = _run_cmd([str(agni), "test", *sdk_flags], cwd=drv_proj, env=drv_env, timeout=180) if os.name == "nt" else {"returncode": None, "stderr": "non-windows"}
+                drv_ok = (
+                    os.name == "nt"
+                    and r_bdev["returncode"] == 0
+                    and r_brel["returncode"] == 0
+                    and r_run["returncode"] == 42
+                    and r_tst["returncode"] == 0
+                )
+                probes["agni_driver_end_to_end"] = {
+                    "status": "passed" if drv_ok else ("blocked" if os.name != "nt" else "failed"),
+                    "buildDevRc": r_bdev["returncode"],
+                    "buildRelRc": r_brel["returncode"],
+                    "runRelRc": r_run["returncode"],
+                    "testRc": r_tst["returncode"],
+                    "stderr": (r_bdev.get("stderr", "") + r_brel.get("stderr", "") + r_run.get("stderr", "") + r_tst.get("stderr", ""))[:600],
                 }
         else:
             probes["agni_compile_link_run"] = {
@@ -816,6 +935,7 @@ def probe_vendors(
     *,
     sysroot_info: dict[str, Any],
     clang: Path | None,
+    lld: Path | None = None,
     ar: Path | None,
     vendor_cache: Path | None,
     libs: list[str],
@@ -830,34 +950,38 @@ def probe_vendors(
     if ar is None:
         base_missing.append("missing llvm-ar executable")
 
-    for name in libs:
-        lib_dir = vendor_root / name
-        if not (lib_dir / "MANIFEST").is_file():
-            entries[name] = {
-                "status": "blocked",
-                "priority": name in PRIORITY_VENDORS,
-                "missingPrerequisites": [f"vendor manifest missing: {lib_dir / 'MANIFEST'}"],
-            }
-            continue
-        if base_missing:
-            entries[name] = {
-                "status": "blocked",
-                "priority": name in PRIORITY_VENDORS,
-                "missingPrerequisites": base_missing,
-            }
-            continue
-        if vendor_cache is None or not vendor_cache.is_dir():
-            entries[name] = {
-                "status": "blocked",
-                "priority": name in PRIORITY_VENDORS,
-                "missingPrerequisites": ["vendor archive cache missing (--vendor-cache)"],
-            }
-            continue
-        with tempfile.TemporaryDirectory(prefix=f"agni-ucrt-v-{name}-") as td:
+    # Build in one shared parent directory so sibling vendor dependencies (e.g. ngtcp2 -> aws-lc) resolve cleanly.
+    with tempfile.TemporaryDirectory(prefix="agni-ucrt-vendors-") as shared_td:
+        shared_root = Path(shared_td)
+        for name in libs:
+            lib_dir = vendor_root / name
+            if not (lib_dir / "MANIFEST").is_file():
+                entries[name] = {
+                    "status": "blocked",
+                    "priority": name in PRIORITY_VENDORS,
+                    "missingPrerequisites": [f"vendor manifest missing: {lib_dir / 'MANIFEST'}"],
+                }
+                continue
+            if base_missing:
+                entries[name] = {
+                    "status": "blocked",
+                    "priority": name in PRIORITY_VENDORS,
+                    "missingPrerequisites": base_missing,
+                }
+                continue
+            if vendor_cache is None or not vendor_cache.is_dir():
+                entries[name] = {
+                    "status": "blocked",
+                    "priority": name in PRIORITY_VENDORS,
+                    "missingPrerequisites": ["vendor archive cache missing (--vendor-cache)"],
+                }
+                continue
+            out_p = shared_root / name
+            out_p.mkdir(parents=True, exist_ok=True)
             cmd = [
                 sys.executable, "-IB", str(vendor_c),
                 "build", name,
-                "--out", td,
+                "--out", str(out_p),
                 "--cache", str(vendor_cache),
                 "--target", TARGET_TRIPLE,
                 "--sysroot", str(sysroot_info["root"]),
@@ -865,11 +989,58 @@ def probe_vendors(
                 "--ar", str(ar),
             ]
             res = _run_cmd(cmd, env=_sanitized_env(), timeout=240)
+            link_run_ok = res["returncode"] == 0
+            link_note = ""
+            # For priority vendors on Windows, link and execute a real C consumer against the built archive.
+            if link_run_ok and name in ("lz4", "sqlite", "blake3", "aws-lc") and os.name == "nt" and lld is not None:
+                inc_p = out_p / "include"
+                archs = sorted(out_p.glob("*.a"))
+                # Ensure aws-lc-ssl comes before aws-lc crypto.
+                archs.sort(key=lambda p: (0 if "-ssl-" in p.name else 1, p.name))
+                consumer_c = out_p / f"consume_{name}.c"
+                if name == "lz4":
+                    consumer_c.write_text('#include "lz4.h"\nint main(void) { return LZ4_versionNumber() >= 10900 ? 42 : 1; }\n', encoding="utf-8")
+                elif name == "sqlite":
+                    consumer_c.write_text('#include "sqlite3.h"\nint main(void) { return sqlite3_libversion_number() >= 3040000 ? 42 : 1; }\n', encoding="utf-8")
+                elif name == "blake3":
+                    consumer_c.write_text('#include "blake3.h"\nint main(void) { return blake3_version() != 0 ? 42 : 1; }\n', encoding="utf-8")
+                elif name == "aws-lc":
+                    consumer_c.write_text(
+                        '#include "openssl/ssl.h"\n#include "openssl/evp.h"\n'
+                        'int main(void) {\n'
+                        '  if (!EVP_sha256()) return 2;\n'
+                        '  SSL_CTX* c = SSL_CTX_new(TLS_method());\n'
+                        '  if (!c) return 3;\n'
+                        '  SSL_CTX_free(c);\n'
+                        '  return 42;\n'
+                        '}\n',
+                        encoding="utf-8",
+                    )
+                cons_exe = out_p / f"consume_{name}.exe"
+                sysroot_root = Path(sysroot_info["root"])
+                lib_flags = _mingw_link_extra_flags(sysroot_info)
+                extra_sys = ["-lws2_32", "-ladvapi32", "-lbcrypt", "-lcrypt32", "-lkernel32"] if name == "aws-lc" else ["-lkernel32"]
+                l_tail = _mingw_link_tail_libs(sysroot_info)
+                lcmd = [
+                    str(clang), "--no-default-config", f"--target={TARGET_TRIPLE}",
+                    f"--sysroot={sysroot_root}", "-fuse-ld=lld", f"--ld-path={lld}",
+                    f"-I{inc_p}", str(consumer_c), *(str(a) for a in archs),
+                    *lib_flags, *extra_sys, *l_tail, "-o", str(cons_exe),
+                ]
+                rl = _run_cmd(lcmd, env=_sanitized_env(), timeout=120)
+                if rl["returncode"] != 0:
+                    link_run_ok = False
+                    link_note = f"consumer link failed rc={rl['returncode']}: {rl['stderr'][:300]}"
+                else:
+                    rr = _run_cmd([str(cons_exe)], env=_sanitized_env(), timeout=30)
+                    link_run_ok = rr["returncode"] == 42
+                    link_note = f"linked consumer exited {rr['returncode']} (expected 42)"
             entries[name] = {
-                "status": "passed" if res["returncode"] == 0 else "failed",
+                "status": "passed" if link_run_ok else "failed",
                 "priority": name in PRIORITY_VENDORS,
                 "returncode": res["returncode"],
                 "elapsedMs": res["elapsedMs"],
+                "consumerCheck": link_note,
                 "stderr": res["stderr"][:500],
             }
 
@@ -962,16 +1133,18 @@ def run_probes(args: argparse.Namespace) -> dict[str, Any]:
     ar = _find_tool(args.ar, "llvm-ar")
     readobj = _find_tool(args.readobj, "llvm-readobj")
     sysroot = Path(args.sysroot).resolve() if args.sysroot else None
+    target_sdk = Path(args.target_sdk).resolve() if getattr(args, "target_sdk", "") else None
     vendor_cache = Path(args.vendor_cache).resolve() if args.vendor_cache else None
     libs = [x.strip() for x in args.libs.split(",") if x.strip()] if args.libs else list(ALL_VENDORS)
 
     sysroot_info = _inspect_sysroot(sysroot)
     host_doc = probe_host(agni=agni, clang=clang, lld=lld, ar=ar, readobj=readobj)
     link_doc = probe_link(sysroot_info=sysroot_info, clang=clang, lld=lld)
-    abi_doc = probe_abi(sysroot_info=sysroot_info, agni=agni, clang=clang, lld=lld)
+    abi_doc = probe_abi(sysroot_info=sysroot_info, agni=agni, clang=clang, lld=lld, target_sdk=target_sdk)
     vendor_doc = probe_vendors(
         sysroot_info=sysroot_info,
         clang=clang,
+        lld=lld,
         ar=ar,
         vendor_cache=vendor_cache,
         libs=libs,
@@ -1003,6 +1176,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--out", required=True, help="Output root directory (creates <out>/windows-poc/)")
     parser.add_argument("--agni", default="", help="Optional path to agni.exe")
     parser.add_argument("--sysroot", default="", help="Path to MinGW-w64/UCRT sysroot")
+    parser.add_argument("--target-sdk", default="", help="Optional assembled windows-x64-gnu target SDK for end-to-end driver checks")
     parser.add_argument("--clang", default="", help="Explicit clang executable path")
     parser.add_argument("--lld", default="", help="Explicit ld.lld executable path")
     parser.add_argument("--ar", default="", help="Explicit llvm-ar executable path")

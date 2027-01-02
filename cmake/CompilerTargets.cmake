@@ -330,10 +330,6 @@ target_sources(agni_frontend PRIVATE src/lint/OoSyntaxMigration.cpp)
 target_include_directories(agni_frontend PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(agni_frontend SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni_frontend)
-option(AGNI_PORTABLE_FLAVOR "Build Agni in self-contained portable toolchain flavor" OFF)
-if(AGNI_PORTABLE_FLAVOR)
-  add_compile_definitions(AGNI_PORTABLE_FLAVOR=1)
-endif()
 
 # Portable host toolchain manifest, layout discovery, environment scrubbing,
 # resolver, archive preflight and TUF trust store.

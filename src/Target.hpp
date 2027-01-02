@@ -28,6 +28,8 @@ struct TargetDescription
 auto TargetDescriptions() -> std::span<const TargetDescription>;
 auto FindTarget(std::string_view name) -> const TargetDescription*;
 auto HostTarget() noexcept -> const TargetDescription&;
+[[nodiscard]]
+auto ResolveDefaultTarget(std::string_view bundledDefault) noexcept -> const TargetDescription&;
 enum class LinkSupport : uint8_t
 {
     HostNative,

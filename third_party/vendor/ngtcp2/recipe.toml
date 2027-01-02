@@ -2,6 +2,7 @@
 # built against the prefixed AWS-LC headers (`deps = ["aws-lc"]`). Static, no config.h.
 std = "c11"
 deps = ["aws-lc"]
+allowed_undefined_coff = ["_byteswap_uint64", "_byteswap_ulong", "_byteswap_ushort"]
 sources = [
   "lib/ngtcp2_acktr.c",
   "lib/ngtcp2_addr.c",

@@ -138,7 +138,7 @@ struct TargetVerifyStatus
 struct DoctorVerifyOptions
 {
     bool m_Verify = false;
-    bool m_ProbeVersions = true;
+    bool m_ProbeVersions = false;
     bool m_RunRequested = false;
     bool m_ProbeAgniExecutable = true;
     std::string m_RunnerPath;

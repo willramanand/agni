@@ -16,8 +16,10 @@
 #include "diagnostics/Recovery.hpp"
 #include "driver/FileExport.hpp"
 #include "lowering/api/Options.hpp"
+#include "NativeTools.hpp"
 #include "Noop.hpp"
 #include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 #include "platform/ProcessTuning.hpp"
 #include "Progress.hpp"
 #include "source/SourceFile.hpp"
@@ -31,7 +33,8 @@ namespace Agni
 namespace Fs = std::filesystem;
 
 FileRequest::FileRequest(int argc, char* const* argv, const FileExporter& exporter)
-    : m_Command(argc > 1 ? argv[1] : "help"), m_Target(HostTarget().m_Name), m_FileExport{exporter, {}, {}},
+    : m_Command(argc > 1 ? argv[1] : "help"),
+      m_Target(ResolveDefaultTarget(NativeTools::BundledDefaultProfile()).m_Name), m_FileExport{exporter, {}, {}},
       m_NoIncremental(IncrementalDisabledByEnvironment()), m_Backend(BackendFromEnvironment())
 {
 }
@@ -700,7 +703,7 @@ auto FileRequest::ParsePathOption(const Argument& option, Source& source) -> boo
         {
             return false;
         }
-        m_Output = *k_Value;
+        m_Output = Utf8ToPath(*k_Value);
     }
     else if (arg == "--timings")
     {
@@ -874,7 +877,7 @@ auto FileRequest::ParsePathOption(const Argument& option, Source& source) -> boo
         {
             return false;
         }
-        m_CacheRoot = *k_Value;
+        m_CacheRoot = Utf8ToPath(*k_Value);
     }
     else if (arg == "--target")
     {
@@ -884,6 +887,7 @@ auto FileRequest::ParsePathOption(const Argument& option, Source& source) -> boo
             return false;
         }
         m_Target = *k_Value;
+        m_TargetExplicit = true;
     }
     else
     {
@@ -1053,7 +1057,7 @@ auto FileRequest::ParseOptions(int argc, char* const* argv, Source& source) -> b
         }
         if (m_Input.empty())
         {
-            m_Input = arg;
+            m_Input = Utf8ToPath(arg);
         }
         else
         {
@@ -1297,7 +1301,8 @@ auto FileRequest::ValidateBuildOptions(Source& source) const -> bool
         {
             return RecordRequestFailure(source, "E0005", "PGO requires optimization (--release or --opt-level=1..3)");
         }
-        if (!m_Target.empty() && m_Target != HostTarget().m_Name)
+        const auto* pgoTarget = m_Target.empty() ? &HostTarget() : FindTarget(m_Target);
+        if (!pgoTarget || !CanRunOnHost(*pgoTarget))
         {
             return RecordRequestFailure(source, "E0005", "PGO is supported for host native targets only");
         }
@@ -1308,12 +1313,12 @@ auto FileRequest::ValidateBuildOptions(Source& source) const -> bool
             if (ec || !k_Regular)
             {
                 return RecordRequestFailure(source, "E0005",
-                                            "--pgo-use profile file not found or empty: " + m_PgoUsePath.string());
+                                            "--pgo-use profile file not found or empty: " + PathToUtf8(m_PgoUsePath));
             }
             if (Fs::file_size(m_PgoUsePath, ec) == 0 || ec)
             {
                 return RecordRequestFailure(source, "E0005",
-                                            "--pgo-use profile file not found or empty: " + m_PgoUsePath.string());
+                                            "--pgo-use profile file not found or empty: " + PathToUtf8(m_PgoUsePath));
             }
         }
         if (k_HasPgoGenerate)

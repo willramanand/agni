@@ -92,7 +92,7 @@ auto PrepareBuildOutput(FileSession& session, const FilePlan& filePlan, const Bu
     const auto k_StateRoot = Fs::path(".agni");
     const std::string_view k_TargetName = filePlan.m_Selected->m_Name;
     const std::string_view k_TargetOs = filePlan.m_Selected->m_Os;
-    const bool k_IsForeign = k_TargetName != HostTarget().m_Name;
+    const bool k_IsForeign = k_TargetName != ResolveDefaultTarget(NativeTools::BundledDefaultProfile()).m_Name;
     const std::string k_ActiveProfile = !filePlan.m_Build.m_Profiles.empty()
                                             ? filePlan.m_Build.m_Profiles.front()
                                             : (fileRequest.m_Release ? std::string("release") : std::string("dev"));
@@ -139,7 +139,8 @@ auto PrepareBuildOutput(FileSession& session, const FilePlan& filePlan, const Bu
     // Check sidecar collisions (header, debug symbols, import library, notices) against
     // protected sources and requested report destinations.
     const bool k_TargetWindows = k_TargetOs == "windows";
-    const bool k_HasPdbSidecar = k_TargetWindows && !fileRequest.m_EmitObj &&
+    const bool k_TargetWindowsMsvc = k_TargetWindows && std::string_view(filePlan.m_Selected->m_Abi) == "msvc";
+    const bool k_HasPdbSidecar = k_TargetWindowsMsvc && !fileRequest.m_EmitObj &&
                                  fileRequest.m_DebugLevel != LoweringOptions::Debug::None &&
                                  fileRequest.m_LibraryKind != "static";
     const bool k_HasImplibSidecar =

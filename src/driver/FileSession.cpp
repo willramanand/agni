@@ -1010,7 +1010,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         m_Active = "link";
         const bool k_UsePersistentLinkCache = cacheState.k_UseStore && !m_FileRequest.m_NoIncremental;
         const bool k_WindowsOs = std::string_view(filePlan.m_Selected->m_Os) == "windows";
-        const bool k_CoffIndexedBundle = k_WindowsOs;
+        const bool k_CoffIndexedBundle = k_WindowsOs && std::string_view(filePlan.m_Selected->m_Abi) == "msvc";
         std::optional<StageScope> linkPrepScope;
         linkPrepScope.emplace("link_prepare");
         const LinkRuntime k_Runtime(m_FileRequest, filePlan, buildIdentity, cacheState, linkDemands, m_Source,

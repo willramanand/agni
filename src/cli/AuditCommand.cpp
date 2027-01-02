@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "Target.hpp"
+#include "NativeTools.hpp"
 #include "doc/Model.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
@@ -2199,11 +2200,12 @@ auto RunAuditCommand(int argc, char* const* argv) -> int
     }
     std::vector<AuditedPackage>& packages = *packagesOpt;
 
+    const TargetDescription& defaultTarget = ResolveDefaultTarget(NativeTools::BundledDefaultProfile());
     const TargetDescription* targetPtr =
-        k_Snap.m_SelectedTarget.empty() ? &HostTarget() : FindTarget(k_Snap.m_SelectedTarget);
+        k_Snap.m_SelectedTarget.empty() ? &defaultTarget : FindTarget(k_Snap.m_SelectedTarget);
     if (targetPtr == nullptr)
     {
-        targetPtr = &HostTarget();
+        targetPtr = &defaultTarget;
     }
     const Fs::path k_WsRoot = !k_Snap.m_WorkspaceRoot.empty() ? k_Snap.m_WorkspaceRoot : k_Snap.m_PackageRoot;
 

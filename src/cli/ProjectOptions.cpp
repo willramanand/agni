@@ -18,10 +18,12 @@
 #include "DiagnosticIndex.hpp"
 #include "DiagnosticRender.hpp"
 #include "diagnostics/Diagnostic.hpp"
+#include "NativeTools.hpp"
 #include "Noop.hpp"
 #include "package/Error.hpp"
 #include "package/PanicPolicy.hpp"
 #include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 #include "platform/ProcessTuning.hpp"
 #include "Progress.hpp"
 #include "support/count/ParseCount.hpp"
@@ -62,7 +64,7 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
     const bool k_IsLintCommand = report.m_Command == "lint";
     const bool k_CheckOrLint = report.m_Command == "check" || k_IsLintCommand;
     opts.m_Check.m_LintCheck = k_IsLintCommand;
-    opts.m_Build.m_Target = HostTarget().m_Name;
+    opts.m_Build.m_Target = ResolveDefaultTarget(NativeTools::BundledDefaultProfile()).m_Name;
     // Verification must also bypass the in-process no-op to detect stale hits.
     const auto k_VerifyEnvironment = TryAgniEnv("VERIFY_INCREMENTAL").value_or(std::nullopt).value_or("");
     opts.m_Build.m_VerifyIncremental = !k_VerifyEnvironment.empty() && k_VerifyEnvironment != "0";
@@ -188,7 +190,7 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             {
                 return std::unexpected(k_Val.error());
             }
-            opts.m_Manifest = *k_Val;
+            opts.m_Manifest = Utf8ToPath(*k_Val);
             opts.m_ManifestExplicit = true;
         }
         else if (k_Arg == "--locked")
@@ -386,6 +388,7 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
                 return std::unexpected(k_Val.error());
             }
             opts.m_Build.m_Target = *k_Val;
+            opts.m_Build.m_TargetExplicit = true;
         }
         else if (k_Arg == "--target-sdk" || k_Arg.starts_with("--target-sdk="))
         {
@@ -820,7 +823,7 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             {
                 return std::unexpected(k_Val.error());
             }
-            opts.m_Build.m_Output = *k_Val;
+            opts.m_Build.m_Output = Utf8ToPath(*k_Val);
         }
         else if (k_Arg == "--cache-dir")
         {
@@ -1301,6 +1304,23 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             }
             opts.m_Upgrade.m_HasApiUrl = true;
         }
+        else if (k_Arg == "--expected-sha256" || k_Arg.starts_with("--expected-sha256="))
+        {
+            if (k_Arg == "--expected-sha256")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Upgrade.m_ExpectedSha256 = *k_Val;
+            }
+            else
+            {
+                opts.m_Upgrade.m_ExpectedSha256 = k_Arg.substr(18);
+            }
+            opts.m_Upgrade.m_HasExpectedSha256 = true;
+        }
         else if (k_Arg == "--apply" || k_Arg == "--no-dry-run")
         {
             opts.m_Fix.m_ApplyFlag = true;
@@ -1467,7 +1487,8 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
           m_Git.m_HasSubdir || m_Git.m_HasPackage) &&
          report.m_Command != "add") ||
         (m_Git.m_HasVersion && report.m_Command != "add" && !k_IsUpgradeCommand) ||
-        ((m_Upgrade.m_Check || m_Upgrade.m_Force || m_Upgrade.m_HasRepo || m_Upgrade.m_HasApiUrl) &&
+        ((m_Upgrade.m_Check || m_Upgrade.m_Force || m_Upgrade.m_HasRepo || m_Upgrade.m_HasApiUrl ||
+          m_Upgrade.m_HasExpectedSha256) &&
          !k_IsUpgradeCommand) ||
         (!m_Build.m_Output.empty() && !k_ExecutableCommand) ||
         (!m_Build.m_Timings.empty() && !k_ExecutableCommand && report.m_Command != "check" &&
@@ -1499,8 +1520,7 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
          report.m_Command != "fix") ||
         (!m_Fix.m_DiagnosticsJsonPath.empty() && !m_Fix.m_HasMigrate) ||
         (report.m_Command == "clean" &&
-         (report.m_Locked || report.m_Offline ||
-          (!m_Build.m_Target.empty() && m_Build.m_Target != HostTarget().m_Name) || !m_Build.m_TargetSdk.empty() ||
+         (report.m_Locked || report.m_Offline || m_Build.m_TargetExplicit || !m_Build.m_TargetSdk.empty() ||
           !m_Build.m_Runner.empty() || !m_Build.m_ErrorLimit.empty() || !m_Build.m_BorrowScale.empty() ||
           !m_Build.m_Jobs.empty() || m_Build.m_NoIncremental || m_Build.m_VerifyIncremental ||
           !m_Build.m_CacheDir.empty())) ||

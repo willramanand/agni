@@ -13,7 +13,9 @@
 #include <atomic>
 #include <bit>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -581,9 +583,7 @@ auto Rotr32(uint32_t x, uint32_t n) -> uint32_t
     return (x >> n) | (x << (32U - n));
 }
 
-} // namespace
-
-auto Sha256Hex(std::string_view data) -> std::string
+void Sha256CompressBlock(std::array<uint32_t, 8>& h, const uint8_t block[64]) noexcept
 {
     static constexpr std::array<uint32_t, 64> k_K = {
         0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U, 0x923f82a4U, 0xab1c5ed5U,
@@ -594,86 +594,177 @@ auto Sha256Hex(std::string_view data) -> std::string
         0xa2bfe8a1U, 0xa81a664bU, 0xc24b8b70U, 0xc76c51a3U, 0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U,
         0x19a4c116U, 0x1e376c08U, 0x2748774cU, 0x34b0bcb5U, 0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU, 0x682e6ff3U,
         0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U, 0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U};
-    std::array<uint32_t, 8> h = {0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
-                                 0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U};
-
-    const uint64_t k_TotalBits = static_cast<uint64_t>(data.size()) * 8U;
-    const size_t k_Rem = data.size() % 64;
-    const size_t k_PadLen = (k_Rem < 56 ? 56 - k_Rem : 120 - k_Rem) + 8;
-    std::vector<uint8_t> tail(k_PadLen, 0);
-    tail[0] = 0x80U;
-    for (size_t i = 0; i < 8; ++i)
+    std::array<uint32_t, 64> w{};
+    for (size_t i = 0; i < 16; ++i)
     {
-        tail[k_PadLen - 1 - i] = static_cast<uint8_t>((k_TotalBits >> (i * 8U)) & 0xffU);
+        const size_t k_J = i * 4;
+        w[i] = (static_cast<uint32_t>(block[k_J]) << 24U) | (static_cast<uint32_t>(block[k_J + 1]) << 16U) |
+               (static_cast<uint32_t>(block[k_J + 2]) << 8U) | static_cast<uint32_t>(block[k_J + 3]);
+    }
+    for (size_t i = 16; i < 64; ++i)
+    {
+        const uint32_t k_S0 = Rotr32(w[i - 15], 7) ^ Rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3U);
+        const uint32_t k_S1 = Rotr32(w[i - 2], 17) ^ Rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10U);
+        w[i] = w[i - 16] + k_S0 + w[i - 7] + k_S1;
+    }
+    uint32_t a = h[0];
+    uint32_t b = h[1];
+    uint32_t c = h[2];
+    uint32_t d = h[3];
+    uint32_t e = h[4];
+    uint32_t f = h[5];
+    uint32_t g = h[6];
+    uint32_t hh = h[7];
+    for (size_t i = 0; i < 64; ++i)
+    {
+        const uint32_t k_S1 = Rotr32(e, 6) ^ Rotr32(e, 11) ^ Rotr32(e, 25);
+        const uint32_t k_Ch = (e & f) ^ ((~e) & g);
+        const uint32_t k_Temp1 = hh + k_S1 + k_Ch + k_K[i] + w[i];
+        const uint32_t k_S0 = Rotr32(a, 2) ^ Rotr32(a, 13) ^ Rotr32(a, 22);
+        const uint32_t k_Maj = (a & b) ^ (a & c) ^ (b & c);
+        const uint32_t k_Temp2 = k_S0 + k_Maj;
+        hh = g;
+        g = f;
+        f = e;
+        e = d + k_Temp1;
+        d = c;
+        c = b;
+        b = a;
+        a = k_Temp1 + k_Temp2;
+    }
+    h[0] += a;
+    h[1] += b;
+    h[2] += c;
+    h[3] += d;
+    h[4] += e;
+    h[5] += f;
+    h[6] += g;
+    h[7] += hh;
+}
+
+class Sha256Stream
+{
+public:
+    void Update(std::string_view chunk) noexcept
+    {
+        const size_t k_Len = chunk.size();
+        m_TotalBytes += static_cast<uint64_t>(k_Len);
+        size_t offset = 0;
+        if (m_BufLen > 0)
+        {
+            const size_t k_Take = std::min(size_t{64} - m_BufLen, k_Len);
+            std::memcpy(m_Buf.data() + m_BufLen, chunk.data(), k_Take);
+            m_BufLen += k_Take;
+            offset += k_Take;
+            if (m_BufLen == 64)
+            {
+                Sha256CompressBlock(m_H, m_Buf.data());
+                m_BufLen = 0;
+            }
+        }
+        while (offset + 64 <= k_Len)
+        {
+            std::array<uint8_t, 64> block{};
+            std::memcpy(block.data(), chunk.data() + offset, 64);
+            Sha256CompressBlock(m_H, block.data());
+            offset += 64;
+        }
+        if (offset < k_Len)
+        {
+            m_BufLen = k_Len - offset;
+            std::memcpy(m_Buf.data(), chunk.data() + offset, m_BufLen);
+        }
     }
 
-    const size_t k_TotalLen = data.size() + k_PadLen;
-    const auto k_ByteAt = [&](size_t idx) -> uint8_t
+    auto FinishHex() -> std::string
     {
-        return idx < data.size() ? static_cast<uint8_t>(data[idx]) : tail[idx - data.size()];
-    };
+        const uint64_t k_TotalBits = m_TotalBytes * 8U;
+        m_Buf[m_BufLen++] = 0x80U;
+        if (m_BufLen > 56)
+        {
+            std::memset(m_Buf.data() + m_BufLen, 0, size_t{64} - m_BufLen);
+            Sha256CompressBlock(m_H, m_Buf.data());
+            m_BufLen = 0;
+        }
+        std::memset(m_Buf.data() + m_BufLen, 0, size_t{56} - m_BufLen);
+        for (size_t i = 0; i < 8; ++i)
+        {
+            m_Buf[63 - i] = static_cast<uint8_t>((k_TotalBits >> (i * 8U)) & 0xffU);
+        }
+        Sha256CompressBlock(m_H, m_Buf.data());
 
-    for (size_t offset = 0; offset < k_TotalLen; offset += 64)
-    {
-        std::array<uint32_t, 64> w{};
-        for (size_t i = 0; i < 16; ++i)
+        static constexpr char k_HexDigits[] = "0123456789abcdef";
+        std::string out;
+        out.reserve(64);
+        for (uint32_t const k_Word : m_H)
         {
-            const size_t k_J = offset + i * 4;
-            w[i] = (static_cast<uint32_t>(k_ByteAt(k_J)) << 24U) | (static_cast<uint32_t>(k_ByteAt(k_J + 1)) << 16U) |
-                   (static_cast<uint32_t>(k_ByteAt(k_J + 2)) << 8U) | static_cast<uint32_t>(k_ByteAt(k_J + 3));
+            for (int shift = 28; shift >= 0; shift -= 4)
+            {
+                out.push_back(k_HexDigits[(k_Word >> static_cast<uint32_t>(shift)) & 0xfU]);
+            }
         }
-        for (size_t i = 16; i < 64; ++i)
-        {
-            const uint32_t k_S0 = Rotr32(w[i - 15], 7) ^ Rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3U);
-            const uint32_t k_S1 = Rotr32(w[i - 2], 17) ^ Rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10U);
-            w[i] = w[i - 16] + k_S0 + w[i - 7] + k_S1;
-        }
-        uint32_t a = h[0];
-        uint32_t b = h[1];
-        uint32_t c = h[2];
-        uint32_t d = h[3];
-        uint32_t e = h[4];
-        uint32_t f = h[5];
-        uint32_t g = h[6];
-        uint32_t hh = h[7];
-        for (size_t i = 0; i < 64; ++i)
-        {
-            const uint32_t k_S1 = Rotr32(e, 6) ^ Rotr32(e, 11) ^ Rotr32(e, 25);
-            const uint32_t k_Ch = (e & f) ^ ((~e) & g);
-            const uint32_t k_Temp1 = hh + k_S1 + k_Ch + k_K[i] + w[i];
-            const uint32_t k_S0 = Rotr32(a, 2) ^ Rotr32(a, 13) ^ Rotr32(a, 22);
-            const uint32_t k_Maj = (a & b) ^ (a & c) ^ (b & c);
-            const uint32_t k_Temp2 = k_S0 + k_Maj;
-            hh = g;
-            g = f;
-            f = e;
-            e = d + k_Temp1;
-            d = c;
-            c = b;
-            b = a;
-            a = k_Temp1 + k_Temp2;
-        }
-        h[0] += a;
-        h[1] += b;
-        h[2] += c;
-        h[3] += d;
-        h[4] += e;
-        h[5] += f;
-        h[6] += g;
-        h[7] += hh;
+        return out;
     }
 
-    static constexpr char k_HexDigits[] = "0123456789abcdef";
-    std::string out;
-    out.reserve(64);
-    for (uint32_t const k_Word : h)
+private:
+    std::array<uint32_t, 8> m_H = {0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
+                                   0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U};
+    std::array<uint8_t, 64> m_Buf{};
+    size_t m_BufLen = 0;
+    uint64_t m_TotalBytes = 0;
+};
+
+} // namespace
+
+auto Sha256Hex(std::string_view data) -> std::string
+{
+    Sha256Stream hasher;
+    if (!data.empty())
     {
-        for (int shift = 28; shift >= 0; shift -= 4)
+        hasher.Update(data);
+    }
+    return hasher.FinishHex();
+}
+
+auto Sha256FileHex(const std::filesystem::path& path, uint64_t& outSize, uint64_t maxBytes)
+    -> std::optional<std::string>
+{
+    outSize = 0;
+    std::error_code ec;
+    const auto k_Status = std::filesystem::symlink_status(path, ec);
+    if (ec || std::filesystem::is_symlink(k_Status) || !std::filesystem::is_regular_file(k_Status))
+    {
+        return std::nullopt;
+    }
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open())
+    {
+        return std::nullopt;
+    }
+    Sha256Stream hasher;
+    std::array<char, 65536> buf{};
+    uint64_t total = 0;
+    while (in)
+    {
+        in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+        const std::streamsize k_Got = in.gcount();
+        if (k_Got > 0)
         {
-            out.push_back(k_HexDigits[(k_Word >> static_cast<uint32_t>(shift)) & 0xfU]);
+            const auto k_Chunk = static_cast<uint64_t>(k_Got);
+            if (total > maxBytes || k_Chunk > maxBytes - total)
+            {
+                return std::nullopt;
+            }
+            total += k_Chunk;
+            hasher.Update(std::string_view(buf.data(), static_cast<size_t>(k_Got)));
+        }
+        if (in.bad())
+        {
+            return std::nullopt;
         }
     }
-    return out;
+    outSize = total;
+    return hasher.FinishHex();
 }
 
 } // namespace Agni

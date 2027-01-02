@@ -156,7 +156,7 @@ OS_BASELINE_WINDOWS_DLLS = frozenset({
     "ole32.dll", "oleaut32.dll", "shell32.dll", "shlwapi.dll", "bcrypt.dll",
     "crypt32.dll", "version.dll", "dbghelp.dll", "psapi.dll", "rpcrt4.dll",
     "msvcrt.dll", "ucrtbase.dll", "combase.dll", "sechost.dll", "cfgmgr32.dll",
-    "gdi32.dll", "imm32.dll", "winmm.dll", "iphlpapi.dll", "netapi32.dll",
+    "gdi32.dll", "imm32.dll", "winmm.dll", "winhttp.dll", "iphlpapi.dll", "netapi32.dll",
     "userenv.dll", "wintrust.dll", "ncrypt.dll", "secur32.dll", "cabinet.dll",
     "imagehlp.dll", "propsys.dll", "uxtheme.dll", "dwmapi.dll", "uuid.dll",
     "mscoree.dll", "comdlg32.dll", "comctl32.dll", "kernelbase.dll",
@@ -678,7 +678,9 @@ def _copy_regular(src: Path, dst: Path, *, executable: bool, materialize_symlink
         dst.chmod(0o755)
 
 
-def _copy_tree_regular(src: Path, dst: Path, *, materialize_symlinks: bool) -> int:
+def _copy_tree_regular(
+    src: Path, dst: Path, *, materialize_symlinks: bool, exclude_prefixes: tuple[str, ...] = ()
+) -> int:
     if not materialize_symlinks and _is_link_or_reparse(src):
         raise StageError(f"refusing symlink directory {src}")
     total_bytes = 0
@@ -693,6 +695,8 @@ def _copy_tree_regular(src: Path, dst: Path, *, materialize_symlinks: bool) -> i
         rel_dir = root_p.relative_to(src)
         (dst / rel_dir).mkdir(parents=True, exist_ok=True)
         for fname in files:
+            if exclude_prefixes and any(fname.startswith(pfx) for pfx in exclude_prefixes):
+                continue
             fp = root_p / fname
             out_fp = dst / rel_dir / fname
             exec_bit = False
@@ -715,6 +719,17 @@ def _verify_no_links_in_tree(root: Path) -> None:
             entry = cur_p / name
             if _is_link_or_reparse(entry):
                 raise StageError(f"forbidden symlink/reparse point in staged tree: {entry}")
+
+
+def _strip_elf_linux(binaries: list[Path]) -> bool:
+    strip_exe = shutil.which("llvm-strip") or shutil.which("strip")
+    if not strip_exe:
+        return False
+    for path in binaries:
+        res = subprocess.run([strip_exe, "--strip-unneeded", str(path)], capture_output=True, text=True)
+        if res.returncode != 0:
+            raise StageError(f"strip failed on {path}: {res.stderr.strip()}")
+    return True
 
 
 def _patch_rpath_linux(binaries: list[Path], stage_llvm: Path) -> bool:
@@ -753,6 +768,7 @@ class StageOptions:
     llvm_version_override: str | None = None
     source_sha256: str | None = None
     materialize_symlinks: bool = False
+    strip_binaries: bool = False
     patch_rpath: bool = False
     skip_export_check: bool = False
     allow_vc_runtime: bool = False
@@ -885,7 +901,10 @@ def stage_host_llvm(opts: StageOptions) -> dict[str, Any]:
             if sub_src.is_dir():
                 sub_dst = stage_lib / "clang" / major_str / "lib" / subdir
                 component_bytes["compilerRt"] += _copy_tree_regular(
-                    sub_src, sub_dst, materialize_symlinks=opts.materialize_symlinks
+                    sub_src,
+                    sub_dst,
+                    materialize_symlinks=opts.materialize_symlinks,
+                    exclude_prefixes=("libflang_rt",),
                 )
                 for fp in sorted(sub_dst.rglob("*")):
                     if fp.is_file():
@@ -894,7 +913,15 @@ def stage_host_llvm(opts: StageOptions) -> dict[str, Any]:
     # 6. Strictly confirm zero symlinks / reparse points anywhere in staged tree.
     _verify_no_links_in_tree(stage_llvm)
 
-    # 7. Optional patchelf on Linux for $ORIGIN-relative lookup.
+    # 7. Optional strip unneeded symbols on Linux ELF binaries and patch $ORIGIN RPATH.
+    if opts.strip_binaries and not is_windows and _strip_elf_linux(staged_binaries):
+        # Recalculate bin/lib byte totals after stripping.
+        component_bytes["bin"] = sum(
+            (stage_root / rel).stat().st_size for rel, (_, c, _) in role_by_rel.items() if c == "bin"
+        )
+        component_bytes["lib"] = sum(
+            (stage_root / rel).stat().st_size for rel, (_, c, _) in role_by_rel.items() if c == "lib"
+        )
     rpath_patched = False
     if opts.patch_rpath and not is_windows:
         rpath_patched = _patch_rpath_linux(staged_binaries, stage_llvm)
@@ -1037,6 +1064,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source-sha256", default=None, help="source archive SHA-256 provenance")
     parser.add_argument("--materialize-symlinks", action="store_true",
                         help="dereference source symlinks into regular file copies")
+    parser.add_argument("--strip-binaries", action="store_true",
+                        help="strip unneeded symbols on Linux ELF binaries")
     parser.add_argument("--patch-rpath", action="store_true",
                         help="use patchelf on Linux to set $ORIGIN/../lib / $ORIGIN")
     parser.add_argument("--skip-export-check", action="store_true")
@@ -1062,6 +1091,7 @@ def main(argv: list[str] | None = None) -> int:
                 llvm_version_override=args.llvm_version,
                 source_sha256=args.source_sha256,
                 materialize_symlinks=args.materialize_symlinks,
+                strip_binaries=args.strip_binaries,
                 patch_rpath=args.patch_rpath,
                 skip_export_check=args.skip_export_check,
                 allow_vc_runtime=args.allow_vc_runtime,

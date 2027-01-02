@@ -142,18 +142,6 @@ auto TrimAscii(std::string_view text) -> std::string_view
     return text;
 }
 
-auto PathToUtf8(const Fs::path& path) -> std::string
-{
-    const auto k_U8 = path.u8string();
-    std::string out;
-    out.reserve(k_U8.size());
-    for (const char8_t k_Ch : k_U8)
-    {
-        out.push_back(static_cast<char>(k_Ch));
-    }
-    return out;
-}
-
 #ifndef _WIN32
 auto PathToGenericUtf8(const Fs::path& path) -> std::string
 {

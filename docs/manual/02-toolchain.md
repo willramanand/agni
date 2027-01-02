@@ -25,10 +25,12 @@ No MSI, elevation, remote installer script or permanent `PATH` edit is required.
 
 Asset names use a separate namespace from legacy archives:
 
-- Linux x64: `agni-<version>-portable-linux-x64-gnu.tar.gz`
-- Linux ARM64: `agni-<version>-portable-linux-arm64-gnu.tar.gz`
-- Windows x64 UCRT (experimental): `agni-<version>-portable-windows-x64-ucrt.zip`
+- Linux x64: `agni-<version>-portable-linux-x64-gnu.tar.gz` (default profile `linux-x64`)
+- Linux ARM64: `agni-<version>-portable-linux-arm64-gnu.tar.gz` (default profile `linux-arm64`)
+- Windows x64 UCRT: `agni-<version>-portable-windows-x64-ucrt.zip` (default profile `windows-x64-gnu`; static CRT host binary, no Visual Studio or VC Redistributable required)
 - Optional portable SDK: `agni-<version>-portable-sdk-<profile>-r<runtimeAbi>.tar.gz`
+
+Portable archives omit flat `lib/agni/vendor/` and resolve all 11 vendored standard-library providers exclusively from `share/agni/targets/<profile>/vendor/`. External MSVC builds on Windows remain available via `--target windows-x64` with `AGNI_TOOLCHAIN_MODE=system`.
 
 After verifying the archive checksum (and detached provenance when published), extract it into a
 new directory of your choice and run from inside that folder:
@@ -720,10 +722,11 @@ archives (`agni-<version>-<target>.(zip|tar.gz)`), and portable installs (identi
   before in-place replacement. Use `--version VER` to select a release and `--force` to reinstall.
 - **Portable installs (side-by-side only):** In-place mutation is always refused, even with
   `--force`, so the running toolchain remains immutable and available for rollback. Download and
-  verify the new portable archive into a sibling directory, or pass `--stage-dir <new-sibling-dir>`
-  to stage and verify a complete sibling generation atomically. Activate the new version by calling
-  its `bin/agni` (or updating your shell/editor path); roll back by switching back to the previous
-  sibling directory.
+  verify the new portable archive into a sibling directory, or pass `--stage-dir <new-sibling-dir>
+  --expected-sha256 <64-hex-digest>` to stage and verify a complete sibling generation atomically.
+  Unauthenticated remote portable downloads without `--expected-sha256` are refused fail-closed.
+  Activate the new version by calling its `bin/agni` (or updating your shell/editor path); roll back
+  by switching back to the previous sibling directory.
 
 `--repo OWNER/REPO` selects a repository, and `--api-url URL` selects the release API.
 See `agni help upgrade` for the command syntax.

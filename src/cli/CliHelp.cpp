@@ -312,8 +312,8 @@ constexpr Topic k_Topics[] = {
     {"upgrade", "Check for or install an Agni update.", "upgrade [--check] [--version VER] [--force] [--stage-dir DIR]",
      "Use --check to see available updates. Use --repo OWNER/REPO or\n"
      "--api-url URL to select an alternate release source.\n"
-     "Use --stage-dir DIR to stage a portable install side-by-side\n"
-     "without mutating the active installation in place.",
+     "Use --stage-dir DIR --expected-sha256 SHA256 to stage a verified\n"
+     "portable install side-by-side without mutating the active root.",
      "agni upgrade --check"},
     {"files", "Work with a standalone source file.", "check|build|run|doc FILE.agni [options]",
      "Import and target settings\n"

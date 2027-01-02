@@ -18,6 +18,7 @@ allowed_undefined_coff = [
   "WakeAllConditionVariable", "WakeConditionVariable", "__WSAFDIsSet", "_stat64i32", "atoi", "bind",
   "gethostname", "getservbyname", "getservbyport", "getsockname", "htonl", "htons", "if_indextoname",
   "if_nametoindex", "ntohl", "ntohs", "rand", "srand", "stricmp", "strncat", "strnicmp",
+  "IN6_IS_ADDR_V4COMPAT",
 ]
 allowed_undefined_elf = [
   "__isoc23_strtoul", "bind", "epoll_create1", "epoll_ctl", "epoll_wait", "freeifaddrs",

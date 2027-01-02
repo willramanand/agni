@@ -189,6 +189,16 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
     }
     const bool k_CheckOrObj = (request.m_Command == "check" && !request.HasEmitKind("dylib")) || request.m_EmitObj;
     const auto k_Mode = NativeTools::ToolchainModeName();
+    if (!k_CheckOrObj && NativeTools::IsBundledManifestBroken())
+    {
+        if (k_Mode == "invalid")
+        {
+            return k_Fail("E0901",
+                          "invalid AGNI_TOOLCHAIN_MODE value (expected 'bundled', 'system', or 'development')");
+        }
+        return k_Fail("E0901", "bundled portable toolchain manifest toolchain.json is missing or invalid (reason: " +
+                                   std::string(Cli::k_ReasonSdkMissing) + "); refusing fallback to system tools");
+    }
     // P02-02: pure check / --emit-obj never scans SDKs unless --target-sdk is explicitly supplied.
     const bool k_ShouldSelectSdk = !k_CheckOrObj || !request.m_TargetSdk.empty();
     const Fs::path k_BundledTargets =
@@ -196,7 +206,10 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
     const auto k_SdkSel = k_ShouldSelectSdk
                               ? Cli::ResolveSdkSelection(*m_Selected, request.m_TargetSdk, {}, k_BundledTargets)
                               : Cli::SdkSelectionInfo{};
-    const bool k_HasHostSdkSelection = !request.m_TargetSdk.empty() ||
+    const bool k_IsBundledDefaultTarget =
+        (k_Mode == "bundled") && (std::string_view(m_Selected->m_Name) ==
+                                  std::string_view(ResolveDefaultTarget(NativeTools::BundledDefaultProfile()).m_Name));
+    const bool k_HasHostSdkSelection = !request.m_TargetSdk.empty() || k_IsBundledDefaultTarget ||
                                        (k_SdkSel.m_Source == Cli::SdkSource::UserStore) ||
                                        (k_SdkSel.m_Source == Cli::SdkSource::Conventional && k_Mode != "system");
     const bool k_NeedsExternalSdk = !request.m_TargetSdk.empty() ||
@@ -276,7 +289,8 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
                     const bool k_ArOverride = NativeTools::IsExplicitEnvSet("AGNI_LLVM_AR");
                     if (!k_ClangOverride || !k_LldOverride || !k_ArOverride)
                     {
-                        const auto k_Doctor = Cli::InspectTarget(*m_Selected, k_SdkSel.m_Path.string(), false, false);
+                        const auto k_Doctor =
+                            Cli::InspectTarget(*m_Selected, PathToUtf8(k_SdkSel.m_Path), false, false);
                         for (const auto& tool : k_Doctor.m_Tools)
                         {
                             if (tool.m_Name == "clang" && crossTools.m_Clang.empty() && !k_ClangOverride &&

@@ -181,31 +181,28 @@ def is_legacy_archive_name(filename: str) -> bool:
 
 def _set_readonly_recursive(root: Path, readonly: bool) -> None:
     mode_dir = 0o555 if readonly else 0o755
-    mode_file = 0o444 if readonly else 0o644
-    for dirpath, dirnames, filenames in os.walk(root, topdown=False):
+    for dirpath, _dirnames, filenames in os.walk(root, topdown=not readonly):
         dp = Path(dirpath)
+        if not readonly:
+            try:
+                os.chmod(dp, mode_dir if os.name != "nt" else (stat.S_IREAD | stat.S_IWRITE))
+            except OSError:
+                pass
         for fn in filenames:
             fp = dp / fn
             try:
-                if readonly:
-                    os.chmod(fp, stat.S_IREAD)
+                if os.name == "nt":
+                    os.chmod(fp, stat.S_IREAD if readonly else (stat.S_IREAD | stat.S_IWRITE))
                 else:
-                    os.chmod(fp, stat.S_IREAD | stat.S_IWRITE)
+                    cur = stat.S_IMODE(fp.lstat().st_mode)
+                    os.chmod(fp, (cur & ~0o222) if readonly else (cur | 0o200))
             except OSError:
                 pass
-        try:
-            os.chmod(dp, mode_dir if os.name != "nt" else (stat.S_IREAD if readonly else stat.S_IREAD | stat.S_IWRITE))
-        except OSError:
-            pass
-    if not readonly:
-        for dirpath, _, filenames in os.walk(root):
-            dp = Path(dirpath)
-            for fn in filenames:
-                try:
-                    if os.name != "nt":
-                        os.chmod(dp / fn, mode_file)
-                except OSError:
-                    pass
+        if readonly:
+            try:
+                os.chmod(dp, mode_dir if os.name != "nt" else stat.S_IREAD)
+            except OSError:
+                pass
 
 
 def _copy_tree(src: Path, dst: Path) -> None:
@@ -378,38 +375,45 @@ class NegativeSuite:
         if blk := self._require_root("V01"):
             return blk
         assert self.toolchain_root is not None
-        root_a = tmp / "root_a"
-        root_b = tmp / "root_b"
-        _copy_tree(self.toolchain_root, root_a)
+        reps = int(getattr(self.args, "v01_reps", 0) or (30 if (self.args.strict or self.args.require_all) else 5))
+        cur_root = tmp / "v01_root_0"
+        _copy_tree(self.toolchain_root, cur_root)
         home = tmp / "home_v01"
-        home.mkdir()
+        home.mkdir(exist_ok=True)
         proj = tmp / "proj_v01"
         man = _write_probe_project(proj)
         env = _clean_env(home)
-        agni_a = _find_agni(root_a)
-        assert agni_a is not None
-        r1 = _run_cmd([str(agni_a), "build", "--manifest-path", str(man), "--offline"], cwd=proj, env=env)
+        agni_cur = _find_agni(cur_root)
+        assert agni_cur is not None
+        r1 = _run_cmd([str(agni_cur), "build", "--manifest-path", str(man), "--offline"], cwd=proj, env=env)
         if r1.returncode != 0:
-            return _make_result("V01", "FAIL", f"initial build at root_a failed rc={r1.returncode}", r1.stderr[:200], ctx=self.ctx)
-        _copy_tree(root_a, root_b)
-        _remove_tree(root_a)
-        agni_b = _find_agni(root_b)
-        assert agni_b is not None
-        r2 = _run_cmd([str(agni_b), "build", "--manifest-path", str(man), "--offline"], cwd=proj, env=env)
-        if r2.returncode != 0:
-            return _make_result("V01", "FAIL", f"post-relocation build failed rc={r2.returncode}", r2.stderr[:200], ctx=self.ctx)
-        stale_hits = []
-        root_a_str = str(root_a).lower()
-        for f in (proj / ".agni").rglob("*"):
-            if f.is_file() and f.suffix in (".rsp", ".json", ".log", ".txt"):
-                try:
-                    if root_a_str in f.read_text(encoding="utf-8", errors="ignore").lower():
-                        stale_hits.append(f.name)
-                except OSError:
-                    continue
-        if stale_hits:
-            return _make_result("V01", "FAIL", f"stale root_a path found in {stale_hits[:5]}", ctx=self.ctx)
-        return _make_result("V01", "PASS", "relocated root_a -> root_b, deleted root_a, build ok, zero stale refs", ctx=self.ctx)
+            return _make_result("V01", "FAIL", f"initial build at {cur_root.name} failed rc={r1.returncode}", r1.stderr[:200], ctx=self.ctx)
+        for rep in range(1, reps + 1):
+            prev_root = cur_root
+            next_root = tmp / f"v01_root_{rep}"
+            prev_root.rename(next_root)
+            cur_root = next_root
+            agni_cur = _find_agni(cur_root)
+            assert agni_cur is not None
+            # Alternate warm and cold builds across relocations.
+            if rep % 2 == 1:
+                r = _run_cmd([str(agni_cur), "build", "--manifest-path", str(man), "--offline"], cwd=proj, env=env)
+            else:
+                r = _run_cmd([str(agni_cur), "build", "--manifest-path", str(man), "--offline", "--no-incremental"], cwd=proj, env=env)
+            if r.returncode != 0:
+                return _make_result("V01", "FAIL", f"relocation rep {rep}/{reps} failed rc={r.returncode}", r.stderr[:200], ctx=self.ctx)
+            prev_str = str(prev_root).lower()
+            stale_hits = []
+            for f in (proj / ".agni").rglob("*"):
+                if f.is_file() and f.suffix in (".rsp", ".json", ".log", ".txt"):
+                    try:
+                        if prev_str in f.read_text(encoding="utf-8", errors="ignore").lower():
+                            stale_hits.append(f.name)
+                    except OSError:
+                        continue
+            if stale_hits:
+                return _make_result("V01", "FAIL", f"rep {rep}: stale {prev_root.name} path found in {stale_hits[:5]}", ctx=self.ctx)
+        return _make_result("V01", "PASS", f"relocated across {reps} distinct roots (old root absent), warm+cold builds ok, zero stale refs", ctx=self.ctx)
 
     def v02_readonly_offline(self, tmp: Path) -> dict:
         if blk := self._require_root("V02"):
@@ -442,29 +446,44 @@ class NegativeSuite:
         if blk := self._require_root("V03"):
             return blk
         assert self.toolchain_root is not None
-        weird_tc = tmp / "space path café 日本語" / "toolchain"
-        weird_proj = tmp / "proj space café"
-        _copy_tree(self.toolchain_root, weird_tc)
-        man = _write_probe_project(weird_proj)
-        home = tmp / "home_v03"
-        home.mkdir()
-        env = _clean_env(home)
-        agni = _find_agni(weird_tc)
+        unicode_labels = ("Agni Test", "München", "東京")
+        tc_base = tmp / "Agni Test" / "München" / "東京" / "toolchain"
+        _copy_tree(self.toolchain_root, tc_base)
+        agni = _find_agni(tc_base)
         assert agni is not None
-        r = _run_cmd([str(agni), "check", "--manifest-path", str(man), "--offline"], cwd=tmp, env=env)
-        if r.returncode != 0:
-            return _make_result("V03", "FAIL", f"space/Unicode path check failed rc={r.returncode}", r.stderr[:200], ctx=self.ctx)
+        checked: list[str] = []
+        for idx, label in enumerate(unicode_labels):
+            proj = tmp / f"proj_{idx}_{label}"
+            man = _write_probe_project(proj)
+            home = tmp / f"home_{idx}_{label}"
+            home.mkdir(parents=True, exist_ok=True)
+            tdir = tmp / f"temp_{idx}_{label}"
+            tdir.mkdir(parents=True, exist_ok=True)
+            env = _clean_env(home, {"TEMP": str(tdir), "TMP": str(tdir), "TMPDIR": str(tdir)})
+            rc = _run_cmd([str(agni), "check", "--manifest-path", str(man), "--offline"], cwd=proj, env=env)
+            if rc.returncode != 0:
+                return _make_result("V03", "FAIL", f"check failed under {label!r} rc={rc.returncode}", (rc.stderr or rc.stdout)[:240], ctx=self.ctx)
+            rb = _run_cmd([str(agni), "build", "--manifest-path", str(man), "--offline"], cwd=proj, env=env)
+            if rb.returncode != 0:
+                return _make_result("V03", "FAIL", f"build failed under {label!r} rc={rb.returncode}", (rb.stderr or rb.stdout)[:240], ctx=self.ctx)
+            rr = _run_cmd([str(agni), "run", "--manifest-path", str(man), "--offline"], cwd=proj, env=env)
+            if rr.returncode != 42:
+                return _make_result("V03", "FAIL", f"run failed under {label!r} rc={rr.returncode} (want 42)", (rr.stderr or rr.stdout)[:240], ctx=self.ctx)
+            rd = _run_cmd([str(agni), "doctor", "--format", "json"], cwd=proj, env=env)
+            if rd.returncode != 0:
+                return _make_result("V03", "FAIL", f"doctor failed under {label!r} rc={rd.returncode}", (rd.stderr or rd.stdout)[:240], ctx=self.ctx)
+            checked.append(label)
         link_note = "symlink untested"
         link_path = tmp / f"agni-link{EXE}"
         try:
             link_path.symlink_to(agni)
-            rl = _run_cmd([str(link_path), "--version"], cwd=tmp, env=env)
+            rl = _run_cmd([str(link_path), "--version"], cwd=tmp, env=_clean_env(tmp / "home_v03_sym"))
             if rl.returncode != 0:
                 return _make_result("V03", "FAIL", f"symlink invocation failed rc={rl.returncode}", rl.stderr[:200], ctx=self.ctx)
             link_note = "symlink ok"
         except OSError as exc:
             link_note = f"symlink skipped ({exc.strerror or exc})"
-        return _make_result("V03", "PASS", f"spaces/Unicode/alt-CWD check ok; {link_note}", ctx=self.ctx)
+        return _make_result("V03", "PASS", f"check+build+run(42)+doctor passed for {checked} with Unicode toolchain+HOME+TEMP; {link_note}", ctx=self.ctx)
 
     def v04_bad_overrides(self, tmp: Path) -> dict:
         if blk := self._require_root("V04"):
@@ -495,31 +514,43 @@ class NegativeSuite:
         manifest_path = self.toolchain_root / "toolchain.json"
         if not manifest_path.is_file():
             return _make_result("V05", "BLOCKED", "", "toolchain.json absent in staged root (pre-Phase-03 layout)", ctx=self.ctx)
-        tc = tmp / "v05_tc"
-        _copy_tree(self.toolchain_root, tc)
-        agni = _find_agni(tc)
-        assert agni is not None
+        tc_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+        tools_map = tc_doc.get("tools", {})
+        checked_roles: list[str] = []
+        proj = tmp / "proj_v05"
+        man = _write_probe_project(proj)
         home = tmp / "home_v05"
-        home.mkdir()
+        home.mkdir(exist_ok=True)
         env = _clean_env(home)
-        r_ver = _run_cmd([str(agni), "--version"], cwd=tmp, env=env)
-        if r_ver.returncode != 0:
-            return _make_result("V05", "FAIL", f"--version failed rc={r_ver.returncode}", ctx=self.ctx)
-        # Check doctor --verify detects removal of a listed file if host-files.json exists.
-        inv_path = tc / "host-files.json"
-        if not inv_path.is_file():
-            return _make_result("V05", "BLOCKED", "", "host-files.json absent; cannot test component removal inventory", ctx=self.ctx)
-        inv = json.loads(inv_path.read_text(encoding="utf-8"))
-        target_entry = next((e for e in inv.get("files", []) if not e["path"].startswith("bin/agni")), None)
-        if not target_entry:
-            return _make_result("V05", "BLOCKED", "", "no removable companion file in host-files.json", ctx=self.ctx)
-        removed = tc / Path(*PurePosixPath(target_entry["path"]).parts)
-        if removed.is_file():
-            removed.unlink()
-        rd = _run_cmd([str(agni), "doctor", "--verify", "--format", "json"], cwd=tmp, env=env)
-        if rd.returncode == 0:
-            return _make_result("V05", "FAIL", f"doctor --verify passed despite missing {target_entry['path']}", ctx=self.ctx)
-        return _make_result("V05", "PASS", f"doctor --verify failed rc={rd.returncode} on missing {target_entry['path']}", ctx=self.ctx)
+        for role in ("llvm", "clang", "lldElf", "lldCoff", "ar"):
+            rel = tools_map.get(role)
+            if not rel:
+                continue
+            src_file = self.toolchain_root / Path(*PurePosixPath(rel).parts)
+            if not src_file.is_file():
+                continue
+            tc = tmp / f"v05_tc_{role}"
+            _copy_tree(self.toolchain_root, tc)
+            (tc / Path(*PurePosixPath(rel).parts)).unlink()
+            agni = _find_agni(tc)
+            assert agni is not None
+            # Unrelated command (--version) MUST remain independent.
+            r_ver = _run_cmd([str(agni), "--version"], cwd=tmp, env=env)
+            if r_ver.returncode != 0:
+                return _make_result("V05", "FAIL", f"--version broke when {role} removed rc={r_ver.returncode}", ctx=self.ctx)
+            # Affected operation must fail closed.
+            if role == "ar" or (role == "lldCoff" and self.target != "windows-x64") or (role == "lldElf" and self.target == "windows-x64"):
+                rd = _run_cmd([str(agni), "doctor", "--verify", "--format", "json"], cwd=tmp, env=env)
+                affected_rc = rd.returncode
+            else:
+                rb = _run_cmd([str(agni), "build", str(proj / "src" / "main.agni"), "--release", "-o", str(tmp / f"v05_{role}{EXE}"), "--cache-root", str(tmp / f"v05_c_{role}")], cwd=proj, env=env)
+                affected_rc = rb.returncode
+            if affected_rc == 0:
+                return _make_result("V05", "FAIL", f"affected op succeeded despite removing {role} ({rel})", ctx=self.ctx)
+            checked_roles.append(role)
+        if not checked_roles:
+            return _make_result("V05", "BLOCKED", "", "no declared removable tool roles found in toolchain.json", ctx=self.ctx)
+        return _make_result("V05", "PASS", f"individually removed roles {checked_roles}: affected ops failed closed, --version stayed independent", ctx=self.ctx)
 
     def v06_wrong_abi_triple(self, tmp: Path) -> dict:
         if blk := self._require_root("V06"):
@@ -539,35 +570,55 @@ class NegativeSuite:
         if blk := self._require_root("V07"):
             return blk
         assert self.toolchain_root is not None
+        assert self.agni is not None
         sdk_candidates = []
-        if self.args.secondary_sdk and Path(self.args.secondary_sdk).is_dir():
-            sdk_candidates.append(Path(self.args.secondary_sdk).resolve())
         targets_dir = self.toolchain_root / "share" / "agni" / "targets"
         if targets_dir.is_dir():
-            sdk_candidates.extend(sorted(p for p in targets_dir.iterdir() if p.is_dir()))
+            preferred = targets_dir / self.target
+            if preferred.is_dir():
+                sdk_candidates.append(preferred)
+            sdk_candidates.extend(sorted(p for p in targets_dir.iterdir() if p.is_dir() and p != preferred))
+        if self.args.secondary_sdk and Path(self.args.secondary_sdk).is_dir():
+            sdk_candidates.append(Path(self.args.secondary_sdk).resolve())
         if not sdk_candidates:
             return _make_result("V07", "BLOCKED", "", "no staged SDK tree found under share/agni/targets or --secondary-sdk", ctx=self.ctx)
-        sdk_copy = tmp / "v07_sdk"
-        _copy_tree(sdk_candidates[0], sdk_copy)
-        # Remove one vendor archive or NOTICE/LICENSE file from disposable SDK copy.
-        victim = next(
-            (p for p in sorted(sdk_copy.rglob("*")) if p.is_file() and (p.suffix in (".a", ".lib") or "notice" in p.name.lower() or "license" in p.name.lower())),
-            None,
-        )
-        if victim is None:
-            return _make_result("V07", "BLOCKED", "", f"no removable vendor archive or notice inside {sdk_candidates[0]}", ctx=self.ctx)
-        victim_rel = victim.relative_to(sdk_copy).as_posix()
-        victim.unlink()
+        sdk_src = sdk_candidates[0]
+        lz4_dir = sdk_src / "vendor" / "lz4"
+        if not lz4_dir.is_dir():
+            return _make_result("V07", "FAIL", f"mandatory vendor/lz4 missing in {sdk_src}", ctx=self.ctx)
+        for req in ("ARCHIVES", "DEPS", "NOTICE.txt", "PROVENANCE.json"):
+            if not (lz4_dir / req).is_file():
+                return _make_result("V07", "FAIL", f"missing vendor/lz4/{req} in {sdk_src}", ctx=self.ctx)
         home = tmp / "home_v07"
         home.mkdir(exist_ok=True)
-        proj = tmp / "proj_v07"
-        man = _write_probe_project(proj)
-        env = _clean_env(home, {"AGNI_TARGET_SDK": str(sdk_copy)})
-        assert self.agni is not None
-        r = _run_cmd([str(self.agni), "build", "--manifest-path", str(man), "--offline", "--release"], cwd=proj, env=env)
-        if r.returncode == 0:
-            return _make_result("V07", "FAIL", f"build succeeded despite missing SDK item {victim_rel}", ctx=self.ctx)
-        return _make_result("V07", "PASS", f"build failed rc={r.returncode} after deleting SDK item {victim_rel}", (r.stderr or r.stdout)[:160], ctx=self.ctx)
+        lz4_src = tmp / "v07_lz4.agni"
+        lz4_src.write_text(
+            "module main;\nimport std::sys::vendor::lz4 as lz4;\n"
+            "fn main(): i32 { unsafe { if (lz4::LZ4_versionNumber() >= 10900) { return 42; } } return 1; }\n",
+            encoding="utf-8",
+        )
+        env = _clean_env(home)
+        # 1. Good control: bound lz4 oracle builds and runs returning 42.
+        ctrl_exe = tmp / f"v07_ctrl{EXE}"
+        r_ctrl = _run_cmd([str(self.agni), "build", str(lz4_src), "--target", self.target, "--target-sdk", str(sdk_src), "-o", str(ctrl_exe), "--cache-root", str(tmp / "c_v07_ctrl")], cwd=tmp, env=env)
+        if r_ctrl.returncode != 0:
+            return _make_result("V07", "FAIL", f"good lz4 control build failed rc={r_ctrl.returncode}", (r_ctrl.stderr or r_ctrl.stdout)[:200], ctx=self.ctx)
+        rr = _run_cmd([str(ctrl_exe)], cwd=tmp, env=env)
+        if rr.returncode != 42:
+            return _make_result("V07", "FAIL", f"good lz4 control exited {rr.returncode} (want 42)", ctx=self.ctx)
+        # 2. Delete demanded lz4 archive in disposable SDK copy -> build MUST fail closed.
+        sdk_copy = tmp / "v07_sdk_mut"
+        _copy_tree(sdk_src, sdk_copy)
+        victim = next((p for p in sorted((sdk_copy / "vendor" / "lz4").glob("*.a"))), None)
+        if victim is None:
+            return _make_result("V07", "FAIL", "no .a archive under vendor/lz4", ctx=self.ctx)
+        victim_rel = victim.relative_to(sdk_copy).as_posix()
+        victim.unlink()
+        mut_exe = tmp / f"v07_mut{EXE}"
+        r_mut = _run_cmd([str(self.agni), "build", str(lz4_src), "--target", self.target, "--target-sdk", str(sdk_copy), "-o", str(mut_exe), "--cache-root", str(tmp / "c_v07_mut")], cwd=tmp, env=env)
+        if r_mut.returncode == 0:
+            return _make_result("V07", "FAIL", f"lz4 build succeeded despite deleting demanded {victim_rel}", ctx=self.ctx)
+        return _make_result("V07", "PASS", f"good lz4 control exited 42; deleting demanded {victim_rel} failed rc={r_mut.returncode}; DEPS/NOTICE/PROVENANCE present", (r_mut.stderr or r_mut.stdout)[:160], ctx=self.ctx)
 
     def v08_invalidation_boundaries(self, tmp: Path) -> dict:
         if blk := self._require_root("V08"):
@@ -700,7 +751,12 @@ class NegativeSuite:
         man_b = _write_probe_project(proj_b)
         (proj_b / "src" / "main.agni").write_text("module main;\nfn main(): i32 { return 7; }\n", encoding="utf-8")
         daemon_id = f"agni-v11-{self.run_id}"
-        sock = rf"\\.\pipe\{daemon_id}" if os.name == "nt" else str(Path(tempfile.gettempdir()) / f"{daemon_id[:16]}.sock")
+        if os.name == "nt":
+            sock = rf"\\.\pipe\{daemon_id}"
+        else:
+            sock_dir = Path(tempfile.mkdtemp(prefix="agni-v11d-"))
+            os.chmod(sock_dir, 0o700)
+            sock = str(sock_dir / "d.sock")
         env = _clean_env(home, {"AGNI_DAEMON": "on", "AGNI_DAEMON_ID": daemon_id, "AGNI_DAEMON_SOCKET": sock})
         direct_env = _clean_env(home, {"AGNI_DAEMON": "off", "AGNI_DAEMON_ID": daemon_id, "AGNI_DAEMON_SOCKET": sock})
         da = _run_cmd([str(self.agni), "check", "--manifest-path", str(man_a), "--offline", "--no-daemon"], cwd=proj_a, env=direct_env)
@@ -809,34 +865,101 @@ class NegativeSuite:
         return _make_result("V14", "PASS", f"all {len(bad_cases)} invalid manifest/inventory mutations rejected; {cli_note}", ctx=self.ctx)
 
     def v15_bad_flavor_digest(self, tmp: Path) -> dict:
+        if blk := self._require_root("V15"):
+            return blk
+        assert self.agni is not None
+        import http.server
+        import threading
+
         active = tmp / "v15_active"
         active.mkdir(parents=True, exist_ok=True)
         good_bin = active / f"agni{EXE}"
         good_bin.write_bytes(b"known-good-bytes")
         good_digest = sha256_file(good_bin)
 
-        cand = tmp / "v15_cand.tar.gz"
-        cand.write_bytes(b"tampered-candidate-archive")
-        want_sha = "0" * 64
-        # Verify digest mismatch refusal.
-        digest_refused = sha256_file(cand).lower() != want_sha
-        # Verify wrong flavor manifest refusal.
-        flavor_errors = validate_manifest_and_inventory(json.dumps({"schema": 1, "id": "bad", "host": {}, "mode": "system", "flavor": "legacy"}))
-        # Verify active bytes remained untouched.
+        # Serve a mock portable release over loopback HTTP to exercise the REAL compiled upgrade verifier.
+        slug = "windows-x64-ucrt.zip" if os.name == "nt" else ("linux-arm64-gnu.tar.gz" if "aarch64" in self.host or "arm64" in self.host else "linux-x64-gnu.tar.gz")
+        asset_name = f"agni-9.9.9-portable-{slug}"
+        tampered_bytes = b"tampered-portable-archive-payload"
+        tampered_sha = hashlib.sha256(tampered_bytes).hexdigest()
+        sums_bytes = f"{tampered_sha}  {asset_name}\n".encode("utf-8")
+
+        class _Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: object) -> None:
+                return
+
+            def do_GET(self) -> None:  # noqa: N802
+                base = f"http://127.0.0.1:{self.server.server_port}"
+                if self.path.endswith("/releases/latest") or self.path.endswith("/releases/tags/v9.9.9"):
+                    body = json.dumps({
+                        "tag_name": "v9.9.9",
+                        "assets": [
+                            {"name": asset_name, "browser_download_url": f"{base}/dl/{asset_name}"},
+                            {"name": "SHA256SUMS-portable.txt", "browser_download_url": f"{base}/dl/SHA256SUMS-portable.txt"},
+                        ],
+                    }).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif self.path.endswith("/SHA256SUMS-portable.txt"):
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(sums_bytes)
+                elif self.path.endswith(f"/{asset_name}"):
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(tampered_bytes)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        port = srv.server_port
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            home = tmp / "home_v15"
+            home.mkdir(exist_ok=True)
+            env = _clean_env(home)
+            api_url = f"http://127.0.0.1:{port}"
+            # 1. Unauthenticated remote portable staging (no --expected-sha256) MUST fail closed.
+            r_unauth = _run_cmd([str(self.agni), "upgrade", "--api-url", api_url, "--to", "v9.9.9", "--format", "json"], cwd=tmp, env=env)
+            # 2. Wrong --expected-sha256 MUST fail closed at digest verification.
+            r_bad_sha = _run_cmd(
+                [str(self.agni), "upgrade", "--api-url", api_url, "--to", "v9.9.9", "--expected-sha256", "0" * 64, "--format", "json"],
+                cwd=tmp,
+                env=env,
+            )
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
         intact = sha256_file(good_bin) == good_digest
-        if not (digest_refused and intact):
-            return _make_result("V15", "FAIL", f"digest_refused={digest_refused} intact={intact}", ctx=self.ctx)
-        if not self.toolchain_root or not (self.toolchain_root / "toolchain.json").is_file():
-            return _make_result("V15", "BLOCKED", f"digest check refused mismatch; active intact; flavor_errs={len(flavor_errors)}", "requires signed release receipt CLI verifier (Phase 09)", ctx=self.ctx)
-        return _make_result("V15", "PASS", f"mismatched digest refused; active bytes intact; flavor_errs={len(flavor_errors)}", ctx=self.ctx)
+        if not intact:
+            return _make_result("V15", "FAIL", "active binary mutated during rejected upgrade", ctx=self.ctx)
+        if r_unauth.returncode == 0:
+            return _make_result("V15", "FAIL", "unauthenticated remote portable upgrade unexpectedly succeeded", ctx=self.ctx)
+        if r_bad_sha.returncode == 0:
+            return _make_result("V15", "FAIL", "wrong --expected-sha256 portable upgrade unexpectedly succeeded", ctx=self.ctx)
+        return _make_result(
+            "V15",
+            "PASS",
+            f"compiled upgrade CLI refused unauthenticated remote portable (rc={r_unauth.returncode}) and wrong digest (rc={r_bad_sha.returncode}); active intact",
+            ctx=self.ctx,
+        )
 
     def v16_missing_project_dll(self, tmp: Path) -> dict:
         if blk := self._require_root("V16"):
             return blk
         assert self.agni is not None
-        cc = shutil.which("clang") or shutil.which("gcc")
+        assert self.toolchain_root is not None
+        # Prefer bundled clang from the portable toolchain itself so clean guests work with zero host tools.
+        bundled_clang = self.toolchain_root / "lib" / "agni" / "llvm" / "bin" / f"clang{EXE}"
+        sdk_sysroot = self.toolchain_root / "share" / "agni" / "targets" / self.target / "sysroot"
+        cc = str(bundled_clang) if bundled_clang.is_file() else (shutil.which("clang") or shutil.which("gcc"))
         if not cc:
-            return _make_result("V16", "BLOCKED", "", "no host C compiler available to synthesize shared-lib runtime fixture", ctx=self.ctx)
+            return _make_result("V16", "BLOCKED", "", "no bundled or host C compiler available for shared-lib fixture", ctx=self.ctx)
         lib_ext = ".dll" if os.name == "nt" else ".so"
         lib_name = f"projdep{lib_ext}" if os.name == "nt" else f"libprojdep{lib_ext}"
         lib_c = tmp / "projdep.c"
@@ -845,24 +968,58 @@ class NegativeSuite:
         app_c.write_text("int dep_val(void);\nint main(void) { return dep_val(); }\n", encoding="utf-8")
         lib_out = tmp / lib_name
         app_out = tmp / f"v16_app{EXE}"
+        sysroot_args: list[str] = []
+        if bundled_clang.is_file() and sdk_sysroot.is_dir():
+            lld_bin = self.toolchain_root / "lib" / "agni" / "llvm" / "bin" / f"ld.lld{EXE}"
+            sysroot_args = [f"--sysroot={sdk_sysroot}", f"-fuse-ld={lld_bin}"]
+            if os.name == "nt":
+                sysroot_args.insert(0, "--target=x86_64-w64-windows-gnu")
+            for extra_lib in (sdk_sysroot / "lib", sdk_sysroot / "lib" / "gcc"):
+                if extra_lib.is_dir():
+                    sysroot_args.append(f"-B{extra_lib}")
+                    sysroot_args.append(f"-L{extra_lib}")
         if os.name == "nt":
-            rl = _run_cmd([cc, "-shared", str(lib_c), "-o", str(lib_out)], cwd=tmp)
-            ra = _run_cmd([cc, str(app_c), str(tmp / "projdep.lib"), "-o", str(app_out)], cwd=tmp)
+            imp_lib = tmp / "libprojdep.dll.a"
+            if bundled_clang.is_file() and sdk_sysroot.is_dir():
+                tail_libs: list[str] = []
+                if not (sdk_sysroot / "lib" / "libgcc.a").is_file():
+                    sysroot_args.append("-nodefaultlibs")
+                    tail_libs = ["-lmingw32", "-lmingwex", "-lucrt", "-lkernel32"]
+                    if (sdk_sysroot / "lib" / "libclang_rt.builtins-x86_64.a").is_file():
+                        tail_libs.append("-lclang_rt.builtins-x86_64")
+                    if (sdk_sysroot / "lib" / "libunwind.a").is_file():
+                        tail_libs.append("-lunwind")
+                rl = _run_cmd([cc, *sysroot_args, "-shared", str(lib_c), f"-Wl,--out-implib,{imp_lib}", *tail_libs, "-o", str(lib_out)], cwd=tmp)
+                ra = _run_cmd([cc, *sysroot_args, str(app_c), str(imp_lib), *tail_libs, "-o", str(app_out)], cwd=tmp)
+            else:
+                rl = _run_cmd([cc, "-shared", str(lib_c), "-o", str(lib_out)], cwd=tmp)
+                ra = _run_cmd([cc, str(app_c), str(tmp / "projdep.lib"), "-o", str(app_out)], cwd=tmp)
         else:
-            rl = _run_cmd([cc, "-shared", "-fPIC", str(lib_c), "-o", str(lib_out)], cwd=tmp)
-            ra = _run_cmd([cc, str(app_c), f"-L{tmp}", "-lprojdep", f"-Wl,-rpath,{tmp}", "-o", str(app_out)], cwd=tmp)
+            rl = _run_cmd([cc, *sysroot_args, "-shared", "-fPIC", str(lib_c), "-o", str(lib_out)], cwd=tmp)
+            ra = _run_cmd([cc, *sysroot_args, str(app_c), f"-L{tmp}", "-lprojdep", f"-Wl,-rpath,{tmp}", "-o", str(app_out)], cwd=tmp)
         if rl.returncode != 0 or ra.returncode != 0:
-            return _make_result("V16", "BLOCKED", "", f"shared-lib fixture build failed rc=({rl.returncode},{ra.returncode})", ctx=self.ctx)
-        lib_out.unlink()
+            return _make_result("V16", "FAIL", f"shared-lib fixture build failed rc=({rl.returncode},{ra.returncode})", (rl.stderr + ra.stderr)[:240], ctx=self.ctx)
+        # 1. Good control: app runs with library present -> exit 42.
+        r_good = _run_cmd([str(app_out)], cwd=tmp)
+        if r_good.returncode != 42:
+            return _make_result("V16", "FAIL", f"control run with {lib_name} exited {r_good.returncode} (want 42)", ctx=self.ctx)
+        # 2. Omit library -> loader failure while doctor stays healthy.
+        backup = tmp / f"{lib_name}.bak"
+        lib_out.rename(backup)
         run_missing = _run_cmd([str(app_out)], cwd=tmp)
         home = tmp / "home_v16"
         home.mkdir(exist_ok=True)
         doc_res = _run_cmd([str(self.agni), "doctor", "--format", "json"], cwd=tmp, env=_clean_env(home))
+        # 3. Restore library -> app succeeds with 42 again.
+        backup.rename(lib_out)
+        r_restored = _run_cmd([str(app_out)], cwd=tmp)
         if run_missing.returncode == 0:
             return _make_result("V16", "FAIL", "binary exited 0 despite missing project shared library", ctx=self.ctx)
         if doc_res.returncode != 0:
             return _make_result("V16", "FAIL", f"compiler doctor failed rc={doc_res.returncode} due to missing project DLL", ctx=self.ctx)
-        return _make_result("V16", "PASS", f"missing {lib_name} failed app rc={run_missing.returncode} while doctor stayed healthy", ctx=self.ctx)
+        if r_restored.returncode != 42:
+            return _make_result("V16", "FAIL", f"restored {lib_name} run exited {r_restored.returncode} (want 42)", ctx=self.ctx)
+        return _make_result("V16", "PASS", f"control=42, missing {lib_name} failed rc={run_missing.returncode}, doctor ok, restored=42", ctx=self.ctx)
 
     def v17_legacy_archive_isolation(self, tmp: Path) -> dict:
         # Phase 11 naming contract: agni-<ver>-portable-<os>-<arch>-<abi>.<ext> and portable-sdk-<profile>-r<abi>.
@@ -895,41 +1052,85 @@ class NegativeSuite:
         return _make_result("V18", "PASS", f"doctor --verify failed rc={r.returncode} on missing linker", ctx=self.ctx)
 
     def v19_mixed_msvc_gnu(self, tmp: Path) -> dict:
-        if not self.args.secondary_sdk:
-            return _make_result("V19", "BLOCKED", "", "no --secondary-sdk provided (requires both MSVC and GNU SDKs)", ctx=self.ctx)
+        if os.name != "nt":
+            return _make_result("V19", "NOT_APPLICABLE", "Windows-only MSVC vs GNU/UCRT mixed-ABI isolation check", "not applicable on non-Windows host", ctx=self.ctx)
         if blk := self._require_root("V19"):
             return blk
-        sec = Path(self.args.secondary_sdk).resolve()
-        if not sec.is_dir():
-            return _make_result("V19", "BLOCKED", "", f"--secondary-sdk not found: {sec}", ctx=self.ctx)
-        foreign_arch = next((p for p in sorted(sec.rglob("*")) if p.is_file() and p.suffix in (".a", ".lib")), None)
-        if foreign_arch is None:
-            return _make_result("V19", "BLOCKED", "", f"no static archive (.a/.lib) inside --secondary-sdk {sec}", ctx=self.ctx)
-        proj = tmp / "proj_v19"
-        man = _write_probe_project(proj)
+        assert self.agni is not None
+        assert self.toolchain_root is not None
+        # Synthesize a real GNU/UCRT archive (good control) and an MSVC-CRT archive (incompatible) with the same symbol.
+        bundled_clang = self.toolchain_root / "lib" / "agni" / "llvm" / "bin" / "clang.exe"
+        bundled_ar = self.toolchain_root / "lib" / "agni" / "llvm" / "bin" / "llvm-ar.exe"
+        sdk_sysroot = self.toolchain_root / "share" / "agni" / "targets" / "windows-x64-gnu" / "sysroot"
+        if not (bundled_clang.is_file() and bundled_ar.is_file() and sdk_sysroot.is_dir()):
+            return _make_result("V19", "BLOCKED", "", "requires bundled clang, llvm-ar, and windows-x64-gnu sysroot", ctx=self.ctx)
+        c_src = tmp / "abi_sym.c"
+        c_src.write_text("int abi_mixed_val(void) { return 42; }\n", encoding="utf-8")
+        gnu_obj = tmp / "abi_gnu.o"
+        msvc_obj = tmp / "abi_msvc.o"
+        gnu_ar = tmp / "libabi_gnu.a"
+        msvc_ar = tmp / "abi_msvc.lib"
+        r1 = _run_cmd([str(bundled_clang), "--target=x86_64-w64-windows-gnu", f"--sysroot={sdk_sysroot}", "-c", str(c_src), "-o", str(gnu_obj)], cwd=tmp)
+        r2 = _run_cmd([str(bundled_ar), "rcsD", str(gnu_ar), str(gnu_obj)], cwd=tmp)
+        # Emit an MSVC COFF object carrying explicit /DEFAULTLIB:libcmt directive.
+        msvc_src = tmp / "abi_msvc.c"
+        msvc_src.write_text('#pragma comment(lib, "libcmt")\nint abi_mixed_val(void) { return 42; }\n', encoding="utf-8")
+        r3 = _run_cmd([str(bundled_clang), "--target=x86_64-pc-windows-msvc", "-c", str(msvc_src), "-o", str(msvc_obj)], cwd=tmp)
+        r4 = _run_cmd([str(bundled_ar), "rcsD", str(msvc_ar), str(msvc_obj)], cwd=tmp)
+        if any(r.returncode != 0 for r in (r1, r2, r3, r4)):
+            return _make_result("V19", "FAIL", "failed to build GNU/MSVC archive fixtures", (r1.stderr + r3.stderr)[:200], ctx=self.ctx)
+        agni_src = tmp / "v19_caller.agni"
+        agni_src.write_text("module main;\nextern C fn abi_mixed_val(): i32;\nfn main(): i32 { unsafe { return abi_mixed_val(); } }\n", encoding="utf-8")
         home = tmp / "home_v19"
         home.mkdir(exist_ok=True)
-        env = _clean_env(home, {"AGNI_TARGET_SDK": str(sec)})
-        assert self.agni is not None
-        r = _run_cmd([str(self.agni), "build", "--manifest-path", str(man), "--offline", "--link-arg", str(foreign_arch)], cwd=proj, env=env)
-        if r.returncode == 0:
-            return _make_result("V19", "FAIL", f"mixed archive {foreign_arch.name} unexpectedly linked with rc=0", ctx=self.ctx)
-        return _make_result("V19", "PASS", f"incompatible mixed archive {foreign_arch.name} rejected rc={r.returncode}", (r.stderr or r.stdout)[:160], ctx=self.ctx)
+        env = _clean_env(home)
+        # 1. Good control: GNU/UCRT archive links and runs returning 42.
+        good_exe = tmp / "v19_good.exe"
+        rg = _run_cmd([str(self.agni), "build", str(agni_src), "--link-archive=" + str(gnu_ar), "-o", str(good_exe), "--cache-root", str(tmp / "c_v19_g")], cwd=tmp, env=env)
+        if rg.returncode != 0:
+            return _make_result("V19", "FAIL", f"good GNU archive control failed rc={rg.returncode}", (rg.stderr or rg.stdout)[:200], ctx=self.ctx)
+        rr = _run_cmd([str(good_exe)], cwd=tmp, env=env)
+        if rr.returncode != 42:
+            return _make_result("V19", "FAIL", f"good GNU archive control exited {rr.returncode} (want 42)", ctx=self.ctx)
+        # 2. Swap only to MSVC-CRT archive -> must be rejected cleanly.
+        bad_exe = tmp / "v19_bad.exe"
+        rb = _run_cmd([str(self.agni), "build", str(agni_src), "--link-archive=" + str(msvc_ar), "-o", str(bad_exe), "--cache-root", str(tmp / "c_v19_b")], cwd=tmp, env=env)
+        if rb.returncode == 0:
+            return _make_result("V19", "FAIL", "MSVC-CRT archive unexpectedly linked into windows-x64-gnu binary with rc=0", ctx=self.ctx)
+        return _make_result("V19", "PASS", f"GNU control exited 42; MSVC-CRT archive {msvc_ar.name} rejected rc={rb.returncode}", (rb.stderr or rb.stdout)[:160], ctx=self.ctx)
 
     def v20_minimal_clean_env(self, tmp: Path) -> dict:
         if blk := self._require_root("V20"):
             return blk
         assert self.agni is not None
         home = tmp / "home_v20"
-        home.mkdir()
-        proj = tmp / "proj_v20"
-        man = _write_probe_project(proj)
+        home.mkdir(exist_ok=True)
         env = _clean_env(home)
-        rv = _run_cmd([str(self.agni), "--version"], cwd=tmp, env=env)
-        rc = _run_cmd([str(self.agni), "check", "--manifest-path", str(man), "--offline"], cwd=tmp, env=env)
-        if rv.returncode != 0 or rc.returncode != 0:
-            return _make_result("V20", "FAIL", f"clean env rc version={rv.returncode} check={rc.returncode}", rc.stderr[:200], ctx=self.ctx)
-        return _make_result("V20", "PASS", "minimal clean env --version and check passed", "full OS-image isolation covered by qualify_clean_linux.py", ctx=self.ctx)
+        steps = [
+            ("version", [str(self.agni), "--version"], tmp, 0),
+            ("capabilities", [str(self.agni), "capabilities", "--format", "json"], tmp, 0),
+            ("doctor", [str(self.agni), "doctor", "--format", "json"], tmp, 0),
+            ("new", [str(self.agni), "new", "hello_v20"], tmp, 0),
+        ]
+        for label, cmd, cwd, want in steps:
+            r = _run_cmd(cmd, cwd=cwd, env=env)
+            if r.returncode != want:
+                return _make_result("V20", "FAIL", f"step {label} rc={r.returncode} (want {want})", (r.stderr or r.stdout)[:200], ctx=self.ctx)
+        proj = tmp / "hello_v20"
+        proj_steps = [
+            ("fmt_check", [str(self.agni), "fmt", "--check"], 0),
+            ("check", [str(self.agni), "check", "--offline"], 0),
+            ("build_dev", [str(self.agni), "build", "--offline"], 0),
+            ("run_dev", [str(self.agni), "run", "--offline"], 0),
+            ("build_rel", [str(self.agni), "build", "--release", "--offline"], 0),
+            ("run_rel", [str(self.agni), "run", "--release", "--offline"], 0),
+            ("test", [str(self.agni), "test", "--offline"], 0),
+        ]
+        for label, cmd, want in proj_steps:
+            r = _run_cmd(cmd, cwd=proj, env=env)
+            if r.returncode != want:
+                return _make_result("V20", "FAIL", f"project step {label} rc={r.returncode} (want {want})", (r.stderr or r.stdout)[:200], ctx=self.ctx)
+        return _make_result("V20", "PASS", "full zero-override clean-env consumer sequence (version/capabilities/doctor/new/fmt/check/build+run dev+rel/test) passed", ctx=self.ctx)
 
     def run_all(self, selected: list[str]) -> dict:
         handlers = {
@@ -971,15 +1172,29 @@ class NegativeSuite:
             st = r["Status"]
             counts[st] = counts.get(st, 0) + 1
 
+        archive_sha = getattr(self.args, "archive_sha256", None) or None
+        source_commit = getattr(self.args, "source_commit", None) or None
+        descriptor_path = getattr(self.args, "descriptor", None) or None
+        if descriptor_path:
+            dp = Path(descriptor_path)
+            if dp.is_file():
+                desc = json.loads(dp.read_text(encoding="utf-8"))
+                archive_sha = archive_sha or desc.get("archive", {}).get("sha256")
+                source_commit = source_commit or desc.get("sourceCommit")
+
         doc = {
             "schema": SCHEMA,
             "run_id": self.run_id,
             "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "toolchain_root": str(self.toolchain_root) if self.toolchain_root else None,
             "artifact_sha256": self.artifact_sha,
+            "archive_sha256": archive_sha,
+            "source_commit": source_commit,
+            "descriptor_path": str(Path(descriptor_path).resolve()) if descriptor_path else None,
             "host": self.host,
             "target": self.target,
             "mode": self.args.mode,
+            "strict": bool(getattr(self.args, "strict", False) or getattr(self.args, "require_all", False)),
             "counts": counts,
             "cases": results,
         }
@@ -1006,6 +1221,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--mode", default="portable")
     p.add_argument("--owner", default="toolchain-qual")
     p.add_argument("--run-id")
+    p.add_argument("--descriptor", help="Candidate descriptor JSON to bind report identity")
+    p.add_argument("--archive-sha256", help="Frozen candidate archive SHA-256")
+    p.add_argument("--source-commit", help="Full 40-char git commit SHA")
+    p.add_argument("--v01-reps", type=int, default=0,
+                   help="Number of V01 relocation repetitions (default: 30 in --strict mode, 5 otherwise)")
+    p.add_argument("--strict", action="store_true",
+                   help="Fail closed (exit 1) if any selected case is not PASS (or NOT_APPLICABLE where allowed)")
+    p.add_argument("--require-all", action="store_true",
+                   help="Require all requested cases to complete as PASS/NOT_APPLICABLE (implies --strict)")
     return p.parse_args(argv)
 
 
@@ -1013,8 +1237,25 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     selected = [c.strip().upper() for c in args.cases.split(",") if c.strip()]
     doc = NegativeSuite(args).run_all(selected)
-    print(f"verify_negative: run_id={doc['run_id']} counts={doc['counts']}")
-    return 1 if doc["counts"].get("FAIL", 0) > 0 else 0
+    counts = doc["counts"]
+    print(f"verify_negative: run_id={doc['run_id']} counts={counts}")
+    if counts.get("FAIL", 0) > 0:
+        return 1
+    if args.strict or args.require_all:
+        seen = {c.get("ID") for c in doc.get("cases", [])}
+        missing = [cid for cid in selected if cid not in seen]
+        bad = [
+            f"{c.get('ID')}:{c.get('Status')}"
+            for c in doc.get("cases", [])
+            if c.get("Status") not in {"PASS", "NOT_APPLICABLE"}
+        ]
+        if missing or bad:
+            print(
+                f"verify_negative: strict failure missing={missing} non_passing={bad}",
+                file=sys.stderr,
+            )
+            return 1
+    return 0
 
 
 if __name__ == "__main__":

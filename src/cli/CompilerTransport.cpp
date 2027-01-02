@@ -163,7 +163,7 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
     }
     if (!request.m_Checking)
     {
-        command.insert(command.end(), {"-o", request.m_Destination.string()});
+        command.insert(command.end(), {"-o", Agni::PathToUtf8(request.m_Destination)});
     }
     const auto k_PhaseStart = std::chrono::steady_clock::now();
     // P2 a0: the timings report's clock starts at this driver's start; the
