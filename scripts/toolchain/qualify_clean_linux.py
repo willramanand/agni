@@ -691,7 +691,7 @@ def qualify(args: argparse.Namespace) -> dict:
     inspect_img = _run_step(["docker", "image", "inspect", "--format", "{{json .RepoDigests}}", args.image], timeout=30)
     plan["image_digests"] = {args.image: inspect_img["stdout"].strip()}
 
-    with tempfile.TemporaryDirectory(prefix="agni-linux-qual-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="agni-linux-qual-", ignore_cleanup_errors=True) as tmp:
         tmp_path = Path(tmp)
         extracted = safe_extract_archive(archive, tmp_path / "extract")
         tc_root = _find_toolchain_root(extracted)
@@ -769,6 +769,17 @@ def qualify(args: argparse.Namespace) -> dict:
         plan["status"] = "PASS" if not plan["failures"] else "FAIL"
         if plan["failures"]:
             plan["reason"] = "; ".join(plan["failures"][:4])
+
+        if args.unprivileged and work_dir.is_dir():
+            _run_step(
+                [
+                    "docker", "run", "--rm", "--network=none",
+                    "--user", "65534:65534",
+                    "-v", f"{work_dir}:/work:rw",
+                    args.image, "/bin/sh", "-c", "rm -rf /work/* /work/.[!.]* /work/..?* 2>/dev/null || true",
+                ],
+                timeout=60,
+            )
 
     (out_dir / "clean_linux.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     return plan

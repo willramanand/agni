@@ -299,7 +299,6 @@ jobs:
             --llvm-root 'C:\Program Files\LLVM' `
             --sysroot-source $ucrtSysroot `
             --fetch-vendors `
-            --no-vendor-asm `
             --job-name "build-candidate-$($env:TARGET_PROFILE)"
           if ($LASTEXITCODE -ne 0) { throw 'build_portable_candidate.py failed' }
 

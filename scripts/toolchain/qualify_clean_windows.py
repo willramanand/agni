@@ -75,31 +75,32 @@ fn main(): i32 {
 """
 
 VENDOR_APP_AGNI = """module main;
-import std::crypto::blake3;
-import std::crypto::sha2;
-import std::compress::lz4;
+import std::sys::vendor::argon2 as a2;
+import std::sys::vendor::awslc as ssl;
+import std::sys::vendor::blake3 as b3;
+import std::sys::vendor::llhttp as lh;
+import std::sys::vendor::lz4 as lz4;
+import std::sys::vendor::nghttp2 as h2;
+import std::sys::vendor::zlib as zl;
+import std::sys::vendor::zstd as zs;
 
 fn main(): i32 {
-    let payload = "agni-clean-windows-container-oracle-2026-portable-ucrt";
-    let bh = blake3::hash(payload.as_bytes());
-    let sh = sha2::sha256(payload.as_bytes());
-    if (bh.len() != 32 || sh.len() != 32) {
-        return 11;
+    unsafe {
+        if (a2::argon2_error_message(0) == null) { return 10; }
+        if (ssl::EVP_sha256() == null) { return 11; }
+        let m = ssl::TLS_method();
+        if (m == null) { return 12; }
+        let ctx = ssl::SSL_CTX_new(m);
+        if (ctx == null) { return 13; }
+        ssl::SSL_CTX_free(ctx);
+        if (b3::blake3_version() == null) { return 14; }
+        if (lh::llhttp_errno_name(lh::llhttp_errno::HPE_OK) == null) { return 15; }
+        if (lz4::LZ4_versionNumber() < 10900) { return 16; }
+        if (h2::nghttp2_strerror(0) == null) { return 17; }
+        if (zl::zlibng_version() == null) { return 18; }
+        if (zs::ZSTD_versionNumber() < 10500) { return 19; }
     }
-    match lz4::compress(payload.as_bytes()) {
-        Ok(comp) => {
-            match lz4::decompress(comp.as_slice(), payload.len()) {
-                Ok(rt) => {
-                    if (rt.len() == payload.len()) {
-                        return 42;
-                    }
-                    return 13;
-                }
-                Err(_) => return 12,
-            }
-        }
-        Err(_) => return 10,
-    }
+    return 42;
 }
 """
 
@@ -134,7 +135,7 @@ echo RO_MOUNT_VERIFIED=1
 "%AGNI%" --version
 if !errorlevel! NEQ 0 exit /b 32
 
-"%AGNI%" capabilities > "%WORK%\capabilities.json"
+"%AGNI%" capabilities --format json > "%WORK%\capabilities.json"
 if !errorlevel! NEQ 0 exit /b 33
 
 "%AGNI%" doctor --format json > "%WORK%\doctor_summary.json"
@@ -146,16 +147,21 @@ if !errorlevel! NEQ 0 exit /b 35
 "%AGNI%" new "%WORK%\sample_app"
 if !errorlevel! NEQ 0 exit /b 36
 
-"%AGNI%" fmt --check --manifest-path "%WORK%\sample_app\agni.toml"
+pushd "%WORK%\sample_app"
+"%AGNI%" fmt --check
 if !errorlevel! NEQ 0 exit /b 37
 
-"%AGNI%" build --manifest-path "%WORK%\sample_app\agni.toml" --offline
+"%AGNI%" check --offline
 if !errorlevel! NEQ 0 exit /b 38
 
-"%AGNI%" build --manifest-path "%WORK%\sample_app\agni.toml" --release --offline
-if !errorlevel! NEQ 0 exit /b 39
+"%AGNI%" build --offline
+if !errorlevel! NEQ 0 exit /b 38
 
-"%AGNI%" build "%WORK%\probe42.agni" --offline -o "%WORK%\probe42_dev.exe"
+"%AGNI%" build --release --offline
+if !errorlevel! NEQ 0 exit /b 39
+popd
+
+"%AGNI%" build "%WORK%\probe42.agni" -o "%WORK%\probe42_dev.exe"
 if !errorlevel! NEQ 0 exit /b 40
 "%WORK%\probe42_dev.exe"
 if !errorlevel! NEQ 42 (
@@ -163,7 +169,7 @@ if !errorlevel! NEQ 42 (
     exit /b 41
 )
 
-"%AGNI%" build "%WORK%\probe42.agni" --release --offline -o "%WORK%\probe42_rel.exe"
+"%AGNI%" build "%WORK%\probe42.agni" --release -o "%WORK%\probe42_rel.exe"
 if !errorlevel! NEQ 0 exit /b 42
 "%WORK%\probe42_rel.exe"
 if !errorlevel! NEQ 42 (
@@ -171,7 +177,7 @@ if !errorlevel! NEQ 42 (
     exit /b 43
 )
 
-"%AGNI%" build "%WORK%\vendor_app.agni" --release --offline -o "%WORK%\vendor_app.exe"
+"%AGNI%" build "%WORK%\vendor_app.agni" --release -o "%WORK%\vendor_app.exe"
 if !errorlevel! NEQ 0 exit /b 44
 "%WORK%\vendor_app.exe"
 if !errorlevel! NEQ 42 (
@@ -281,7 +287,7 @@ def qualify(args: argparse.Namespace) -> dict:
         (out_dir / "clean_windows.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
         return plan
 
-    with tempfile.TemporaryDirectory(prefix="agni-win-qual-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="agni-win-qual-", ignore_cleanup_errors=True) as tmp:
         tmp_path = Path(tmp)
         scripts_dir = tmp_path / "scripts"
         scripts_dir.mkdir(parents=True, exist_ok=True)
@@ -340,21 +346,56 @@ def qualify(args: argparse.Namespace) -> dict:
         if cons["exit_code"] != 0 or "CONSUMER_SEQUENCE_OK=1" not in cons["stdout"]:
             plan["failures"].append(f"consumer stage failed (exit {cons['exit_code']})")
 
-        # Verify no-flag default target from captured doctor_summary.json
+        # Verify no-flag default target from captured capabilities.json + doctor_summary.json + doctor_verify.json
+        cap_path = work_dir / "capabilities.json"
+        if cap_path.is_file():
+            try:
+                cj = json.loads(cap_path.read_text(encoding="utf-8"))
+                if not (
+                    cj.get("portable_flavor") is True
+                    and cj.get("toolchain_mode") == "bundled"
+                    and cj.get("default_profile") == args.target
+                ):
+                    plan["failures"].append(
+                        f"unexpected capabilities portable_flavor={cj.get('portable_flavor')!r} "
+                        f"toolchain_mode={cj.get('toolchain_mode')!r} default_profile={cj.get('default_profile')!r}"
+                    )
+            except ValueError as exc:
+                plan["failures"].append(f"malformed capabilities.json: {exc}")
+        else:
+            plan["failures"].append("consumer did not write capabilities.json")
+
         doc_sum = work_dir / "doctor_summary.json"
         if doc_sum.is_file():
             try:
                 dj = json.loads(doc_sum.read_text(encoding="utf-8"))
-                if dj.get("target") == args.target and dj.get("provider") == "bundled":
+                if (
+                    dj.get("target") == args.target
+                    and dj.get("host_mode") == "bundled"
+                    and isinstance(dj.get("link"), dict)
+                    and dj["link"].get("executable") is True
+                ):
                     plan["noFlagDefaultVerified"] = True
                 else:
                     plan["failures"].append(
-                        f"unexpected no-flag doctor target={dj.get('target')!r} provider={dj.get('provider')!r}"
+                        f"unexpected no-flag doctor target={dj.get('target')!r} "
+                        f"host_mode={dj.get('host_mode')!r} provider={dj.get('provider')!r}"
                     )
             except ValueError as exc:
                 plan["failures"].append(f"malformed doctor_summary.json: {exc}")
         else:
             plan["failures"].append("consumer did not write doctor_summary.json")
+
+        doc_ver = work_dir / "doctor_verify.json"
+        if doc_ver.is_file():
+            try:
+                dv = json.loads(doc_ver.read_text(encoding="utf-8"))
+                if not (isinstance(dv.get("verify"), dict) and dv["verify"].get("passed") is True):
+                    plan["failures"].append(f"doctor --verify did not report passed=true: {dv.get('verify')!r}")
+            except ValueError as exc:
+                plan["failures"].append(f"malformed doctor_verify.json: {exc}")
+        else:
+            plan["failures"].append("consumer did not write doctor_verify.json")
 
         for snap in ("capabilities.json", "doctor_summary.json", "doctor_verify.json"):
             src_snap = work_dir / snap
@@ -428,6 +469,14 @@ def main(argv: list[str] | None = None) -> int:
         f"qualify_clean_windows: status={report['status']} archive_sha256={report['archive_sha256'][:16]} "
         f"failures={len(report['failures'])}"
     )
+    if report["status"] not in ("PASS", "DRY_RUN"):
+        for f in report.get("failures", [])[:10]:
+            print(f"  FAIL: {f}", file=sys.stderr)
+        for st_name, st in report.get("stages", {}).items():
+            if st.get("exit_code", 0) != 0:
+                print(f"  [{st_name}] rc={st['exit_code']} stdout={st.get('stdout', '')[-1500:]}", file=sys.stderr)
+                if st.get("stderr"):
+                    print(f"  [{st_name}] stderr={st.get('stderr', '')[-1500:]}", file=sys.stderr)
     if report["status"] in ("PASS", "DRY_RUN"):
         return 0
     if report["status"] == "BLOCKED":

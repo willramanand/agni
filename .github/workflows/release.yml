@@ -670,7 +670,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $ucrtExt | Out-Null
           & tar -xf $ucrtZip -C $ucrtExt
           if ($LASTEXITCODE -ne 0) { throw 'Failed to extract llvm-mingw UCRT zip' }
-          $ucrtSysroot = Join-Path (Join-Path $ucrtExt $ucrtPin.layout.enclosingDir) $ucrtPin.layout.sysrootSubdir
+          $ucrtSysroot = Join-Path $ucrtExt $ucrtPin.layout.enclosingDir
 
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $installPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -700,7 +700,6 @@ jobs:
             --llvm-root 'C:\Program Files\LLVM' `
             --sysroot-source $ucrtSysroot `
             --fetch-vendors `
-            --no-vendor-asm `
             --job-name "build-portable-$($env:TARGET_PROFILE)"
           if ($LASTEXITCODE -ne 0) { throw 'build_portable_candidate.py failed' }
 
