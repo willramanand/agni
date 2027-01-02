@@ -768,6 +768,7 @@ class StageOptions:
     llvm_version_override: str | None = None
     source_sha256: str | None = None
     materialize_symlinks: bool = False
+    strip_binaries: bool = False
     patch_rpath: bool = False
     skip_export_check: bool = False
     allow_vc_runtime: bool = False
@@ -912,8 +913,8 @@ def stage_host_llvm(opts: StageOptions) -> dict[str, Any]:
     # 6. Strictly confirm zero symlinks / reparse points anywhere in staged tree.
     _verify_no_links_in_tree(stage_llvm)
 
-    # 7. Strip unneeded symbols on Linux ELF binaries and patch $ORIGIN RPATH.
-    if not is_windows and _strip_elf_linux(staged_binaries):
+    # 7. Optional strip unneeded symbols on Linux ELF binaries and patch $ORIGIN RPATH.
+    if opts.strip_binaries and not is_windows and _strip_elf_linux(staged_binaries):
         # Recalculate bin/lib byte totals after stripping.
         component_bytes["bin"] = sum(
             (stage_root / rel).stat().st_size for rel, (_, c, _) in role_by_rel.items() if c == "bin"
@@ -1063,6 +1064,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source-sha256", default=None, help="source archive SHA-256 provenance")
     parser.add_argument("--materialize-symlinks", action="store_true",
                         help="dereference source symlinks into regular file copies")
+    parser.add_argument("--strip-binaries", action="store_true",
+                        help="strip unneeded symbols on Linux ELF binaries")
     parser.add_argument("--patch-rpath", action="store_true",
                         help="use patchelf on Linux to set $ORIGIN/../lib / $ORIGIN")
     parser.add_argument("--skip-export-check", action="store_true")
@@ -1088,6 +1091,7 @@ def main(argv: list[str] | None = None) -> int:
                 llvm_version_override=args.llvm_version,
                 source_sha256=args.source_sha256,
                 materialize_symlinks=args.materialize_symlinks,
+                strip_binaries=args.strip_binaries,
                 patch_rpath=args.patch_rpath,
                 skip_export_check=args.skip_export_check,
                 allow_vc_runtime=args.allow_vc_runtime,

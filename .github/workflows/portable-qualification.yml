@@ -109,10 +109,10 @@ jobs:
           (inputs.target == 'linux-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04') }}
     timeout-minutes: 90
     outputs:
-      archive_name: ${{ steps.build.outputs.archive_name }}
-      archive_sha256: ${{ steps.build.outputs.archive_sha256 }}
-      candidate_sha: ${{ steps.build.outputs.candidate_sha }}
-      artifact_name: ${{ steps.build.outputs.artifact_name }}
+      archive_name: ${{ steps.build.outputs.archive_name || steps.build_win.outputs.archive_name }}
+      archive_sha256: ${{ steps.build.outputs.archive_sha256 || steps.build_win.outputs.archive_sha256 }}
+      candidate_sha: ${{ steps.build.outputs.candidate_sha || steps.build_win.outputs.candidate_sha }}
+      artifact_name: ${{ steps.build.outputs.artifact_name || steps.build_win.outputs.artifact_name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -268,7 +268,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $ucrtExt | Out-Null
           & tar -xf $ucrtZip -C $ucrtExt
           if ($LASTEXITCODE -ne 0) { throw 'Failed to extract llvm-mingw UCRT zip' }
-          $ucrtSysroot = Join-Path (Join-Path $ucrtExt $ucrtPin.layout.enclosingDir) $ucrtPin.layout.sysrootSubdir
+          $ucrtSysroot = Join-Path $ucrtExt $ucrtPin.layout.enclosingDir
 
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $installPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -303,9 +303,19 @@ jobs:
             --job-name "build-candidate-$($env:TARGET_PROFILE)"
           if ($LASTEXITCODE -ne 0) { throw 'build_portable_candidate.py failed' }
 
+          $descPath = "candidate/candidate-descriptor-$($env:TARGET_PROFILE).json"
+          $descObj = Get-Content -Raw -LiteralPath $descPath | ConvertFrom-Json
+          $archiveName = $descObj.archive.filename
+          $archiveSha = $descObj.archive.sha256
+          $artName = "portable-candidate-$($env:TARGET_PROFILE)-$candidateSha-$($env:GITHUB_RUN_ATTEMPT)"
+          "archive_name=$archiveName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "archive_sha256=$archiveSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "candidate_sha=$candidateSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "artifact_name=$artName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       - uses: actions/upload-artifact@v4
         with:
-          name: portable-candidate-${{ inputs.target }}-${{ steps.build.outputs.candidate_sha || github.sha }}-${{ github.run_attempt }}
+          name: ${{ steps.build.outputs.artifact_name || steps.build_win.outputs.artifact_name }}
           path: |
             candidate/agni-*
             candidate/SHA256SUMS-portable.txt
@@ -376,8 +386,72 @@ jobs:
           path: qualification/**
           if-no-files-found: warn
 
+  qualify-clean-windows:
+    needs: build-candidate
+    if: inputs.target == 'windows-x64-gnu'
+    name: Clean Offline Windows Qualification (${{ inputs.target }})
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build-candidate.outputs.candidate_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-candidate.outputs.artifact_name }}
+          path: download
+      - name: Pull clean Windows ServerCore image and qualify offline
+        shell: pwsh
+        env:
+          EXPECTED_ARCHIVE: ${{ needs.build-candidate.outputs.archive_name }}
+          EXPECTED_SHA256: ${{ needs.build-candidate.outputs.archive_sha256 }}
+          CANDIDATE_SHA: ${{ needs.build-candidate.outputs.candidate_sha }}
+          TARGET_PROFILE: ${{ inputs.target }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          docker pull mcr.microsoft.com/windows/servercore:ltsc2022
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to pull servercore:ltsc2022' }
+          python -IB scripts/toolchain/qualify_clean_windows.py `
+            --archive "download/$($env:EXPECTED_ARCHIVE)" `
+            --sha256 "$($env:EXPECTED_SHA256)" `
+            --descriptor "download/candidate-descriptor-$($env:TARGET_PROFILE).json" `
+            --source-commit "$($env:CANDIDATE_SHA)" `
+            --target "$($env:TARGET_PROFILE)" `
+            --image mcr.microsoft.com/windows/servercore:ltsc2022 `
+            --out qualification/clean-windows
+          if ($LASTEXITCODE -ne 0) { throw 'qualify_clean_windows.py failed' }
+
+          New-Item -ItemType Directory -Force -Path extracted | Out-Null
+          tar -xf "download/$($env:EXPECTED_ARCHIVE)" -C extracted
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to extract Windows archive' }
+          $rootDir = "extracted/$($env:EXPECTED_ARCHIVE -replace '\.zip$','')"
+          python -IB scripts/toolchain/vendor_oracles.py `
+            --toolchain-root "$rootDir" `
+            --target "$($env:TARGET_PROFILE)" `
+            --out qualification/vendors `
+            --check-negative-delete
+          if ($LASTEXITCODE -ne 0) { throw 'vendor_oracles.py failed' }
+          python -IB scripts/toolchain/verify_negative.py `
+            --toolchain-root "$rootDir" `
+            --target "$($env:TARGET_PROFILE)" `
+            --mode portable `
+            --descriptor "download/candidate-descriptor-$($env:TARGET_PROFILE).json" `
+            --strict `
+            --out qualification/negative
+          if ($LASTEXITCODE -ne 0) { throw 'verify_negative.py failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portable-qual-evidence-${{ inputs.target }}-${{ needs.build-candidate.outputs.candidate_sha }}-${{ github.run_attempt }}
+          path: qualification/**
+          if-no-files-found: warn
+
   decision:
-    needs: [build-candidate, qualify-clean-linux]
+    needs: [build-candidate, qualify-clean-linux, qualify-clean-windows]
     if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call')
     name: Eligibility Decision (${{ inputs.target }})
     runs-on: ubuntu-24.04
@@ -396,7 +470,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${{ needs.build-candidate.result }}" == "success" && ("${{ inputs.target }}" == "windows-x64-gnu" || "${{ needs.qualify-clean-linux.result }}" == "success") ]]; then
+          if [[ "${{ needs.build-candidate.result }}" == "success" && (("${{ inputs.target }}" == "windows-x64-gnu" && "${{ needs.qualify-clean-windows.result }}" == "success") || ("${{ inputs.target }}" != "windows-x64-gnu" && "${{ needs.qualify-clean-linux.result }}" == "success")) ]]; then
             echo "eligible=true" >> "$GITHUB_OUTPUT"
           else
             echo "eligible=false" >> "$GITHUB_OUTPUT"

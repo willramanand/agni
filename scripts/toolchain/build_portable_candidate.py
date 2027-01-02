@@ -120,7 +120,7 @@ def build_candidate(args: argparse.Namespace) -> dict[str, Any]:
             "--materialize-symlinks",
         ]
         if not profile.startswith("windows-"):
-            llvm_cmd.append("--patch-rpath")
+            llvm_cmd.extend(["--strip-binaries", "--patch-rpath"])
         if args.pin_key:
             llvm_cmd.extend(["--pin-key", args.pin_key])
         if args.allow_vc_runtime:
