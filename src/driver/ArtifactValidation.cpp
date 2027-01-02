@@ -461,10 +461,9 @@ struct ValidationPass final : ArtifactValidation
             const bool k_HasStrip = m_FilePlan.m_AndroidProvider && !m_FilePlan.m_AndroidProvider->m_Strip.empty();
             const AndroidArtifactBundlePaths k_Bundle =
                 ResolveAndroidBundlePaths(m_FileRequest.m_Output, k_IsShared, m_FileRequest.m_HeaderPath);
-            androidSidecarsMissing =
-                !MissingAndroidSidecars(k_Bundle, k_IsShared && k_HasStrip, k_IsShared,
-                                        !m_FileRequest.m_HeaderPath.empty(), true)
-                     .empty();
+            androidSidecarsMissing = !MissingAndroidSidecars(k_Bundle, k_IsShared && k_HasStrip, k_IsShared,
+                                                             !m_FileRequest.m_HeaderPath.empty(), true)
+                                          .empty();
         }
         std::error_code noticesEc;
         const bool k_NoticesMissing =
@@ -544,9 +543,8 @@ struct ValidationPass final : ArtifactValidation
                 }
             }
         }
-        const bool k_FullHit =
-            k_ExeMatch && !k_LibMissing && !k_SanMissing && !androidSidecarsMissing && !k_NoticesMissing &&
-            !devDepsMissing;
+        const bool k_FullHit = k_ExeMatch && !k_LibMissing && !k_SanMissing && !androidSidecarsMissing &&
+                               !k_NoticesMissing && !devDepsMissing;
         if (m_FileRequest.m_ExplainCache)
         {
             if (k_FullHit)

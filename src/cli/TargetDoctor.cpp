@@ -992,9 +992,8 @@ void RunVerifyAndroidProbe(TargetDoctorReport& report, const TargetDescription& 
 
 auto TargetCapabilitiesSummaryJson(const TargetDoctorReport& r) -> std::string
 {
-    std::string out = "{\"schema\":" + std::to_string(r.m_Schema) +
-                      ",\"capability_status\":" + Agni::Support::JsonString(CapabilityStatusName(r.m_CapabilityStatus)) +
-                      ",\"check\":";
+    std::string out = "{\"schema\":" + std::to_string(r.m_Schema) + ",\"capability_status\":" +
+                      Agni::Support::JsonString(CapabilityStatusName(r.m_CapabilityStatus)) + ",\"check\":";
     out += r.m_Check ? "true" : "false";
     out += ",\"objects\":";
     out += r.m_Objects ? "true" : "false";
@@ -1049,9 +1048,8 @@ auto InspectAndroidTarget(const TargetDescription& target, std::string_view expl
     AddReason(report, "execution", k_ReasonAndroidRunnerRequired,
               "use `agni android run --device <serial>` to execute on an Android device or emulator");
 
-    auto resolved =
-        ProbeAndroidProviderForDoctor(target, report.m_AndroidApi, androidApi > 0, Fs::path(explicitNdkPath),
-                                      Fs::path(explicitSdkPath));
+    auto resolved = ProbeAndroidProviderForDoctor(target, report.m_AndroidApi, androidApi > 0,
+                                                  Fs::path(explicitNdkPath), Fs::path(explicitSdkPath));
     if (!resolved)
     {
         const std::string_view k_Reason = resolved.error().ReasonCode();
@@ -1082,7 +1080,7 @@ auto InspectAndroidTarget(const TargetDescription& target, std::string_view expl
     report.m_Link.m_Executable = false;
     report.m_Link.m_Static = true;
     report.m_Link.m_Shared = true;
-    auto addTool = [&](std::string name, const Fs::path& path)
+    const auto k_AddTool = [&](std::string name, const Fs::path& path)
     {
         TargetToolInfo info;
         info.m_Name = std::move(name);
@@ -1094,10 +1092,10 @@ auto InspectAndroidTarget(const TargetDescription& target, std::string_view expl
         }
         report.m_Tools.push_back(std::move(info));
     };
-    addTool("clang", resolved->m_Clang);
-    addTool("ld.lld", resolved->m_Lld);
-    addTool("llvm-ar", resolved->m_Archiver);
-    addTool("llvm-readelf", resolved->m_Readelf);
+    k_AddTool("clang", resolved->m_Clang);
+    k_AddTool("ld.lld", resolved->m_Lld);
+    k_AddTool("llvm-ar", resolved->m_Archiver);
+    k_AddTool("llvm-readelf", resolved->m_Readelf);
     if (resolved->m_HasRuntimePack)
     {
         report.m_Sdk.m_Source = explicitSdkPath.empty() ? SdkSource::Env : SdkSource::Cli;
@@ -1213,8 +1211,8 @@ auto TargetDoctorReport::FirstReason(std::string_view operation) const -> std::s
 auto TargetDoctorReport::Ok(bool requireVerify) const -> bool
 {
     const bool k_Android = m_Target == "android-arm64" || m_Target == "android-x64";
-    const bool k_LinkOk = k_Android ? (m_Link.m_Static && m_Link.m_Shared)
-                                    : (m_Link.m_Executable && m_Link.m_Static && m_Link.m_Shared);
+    const bool k_LinkOk =
+        k_Android ? (m_Link.m_Static && m_Link.m_Shared) : (m_Link.m_Executable && m_Link.m_Static && m_Link.m_Shared);
     if (!m_Check || !m_Objects || !k_LinkOk)
     {
         return false;
@@ -1342,9 +1340,8 @@ auto InspectTarget(const TargetDescription& target, std::string_view explicitSdk
     {
         const bool k_NativeOk = NativeTargetAvailable(target);
         report.m_Provider = k_NativeOk ? TargetProvider::HostNative : TargetProvider::Unavailable;
-        report.m_CapabilityStatus =
-            k_NativeOk ? (verify ? CapabilityStatus::Verified : CapabilityStatus::Installed)
-                       : CapabilityStatus::Unsupported;
+        report.m_CapabilityStatus = k_NativeOk ? (verify ? CapabilityStatus::Verified : CapabilityStatus::Installed)
+                                               : CapabilityStatus::Unsupported;
         report.m_Check = true;
         report.m_Objects = true;
         report.m_Link = {k_NativeOk, k_NativeOk, k_NativeOk};

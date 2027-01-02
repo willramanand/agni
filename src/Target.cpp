@@ -779,8 +779,11 @@ auto LlvmTargetCpu(const struct BuildConfig& build) -> std::string
 }
 auto LlvmTargetFeatures(const struct BuildConfig& build) -> std::string
 {
-    const bool k_ReserveX18 = build.m_Target != nullptr && build.m_Target->m_Os != nullptr &&
-                              build.m_Target->m_Arch != nullptr &&
+    if (build.m_Target == nullptr)
+    {
+        return {};
+    }
+    const bool k_ReserveX18 = build.m_Target->m_Os != nullptr && build.m_Target->m_Arch != nullptr &&
                               std::string_view(build.m_Target->m_Os) == "android" &&
                               std::string_view(build.m_Target->m_Arch) == "aarch64";
     if (build.m_Cpu.empty() && build.m_TargetFeatureChanges.empty())

@@ -5,26 +5,32 @@
 #include <stdio.h>
 #include <string.h>
 
-static int check_int(const char* name, int32_t got, int32_t expected) {
-    if (got != expected) {
+static int check_int(const char* name, int32_t got, int32_t expected)
+{
+    if (got != expected)
+    {
         fprintf(stderr, "FAIL %s: got %d expected %d\n", name, (int)got, (int)expected);
         return 1;
     }
     return 0;
 }
 
-static int check_i64(const char* name, int64_t got, int64_t expected) {
-    if (got != expected) {
+static int check_i64(const char* name, int64_t got, int64_t expected)
+{
+    if (got != expected)
+    {
         fprintf(stderr, "FAIL %s: got %lld expected %lld\n", name, (long long)got, (long long)expected);
         return 1;
     }
     return 0;
 }
 
-int main(void) {
+int main(void)
+{
     int fails = 0;
     /* Reference ABI fingerprint symbol so stale headers fail to link. */
-    if (AGNI_CORE_ABI_SYMBOL == 0U) {
+    if (AGNI_CORE_ABI_SYMBOL == 0U)
+    {
         fprintf(stderr, "FAIL abi_symbol: zero\n");
         return 1;
     }
@@ -57,7 +63,8 @@ int main(void) {
     uint8_t out_exact[5] = {0};
     fails += check_int("tx_exact", agni_transform(src, sizeof(src), out_exact, sizeof(out_exact), &written), AGNI_OK);
     fails += check_int("tx_exact_written", (int32_t)written, 5);
-    if (memcmp(out_exact, "ABC\0Z", 5) != 0) {
+    if (memcmp(out_exact, "ABC\0Z", 5) != 0)
+    {
         fprintf(stderr, "FAIL tx_exact_bytes\n");
         ++fails;
     }
@@ -74,7 +81,8 @@ int main(void) {
 
     uint8_t inplace[4] = {'x', 'y', 'z', '1'};
     fails += check_int("tx_inplace", agni_transform(inplace, 4, inplace, 4, &written), AGNI_OK);
-    if (memcmp(inplace, "XYZ1", 4) != 0) {
+    if (memcmp(inplace, "XYZ1", 4) != 0)
+    {
         fprintf(stderr, "FAIL tx_inplace_bytes\n");
         ++fails;
     }
@@ -83,7 +91,8 @@ int main(void) {
     fails += check_int("tx_null_out_nonzero", agni_transform(src, 3, NULL, 5, &written), AGNI_ERR_INVALID_ARG);
     fails += check_int("tx_null_written", agni_transform(src, 0, out_exact, 5, NULL), AGNI_ERR_INVALID_ARG);
 
-    if (fails != 0) {
+    if (fails != 0)
+    {
         return 1;
     }
     printf("CONSUMER_TEST: OK\n");

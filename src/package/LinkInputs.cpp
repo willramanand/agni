@@ -204,10 +204,11 @@ namespace Agni::Project
 auto IsAndroidPlatformStubStem(std::string_view name) -> bool
 {
     static constexpr std::string_view k_Stubs[] = {
-        "android",   "log",         "c",           "m",           "dl",           "vulkan",
-        "jnigraphics", "EGL",       "GLESv1_CM",   "GLESv2",      "GLESv3",       "OpenSLES",
-        "aaudio",    "camera2ndk",  "mediandk",    "neuralnetworks", "z",         "amidi",
-        "binder_ndk", "nativewindow", "nativehelper", "sync",
+        "android",        "log",         "c",      "m",          "dl",
+        "vulkan",         "jnigraphics", "EGL",    "GLESv1_CM",  "GLESv2",
+        "GLESv3",         "OpenSLES",    "aaudio", "camera2ndk", "mediandk",
+        "neuralnetworks", "z",           "amidi",  "binder_ndk", "nativewindow",
+        "nativehelper",   "sync",
     };
     for (const auto k_Stub : k_Stubs)
     {
@@ -385,10 +386,12 @@ auto TryResolveLinkInputs(const Graph& graph, const TargetDescription& target, c
                     {
                         if (k_Android && IsAndroidPlatformStubStem(name))
                         {
-                            return Internal::PackageError(
-                                "PKG0001", k_At + " attempts to override Android NDK platform stub '" + name +
-                                               "' with a local archive in library-dirs; link platform stubs from "
-                                               "the NDK sysroot instead");
+                            std::string msg = k_At;
+                            msg += " attempts to override Android NDK platform stub '";
+                            msg += name;
+                            msg += "' with a local archive in library-dirs; link platform stubs from "
+                                   "the NDK sysroot instead";
+                            return Internal::PackageError("PKG0001", msg);
                         }
                         found = k_Candidate;
                         break;

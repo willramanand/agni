@@ -316,21 +316,29 @@ auto ResolveBackendKey(std::string_view backend, const std::string& option, std:
                        std::string_view library, const TargetDescription& target, bool emitLlvm = false) -> std::string;
 struct NoopRequest
 {
-    std::string m_SourcePath;                 // absolute, lexically normal
-    std::filesystem::path m_ModuleRoot;       // as resolved by Agni
-    std::filesystem::path m_RequestedOutput;  // absolute, lexically normal; empty = default
-    std::filesystem::path m_CacheRoot;        // as passed
-    std::filesystem::path m_TimingsPath;      // empty = none
-    std::filesystem::path m_EmitDepsPath;     // L1.4: empty = none
-    std::filesystem::path m_SourcePlanPath;   // empty = none
     const SourcePlan* m_SourcePlan = nullptr; // the plan as Agni resolves it
     const TargetDescription* m_Target = nullptr;
-    struct NoopToolchain m_Toolchain;
+    size_t m_Jobs = 0; // 0 = default_workers
+    // --borrow-work-scale (D53): a cached build must not skip the refusal a smaller scale gives.
+    size_t m_BorrowWorkScale = k_DefaultBorrowWorkScale;
+    // VG G3a/G3b (PK.2): compiled host C/C++ archives and C++ runtime flag.
+    std::vector<std::string> m_LinkArchives;
+    std::vector<std::string> m_SharedDepPackages;
+    std::vector<std::string> m_TargetFeatures;
+    std::vector<std::string> m_SearchRoots;
+    std::vector<std::string> m_LinkFlags;
+    std::string m_SourcePath;                // absolute, lexically normal
+    std::filesystem::path m_ModuleRoot;      // as resolved by Agni
+    std::filesystem::path m_RequestedOutput; // absolute, lexically normal; empty = default
+    std::filesystem::path m_CacheRoot;       // as passed
+    std::filesystem::path m_TimingsPath;     // empty = none
+    std::filesystem::path m_EmitDepsPath;    // L1.4: empty = none
+    std::filesystem::path m_SourcePlanPath;  // empty = none
     // P2 a6: opt_option() of the optimization level.
     std::string m_Option = "-O0";
-    bool m_Trace = false;
     // H1.3a (D76 rest): --debug level + --remap-path-prefix pairs (`from=to\n` each, in order).
-    std::string m_Debug = "none", m_Remap;
+    std::string m_Debug = "none";
+    std::string m_Remap;
     // H1.5 (D509): sanitizer set (`address`); empty = off (context + slot unchanged).
     std::string m_Sanitize;
     // H2.4a (D581): `on` / `off` when --unsafe-checks differs from the level's default.
@@ -338,28 +346,18 @@ struct NoopRequest
     // H5.3a slice 2: a plan-less build's non-default profile / feature flags
     // (build_conditions_key); empty otherwise.
     std::string m_Conditions;
-    size_t m_Jobs = 0; // 0 = default_workers
-    // --borrow-work-scale (D53): a cached build must not skip the refusal a smaller scale gives.
-    size_t m_BorrowWorkScale = k_DefaultBorrowWorkScale;
     // RF2.a2: `shared` / `static` for a --lib build (keyed through `sanitize`); empty otherwise.
     // RF2.b1: its --emit-header path (absolute, lexically normal), empty = none.
     std::string m_Library;
     std::string m_Header;
-    // VG G3a/G3b (PK.2): compiled host C/C++ archives and C++ runtime flag.
-    std::vector<std::string> m_LinkArchives;
-    bool m_LinkCpp = false;
     // R10.3: `thin` when ThinLTO is active; empty = off (existing manifests stay valid).
     std::string m_Lto;
     // Phase 5A: resolved backend key (`fast` vs `llvm`).
     std::string m_Backend;
-    // Phase 8B: `--dev-shared-deps` (pre-linked cached dynamic dev dependencies).
-    bool m_DevSharedDeps = false;
-    std::vector<std::string> m_SharedDepPackages;
     std::string m_TestFilter;
     // Cross-target canonical cache identity fields (v6). Optional; unset CPU/features resolve
     // deterministically from `m_Target` (and `m_Sanitize` fallback when legacy callers encode it).
     std::string m_Cpu;
-    std::vector<std::string> m_TargetFeatures;
     std::string m_RelocationModel = "pic";
     std::string m_CodeModel = "default";
     std::string m_RuntimeAbi = "1";
@@ -367,13 +365,16 @@ struct NoopRequest
     std::string m_SdkRoot;
     std::string m_SdkGeneration;
     std::string m_SdkUsedFilesStamp;
-    std::vector<std::string> m_SearchRoots;
-    std::vector<std::string> m_LinkFlags;
     std::string m_HeaderClosureStamp;
-    int m_AndroidApi = 0;
     std::string m_AndroidNdkPath;
     std::string m_AndroidNdkStamp;
     std::string m_AndroidRuntimeStamp;
+    struct NoopToolchain m_Toolchain;
+    int m_AndroidApi = 0;
+    bool m_Trace = false;
+    bool m_LinkCpp = false;
+    // Phase 8B: `--dev-shared-deps` (pre-linked cached dynamic dev dependencies).
+    bool m_DevSharedDeps = false;
     bool m_Pic = true;
 };
 // RF2.a2 / RF2.b1: the sanitize-key part of a library build, the same in the compiler and the

@@ -85,14 +85,14 @@ auto ParseAndroidApiEnv() -> std::uint32_t
         {
             std::uint32_t parsed = 0;
             bool ok = true;
-            for (char ch : **env)
+            for (const char k_Ch : **env)
             {
-                if (ch < '0' || ch > '9')
+                if (k_Ch < '0' || k_Ch > '9')
                 {
                     ok = false;
                     break;
                 }
-                const std::uint32_t k_Digit = static_cast<std::uint32_t>(ch - '0');
+                const std::uint32_t k_Digit = static_cast<std::uint32_t>(k_Ch - '0');
                 if (parsed > (std::numeric_limits<std::uint32_t>::max() - k_Digit) / 10)
                 {
                     ok = false;
@@ -207,7 +207,6 @@ auto VerifyIndexArtifactDigest(const Fs::path& root, const Json& index, const Fs
     {
         return {};
     }
-    std::error_code ec;
     const auto k_Rel = artifact.lexically_relative(root).generic_string();
     for (const auto& entry : artifacts->Items())
     {
@@ -222,7 +221,10 @@ auto VerifyIndexArtifactDigest(const Fs::path& root, const Json& index, const Fs
             }
             std::string expectedLower = *sha;
             std::transform(expectedLower.begin(), expectedLower.end(), expectedLower.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                           [](unsigned char c)
+                           {
+                               return static_cast<char>(std::tolower(c));
+                           });
             if (*actual != expectedLower)
             {
                 return Internal::PackageError("PKG0002", "Veyl SDK artifact digest mismatch for " + k_Rel);
@@ -340,9 +342,9 @@ auto LoadTargetRuntime(const Fs::path& root, const std::string& target) -> std::
     std::error_code ec;
     if (!root.is_absolute() || !Fs::is_directory(root, ec) || ec)
     {
-        return Internal::PackageError("PKG0002", "install the Veyl target runtime SDK for " + target +
-                                                     " and set AGNI_VEYL_TARGET_SDK to its absolute directory: " +
-                                                     root.string());
+        return Internal::PackageError("PKG0002",
+                                      "install the Veyl target runtime SDK for " + target +
+                                          " and set AGNI_VEYL_TARGET_SDK to its absolute directory: " + root.string());
     }
     TargetVeylRuntime rt;
     rt.m_Root = root;
@@ -400,10 +402,6 @@ auto LoadTargetRuntime(const Fs::path& root, const std::string& target) -> std::
         {
             rt.m_Runtime = root / Fs::path(*runtimeRel);
         }
-        else if (IsAndroidTarget(target))
-        {
-            rt.m_Runtime = root / (k_Static ? "lib/libveyl.a" : "lib/libveyl.so");
-        }
         else if (target.starts_with("win"))
         {
             rt.m_Runtime = root / "bin/veyl.dll";
@@ -425,9 +423,8 @@ auto LoadTargetRuntime(const Fs::path& root, const std::string& target) -> std::
     {
         if (IsAndroidTarget(target))
         {
-            return Internal::PackageError("PKG0002",
-                                          "cross-target Android Veyl SDK requires versioned index.json in " +
-                                              root.string());
+            return Internal::PackageError("PKG0002", "cross-target Android Veyl SDK requires versioned index.json in " +
+                                                         root.string());
         }
         std::string platform;
         if (!Fs::is_regular_file(rt.m_Version, ec) || ec)
@@ -435,8 +432,8 @@ auto LoadTargetRuntime(const Fs::path& root, const std::string& target) -> std::
             return Internal::PackageError("PKG0002",
                                           "missing VERSION or index.json in Veyl target SDK: " + root.string());
         }
-        if (auto ok = ParseLegacyVersion(rt.m_Version, rt.m_PackageVersion, rt.m_Schema, platform,
-                                         rt.m_CompilerVersion);
+        if (auto ok =
+                ParseLegacyVersion(rt.m_Version, rt.m_PackageVersion, rt.m_Schema, platform, rt.m_CompilerVersion);
             !ok)
         {
             return std::unexpected(ok.error());
@@ -534,10 +531,9 @@ auto SdkFor(const std::string& target, std::uint32_t requestedApi) -> std::expec
         }
         else
         {
-            return Internal::PackageError("PKG0002",
-                                          "[veyl] cross-target build for '" + target +
-                                              "' requires AGNI_VEYL_TARGET_SDK (or targets/" + target +
-                                              " beside host SDK)");
+            return Internal::PackageError("PKG0002", "[veyl] cross-target build for '" + target +
+                                                         "' requires AGNI_VEYL_TARGET_SDK (or targets/" + target +
+                                                         " beside host SDK)");
         }
     }
 
@@ -547,7 +543,8 @@ auto SdkFor(const std::string& target, std::uint32_t requestedApi) -> std::expec
         return std::unexpected(targetRuntime.error());
     }
     const std::uint32_t k_EffectiveApi =
-        requestedApi > 0 ? requestedApi : (IsAndroidTarget(target) ? (ParseAndroidApiEnv() > 0 ? ParseAndroidApiEnv() : 28u) : 0u);
+        requestedApi > 0 ? requestedApi
+                         : (IsAndroidTarget(target) ? (ParseAndroidApiEnv() > 0 ? ParseAndroidApiEnv() : 28u) : 0u);
     if (auto ok = ValidateVeylSdkPair(*hostTools, *targetRuntime, target, k_EffectiveApi); !ok)
     {
         return std::unexpected(ok.error());
@@ -1075,8 +1072,8 @@ auto ValidateVeylSdkPair(const HostVeylTools& host, const TargetVeylRuntime& tar
 {
     if (host.m_Schema != target.m_Schema)
     {
-        return Internal::PackageError("PKG0002", "Veyl SDK schema mismatch: host=" + host.m_Schema +
-                                                     " target=" + target.m_Schema);
+        return Internal::PackageError("PKG0002",
+                                      "Veyl SDK schema mismatch: host=" + host.m_Schema + " target=" + target.m_Schema);
     }
     if (host.m_PackageVersion != target.m_PackageVersion)
     {
@@ -1130,9 +1127,8 @@ auto TryPrepareProjectInputs(Graph& graph, bool release, const std::string& targ
     const bool k_Cross = (target != HostTarget().m_Name);
     const bool k_Embed = options.m_Assets == ProjectInputs::Assets::Embed ||
                          (options.m_Assets == ProjectInputs::Assets::Profile && release);
-    const auto k_Relative =
-        k_Cross ? (Fs::path(".agni/veyl") / (release ? "release" : "dev") / target)
-                : (Fs::path(".agni/veyl") / (release ? "release" : "dev"));
+    const auto k_Relative = k_Cross ? (Fs::path(".agni/veyl") / (release ? "release" : "dev") / target)
+                                    : (Fs::path(".agni/veyl") / (release ? "release" : "dev"));
     if (auto ok = TryRequireNoLinks(owner.m_Root, k_Relative, "Veyl build directory"); !ok)
     {
         return Internal::PackageError("", ok.error());

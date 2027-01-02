@@ -41,13 +41,25 @@ auto MakeNdkError(TargetErrorReason reason, std::string message, std::string_vie
 auto PathToUtf8(const Fs::path& path) -> std::string
 {
     const auto k_U8 = path.u8string();
-    return std::string(reinterpret_cast<const char*>(k_U8.data()), k_U8.size());
+    std::string out;
+    out.reserve(k_U8.size());
+    for (const char8_t k_Ch : k_U8)
+    {
+        out.push_back(static_cast<char>(k_Ch));
+    }
+    return out;
 }
 
 [[nodiscard]]
 auto MakePathFromUtf8(std::string_view text) -> Fs::path
 {
-    return Fs::path(std::u8string_view(reinterpret_cast<const char8_t*>(text.data()), text.size()));
+    std::u8string u8;
+    u8.reserve(text.size());
+    for (const char k_Ch : text)
+    {
+        u8.push_back(static_cast<char8_t>(k_Ch));
+    }
+    return Fs::path(u8);
 }
 
 void AppendStampedField(std::string& out, std::string_view tag, std::string_view value)
@@ -99,8 +111,8 @@ auto ReadMetadataFile(const Fs::path& path, std::string_view role, std::string_v
     if (read.m_Status != BoundedRead::Status::Ok)
     {
         return MakeNdkError(TargetErrorReason::AndroidNdkMissing,
-                            "cannot read Android NDK " + std::string(role) + ": '" + PathToUtf8(path) + "'",
-                            targetName, PathToUtf8(path));
+                            "cannot read Android NDK " + std::string(role) + ": '" + PathToUtf8(path) + "'", targetName,
+                            PathToUtf8(path));
     }
     return std::move(read.m_Text);
 }
@@ -110,26 +122,26 @@ auto RequireTool(const Fs::path& binDir, std::string_view baseName, std::string_
     -> std::expected<Fs::path, TargetError>
 {
     const std::string k_Name = std::string(baseName) + std::string(k_ExeExt);
-    const Fs::path k_Candidate = binDir / MakePathFromUtf8(k_Name);
+    Fs::path candidate = binDir / MakePathFromUtf8(k_Name);
     std::error_code ec;
-    if (!Fs::is_regular_file(k_Candidate, ec) || ec)
+    if (!Fs::is_regular_file(candidate, ec) || ec)
     {
         return MakeNdkError(TargetErrorReason::AndroidNdkMissing,
                             "Android NDK tool missing: '" + k_Name + "' in '" + PathToUtf8(binDir) + "'", targetName,
-                            PathToUtf8(k_Candidate));
+                            PathToUtf8(candidate));
     }
-    return k_Candidate;
+    return candidate;
 }
 
 [[nodiscard]]
 auto OptionalTool(const Fs::path& binDir, std::string_view baseName) -> Fs::path
 {
     const std::string k_Name = std::string(baseName) + std::string(k_ExeExt);
-    const Fs::path k_Candidate = binDir / MakePathFromUtf8(k_Name);
+    Fs::path candidate = binDir / MakePathFromUtf8(k_Name);
     std::error_code ec;
-    if (Fs::is_regular_file(k_Candidate, ec) && !ec)
+    if (Fs::is_regular_file(candidate, ec) && !ec)
     {
-        return k_Candidate;
+        return candidate;
     }
     return {};
 }
@@ -154,8 +166,7 @@ auto FindClangResourceDir(const Fs::path& toolchainRoot, std::string_view target
             break;
         }
         std::error_code itemEc;
-        if (entry.is_directory(itemEc) && !itemEc &&
-            Fs::is_directory(entry.path() / "include", itemEc) && !itemEc)
+        if (entry.is_directory(itemEc) && !itemEc && Fs::is_directory(entry.path() / "include", itemEc) && !itemEc)
         {
             candidates.push_back(entry.path());
         }
@@ -163,8 +174,7 @@ auto FindClangResourceDir(const Fs::path& toolchainRoot, std::string_view target
     if (candidates.empty())
     {
         return MakeNdkError(TargetErrorReason::AndroidNdkMissing,
-                            "no valid clang resource directory with include/ under '" + PathToUtf8(k_ClangLibDir) +
-                                "'",
+                            "no valid clang resource directory with include/ under '" + PathToUtf8(k_ClangLibDir) + "'",
                             targetName, PathToUtf8(k_ClangLibDir));
     }
     std::sort(candidates.begin(), candidates.end(),
@@ -235,8 +245,7 @@ auto SelectAndroidNdkRoot(const Fs::path& explicitNdkPath, std::string_view pinn
         {
             if (const auto k_SdkEnv = TryEnvironmentValue(sdkEnvName); k_SdkEnv && *k_SdkEnv && !(*k_SdkEnv)->empty())
             {
-                const Fs::path k_Candidate =
-                    MakePathFromUtf8(**k_SdkEnv) / "ndk" / MakePathFromUtf8(pinnedRevision);
+                const Fs::path k_Candidate = MakePathFromUtf8(**k_SdkEnv) / "ndk" / MakePathFromUtf8(pinnedRevision);
                 std::error_code ec;
                 if (Fs::is_directory(k_Candidate, ec) && !ec)
                 {
@@ -396,12 +405,12 @@ auto ResolveAndroidProvider(const AndroidProviderRequest& request) -> std::expec
     const Fs::path k_TripleInclude = k_UsrInclude / MakePathFromUtf8(target.m_LlvmTriple);
     const Fs::path k_TripleLibDir = k_Sysroot / "usr" / "lib" / MakePathFromUtf8(target.m_LlvmTriple);
     const Fs::path k_ApiLibDir = k_TripleLibDir / std::to_string(k_EffectiveApi);
-    for (const auto& [k_Role, k_Dir] : std::vector<std::pair<std::string_view, Fs::path>>{
-             {"sysroot", k_Sysroot},
-             {"sysroot include directory", k_UsrInclude},
-             {"sysroot triple include directory", k_TripleInclude},
-             {"sysroot triple library directory", k_TripleLibDir},
-             {"sysroot API library directory", k_ApiLibDir}})
+    for (const auto& [k_Role, k_Dir] :
+         std::vector<std::pair<std::string_view, Fs::path>>{{"sysroot", k_Sysroot},
+                                                            {"sysroot include directory", k_UsrInclude},
+                                                            {"sysroot triple include directory", k_TripleInclude},
+                                                            {"sysroot triple library directory", k_TripleLibDir},
+                                                            {"sysroot API library directory", k_ApiLibDir}})
     {
         if (!Fs::is_directory(k_Dir, ec) || ec)
         {
@@ -457,7 +466,8 @@ auto ResolveAndroidProvider(const AndroidProviderRequest& request) -> std::expec
                                     "cannot canonicalize Android runtime pack: '" + PathToUtf8(runtimeRoot) + "'",
                                     k_TargetName, PathToUtf8(runtimeRoot));
             }
-            const auto k_Text = ReadMetadataFile(k_CanonicalRt / "runtime-pack.json", "runtime-pack.json", k_TargetName);
+            const auto k_Text =
+                ReadMetadataFile(k_CanonicalRt / "runtime-pack.json", "runtime-pack.json", k_TargetName);
             if (!k_Text)
             {
                 return MakeNdkError(TargetErrorReason::AndroidRuntimeMissing, k_Text.error().m_Message, k_TargetName,
@@ -472,15 +482,14 @@ auto ResolveAndroidProvider(const AndroidProviderRequest& request) -> std::expec
                                          std::string_view role) -> std::expected<void, TargetError>
             {
                 const Fs::path k_File = k_CanonicalRt / MakePathFromUtf8(relPath);
-                auto read = ReadBoundedConfined(k_File, size_t{64} * 1024 * 1024, k_CanonicalRt);
-                if (read.m_Status != BoundedRead::Status::Ok)
+                const auto k_Read = ReadBoundedConfined(k_File, size_t{64} * 1024 * 1024, k_CanonicalRt);
+                if (k_Read.m_Status != BoundedRead::Status::Ok)
                 {
                     return MakeNdkError(TargetErrorReason::AndroidRuntimeMissing,
-                                        "cannot read Android runtime pack " + std::string(role) + " '" + relPath +
-                                            "'",
+                                        "cannot read Android runtime pack " + std::string(role) + " '" + relPath + "'",
                                         k_TargetName, relPath);
                 }
-                if (Sha256Hex(read.m_Text) != expectedSha)
+                if (Sha256Hex(k_Read.m_Text) != expectedSha)
                 {
                     return MakeNdkError(TargetErrorReason::SdkChanged,
                                         "Android runtime pack digest mismatch for " + std::string(role) + " '" +

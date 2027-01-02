@@ -7,12 +7,14 @@
 #include <stdlib.h>
 
 // Matches AgniPanicInfo / AgniStr layout in runtime/panic.c.
-typedef struct AgniPanicBridgeStr {
+typedef struct AgniPanicBridgeStr
+{
     const char* ptr;
     size_t len;
 } AgniPanicBridgeStr;
 
-typedef struct AgniPanicBridgeInfo {
+typedef struct AgniPanicBridgeInfo
+{
     AgniPanicBridgeStr message;
     AgniPanicBridgeStr file;
     AgniPanicBridgeStr thread;
@@ -24,7 +26,8 @@ typedef struct AgniPanicBridgeInfo {
 typedef void (*AgniPanicBridgeHook)(const AgniPanicBridgeInfo* info);
 extern void agni_rt_set_panic_hook(AgniPanicBridgeHook hook) __attribute__((weak));
 
-static void android_panic_hook_impl(const AgniPanicBridgeInfo* info) {
+static void android_panic_hook_impl(const AgniPanicBridgeInfo* info)
+{
     const char* msg = (info != NULL && info->message.ptr != NULL) ? info->message.ptr : "panic";
     const char* file = (info != NULL && info->file.ptr != NULL) ? info->file.ptr : "<unknown>";
     const uint64_t line = info != NULL ? info->line : 0u;
@@ -33,41 +36,53 @@ static void android_panic_hook_impl(const AgniPanicBridgeInfo* info) {
     abort();
 }
 
-void agni_android_install_panic_hook(void) {
-    if (agni_rt_set_panic_hook != NULL) {
+void agni_android_install_panic_hook(void)
+{
+    if (agni_rt_set_panic_hook != NULL)
+    {
         agni_rt_set_panic_hook(android_panic_hook_impl);
     }
 }
 
-int agni_android_desktop_spawn_unsupported(void) {
+int agni_android_desktop_spawn_unsupported(void)
+{
     return -ENOSYS;
 }
 
 // `agni_rt_*` forwarders matching the compiler's E0611 stdlib runtime allowlist.
-size_t agni_rt_android_page_size(void) {
+size_t agni_rt_android_page_size(void)
+{
     return agni_android_page_size();
 }
-size_t agni_rt_android_alloc_align(void) {
+size_t agni_rt_android_alloc_align(void)
+{
     return agni_android_alloc_align();
 }
-size_t agni_rt_android_elf_segment_align(void) {
+size_t agni_rt_android_elf_segment_align(void)
+{
     return agni_android_elf_segment_align();
 }
-uint32_t agni_rt_android_online_cpus(void) {
+uint32_t agni_rt_android_online_cpus(void)
+{
     return agni_android_online_cpus();
 }
-uint64_t agni_rt_android_thread_id(void) {
+uint64_t agni_rt_android_thread_id(void)
+{
     return agni_android_thread_id();
 }
-int agni_rt_android_is_main_thread(void) {
+int agni_rt_android_is_main_thread(void)
+{
     return agni_android_is_main_thread();
 }
-int agni_rt_android_log_write(int level, const char* tag, const char* msg) {
+int agni_rt_android_log_write(int level, const char* tag, const char* msg)
+{
     return agni_android_log_write(level, tag, msg);
 }
-int agni_rt_android_log_sensitive(int level, const char* tag, const char* msg) {
+int agni_rt_android_log_sensitive(int level, const char* tag, const char* msg)
+{
     return agni_android_log_sensitive(level, tag, msg);
 }
-int agni_rt_android_desktop_spawn_unsupported(void) {
+int agni_rt_android_desktop_spawn_unsupported(void)
+{
     return agni_android_desktop_spawn_unsupported();
 }

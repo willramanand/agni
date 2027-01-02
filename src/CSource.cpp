@@ -492,9 +492,8 @@ auto ValidateSysrootForTarget(const Fs::path& rawSysroot, const TargetDescriptio
                                               "' does not match target '" + target.m_Name + "'");
         }
         const auto* triple = parsed.m_Value->StringAt("triple");
-        const bool k_TripleMatch = triple && (k_IsAndroid
-                                                  ? AndroidBaseTriplesMatch(*triple, target.m_LlvmTriple)
-                                                  : (*triple == std::string_view(target.m_LlvmTriple)));
+        const bool k_TripleMatch = triple && (k_IsAndroid ? AndroidBaseTriplesMatch(*triple, target.m_LlvmTriple)
+                                                          : (*triple == std::string_view(target.m_LlvmTriple)));
         if (!k_TripleMatch)
         {
             return MakeCsError("PKG0001", where + ": --sysroot target-sdk.json triple '" + (triple ? *triple : "") +
@@ -502,7 +501,8 @@ auto ValidateSysrootForTarget(const Fs::path& rawSysroot, const TargetDescriptio
         }
         if (k_IsAndroid)
         {
-            if (const auto k_MinApi = parsed.m_Value->IntegerAt("min_api"); k_MinApi && *k_MinApi >= 21 && *k_MinApi <= 99)
+            if (const auto k_MinApi = parsed.m_Value->IntegerAt("min_api");
+                k_MinApi && *k_MinApi >= 21 && *k_MinApi <= 99)
             {
                 manifestAndroidApi = static_cast<int>(*k_MinApi);
             }
@@ -876,8 +876,7 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
     const bool k_TargetLinux = std::string_view(target.m_Os) == "linux";
     const bool k_TargetAndroid = std::string_view(target.m_Os) == "android";
     const bool k_TargetPic = k_TargetLinux || k_TargetAndroid;
-    const std::string k_EffectiveTriple =
-        EffectiveAndroidTriple(target, validSysroot ? validSysroot->m_AndroidApi : 0);
+    const std::string k_EffectiveTriple = EffectiveAndroidTriple(target, validSysroot ? validSysroot->m_AndroidApi : 0);
     const auto k_BuiltinInc = ClangBuiltinInclude();
     const auto k_SysRoots = TargetSystemIncludeRoots(target, validSysroot, k_BuiltinInc);
     const bool k_CustomCache = cacheDir != nullptr && !cacheDir->empty();

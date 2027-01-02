@@ -450,8 +450,8 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             const auto k_Parsed = Agni::ParseAndroidApiLevel(raw);
             if (!k_Parsed)
             {
-                return k_Fail(k_Parsed.error().m_Message +
-                              " (reason: " + std::string(k_Parsed.error().ReasonCode()) + ")");
+                return k_Fail(k_Parsed.error().m_Message + " (reason: " + std::string(k_Parsed.error().ReasonCode()) +
+                              ")");
             }
             if (opts.m_Build.m_AndroidApiExplicit && opts.m_Build.m_AndroidApi != *k_Parsed)
             {

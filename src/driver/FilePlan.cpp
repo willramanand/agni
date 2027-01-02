@@ -72,12 +72,11 @@ FilePlan::FilePlan(FileRequest& request, Source& source)
                                                         request.m_Sanitize, request.m_Runner, request.m_Cpu);
         if (!k_OpCheck)
         {
-            RecordFailure(source,
-                          Diagnostic{"E0005",
-                                     k_OpCheck.error().m_Message +
-                                         " (reason: " + std::string(k_OpCheck.error().ReasonCode()) + ")",
-                                     {0, 0},
-                                     source.Locate({0, 0})});
+            RecordFailure(source, Diagnostic{"E0005",
+                                             k_OpCheck.error().m_Message +
+                                                 " (reason: " + std::string(k_OpCheck.error().ReasonCode()) + ")",
+                                             {0, 0},
+                                             source.Locate({0, 0})});
             m_Ok = false;
             return;
         }
@@ -90,12 +89,11 @@ FilePlan::FilePlan(FileRequest& request, Source& source)
         const auto k_ResolvedApi = ResolveAndroidApiLevel(constraints, k_RequireExplicitApi);
         if (!k_ResolvedApi)
         {
-            RecordFailure(source,
-                          Diagnostic{"E0005",
-                                     k_ResolvedApi.error().m_Message +
-                                         " (reason: " + std::string(k_ResolvedApi.error().ReasonCode()) + ")",
-                                     {0, 0},
-                                     source.Locate({0, 0})});
+            RecordFailure(source, Diagnostic{"E0005",
+                                             k_ResolvedApi.error().m_Message +
+                                                 " (reason: " + std::string(k_ResolvedApi.error().ReasonCode()) + ")",
+                                             {0, 0},
+                                             source.Locate({0, 0})});
             m_Ok = false;
             return;
         }
@@ -247,8 +245,8 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
         {
             return true;
         }
-        const auto k_Variant = ResolveRuntimeVariant(request.m_OptLevel, request.m_TraceResources,
-                                                     m_AddressSanitizer, m_ThreadSanitizer);
+        const auto k_Variant =
+            ResolveRuntimeVariant(request.m_OptLevel, request.m_TraceResources, m_AddressSanitizer, m_ThreadSanitizer);
         if (!k_Variant)
         {
             return k_Fail("E0901", k_Variant.error().m_Message +
@@ -265,8 +263,8 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
         auto provider = ResolveAndroidProvider(providerReq);
         if (!provider)
         {
-            return k_Fail("E0901", provider.error().m_Message +
-                                       " (reason: " + std::string(provider.error().ReasonCode()) + ")");
+            return k_Fail("E0901",
+                          provider.error().m_Message + " (reason: " + std::string(provider.error().ReasonCode()) + ")");
         }
         CrossLinkSdk crossSdk;
         crossSdk.m_Sysroot = provider->m_Sysroot;

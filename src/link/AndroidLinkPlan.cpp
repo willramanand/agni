@@ -35,27 +35,56 @@ constexpr std::string_view k_ReasonPageAlignment = "android_page_alignment";
 constexpr std::string_view k_ReasonUnsupported = "android_operation_unsupported";
 
 constexpr const char* k_ExtraAndroidStrippedEnv[] = {
-    "ANDROID_NDK_HOME",
-    "ANDROID_NDK_ROOT",
-    "NDK_ROOT",
-    "ANDROID_NDK_LATEST_HOME",
-    "CLANG_CONFIG",
-    "CLANG_CONFIG_FILE_SYSTEM_DIR",
+    "ANDROID_NDK_HOME",           "ANDROID_NDK_ROOT", "NDK_ROOT",
+    "ANDROID_NDK_LATEST_HOME",    "CLANG_CONFIG",     "CLANG_CONFIG_FILE_SYSTEM_DIR",
     "CLANG_CONFIG_FILE_USER_DIR",
 };
 
 constexpr std::string_view k_ForbiddenCrtLeaves[] = {
-    "crt1.o",      "scrt1.o",     "rcrt1.o",     "gcrt1.o",     "mcrt1.o",     "crti.o",      "crtn.o",
-    "crtbegin.o",  "crtend.o",    "crtbegins.o", "crtends.o",   "crtbegint.o", "crtendt.o",   "crtbegin_so.o",
-    "crtend_so.o", "crtbegin_dynamic.o", "crtbegin_static.o", "crtend_android.o",
+    "crt1.o",
+    "scrt1.o",
+    "rcrt1.o",
+    "gcrt1.o",
+    "mcrt1.o",
+    "crti.o",
+    "crtn.o",
+    "crtbegin.o",
+    "crtend.o",
+    "crtbegins.o",
+    "crtends.o",
+    "crtbegint.o",
+    "crtendt.o",
+    "crtbegin_so.o",
+    "crtend_so.o",
+    "crtbegin_dynamic.o",
+    "crtbegin_static.o",
+    "crtend_android.o",
 };
 
 constexpr std::string_view k_AndroidStubLibLeaves[] = {
-    "libandroid.so",        "liblog.so",       "libc.so",           "libm.so",           "libdl.so",
-    "libvulkan.so",         "libjnigraphics.so", "libegl.so",       "libglesv1_cm.so",   "libglesv2.so",
-    "libglesv3.so",         "libopensles.so",  "libaaudio.so",      "libcamera2ndk.so",  "libmediandk.so",
-    "libneuralnetworks.so", "libz.so",         "libstdc++.so",      "libamidi.so",       "libbinder_ndk.so",
-    "libnativewindow.so",   "libnativehelper.so", "libsync.so",
+    "libandroid.so",
+    "liblog.so",
+    "libc.so",
+    "libm.so",
+    "libdl.so",
+    "libvulkan.so",
+    "libjnigraphics.so",
+    "libegl.so",
+    "libglesv1_cm.so",
+    "libglesv2.so",
+    "libglesv3.so",
+    "libopensles.so",
+    "libaaudio.so",
+    "libcamera2ndk.so",
+    "libmediandk.so",
+    "libneuralnetworks.so",
+    "libz.so",
+    "libstdc++.so",
+    "libamidi.so",
+    "libbinder_ndk.so",
+    "libnativewindow.so",
+    "libnativehelper.so",
+    "libsync.so",
 };
 
 constexpr std::string_view k_GnuLinkerScriptExts[] = {".ld", ".lds", ".x", ".xc", ".xr", ".xu"};
@@ -172,7 +201,8 @@ auto IsForbiddenLtoOrPgoArg(std::string_view arg) -> std::optional<std::string>
     {
         return "cross-toolchain LTO flag '" + std::string(arg) + "' is disabled for Android builds";
     }
-    if (k_Lower.starts_with("-fprofile-") || k_Lower.starts_with("--pgo") || k_Lower.find("clang_rt.profile") != std::string::npos)
+    if (k_Lower.starts_with("-fprofile-") || k_Lower.starts_with("--pgo") ||
+        k_Lower.find("clang_rt.profile") != std::string::npos)
     {
         return "PGO/coverage flag '" + std::string(arg) + "' is disabled for Android builds";
     }
@@ -224,7 +254,8 @@ auto ValidatePageSizeArg(std::string_view arg) -> std::expected<void, AndroidLin
     }
     if (value.empty())
     {
-        return MakeError(k_ReasonPageAlignment, "empty max-page-size value in linker argument '" + std::string(arg) + "'");
+        return MakeError(k_ReasonPageAlignment,
+                         "empty max-page-size value in linker argument '" + std::string(arg) + "'");
     }
     for (const char k_C : value)
     {
@@ -235,11 +266,11 @@ auto ValidatePageSizeArg(std::string_view arg) -> std::expected<void, AndroidLin
         }
         else if (hex && k_C >= 'a' && k_C <= 'f')
         {
-            digit = static_cast<std::uint64_t>(k_C - 'a' + 10);
+            digit = static_cast<std::uint64_t>(k_C - 'a') + 10U;
         }
         else if (hex && k_C >= 'A' && k_C <= 'F')
         {
-            digit = static_cast<std::uint64_t>(k_C - 'A' + 10);
+            digit = static_cast<std::uint64_t>(k_C - 'A') + 10U;
         }
         else
         {
@@ -255,8 +286,8 @@ auto ValidatePageSizeArg(std::string_view arg) -> std::expected<void, AndroidLin
     }
     if (parsed < k_AndroidElfMaxPageSizeBytes || (parsed & (parsed - 1)) != 0)
     {
-        return MakeError(k_ReasonPageAlignment, "Android ELF max-page-size must be a power of two >= 16384, got " +
-                                                    std::to_string(parsed));
+        return MakeError(k_ReasonPageAlignment,
+                         "Android ELF max-page-size must be a power of two >= 16384, got " + std::to_string(parsed));
     }
     return {};
 }
@@ -360,13 +391,11 @@ auto ValidateInputListForAndroid(const std::vector<std::string>& inputs, bool re
         }
         if (IsWindowsCoffLinkerArg(input))
         {
-            return MakeError(k_ReasonLinkInput,
-                             "Windows library/flag '" + input + "' is forbidden in Android links");
+            return MakeError(k_ReasonLinkInput, "Windows library/flag '" + input + "' is forbidden in Android links");
         }
         if (input.starts_with("-l") && IsForbiddenGlibcOrHostLibrary(input))
         {
-            return MakeError(k_ReasonLinkInput,
-                             "host/glibc library '" + input + "' is forbidden in Android links");
+            return MakeError(k_ReasonLinkInput, "host/glibc library '" + input + "' is forbidden in Android links");
         }
     }
     if (validateMachines)
@@ -461,10 +490,10 @@ auto AndroidApiQualifiedTriple(std::string_view arch, int apiLevel) -> std::expe
     }
     if (apiLevel < k_MinSupportedAndroidApi || apiLevel > k_MaxSupportedAndroidApi)
     {
-        return MakeError(k_ReasonApiConflict,
-                         "Android API level " + std::to_string(apiLevel) + " is outside supported range [" +
-                             std::to_string(k_MinSupportedAndroidApi) + ", " +
-                             std::to_string(k_MaxSupportedAndroidApi) + "]");
+        return MakeError(k_ReasonApiConflict, "Android API level " + std::to_string(apiLevel) +
+                                                  " is outside supported range [" +
+                                                  std::to_string(k_MinSupportedAndroidApi) + ", " +
+                                                  std::to_string(k_MaxSupportedAndroidApi) + "]");
     }
     return std::string(k_Base) + std::to_string(apiLevel);
 }
@@ -586,9 +615,9 @@ auto PlanAndroidLink(const AndroidLinkOptions& options) -> std::expected<Android
     }
     if (!options.m_Target.m_Abi.empty() && options.m_Target.m_Abi != k_ExpectedAbi)
     {
-        return MakeError(k_ReasonAbiMismatch,
-                         "Android ABI mismatch: target arch '" + options.m_Target.m_Arch + "' expects ABI '" +
-                             std::string(k_ExpectedAbi) + "', got '" + options.m_Target.m_Abi + "'");
+        return MakeError(k_ReasonAbiMismatch, "Android ABI mismatch: target arch '" + options.m_Target.m_Arch +
+                                                  "' expects ABI '" + std::string(k_ExpectedAbi) + "', got '" +
+                                                  options.m_Target.m_Abi + "'");
     }
 
     int effectiveApi = options.m_Target.m_ApiLevel;
@@ -603,10 +632,10 @@ auto PlanAndroidLink(const AndroidLinkOptions& options) -> std::expected<Android
     }
     if (effectiveApi < options.m_Sdk.m_MinSupportedApi || effectiveApi > options.m_Sdk.m_MaxSupportedApi)
     {
-        return MakeError(k_ReasonApiConflict,
-                         "Android API level " + std::to_string(effectiveApi) +
-                             " is outside NDK supported range [" + std::to_string(options.m_Sdk.m_MinSupportedApi) +
-                             ", " + std::to_string(options.m_Sdk.m_MaxSupportedApi) + "]");
+        return MakeError(k_ReasonApiConflict, "Android API level " + std::to_string(effectiveApi) +
+                                                  " is outside NDK supported range [" +
+                                                  std::to_string(options.m_Sdk.m_MinSupportedApi) + ", " +
+                                                  std::to_string(options.m_Sdk.m_MaxSupportedApi) + "]");
     }
     auto tripleRes = AndroidApiQualifiedTriple(options.m_Target.m_Arch, effectiveApi);
     if (!tripleRes)
@@ -631,9 +660,8 @@ auto PlanAndroidLink(const AndroidLinkOptions& options) -> std::expected<Android
         }
         if (IsCoffOrMsvcArchiver(options.m_Tools.m_Archiver))
         {
-            return MakeError(k_ReasonAbiMismatch,
-                             "COFF archiver '" + options.m_Tools.m_Archiver.string() +
-                                 "' cannot produce Android ELF static archive");
+            return MakeError(k_ReasonAbiMismatch, "COFF archiver '" + options.m_Tools.m_Archiver.string() +
+                                                      "' cannot produce Android ELF static archive");
         }
         if (auto inOk = ValidateInputListForAndroid(options.m_Objects, true, k_ExpectedMachine, false); !inOk)
         {
@@ -711,14 +739,12 @@ auto PlanAndroidLink(const AndroidLinkOptions& options) -> std::expected<Android
     // Shared library link through NDK Clang driver (never host Clang, never -nostdlib/glibc CRT).
     if (options.m_Tools.m_Clang.empty())
     {
-        return MakeError(k_ReasonNdkMissing,
-                         "missing Android NDK Clang driver for target '" + k_ApiTriple + "'");
+        return MakeError(k_ReasonNdkMissing, "missing Android NDK Clang driver for target '" + k_ApiTriple + "'");
     }
     if (!options.m_Tools.m_Lld.empty() && !IsGnuElfLinkerPath(options.m_Tools.m_Lld))
     {
-        return MakeError(k_ReasonAbiMismatch,
-                         "Android shared library link requires GNU ELF ld.lld, got '" +
-                             options.m_Tools.m_Lld.string() + "'");
+        return MakeError(k_ReasonAbiMismatch, "Android shared library link requires GNU ELF ld.lld, got '" +
+                                                  options.m_Tools.m_Lld.string() + "'");
     }
     if (options.m_Sdk.m_Sysroot.empty())
     {
@@ -739,8 +765,8 @@ auto PlanAndroidLink(const AndroidLinkOptions& options) -> std::expected<Android
     }
     if (k_Soname.find('/') != std::string::npos || k_Soname.find('\\') != std::string::npos)
     {
-        return MakeError(k_ReasonLinkInput,
-                         "Android DT_SONAME '" + k_Soname + "' must be a bare library filename without path separators");
+        return MakeError(k_ReasonLinkInput, "Android DT_SONAME '" + k_Soname +
+                                                "' must be a bare library filename without path separators");
     }
 
     std::vector<std::string> driver;
@@ -852,8 +878,8 @@ auto PlanAndroidLink(const AndroidLinkOptions& options) -> std::expected<Android
         return MakeError(k_ReasonLinkInput, wrapped.error());
     }
     const bool k_UsedRsp = wrapped->size() == 2 && (*wrapped)[1].starts_with('@');
-    return AndroidLinkInvocation{
-        std::move(*wrapped), std::move(env), options.m_ResponseFile, k_ApiTriple, k_Soname, k_UsedRsp};
+    return AndroidLinkInvocation{std::move(*wrapped), std::move(env), options.m_ResponseFile,
+                                 k_ApiTriple,         k_Soname,       k_UsedRsp};
 }
 
 auto PlanAndroidStrip(const Fs::path& llvmStrip, const Fs::path& unstrippedInput, const Fs::path& strippedOutput)
@@ -873,17 +899,12 @@ auto PlanAndroidStrip(const Fs::path& llvmStrip, const Fs::path& unstrippedInput
                          "stripped output path must differ from unstripped symbols path to preserve debug info");
     }
     return std::vector<std::string>{
-        llvmStrip.string(),
-        "--strip-unneeded",
-        "-o",
-        FormatPath(strippedOutput),
-        FormatPath(unstrippedInput),
+        llvmStrip.string(), "--strip-unneeded", "-o", FormatPath(strippedOutput), FormatPath(unstrippedInput),
     };
 }
 
 auto ResolveAndroidBundlePaths(const Fs::path& developerOutput, bool isShared, const Fs::path& emitHeader,
-                               const Fs::path& packagedRoot, const Fs::path& symbolsRoot)
-    -> AndroidArtifactBundlePaths
+                               const Fs::path& packagedRoot, const Fs::path& symbolsRoot) -> AndroidArtifactBundlePaths
 {
     AndroidArtifactBundlePaths bundle;
     bundle.m_DeveloperOutput = developerOutput;
@@ -947,9 +968,9 @@ auto VerifyAndroidHeaderAbiFingerprint(const Fs::path& headerPath, std::string_v
     }
     if (!abiSymbol.empty() && bytes->find(abiSymbol) == std::string::npos)
     {
-        return MakeError(k_ReasonAbiMismatch,
-                         "emitted Android C header '" + headerPath.string() +
-                             "' does not contain expected ABI fingerprint symbol '" + std::string(abiSymbol) + "'");
+        return MakeError(k_ReasonAbiMismatch, "emitted Android C header '" + headerPath.string() +
+                                                  "' does not contain expected ABI fingerprint symbol '" +
+                                                  std::string(abiSymbol) + "'");
     }
     return {};
 }

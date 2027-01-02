@@ -64,40 +64,48 @@ _Static_assert(ENOSYS == 38, "ENOSYS");
 #endif
 
 // Calling-convention twin functions: narrow scalars, HFA, indirect return, varargs.
-typedef struct AgniAbiHfa4f {
+typedef struct AgniAbiHfa4f
+{
     float x, y, z, w;
 } AgniAbiHfa4f;
 
-typedef struct AgniAbiLargeRet {
+typedef struct AgniAbiLargeRet
+{
     uint64_t a, b, c, d;
 } AgniAbiLargeRet;
 
-int8_t agni_abi_twin_narrow(int8_t a, uint8_t b, int16_t c, uint16_t d) {
+int8_t agni_abi_twin_narrow(int8_t a, uint8_t b, int16_t c, uint16_t d)
+{
     return (int8_t)((int)a + (int)b + (int)c + (int)d);
 }
 
-AgniAbiHfa4f agni_abi_twin_hfa(AgniAbiHfa4f v, float scale) {
+AgniAbiHfa4f agni_abi_twin_hfa(AgniAbiHfa4f v, float scale)
+{
     AgniAbiHfa4f r = {v.x * scale, v.y * scale, v.z * scale, v.w * scale};
     return r;
 }
 
-AgniAbiLargeRet agni_abi_twin_large_ret(uint64_t seed) {
+AgniAbiLargeRet agni_abi_twin_large_ret(uint64_t seed)
+{
     AgniAbiLargeRet r = {seed + 1u, seed + 2u, seed + 3u, seed + 4u};
     return r;
 }
 
-int64_t agni_abi_twin_varargs(int count, ...) {
+int64_t agni_abi_twin_varargs(int count, ...)
+{
     va_list ap;
     va_start(ap, count);
     int64_t sum = 0;
-    for (int i = 0; i < count; ++i) {
+    for (int i = 0; i < count; ++i)
+    {
         sum += va_arg(ap, int64_t);
     }
     va_end(ap);
     return sum;
 }
 
-void agni_abi_dump_json(FILE* out) {
+void agni_abi_dump_json(FILE* out)
+{
     fprintf(out,
             "{\n"
             "  \"sizeof_stat\": %zu,\n"
@@ -126,29 +134,12 @@ void agni_abi_dump_json(FILE* out) {
             "  \"o_directory\": %d,\n"
             "  \"o_nofollow\": %d\n"
             "}\n",
-            sizeof(struct stat),
-            offsetof(struct stat, st_mode),
-            offsetof(struct stat, st_size),
-            offsetof(struct stat, st_mtim),
-            sizeof(struct dirent),
-            offsetof(struct dirent, d_ino),
-            offsetof(struct dirent, d_type),
-            offsetof(struct dirent, d_name),
-            sizeof(struct timespec),
-            sizeof(struct sockaddr_in),
-            sizeof(struct sockaddr_in6),
-            sizeof(struct sockaddr_un),
-            sizeof(struct epoll_event),
-            offsetof(struct epoll_event, data),
-            sizeof(pthread_mutex_t),
-            sizeof(pthread_cond_t),
-            sizeof(struct sigaction),
-            sizeof(struct termios),
-            sizeof(struct msghdr),
-            sizeof(struct rlimit),
-            _SC_PAGESIZE,
-            _SC_NPROCESSORS_ONLN,
-            ((char)-1 < 0) ? "true" : "false",
-            O_DIRECTORY,
+            sizeof(struct stat), offsetof(struct stat, st_mode), offsetof(struct stat, st_size),
+            offsetof(struct stat, st_mtim), sizeof(struct dirent), offsetof(struct dirent, d_ino),
+            offsetof(struct dirent, d_type), offsetof(struct dirent, d_name), sizeof(struct timespec),
+            sizeof(struct sockaddr_in), sizeof(struct sockaddr_in6), sizeof(struct sockaddr_un),
+            sizeof(struct epoll_event), offsetof(struct epoll_event, data), sizeof(pthread_mutex_t),
+            sizeof(pthread_cond_t), sizeof(struct sigaction), sizeof(struct termios), sizeof(struct msghdr),
+            sizeof(struct rlimit), _SC_PAGESIZE, _SC_NPROCESSORS_ONLN, ((char)-1 < 0) ? "true" : "false", O_DIRECTORY,
             O_NOFOLLOW);
 }

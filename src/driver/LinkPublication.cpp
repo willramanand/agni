@@ -125,8 +125,8 @@ auto PublishAndroidBundle(const FileRequest& request, const FilePlan& filePlan, 
         if (filePlan.m_AndroidProvider && !filePlan.m_AndroidProvider->m_Strip.empty())
         {
             const Fs::path k_StagedPkg = staging.m_Path / (k_Bundle.m_PackagedStripped.filename().string() + ".strip");
-            auto stripCmd = PlanAndroidStrip(filePlan.m_AndroidProvider->m_Strip, k_Bundle.m_UnstrippedSymbols,
-                                             k_StagedPkg);
+            auto stripCmd =
+                PlanAndroidStrip(filePlan.m_AndroidProvider->m_Strip, k_Bundle.m_UnstrippedSymbols, k_StagedPkg);
             if (!stripCmd)
             {
                 return std::unexpected(stripCmd.error().Format());
@@ -179,8 +179,9 @@ auto PublishAndroidBundle(const FileRequest& request, const FilePlan& filePlan, 
     manifest += "  \"unstripped_symbols\": " +
                 EscapeAndroidJson(symbolsSha.empty() ? "" : k_Bundle.m_UnstrippedSymbols.generic_string()) + ",\n";
     manifest += "  \"unstripped_sha256\": " + EscapeAndroidJson(symbolsSha) + ",\n";
-    manifest += "  \"header\": " + EscapeAndroidJson(k_Bundle.m_Header.empty() ? "" : k_Bundle.m_Header.generic_string()) +
-                "\n";
+    manifest +=
+        "  \"header\": " + EscapeAndroidJson(k_Bundle.m_Header.empty() ? "" : k_Bundle.m_Header.generic_string()) +
+        "\n";
     manifest += "}\n";
     const Fs::path k_StagedManifest = staging.m_Path / "android-manifest.json";
     if (auto wr = TryWriteWholeFile(k_StagedManifest, manifest); !wr)
@@ -482,7 +483,8 @@ auto LinkPublication::Publish(Source& /*source*/, Timings& timings, const Shared
         std::string_view(m_FilePlan.m_Selected->m_Os) == "android")
     {
         const bool k_IsAndroid = std::string_view(m_FilePlan.m_Selected->m_Os) == "android";
-        const bool k_IsCrossLink = k_IsAndroid || std::string_view(m_FilePlan.m_Selected->m_Name) != HostTarget().m_Name;
+        const bool k_IsCrossLink =
+            k_IsAndroid || std::string_view(m_FilePlan.m_Selected->m_Name) != HostTarget().m_Name;
         const std::string k_Soname =
             (m_FileRequest.m_LibraryKind == "shared" || m_FileRequest.m_LibraryKind == "reloadable")
                 ? m_FileRequest.m_Output.filename().string()

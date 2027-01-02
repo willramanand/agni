@@ -520,8 +520,8 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
         result.m_Error = "AGNI_INTERNAL_O1_PIPELINE: malformed recipe";
         return result;
     }
-    const bool k_AndroidArm64 = options.m_Triple.starts_with("aarch64-linux-android") ||
-                                options.m_Triple.starts_with("arm64-linux-android");
+    const bool k_AndroidArm64 =
+        options.m_Triple.starts_with("aarch64-linux-android") || options.m_Triple.starts_with("arm64-linux-android");
     std::string featOwned = options.m_Cpu == "native" ? resolvedFeatures : options.m_Features;
     if (k_AndroidArm64 && featOwned.find("+reserve-x18") == std::string::npos)
     {

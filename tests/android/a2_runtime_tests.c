@@ -20,22 +20,26 @@
 
 extern int agni_rt_os_random(unsigned char* out, size_t len);
 
-#define A2_CHECK(cond, msg)                                                                        \
-    do {                                                                                           \
-        if (!(cond)) {                                                                             \
-            fprintf(stderr, "A2 FAIL: %s (line %d)\n", (msg), __LINE__);                           \
-            return 1;                                                                              \
-        }                                                                                          \
+#define A2_CHECK(cond, msg)                                                                                            \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (!(cond))                                                                                                   \
+        {                                                                                                              \
+            fprintf(stderr, "A2 FAIL: %s (line %d)\n", (msg), __LINE__);                                               \
+            return 1;                                                                                                  \
+        }                                                                                                              \
     } while (0)
 
-typedef struct DiagCapture {
+typedef struct DiagCapture
+{
     int calls;
     int last_level;
     char last_tag[64];
     char last_msg[AGNI_ANDROID_LOG_MAX_BYTES];
 } DiagCapture;
 
-static void capture_sink(int level, const char* tag, const char* msg, void* user) {
+static void capture_sink(int level, const char* tag, const char* msg, void* user)
+{
     DiagCapture* c = (DiagCapture*)user;
     c->calls += 1;
     c->last_level = level;
@@ -43,7 +47,8 @@ static void capture_sink(int level, const char* tag, const char* msg, void* user
     strncpy(c->last_msg, msg ? msg : "", sizeof(c->last_msg) - 1u);
 }
 
-static int test_page_and_alloc(void) {
+static int test_page_and_alloc(void)
+{
     const size_t sys_page = (size_t)sysconf(_SC_PAGESIZE);
     const size_t rt_page = agni_android_page_size();
     A2_CHECK(sys_page > 0, "sysconf(_SC_PAGESIZE) > 0");
@@ -53,24 +58,20 @@ static int test_page_and_alloc(void) {
     A2_CHECK(agni_android_elf_segment_align() == 16384u, "ELF segment alignment policy is 16 KB");
 
     size_t rounded = 0;
-    A2_CHECK(agni_android_round_up_to_granularity(1u, 4096u, &rounded) == 0 && rounded == 4096u,
-             "4 KB round-up");
+    A2_CHECK(agni_android_round_up_to_granularity(1u, 4096u, &rounded) == 0 && rounded == 4096u, "4 KB round-up");
     A2_CHECK(agni_android_round_up_to_granularity(4097u, 4096u, &rounded) == 0 && rounded == 8192u,
              "4 KB multi-page round-up");
-    A2_CHECK(agni_android_round_up_to_granularity(1u, 16384u, &rounded) == 0 && rounded == 16384u,
-             "16 KB round-up");
-    A2_CHECK(agni_android_round_up_to_granularity(16385u, 16384u, &rounded) == 0 &&
-                 rounded == 32768u,
+    A2_CHECK(agni_android_round_up_to_granularity(1u, 16384u, &rounded) == 0 && rounded == 16384u, "16 KB round-up");
+    A2_CHECK(agni_android_round_up_to_granularity(16385u, 16384u, &rounded) == 0 && rounded == 32768u,
              "16 KB multi-page round-up");
-    A2_CHECK(agni_android_round_up_to_granularity(1u, 65536u, &rounded) == 0 && rounded == 65536u,
-             "64 KB round-up");
+    A2_CHECK(agni_android_round_up_to_granularity(1u, 65536u, &rounded) == 0 && rounded == 65536u, "64 KB round-up");
     A2_CHECK(agni_android_round_up_to_granularity(SIZE_MAX, 16384u, &rounded) == -EOVERFLOW,
              "round-up overflow rejected");
-    A2_CHECK(agni_android_round_up_to_granularity(10u, 3000u, &rounded) == -EINVAL,
-             "non-pow2 granularity rejected");
+    A2_CHECK(agni_android_round_up_to_granularity(10u, 3000u, &rounded) == -EINVAL, "non-pow2 granularity rejected");
 
     const size_t aligns[] = {16u, 64u, 4096u, 16384u};
-    for (size_t i = 0; i < sizeof(aligns) / sizeof(aligns[0]); ++i) {
+    for (size_t i = 0; i < sizeof(aligns) / sizeof(aligns[0]); ++i)
+    {
         void* p = agni_android_aligned_alloc(123u, aligns[i]);
         A2_CHECK(p != NULL, "aligned alloc succeeded");
         A2_CHECK(((uintptr_t)p & (aligns[i] - 1u)) == 0, "aligned pointer honors alignment");
@@ -96,26 +97,31 @@ static int test_page_and_alloc(void) {
     return 0;
 }
 
-typedef struct WorkCtx {
+typedef struct WorkCtx
+{
     uint32_t* done;
     uint32_t* tls_dtors;
     uint64_t session;
 } WorkCtx;
 
-static void tls_dtor_inc(void* data) {
+static void tls_dtor_inc(void* data)
+{
     uint32_t* counter = (uint32_t*)data;
     __atomic_fetch_add(counter, 1u, __ATOMIC_SEQ_CST);
 }
 
-static void work_task(void* raw) {
+static void work_task(void* raw)
+{
     WorkCtx* w = (WorkCtx*)raw;
-    if (agni_android_tls_get_slot() == NULL) {
+    if (agni_android_tls_get_slot() == NULL)
+    {
         (void)agni_android_tls_register_slot(w->session, w->tls_dtors, tls_dtor_inc);
     }
     __atomic_fetch_add(w->done, 1u, __ATOMIC_SEQ_CST);
 }
 
-static int test_threads_and_pool(void) {
+static int test_threads_and_pool(void)
+{
     A2_CHECK(agni_android_online_cpus() >= 1u, "online_cpus >= 1");
     A2_CHECK(agni_android_min_thread_stack() >= agni_android_page_size(), "min_thread_stack sane");
     A2_CHECK(agni_android_thread_id() != 0u, "thread_id nonzero");
@@ -127,7 +133,8 @@ static int test_threads_and_pool(void) {
     AgniAndroidWorkerPool* pool = agni_android_pool_create(3u, 64u, 0u, &err);
     A2_CHECK(pool != NULL && err == 0, "pool_create ok");
 
-    for (uint32_t i = 0; i < 64u; ++i) {
+    for (uint32_t i = 0; i < 64u; ++i)
+    {
         A2_CHECK(agni_android_pool_submit(pool, work_task, &ctx) == 0, "pool_submit ok");
     }
     A2_CHECK(agni_android_pool_destroy(pool) == 0, "pool_destroy ok");
@@ -136,14 +143,14 @@ static int test_threads_and_pool(void) {
     return 0;
 }
 
-static int test_clocks_and_reactor(void) {
+static int test_clocks_and_reactor(void)
+{
     uint64_t t0 = 0, t1 = 0, rt = 0, dl = 0;
     A2_CHECK(agni_android_clock_monotonic_ns(&t0) == 0, "monotonic clock t0");
     A2_CHECK(agni_android_clock_monotonic_ns(&t1) == 0, "monotonic clock t1");
     A2_CHECK(t1 >= t0, "monotonic clock non-decreasing");
     A2_CHECK(agni_android_clock_realtime_ns(&rt) == 0 && rt > 0u, "realtime clock nonzero");
-    A2_CHECK(agni_android_deadline_after_ns(UINT64_MAX, &dl) == 0 && dl == UINT64_MAX,
-             "deadline overflow clamps");
+    A2_CHECK(agni_android_deadline_after_ns(UINT64_MAX, &dl) == 0 && dl == UINT64_MAX, "deadline overflow clamps");
 
     int err = 0;
     AgniAndroidReactor* r = agni_android_reactor_create(&err);
@@ -170,26 +177,29 @@ static int test_clocks_and_reactor(void) {
     return 0;
 }
 
-typedef struct CleanupLog {
+typedef struct CleanupLog
+{
     int order[4];
     int count;
 } CleanupLog;
 
-static void log_cleanup_1(void* p) {
+static void log_cleanup_1(void* p)
+{
     CleanupLog* c = (CleanupLog*)p;
     c->order[c->count++] = 1;
 }
-static void log_cleanup_2(void* p) {
+static void log_cleanup_2(void* p)
+{
     CleanupLog* c = (CleanupLog*)p;
     c->order[c->count++] = 2;
 }
 
-static int test_sessions(void) {
+static int test_sessions(void)
+{
     CleanupLog log;
     memset(&log, 0, sizeof(log));
     uint64_t h = 0;
-    A2_CHECK(agni_android_session_create(AGNI_ANDROID_SESSION_KIND_CORE, &h) == 0 && h != 0,
-             "session_create ok");
+    A2_CHECK(agni_android_session_create(AGNI_ANDROID_SESSION_KIND_CORE, &h) == 0 && h != 0, "session_create ok");
     int state = -1;
     A2_CHECK(agni_android_session_validate(h, AGNI_ANDROID_SESSION_KIND_CORE, &state) == 0 &&
                  state == AGNI_ANDROID_SESSION_ACTIVE,
@@ -209,7 +219,8 @@ static int test_sessions(void) {
              "stale handle rejected");
 
     // 50 clean create/destroy cycles -> zero leaked resources.
-    for (int i = 0; i < 50; ++i) {
+    for (int i = 0; i < 50; ++i)
+    {
         uint64_t s = 0;
         A2_CHECK(agni_android_session_create(AGNI_ANDROID_SESSION_KIND_CORE, &s) == 0, "cycle create");
         A2_CHECK(agni_android_session_destroy(s) == 0, "cycle destroy");
@@ -222,7 +233,8 @@ static int test_sessions(void) {
     return 0;
 }
 
-static int test_log_random_and_unsupported(void) {
+static int test_log_random_and_unsupported(void)
+{
     DiagCapture cap;
     memset(&cap, 0, sizeof(cap));
     agni_android_set_diag_sink(capture_sink, &cap);
@@ -255,8 +267,10 @@ static int test_log_random_and_unsupported(void) {
     memset(buf, 0, sizeof(buf));
     A2_CHECK(agni_rt_os_random(buf, sizeof(buf)) == 0, "os_random 64 bytes ok");
     int any_nonzero = 0;
-    for (size_t i = 0; i < sizeof(buf); ++i) {
-        if (buf[i] != 0) {
+    for (size_t i = 0; i < sizeof(buf); ++i)
+    {
+        if (buf[i] != 0)
+        {
             any_nonzero = 1;
             break;
         }
@@ -265,7 +279,8 @@ static int test_log_random_and_unsupported(void) {
     return 0;
 }
 
-int agni_a2_run_all_tests(void) {
+int agni_a2_run_all_tests(void)
+{
     int rc = 0;
     rc |= test_page_and_alloc();
     rc |= test_threads_and_pool();
@@ -276,14 +291,16 @@ int agni_a2_run_all_tests(void) {
 }
 
 #if defined(AGNI_A2_TEST_MAIN)
-int main(int argc, char** argv) {
-    if (argc == 2 && strcmp(argv[1], "--test-fatal") == 0) {
-        agni_android_log_panic_bridge("a2-intentional-fatal", "tests/android/a2_runtime_tests.c",
-                                      1u, 1u);
+int main(int argc, char** argv)
+{
+    if (argc == 2 && strcmp(argv[1], "--test-fatal") == 0)
+    {
+        agni_android_log_panic_bridge("a2-intentional-fatal", "tests/android/a2_runtime_tests.c", 1u, 1u);
         abort();
     }
     const int rc = agni_a2_run_all_tests();
-    if (rc == 0) {
+    if (rc == 0)
+    {
         printf("A2_RUNTIME_TESTS: PASS\n");
     }
     return rc;

@@ -80,8 +80,7 @@ auto ResolveAndroidProvider(const AndroidProviderRequest& request) -> std::expec
 // Lightweight cache-invalidation stamp without walking the NDK or sysroot tree.
 // Reads only source.properties, meta/abis.json, meta/platforms.json, and runtime target-sdk.json metadata.
 [[nodiscard]]
-auto ReadAndroidCacheStamp(const TargetDescription& target, int apiLevel,
-                           const std::filesystem::path& explicitNdkPath,
+auto ReadAndroidCacheStamp(const TargetDescription& target, int apiLevel, const std::filesystem::path& explicitNdkPath,
                            const std::filesystem::path& explicitRuntimeSdkPath,
                            std::string_view pinnedRevision = k_PinnedAndroidNdkRevision) -> AndroidCacheStamp;
 

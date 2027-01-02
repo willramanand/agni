@@ -393,8 +393,7 @@ auto FileRequest::ParseTargetOption(const Argument& option, Source& source) -> b
     }
     else if (arg == "--android-ndk" || arg.starts_with("--android-ndk="))
     {
-        const auto k_Value =
-            arg == "--android-ndk" ? option.Value(source) : std::optional<std::string>(arg.substr(14));
+        const auto k_Value = arg == "--android-ndk" ? option.Value(source) : std::optional<std::string>(arg.substr(14));
         if (!k_Value)
         {
             return false;
@@ -408,8 +407,7 @@ auto FileRequest::ParseTargetOption(const Argument& option, Source& source) -> b
     }
     else if (arg == "--android-api" || arg.starts_with("--android-api="))
     {
-        const auto k_Value =
-            arg == "--android-api" ? option.Value(source) : std::optional<std::string>(arg.substr(14));
+        const auto k_Value = arg == "--android-api" ? option.Value(source) : std::optional<std::string>(arg.substr(14));
         if (!k_Value)
         {
             return false;
@@ -425,8 +423,7 @@ auto FileRequest::ParseTargetOption(const Argument& option, Source& source) -> b
         {
             return RecordRequestFailure(source, "E0005",
                                         "conflicting --android-api flags: cli=" + std::to_string(m_AndroidApi) +
-                                            " vs cli=" + std::to_string(*k_Parsed) +
-                                            " (reason: android_api_conflict)");
+                                            " vs cli=" + std::to_string(*k_Parsed) + " (reason: android_api_conflict)");
         }
         m_AndroidApi = *k_Parsed;
         m_AndroidApiExplicit = true;

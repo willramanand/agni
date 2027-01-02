@@ -54,8 +54,7 @@ auto ValidateVeylSdkPair(const HostVeylTools& host, const TargetVeylRuntime& tar
                          std::uint32_t requestedApi) -> std::expected<void, Error>;
 
 [[nodiscard]]
-auto ResolveVeylSdkPair(const std::string& target, std::uint32_t requestedApi = 0)
-    -> std::expected<VeylSdkPair, Error>;
+auto ResolveVeylSdkPair(const std::string& target, std::uint32_t requestedApi = 0) -> std::expected<VeylSdkPair, Error>;
 
 // One invocation owns a prepared set of runtime artifacts. Check both
 // destinations before compilation and repeat checks immediately before writing.

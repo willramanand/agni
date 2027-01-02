@@ -49,39 +49,36 @@ constexpr size_t k_DefaultLogMaxBytes = size_t{512} * 1024;
 constexpr std::array<std::string_view, 2> k_SupportedAbis = {"arm64-v8a", "x86_64"};
 
 constexpr std::array<std::string_view, 19> k_AllowedServices = {
-    "p0.lifecycle",    "p0.storage",    "p0.ime",        "p0.clipboard", "p0.permissions",
-    "p1.documents",    "p1.share",      "p1.intents",    "p1.notifications", "p1.connectivity",
-    "p2.photo_picker", "p2.camera",     "p2.location",   "p2.biometric", "p2.sensors",
-    "p3.work",         "p3.widget",     "p4.billing",    "p4.media",
+    "p0.lifecycle",    "p0.storage", "p0.ime",      "p0.clipboard",     "p0.permissions",
+    "p1.documents",    "p1.share",   "p1.intents",  "p1.notifications", "p1.connectivity",
+    "p2.photo_picker", "p2.camera",  "p2.location", "p2.biometric",     "p2.sensors",
+    "p3.work",         "p3.widget",  "p4.billing",  "p4.media",
 };
 
 constexpr std::array<std::string_view, 53> k_JavaKeywords = {
-    "abstract",  "assert",       "boolean",  "break",      "byte",      "case",      "catch",
-    "char",      "class",        "const",    "continue",   "default",   "do",        "double",
-    "else",      "enum",         "extends",  "final",      "finally",   "float",     "for",
-    "goto",      "if",           "implements","import",    "instanceof","int",       "interface",
-    "long",      "native",       "new",      "package",    "private",   "protected", "public",
-    "return",    "short",        "static",   "strictfp",   "super",     "switch",    "synchronized",
-    "this",      "throw",        "throws",   "transient",  "try",       "void",      "volatile",
-    "while",     "true",         "false",    "null",
+    "abstract",  "assert",   "boolean",  "break",    "byte",    "case",         "catch",     "char",       "class",
+    "const",     "continue", "default",  "do",       "double",  "else",         "enum",      "extends",    "final",
+    "finally",   "float",    "for",      "goto",     "if",      "implements",   "import",    "instanceof", "int",
+    "interface", "long",     "native",   "new",      "package", "private",      "protected", "public",     "return",
+    "short",     "static",   "strictfp", "super",    "switch",  "synchronized", "this",      "throw",      "throws",
+    "transient", "try",      "void",     "volatile", "while",   "true",         "false",     "null",
 };
 
 constexpr std::array<std::string_view, 27> k_ForbiddenKeys = {
-    "sdk_dir",        "ndk_dir",         "android_sdk",      "android_ndk",     "local_sdk",
-    "local_ndk",      "sdk_path",        "ndk_path",         "sdk_root",        "ndk_root",
-    "java_home",      "gradle_home",     "keystore_path",    "keystore_password","key_password",
-    "store_password", "signing_secret",  "signing_password", "signing_key",     "private_key",
-    "client_secret",  "api_key",         "secret",           "token",           "password",
-    "passphrase",     "credentials",
+    "sdk_dir",       "ndk_dir",           "android_sdk",   "android_ndk",    "local_sdk",      "local_ndk",
+    "sdk_path",      "ndk_path",          "sdk_root",      "ndk_root",       "java_home",      "gradle_home",
+    "keystore_path", "keystore_password", "key_password",  "store_password", "signing_secret", "signing_password",
+    "signing_key",   "private_key",       "client_secret", "api_key",        "secret",         "token",
+    "password",      "passphrase",        "credentials",
 };
 
 auto ToLowerAscii(std::string_view text) -> std::string
 {
     std::string out;
     out.reserve(text.size());
-    for (char ch : text)
+    for (const char k_Ch : text)
     {
-        out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+        out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(k_Ch))));
     }
     return out;
 }
@@ -144,10 +141,10 @@ auto IsValidReverseDnsIdentifier(std::string_view value) -> bool
         {
             return false;
         }
-        for (char ch : k_Seg)
+        for (const char k_Ch : k_Seg)
         {
-            const auto k_Uch = static_cast<unsigned char>(ch);
-            if (!std::isalnum(k_Uch) && ch != '_')
+            const auto k_Uch = static_cast<unsigned char>(k_Ch);
+            if (!std::isalnum(k_Uch) && k_Ch != '_')
             {
                 return false;
             }
@@ -171,10 +168,10 @@ auto IsSafeLibraryName(std::string_view name) -> bool
     {
         return false;
     }
-    for (char ch : name)
+    for (const char k_Ch : name)
     {
-        const auto k_Uch = static_cast<unsigned char>(ch);
-        if (!std::isalnum(k_Uch) && ch != '_')
+        const auto k_Uch = static_cast<unsigned char>(k_Ch);
+        if (!std::isalnum(k_Uch) && k_Ch != '_')
         {
             return false;
         }
@@ -240,7 +237,8 @@ void CheckForbiddenKeysRecursive(const toml::table& table, std::string_view pref
     for (const auto& [key, node] : table)
     {
         const std::string_view k_KeyView = key.str();
-        const std::string k_FullKey = prefix.empty() ? std::string(k_KeyView) : std::string(prefix) + "." + std::string(k_KeyView);
+        const std::string k_FullKey =
+            prefix.empty() ? std::string(k_KeyView) : std::string(prefix) + "." + std::string(k_KeyView);
         if (IsForbiddenKeyName(k_KeyView))
         {
             errors.push_back(AndroidValidationError{
@@ -256,8 +254,7 @@ void CheckForbiddenKeysRecursive(const toml::table& table, std::string_view pref
     }
 }
 
-void RejectUnknownKeys(const toml::table& table, std::string_view section,
-                       const std::vector<std::string_view>& allowed,
+void RejectUnknownKeys(const toml::table& table, std::string_view section, const std::vector<std::string_view>& allowed,
                        std::vector<AndroidValidationError>& errors)
 {
     for (const auto& [key, node] : table)
@@ -285,9 +282,9 @@ auto DeriveLibraryName(std::string_view name) -> std::string
 {
     std::string out;
     out.reserve(name.size());
-    for (char ch : name)
+    for (const char k_Ch : name)
     {
-        const auto k_Uch = static_cast<unsigned char>(ch);
+        const auto k_Uch = static_cast<unsigned char>(k_Ch);
         if (std::isalnum(k_Uch))
         {
             out.push_back(static_cast<char>(std::tolower(k_Uch)));
@@ -574,7 +571,6 @@ auto ListDirNamesSorted(const Fs::path& dir) -> std::vector<std::string>
 
 auto ResolveNdkRoot(std::string_view explicitNdk, const Fs::path& sdkRoot) -> Fs::path
 {
-    std::error_code ec;
     if (!explicitNdk.empty())
     {
         return Fs::path(explicitNdk);
@@ -648,10 +644,10 @@ auto FindNdkLlvmBin(const Fs::path& ndkRoot) -> Fs::path
 #else
     constexpr std::string_view k_Preferred = "linux-x86_64";
 #endif
-    const Fs::path k_Bin = k_Prebuilt / k_Preferred / "bin";
-    if (Fs::is_directory(k_Bin, ec))
+    Fs::path bin = k_Prebuilt / k_Preferred / "bin";
+    if (Fs::is_directory(bin, ec))
     {
-        return k_Bin;
+        return bin;
     }
     const auto k_Hosts = ListDirNamesSorted(k_Prebuilt);
     if (!k_Hosts.empty())
@@ -692,15 +688,15 @@ auto ResolveJavaPath() -> Fs::path
         }
     }
 #ifdef _WIN32
-    const Fs::path k_Jbr = Fs::path("C:/Program Files/Android/Android Studio/jbr/bin/java.exe");
-    if (Fs::is_regular_file(k_Jbr, ec))
+    Fs::path jbr = Fs::path("C:/Program Files/Android/Android Studio/jbr/bin/java.exe");
+    if (Fs::is_regular_file(jbr, ec))
     {
-        return k_Jbr;
+        return jbr;
     }
-    const Fs::path k_Jdk21 = Fs::path("C:/Program Files/Java/graalvm-jdk21/bin/java.exe");
-    if (Fs::is_regular_file(k_Jdk21, ec))
+    Fs::path jdk21 = Fs::path("C:/Program Files/Java/graalvm-jdk21/bin/java.exe");
+    if (Fs::is_regular_file(jdk21, ec))
     {
-        return k_Jdk21;
+        return jdk21;
     }
 #endif
     return FindInPath(ExecutableName("java"));
@@ -710,19 +706,19 @@ auto ResolveGradleExecutable(const Fs::path& projectRoot) -> Fs::path
 {
     std::error_code ec;
 #ifdef _WIN32
-    const Fs::path k_Wrapper = projectRoot / "gradlew.bat";
+    Fs::path wrapper = projectRoot / "gradlew.bat";
 #else
-    const Fs::path k_Wrapper = projectRoot / "gradlew";
+    Fs::path wrapper = projectRoot / "gradlew";
 #endif
-    if (!projectRoot.empty() && Fs::is_regular_file(k_Wrapper, ec))
+    if (!projectRoot.empty() && Fs::is_regular_file(wrapper, ec))
     {
-        return k_Wrapper;
+        return wrapper;
     }
 #ifdef _WIN32
-    const Fs::path k_Cmd = FindInPath("gradle.bat");
-    if (!k_Cmd.empty())
+    Fs::path cmd = FindInPath("gradle.bat");
+    if (!cmd.empty())
     {
-        return k_Cmd;
+        return cmd;
     }
 #endif
     return FindInPath("gradle");
@@ -804,9 +800,9 @@ auto ParsePositiveInt(std::string_view text) -> std::optional<int64_t>
         return std::nullopt;
     }
     int64_t val = 0;
-    for (char ch : k_Trim)
+    for (const char k_Ch : k_Trim)
     {
-        const auto k_Uch = static_cast<unsigned char>(ch);
+        const auto k_Uch = static_cast<unsigned char>(k_Ch);
         if (!std::isdigit(k_Uch))
         {
             return std::nullopt;
@@ -848,8 +844,8 @@ void ProbeAuthorizedDevice(const Fs::path& adbPath, DeviceEntry& device)
     }
     device.m_ApiLevel = ParsePositiveInt(sdkRes->m_Out);
 
-    auto pageRes = Agni::TryCaptureProcess({k_Adb, "-s", device.m_Serial, "shell", "getconf", "PAGE_SIZE"}, 65536,
-                                           false, 15000);
+    auto pageRes =
+        Agni::TryCaptureProcess({k_Adb, "-s", device.m_Serial, "shell", "getconf", "PAGE_SIZE"}, 65536, false, 15000);
     if (pageRes && pageRes->m_ExitCode == 0)
     {
         device.m_PageSize = ParsePositiveInt(pageRes->m_Out);
@@ -913,14 +909,17 @@ auto SelectTargetDevice(const Fs::path& adbPath, std::string_view explicitSerial
     DeviceEntry selected;
     if (!explicitSerial.empty())
     {
-        auto it = std::find_if(devices.begin(), devices.end(),
-                               [&](const DeviceEntry& d) { return d.m_Serial == explicitSerial; });
-        if (it == devices.end())
+        const auto k_It = std::find_if(devices.begin(), devices.end(),
+                                       [&](const DeviceEntry& d)
+                                       {
+                                           return d.m_Serial == explicitSerial;
+                                       });
+        if (k_It == devices.end())
         {
             return std::unexpected(
                 SingleError("device_not_found", "device", "device not found: " + std::string(explicitSerial)));
         }
-        selected = *it;
+        selected = *k_It;
     }
     else
     {
@@ -936,9 +935,9 @@ auto SelectTargetDevice(const Fs::path& adbPath, std::string_view explicitSerial
         {
             if (!devices.empty())
             {
-                return std::unexpected(SingleError("device_" + devices.front().m_State, "device",
-                                                   "no authorized device available (first state: " +
-                                                       devices.front().m_State + ")"));
+                return std::unexpected(
+                    SingleError("device_" + devices.front().m_State, "device",
+                                "no authorized device available (first state: " + devices.front().m_State + ")"));
             }
             return std::unexpected(SingleError("device_missing", "device", "no Android devices connected"));
         }
@@ -953,8 +952,7 @@ auto SelectTargetDevice(const Fs::path& adbPath, std::string_view explicitSerial
 
     if (selected.m_State == "offline")
     {
-        return std::unexpected(
-            SingleError("device_offline", "device", "device is offline: " + selected.m_Serial));
+        return std::unexpected(SingleError("device_offline", "device", "device is offline: " + selected.m_Serial));
     }
     if (selected.m_State == "unauthorized")
     {
@@ -990,8 +988,7 @@ auto SelectTargetDevice(const Fs::path& adbPath, std::string_view explicitSerial
     return selected;
 }
 
-auto ParseArgValue(int argc, const char* const* argv, int& index, std::string_view flag)
-    -> std::optional<std::string>
+auto ParseArgValue(int argc, const char* const* argv, int& index, std::string_view flag) -> std::optional<std::string>
 {
     const std::string_view k_Arg = argv[index];
     if (k_Arg == flag)
@@ -1180,26 +1177,28 @@ auto ParseInstrumentOutput(std::string_view output) -> ParsedInstrumentStream
             }
             if (valid && code != 1 && !curClass.empty() && !curTest.empty())
             {
-                const std::string k_Id = curClass + "#" + curTest;
-                if (!finished.insert(k_Id).second)
+                std::string id = curClass;
+                id.push_back('#');
+                id.append(curTest);
+                if (!finished.insert(id).second)
                 {
-                    parsed.m_DuplicateTests.push_back(k_Id);
+                    parsed.m_DuplicateTests.push_back(id);
                 }
                 else
                 {
-                    parsed.m_ExecutedOrder.push_back(k_Id);
-                    parsed.m_StatusByTest[k_Id] = code;
+                    parsed.m_ExecutedOrder.push_back(id);
+                    parsed.m_StatusByTest[id] = code;
                     if (code == 0)
                     {
-                        parsed.m_Passed.push_back(k_Id);
+                        parsed.m_Passed.push_back(id);
                     }
                     else if (code == -3 || code == -4)
                     {
-                        parsed.m_Skipped.push_back(k_Id);
+                        parsed.m_Skipped.push_back(id);
                     }
                     else
                     {
-                        parsed.m_Failed.push_back(k_Id);
+                        parsed.m_Failed.push_back(id);
                     }
                 }
                 curClass.clear();
@@ -1249,7 +1248,7 @@ auto ParseXmlTestIds(std::string_view xml) -> std::vector<std::pair<std::string,
             break;
         }
         const std::string_view k_Tag = xml.substr(pos, k_End - pos + 1);
-        auto extractAttr = [&](std::string_view attrName) -> std::string
+        const auto k_ExtractAttr = [&](std::string_view attrName) -> std::string
         {
             const std::string k_Needle = std::string(attrName) + "=\"";
             const size_t k_A = k_Tag.find(k_Needle);
@@ -1265,8 +1264,8 @@ auto ParseXmlTestIds(std::string_view xml) -> std::vector<std::pair<std::string,
             }
             return std::string(k_Tag.substr(k_Start, k_Close - k_Start));
         };
-        const std::string k_Class = extractAttr("classname");
-        const std::string k_Name = extractAttr("name");
+        const std::string k_Class = k_ExtractAttr("classname");
+        const std::string k_Name = k_ExtractAttr("name");
         bool failed = false;
         if (!k_Tag.ends_with("/>"))
         {
@@ -1289,7 +1288,10 @@ auto ParseXmlTestIds(std::string_view xml) -> std::vector<std::pair<std::string,
         }
         if (!k_Class.empty() && !k_Name.empty())
         {
-            results.emplace_back(k_Class + "#" + k_Name, failed);
+            std::string fullId = k_Class;
+            fullId.push_back('#');
+            fullId.append(k_Name);
+            results.emplace_back(std::move(fullId), failed);
         }
     }
     return results;
@@ -1363,7 +1365,7 @@ auto BuildTemplateFiles(const TemplateOptions& opts) -> std::vector<TemplateFile
         }
         abisToml += "\"" + opts.m_Abis[i] + "\"";
     }
-    abisToml += "]";
+    abisToml += ']';
 
     std::string androidToml;
     androidToml += "app_id = \"" + opts.m_AppId + "\"\n";
@@ -1391,90 +1393,104 @@ auto BuildTemplateFiles(const TemplateOptions& opts) -> std::vector<TemplateFile
     agniToml += "version = \"0.1.0\"\n";
     agniToml += "edition = \"2026\"\n";
 
-    const std::string k_LibAgni =
-        "module " + k_LibName + ";\n\n"
-        "// Checked integer total: returns 0 on ok, 1 on negative, 2 on overflow.\n"
-        "export C fn ks_total(quantity: i64, price_cents: i64, out_total: i64*): i32 {\n"
-        "    if (quantity < 0 || price_cents < 0) {\n"
-        "        return 1;\n"
-        "    }\n"
-        "    if (quantity > 0 && price_cents > 9223372036854775807 / quantity) {\n"
-        "        return 2;\n"
-        "    }\n"
-        "    unsafe {\n"
-        "        *out_total = quantity *% price_cents;\n"
-        "    }\n"
-        "    return 0;\n"
-        "}\n";
+    const std::string k_LibAgni = "module " + k_LibName +
+                                  ";\n\n"
+                                  "// Checked integer total: returns 0 on ok, 1 on negative, 2 on overflow.\n"
+                                  "export C fn ks_total(quantity: i64, price_cents: i64, out_total: i64*): i32 {\n"
+                                  "    if (quantity < 0 || price_cents < 0) {\n"
+                                  "        return 1;\n"
+                                  "    }\n"
+                                  "    if (quantity > 0 && price_cents > 9223372036854775807 / quantity) {\n"
+                                  "        return 2;\n"
+                                  "    }\n"
+                                  "    unsafe {\n"
+                                  "        *out_total = quantity *% price_cents;\n"
+                                  "    }\n"
+                                  "    return 0;\n"
+                                  "}\n";
 
-    const std::string k_BindingsJson =
-        "{\n"
-        "  \"schema\": 1,\n"
-        "  \"library\": \"" + k_LibName + "\",\n"
-        "  \"class\": \"" + k_Namespace + ".AgniNative\",\n"
-        "  \"namespace\": \"" + k_Namespace + "\",\n"
-        "  \"application_id\": \"" + opts.m_AppId + "\",\n"
-        "  \"emit_on_unload\": false,\n"
-        "  \"methods\": [\n"
-        "    {\n"
-        "      \"name\": \"nativeTotal\",\n"
-        "      \"descriptor\": \"(JJ)J\",\n"
-        "      \"c_export\": \"ks_total\",\n"
-        "      \"adapter\": \"scalar_checked\",\n"
-        "      \"is_static\": false,\n"
-        "      \"parameters\": [\n"
-        "        {\"name\": \"quantity\", \"role\": \"scalar\"},\n"
-        "        {\"name\": \"priceCents\", \"role\": \"scalar\"}\n"
-        "      ]\n"
-        "    }\n"
-        "  ]\n"
-        "}\n";
+    const std::string k_BindingsJson = "{\n"
+                                       "  \"schema\": 1,\n"
+                                       "  \"library\": \"" +
+                                       k_LibName +
+                                       "\",\n"
+                                       "  \"class\": \"" +
+                                       k_Namespace +
+                                       ".AgniNative\",\n"
+                                       "  \"namespace\": \"" +
+                                       k_Namespace +
+                                       "\",\n"
+                                       "  \"application_id\": \"" +
+                                       opts.m_AppId +
+                                       "\",\n"
+                                       "  \"emit_on_unload\": false,\n"
+                                       "  \"methods\": [\n"
+                                       "    {\n"
+                                       "      \"name\": \"nativeTotal\",\n"
+                                       "      \"descriptor\": \"(JJ)J\",\n"
+                                       "      \"c_export\": \"ks_total\",\n"
+                                       "      \"adapter\": \"scalar_checked\",\n"
+                                       "      \"is_static\": false,\n"
+                                       "      \"parameters\": [\n"
+                                       "        {\"name\": \"quantity\", \"role\": \"scalar\"},\n"
+                                       "        {\"name\": \"priceCents\", \"role\": \"scalar\"}\n"
+                                       "      ]\n"
+                                       "    }\n"
+                                       "  ]\n"
+                                       "}\n";
 
-    const std::string k_SettingsGradle =
-        "pluginManagement {\n"
-        "    repositories {\n"
-        "        google()\n"
-        "        mavenCentral()\n"
-        "        gradlePluginPortal()\n"
-        "    }\n"
-        "}\n\n"
-        "dependencyResolutionManagement {\n"
-        "    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)\n"
-        "    repositories {\n"
-        "        google()\n"
-        "        mavenCentral()\n"
-        "    }\n"
-        "}\n\n"
-        "rootProject.name = \"" + opts.m_Name + "\"\n"
-        "include(\":" + k_Mod + "\")\n";
+    const std::string k_SettingsGradle = "pluginManagement {\n"
+                                         "    repositories {\n"
+                                         "        google()\n"
+                                         "        mavenCentral()\n"
+                                         "        gradlePluginPortal()\n"
+                                         "    }\n"
+                                         "}\n\n"
+                                         "dependencyResolutionManagement {\n"
+                                         "    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)\n"
+                                         "    repositories {\n"
+                                         "        google()\n"
+                                         "        mavenCentral()\n"
+                                         "    }\n"
+                                         "}\n\n"
+                                         "rootProject.name = \"" +
+                                         opts.m_Name +
+                                         "\"\n"
+                                         "include(\":" +
+                                         k_Mod + "\")\n";
 
-    const std::string k_RootGradle =
-        "plugins {\n"
-        "    id(\"com.android." + std::string(k_IsLib ? "library" : "application") + "\") version \"8.7.3\" apply false\n"
-        "    id(\"org.jetbrains.kotlin.android\") version \"2.0.21\" apply false\n"
-        "    id(\"dev.agni.android\") version \"0.1.0\" apply false\n"
-        "}\n";
+    const std::string k_RootGradle = "plugins {\n"
+                                     "    id(\"com.android." +
+                                     std::string(k_IsLib ? "library" : "application") +
+                                     "\") version \"8.7.3\" apply false\n"
+                                     "    id(\"org.jetbrains.kotlin.android\") version \"2.0.21\" apply false\n"
+                                     "    id(\"dev.agni.android\") version \"0.1.0\" apply false\n"
+                                     "}\n";
 
-    const std::string k_GradleProps =
-        "org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8\n"
-        "org.gradle.configuration-cache=true\n"
-        "org.gradle.caching=true\n"
-        "android.useAndroidX=true\n"
-        "kotlin.code.style=official\n";
+    const std::string k_GradleProps = "org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8\n"
+                                      "org.gradle.configuration-cache=true\n"
+                                      "org.gradle.caching=true\n"
+                                      "android.useAndroidX=true\n"
+                                      "kotlin.code.style=official\n";
 
     const std::string k_ModuleGradle =
         "plugins {\n"
-        "    id(\"com.android." + std::string(k_IsLib ? "library" : "application") + "\")\n"
+        "    id(\"com.android." +
+        std::string(k_IsLib ? "library" : "application") +
+        "\")\n"
         "    id(\"org.jetbrains.kotlin.android\")\n"
         "    id(\"dev.agni.android\")\n"
         "}\n\n"
         "android {\n"
-        "    namespace = \"" + k_Namespace + "\"\n"
+        "    namespace = \"" +
+        k_Namespace +
+        "\"\n"
         "    compileSdk = 35\n"
         "    defaultConfig {\n" +
         (k_IsLib ? std::string() : "        applicationId = \"" + opts.m_AppId + "\"\n") +
         "        minSdk = " + std::to_string(opts.m_MinSdk) + "\n" +
-        (k_IsLib ? std::string() : "        targetSdk = 35\n        versionCode = 1\n        versionName = \"0.1.0\"\n") +
+        (k_IsLib ? std::string()
+                 : "        targetSdk = 35\n        versionCode = 1\n        versionName = \"0.1.0\"\n") +
         "    }\n"
         "    compileOptions {\n"
         "        sourceCompatibility = JavaVersion.VERSION_17\n"
@@ -1489,44 +1505,48 @@ auto BuildTemplateFiles(const TemplateOptions& opts) -> std::vector<TemplateFile
         "}\n";
 
     const std::string k_Manifest =
-        k_IsLib
-            ? "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" />\n"
-            : "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
-              "    <application android:label=\"" + opts.m_Name + "\" android:allowBackup=\"false\">\n"
-              "        <activity android:name=\".MainActivity\" android:exported=\"true\">\n"
-              "            <intent-filter>\n"
-              "                <action android:name=\"android.intent.action.MAIN\" />\n"
-              "                <category android:name=\"android.intent.category.LAUNCHER\" />\n"
-              "            </intent-filter>\n"
-              "        </activity>\n"
-              "    </application>\n"
-              "</manifest>\n";
+        k_IsLib ? "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" />\n"
+                : "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                  "    <application android:label=\"" +
+                      opts.m_Name +
+                      "\" android:allowBackup=\"false\">\n"
+                      "        <activity android:name=\".MainActivity\" android:exported=\"true\">\n"
+                      "            <intent-filter>\n"
+                      "                <action android:name=\"android.intent.action.MAIN\" />\n"
+                      "                <category android:name=\"android.intent.category.LAUNCHER\" />\n"
+                      "            </intent-filter>\n"
+                      "        </activity>\n"
+                      "    </application>\n"
+                      "</manifest>\n";
 
     const std::string k_HostKtPath =
         k_Mod + "/src/main/kotlin/" + k_PkgPath + (k_IsLib ? "/AgniLibrary.kt" : "/MainActivity.kt");
-    const std::string k_HostKt =
-        k_IsLib
-            ? "package " + k_Namespace + "\n\n"
-              "object AgniLibrary {\n"
-              "    fun computeTotal(quantity: Long, priceCents: Long): Long {\n"
-              "        val out = LongArray(1)\n"
-              "        val status = AgniNative.total(quantity, priceCents, out)\n"
-              "        check(status == 0) { \"agni_total failed with status=$status\" }\n"
-              "        return out[0]\n"
-              "    }\n"
-              "}\n"
-            : "package " + k_Namespace + "\n\n"
-              "import android.app.Activity\n"
-              "import android.os.Bundle\n"
-              "import android.widget.TextView\n\n"
-              "class MainActivity : Activity() {\n"
-              "    override fun onCreate(savedInstanceState: Bundle?) {\n"
-              "        super.onCreate(savedInstanceState)\n"
-              "        val label = TextView(this)\n"
-              "        label.text = \"" + opts.m_Name + " (Agni Android " + opts.m_Host + ")\"\n"
-              "        setContentView(label)\n"
-              "    }\n"
-              "}\n";
+    const std::string k_HostKt = k_IsLib
+                                     ? "package " + k_Namespace +
+                                           "\n\n"
+                                           "object AgniLibrary {\n"
+                                           "    fun computeTotal(quantity: Long, priceCents: Long): Long {\n"
+                                           "        val out = LongArray(1)\n"
+                                           "        val status = AgniNative.total(quantity, priceCents, out)\n"
+                                           "        check(status == 0) { \"agni_total failed with status=$status\" }\n"
+                                           "        return out[0]\n"
+                                           "    }\n"
+                                           "}\n"
+                                     : "package " + k_Namespace +
+                                           "\n\n"
+                                           "import android.app.Activity\n"
+                                           "import android.os.Bundle\n"
+                                           "import android.widget.TextView\n\n"
+                                           "class MainActivity : Activity() {\n"
+                                           "    override fun onCreate(savedInstanceState: Bundle?) {\n"
+                                           "        super.onCreate(savedInstanceState)\n"
+                                           "        val label = TextView(this)\n"
+                                           "        label.text = \"" +
+                                           opts.m_Name + " (Agni Android " + opts.m_Host +
+                                           ")\"\n"
+                                           "        setContentView(label)\n"
+                                           "    }\n"
+                                           "}\n";
 
     return {
         {"android.toml", std::move(androidToml), false},
@@ -1560,11 +1580,11 @@ auto LoadTemplateMetadata(const Fs::path& destDir) -> std::map<std::string, std:
     {
         return digests;
     }
-    for (const auto& [k, v] : filesObj->Members())
+    for (const auto& member : filesObj->Members())
     {
-        if (v.IsString())
+        if (member.second.IsString())
         {
-            digests[k] = v.Text();
+            digests[member.first] = member.second.Text();
         }
     }
     return digests;
@@ -1582,9 +1602,9 @@ auto BuildTemplateMetadataJson(const TemplateOptions& opts, const std::map<std::
     root.Set("module_type", Json::String(opts.m_ModuleType));
     root.Set("app_id", Json::String(opts.m_AppId));
     auto files = Json::Object();
-    for (const auto& [rel, hash] : digests)
+    for (const auto& entry : digests)
     {
-        files.Set(rel, Json::String(hash));
+        files.Set(entry.first, Json::String(entry.second));
     }
     root.Set("files", std::move(files));
     return root.Dump() + "\n";
@@ -1624,9 +1644,8 @@ auto HandleValidateManifest(int argc, const char* const* argv) -> int
         }
     }
 
-    auto result = checkAuthority ? LoadAndValidateAndroidProject(manifestPath.parent_path().empty()
-                                                                       ? Fs::path(".")
-                                                                       : manifestPath.parent_path())
+    auto result = checkAuthority ? LoadAndValidateAndroidProject(
+                                       manifestPath.parent_path().empty() ? Fs::path(".") : manifestPath.parent_path())
                                  : [&]() -> std::expected<AndroidDescriptor, std::vector<AndroidValidationError>>
     {
         auto text = Agni::TryReadWholeFile(manifestPath, k_MaxManifestBytes);
@@ -1729,11 +1748,9 @@ auto HandleDoctor(int argc, const char* const* argv) -> int
     const bool k_NdkDirOk = !k_NdkRoot.empty() && Fs::is_directory(k_NdkRoot, ec);
     const std::string k_NdkRev = ReadNdkRevision(k_NdkRoot);
     const Fs::path k_NdkLlvmBin = FindNdkLlvmBin(k_NdkRoot);
-    const Fs::path k_NdkStack =
-        k_NdkDirOk ? (k_NdkRoot / ScriptName("ndk-stack")) : Fs::path();
+    const Fs::path k_NdkStack = k_NdkDirOk ? (k_NdkRoot / ScriptName("ndk-stack")) : Fs::path();
     const bool k_NdkStackOk = !k_NdkStack.empty() && Fs::is_regular_file(k_NdkStack, ec);
-    const Fs::path k_LlvmReadelf =
-        !k_NdkLlvmBin.empty() ? (k_NdkLlvmBin / ExecutableName("llvm-readelf")) : Fs::path();
+    const Fs::path k_LlvmReadelf = !k_NdkLlvmBin.empty() ? (k_NdkLlvmBin / ExecutableName("llvm-readelf")) : Fs::path();
     const bool k_LlvmReadelfOk = !k_LlvmReadelf.empty() && Fs::is_regular_file(k_LlvmReadelf, ec);
     const Fs::path k_LlvmSymbolizer =
         !k_NdkLlvmBin.empty() ? (k_NdkLlvmBin / ExecutableName("llvm-symbolizer")) : Fs::path();
@@ -1745,12 +1762,11 @@ auto HandleDoctor(int argc, const char* const* argv) -> int
             ? Fs::path(explicitRuntimePack)
             : (!GetEnvString("AGNI_ANDROID_RUNTIME_PACK").empty()
                    ? Fs::path(GetEnvString("AGNI_ANDROID_RUNTIME_PACK"))
-                   : (!k_CompilerPath.empty() ? k_CompilerPath.parent_path().parent_path() / "share" / "agni" / "targets"
-                                              : Fs::path()));
-    const bool k_Arm64PackOk =
-        !k_RuntimePackRoot.empty() && Fs::is_directory(k_RuntimePackRoot / "android-arm64", ec);
-    const bool k_X64PackOk =
-        !k_RuntimePackRoot.empty() && Fs::is_directory(k_RuntimePackRoot / "android-x64", ec);
+                   : (!k_CompilerPath.empty()
+                          ? k_CompilerPath.parent_path().parent_path() / "share" / "agni" / "targets"
+                          : Fs::path()));
+    const bool k_Arm64PackOk = !k_RuntimePackRoot.empty() && Fs::is_directory(k_RuntimePackRoot / "android-arm64", ec);
+    const bool k_X64PackOk = !k_RuntimePackRoot.empty() && Fs::is_directory(k_RuntimePackRoot / "android-x64", ec);
 
     const Fs::path k_JavaPath = ResolveJavaPath();
     const bool k_JavaOk = !k_JavaPath.empty() && Fs::is_regular_file(k_JavaPath, ec);
@@ -1762,8 +1778,9 @@ auto HandleDoctor(int argc, const char* const* argv) -> int
         {
             const std::string k_Combined = javaRes->m_Err.empty() ? javaRes->m_Out : javaRes->m_Err;
             const auto k_Nl = k_Combined.find('\n');
-            javaVersion = std::string(TrimWhitespace(
-                k_Nl == std::string::npos ? std::string_view(k_Combined) : std::string_view(k_Combined).substr(0, k_Nl)));
+            javaVersion =
+                std::string(TrimWhitespace(k_Nl == std::string::npos ? std::string_view(k_Combined)
+                                                                     : std::string_view(k_Combined).substr(0, k_Nl)));
         }
     }
 
@@ -1886,7 +1903,8 @@ auto HandleDoctor(int argc, const char* const* argv) -> int
     else
     {
         std::cout << "Agni Android Doctor\n";
-        std::cout << "  compiler:     " << (k_CompilerOk ? "ok" : "missing") << " (" << k_CompilerPath.string() << ")\n";
+        std::cout << "  compiler:     " << (k_CompilerOk ? "ok" : "missing") << " (" << k_CompilerPath.string()
+                  << ")\n";
         std::cout << "  sdk:          " << (k_SdkOk ? "ok" : "missing") << " (" << k_SdkRoot.string() << ")\n";
         std::cout << "  ndk:          " << (k_NdkOk ? "ok" : "missing") << " (" << k_NdkRoot.string()
                   << (k_NdkRev.empty() ? "" : " rev " + k_NdkRev) << ")\n";
@@ -2144,8 +2162,7 @@ auto HandleBuildOrPackage(int argc, const char* const* argv, bool isPackage) -> 
     }
     if (variant != "debug" && variant != "release")
     {
-        PrintErrors(SingleError("cli_invalid_variant", "variant", "variant must be 'debug' or 'release'"),
-                    jsonOutput);
+        PrintErrors(SingleError("cli_invalid_variant", "variant", "variant must be 'debug' or 'release'"), jsonOutput);
         return 2;
     }
 
@@ -2161,16 +2178,17 @@ auto HandleBuildOrPackage(int argc, const char* const* argv, bool isPackage) -> 
     {
         if (!wantApk && !wantAab && !wantAar)
         {
-            PrintErrors(SingleError("cli_missing_artifact_kind", "package",
-                                    "specify one of --aar, --apk, or --aab"),
+            PrintErrors(SingleError("cli_missing_artifact_kind", "package", "specify one of --aar, --apk, or --aab"),
                         jsonOutput);
             return 2;
         }
         if (wantAar && desc.m_ModuleType == "app")
         {
-            PrintErrors(SingleError("aar_on_app_module_forbidden", "module_type",
-                                    "cannot package --aar from an app-only module (set module_type = \"library\" or \"hybrid\")"),
-                        jsonOutput);
+            PrintErrors(
+                SingleError(
+                    "aar_on_app_module_forbidden", "module_type",
+                    "cannot package --aar from an app-only module (set module_type = \"library\" or \"hybrid\")"),
+                jsonOutput);
             return 1;
         }
     }
@@ -2203,9 +2221,9 @@ auto HandleBuildOrPackage(int argc, const char* const* argv, bool isPackage) -> 
     const Fs::path k_Gradle = ResolveGradleExecutable(projectRoot);
     if (k_Gradle.empty())
     {
-        PrintErrors(SingleError("gradle_missing", "gradle",
-                                "no gradlew wrapper in project or gradle executable on PATH"),
-                    jsonOutput);
+        PrintErrors(
+            SingleError("gradle_missing", "gradle", "no gradlew wrapper in project or gradle executable on PATH"),
+            jsonOutput);
         return 1;
     }
 
@@ -2236,7 +2254,7 @@ auto HandleBuildOrPackage(int argc, const char* const* argv, bool isPackage) -> 
         gradleTask = desc.m_ModuleType == "library" ? "assemble" + k_CapVar : ":app:assemble" + k_CapVar;
     }
 
-    std::vector<std::string> cmd = {
+    const std::vector<std::string> k_Cmd = {
         k_Gradle.string(),
         "--project-dir",
         projectRoot.string(),
@@ -2247,7 +2265,7 @@ auto HandleBuildOrPackage(int argc, const char* const* argv, bool isPackage) -> 
     };
     const std::vector<std::string> k_Unset = {"AGNI_DEBUG_ABI"};
     const std::vector<std::pair<std::string, std::string>> k_Set = {{"AGNI_DAEMON", "0"}};
-    auto runRes = Agni::TryCaptureProcess(cmd, size_t{2} * 1024 * 1024, false, 600000, nullptr, &k_Unset, &k_Set);
+    auto runRes = Agni::TryCaptureProcess(k_Cmd, size_t{2} * 1024 * 1024, false, 600000, nullptr, &k_Unset, &k_Set);
     if (!runRes)
     {
         PrintErrors(SingleError("gradle_launch_failed", "gradle", runRes.error()), jsonOutput);
@@ -2344,8 +2362,7 @@ auto HandleRun(int argc, const char* const* argv) -> int
     const AndroidDescriptor& desc = *descRes;
     if (desc.m_ModuleType == "library")
     {
-        PrintErrors(SingleError("run_on_library_forbidden", "module_type",
-                                "cannot run an AAR library module directly"),
+        PrintErrors(SingleError("run_on_library_forbidden", "module_type", "cannot run an AAR library module directly"),
                     jsonOutput);
         return 1;
     }
@@ -2370,9 +2387,9 @@ auto HandleRun(int argc, const char* const* argv) -> int
     }
 
     // Refuse downgrade without ever uninstalling or clearing app data.
-    auto dumpRes = Agni::TryCaptureProcess({k_AdbPath.string(), "-s", devRes->m_Serial, "shell", "dumpsys", "package",
-                                            desc.m_AppId},
-                                           262144, false, 15000);
+    auto dumpRes = Agni::TryCaptureProcess(
+        {k_AdbPath.string(), "-s", devRes->m_Serial, "shell", "dumpsys", "package", desc.m_AppId}, 262144, false,
+        15000);
     if (dumpRes && dumpRes->m_ExitCode == 0)
     {
         if (const auto k_InstalledVer = ReadInstalledVersionCode(dumpRes->m_Out))
@@ -2391,10 +2408,9 @@ auto HandleRun(int argc, const char* const* argv) -> int
     }
 
     // Replace in-place WITHOUT -d (downgrade), NEVER uninstall, NEVER pm clear.
-    auto instRes = Agni::TryCaptureProcess({k_AdbPath.string(), "-s", devRes->m_Serial, "install", "-r", k_Apk.string()},
-                                           131072, false, 120000);
-    if (!instRes || instRes->m_ExitCode != 0 ||
-        instRes->m_Out.find("INSTALL_FAILED_") != std::string::npos ||
+    auto instRes = Agni::TryCaptureProcess(
+        {k_AdbPath.string(), "-s", devRes->m_Serial, "install", "-r", k_Apk.string()}, 131072, false, 120000);
+    if (!instRes || instRes->m_ExitCode != 0 || instRes->m_Out.find("INSTALL_FAILED_") != std::string::npos ||
         instRes->m_Err.find("INSTALL_FAILED_") != std::string::npos)
     {
         const std::string k_Detail = instRes ? (instRes->m_Out + instRes->m_Err) : instRes.error();
@@ -2407,8 +2423,7 @@ auto HandleRun(int argc, const char* const* argv) -> int
     const std::string k_Component = desc.m_AppId + "/" + desc.m_LauncherActivity;
     auto launchRes = Agni::TryCaptureProcess(
         {k_AdbPath.string(), "-s", devRes->m_Serial, "shell", "am", "start", "-n", k_Component}, 65536, false, 30000);
-    if (!launchRes || launchRes->m_ExitCode != 0 ||
-        launchRes->m_Out.find("Error:") != std::string::npos ||
+    if (!launchRes || launchRes->m_ExitCode != 0 || launchRes->m_Out.find("Error:") != std::string::npos ||
         launchRes->m_Err.find("Error:") != std::string::npos)
     {
         const std::string k_Detail = launchRes ? (launchRes->m_Out + launchRes->m_Err) : launchRes.error();
@@ -2546,8 +2561,8 @@ auto HandleTest(int argc, const char* const* argv) -> int
 
     const std::string k_RunId = GenerateRunId();
     const std::vector<std::string> k_Cmd = {
-        k_AdbPath.string(), "-s", devRes->m_Serial, "shell", "am", "instrument", "-w", "-r",
-        "-e", "agni_run_id", k_RunId, instrumentation,
+        k_AdbPath.string(), "-s",    devRes->m_Serial, "shell", "am", "instrument", "-w", "-r", "-e",
+        "agni_run_id",      k_RunId, instrumentation,
     };
     auto res = Agni::TryCaptureProcess(k_Cmd, size_t{4} * 1024 * 1024, false, timeoutMs);
 
@@ -2556,14 +2571,14 @@ auto HandleTest(int argc, const char* const* argv) -> int
     int exitCode = -1;
     if (!res)
     {
-        const std::string k_Err = res.error();
-        if (k_Err.find("timed out") != std::string::npos)
+        const std::string& errText = res.error();
+        if (errText.find("timed out") != std::string::npos)
         {
-            errors.push_back({"test_timeout", "deadline", k_Err});
+            errors.push_back({"test_timeout", "deadline", errText});
         }
         else
         {
-            errors.push_back({"test_transport_error", "adb", k_Err});
+            errors.push_back({"test_transport_error", "adb", errText});
         }
     }
     else
@@ -2575,21 +2590,21 @@ auto HandleTest(int argc, const char* const* argv) -> int
             errors.push_back({"stream_truncated", "stdout", "instrumentation output exceeded capture limit"});
         }
         if (res->m_Err.find("device offline") != std::string::npos ||
-            res->m_Err.find("device not found") != std::string::npos ||
-            res->m_Err.find("closed") != std::string::npos)
+            res->m_Err.find("device not found") != std::string::npos || res->m_Err.find("closed") != std::string::npos)
         {
             errors.push_back({"device_disconnected", "adb", std::string(TrimWhitespace(res->m_Err))});
         }
         if (!stream.m_EndRecordSeen)
         {
-            errors.push_back({"missing_end_record", "stream",
-                              "instrumentation stream ended without INSTRUMENTATION_CODE end record (truncated or disconnected)"});
+            errors.push_back(
+                {"missing_end_record", "stream",
+                 "instrumentation stream ended without INSTRUMENTATION_CODE end record (truncated or disconnected)"});
         }
         else if (stream.m_InstrumentationCode && *stream.m_InstrumentationCode != -1)
         {
-            errors.push_back({"late_nonzero_exit", "instrumentation_code",
-                              "instrumentation finished with non-OK code " +
-                                  std::to_string(*stream.m_InstrumentationCode)});
+            errors.push_back(
+                {"late_nonzero_exit", "instrumentation_code",
+                 "instrumentation finished with non-OK code " + std::to_string(*stream.m_InstrumentationCode)});
         }
         if (exitCode != 0)
         {
@@ -2598,31 +2613,30 @@ auto HandleTest(int argc, const char* const* argv) -> int
         }
         if (!stream.m_DuplicateTests.empty())
         {
-            errors.push_back({"duplicate_tests", "results",
-                              "duplicate execution reported for " +
-                                  std::to_string(stream.m_DuplicateTests.size()) + " test(s)"});
+            errors.push_back(
+                {"duplicate_tests", "results",
+                 "duplicate execution reported for " + std::to_string(stream.m_DuplicateTests.size()) + " test(s)"});
         }
     }
 
     // Reconcile against pre-collected expected test IDs.
     std::vector<std::string> missing;
-    std::set<std::string> executedSet(stream.m_ExecutedOrder.begin(), stream.m_ExecutedOrder.end());
+    const std::set<std::string> k_ExecutedSet(stream.m_ExecutedOrder.begin(), stream.m_ExecutedOrder.end());
     for (const auto& expId : expectedTests)
     {
-        if (!executedSet.contains(expId))
+        if (!k_ExecutedSet.contains(expId))
         {
             missing.push_back(expId);
         }
     }
     if (!missing.empty())
     {
-        errors.push_back({"missing_tests", "reconciliation",
-                          std::to_string(missing.size()) + " expected test(s) did not complete"});
+        errors.push_back(
+            {"missing_tests", "reconciliation", std::to_string(missing.size()) + " expected test(s) did not complete"});
     }
     if (!stream.m_Failed.empty())
     {
-        errors.push_back({"test_failures", "results",
-                          std::to_string(stream.m_Failed.size()) + " test(s) failed"});
+        errors.push_back({"test_failures", "results", std::to_string(stream.m_Failed.size()) + " test(s) failed"});
     }
 
     // Optional JUnit XML reconciliation.
@@ -2639,20 +2653,22 @@ auto HandleTest(int argc, const char* const* argv) -> int
             const auto k_XmlTests = ParseXmlTestIds(*xmlText);
             xmlCount = k_XmlTests.size();
             std::set<std::string> xmlSet;
-            for (const auto& [id, xmlFailed] : k_XmlTests)
+            for (const auto& xmlEntry : k_XmlTests)
             {
+                const std::string& id = xmlEntry.first;
+                const bool k_XmlFailed = xmlEntry.second;
                 xmlSet.insert(id);
-                if (!executedSet.contains(id))
+                if (!k_ExecutedSet.contains(id))
                 {
                     errors.push_back({"xml_mismatch", id, "test present in XML report but missing from stream"});
                 }
-                else if (xmlFailed && std::find(stream.m_Failed.begin(), stream.m_Failed.end(), id) ==
-                                          stream.m_Failed.end())
+                else if (k_XmlFailed &&
+                         std::find(stream.m_Failed.begin(), stream.m_Failed.end(), id) == stream.m_Failed.end())
                 {
                     errors.push_back({"xml_mismatch", id, "test failed in XML report but not marked failed in stream"});
                 }
             }
-            for (const auto& id : executedSet)
+            for (const auto& id : k_ExecutedSet)
             {
                 if (!xmlSet.contains(id))
                 {
@@ -2861,8 +2877,8 @@ auto HandleLogs(int argc, const char* const* argv) -> int
     }
 
     auto logRes = Agni::TryCaptureProcess(
-        {k_AdbPath.string(), "-s", devRes->m_Serial, "logcat", "-d", "-v", "threadtime", "--pid=" + pid},
-        maxBytes * 2, true, 30000);
+        {k_AdbPath.string(), "-s", devRes->m_Serial, "logcat", "-d", "-v", "threadtime", "--pid=" + pid}, maxBytes * 2,
+        true, 30000);
     if (!logRes || logRes->m_ExitCode != 0)
     {
         PrintErrors(SingleError("logcat_failed", "logcat", logRes ? logRes->m_Err : logRes.error()), jsonOutput);
@@ -2910,8 +2926,7 @@ auto HandleLogs(int argc, const char* const* argv) -> int
     bool hasCrash = false;
     for (size_t i = byteStart; i < allLines.size(); ++i)
     {
-        if (allLines[i].find("backtrace:") != std::string::npos ||
-            allLines[i].find("signal ") != std::string::npos ||
+        if (allLines[i].find("backtrace:") != std::string::npos || allLines[i].find("signal ") != std::string::npos ||
             allLines[i].find("FATAL EXCEPTION") != std::string::npos)
         {
             hasCrash = true;
@@ -2965,8 +2980,7 @@ auto HandleLogs(int argc, const char* const* argv) -> int
     {
         if (droppedLines > 0)
         {
-            std::cerr << "[backpressure] dropped " << droppedLines << " older line(s) (" << droppedBytes
-                      << " bytes)\n";
+            std::cerr << "[backpressure] dropped " << droppedLines << " older line(s) (" << droppedBytes << " bytes)\n";
         }
         std::cout << (didSymbolize ? symbolized : filtered);
     }
@@ -2995,10 +3009,9 @@ auto ParseAndValidateAndroidToml(std::string_view tomlText, std::string_view sou
     auto parsed = Agni::TryParseToml(tomlText, sourcePath);
     if (!parsed)
     {
-        return std::unexpected(
-            SingleError("android_toml_parse", std::string(sourcePath),
-                        "TOML parse error at line " + std::to_string(parsed.error().m_Line) + ": " +
-                            parsed.error().m_Description));
+        return std::unexpected(SingleError("android_toml_parse", std::string(sourcePath),
+                                           "TOML parse error at line " + std::to_string(parsed.error().m_Line) + ": " +
+                                               parsed.error().m_Description));
     }
 
     const toml::table& root = *parsed;
@@ -3009,10 +3022,24 @@ auto ParseAndValidateAndroidToml(std::string_view tomlText, std::string_view sou
 
     // 2. Reject unknown top-level keys to keep single authority strict.
     const std::vector<std::string_view> k_AllowedTop = {
-        "app_id",        "namespace",       "name",          "library_name",      "version_code",
-        "version_name",  "min_sdk",         "target_sdk",    "compile_sdk",       "abis",
-        "host",          "module_type",     "native_library","bindings",          "launcher_activity",
-        "enabled_services", "template",     "services",
+        "app_id",
+        "namespace",
+        "name",
+        "library_name",
+        "version_code",
+        "version_name",
+        "min_sdk",
+        "target_sdk",
+        "compile_sdk",
+        "abis",
+        "host",
+        "module_type",
+        "native_library",
+        "bindings",
+        "launcher_activity",
+        "enabled_services",
+        "template",
+        "services",
     };
     RejectUnknownKeys(root, {}, k_AllowedTop, errors);
 
@@ -3025,8 +3052,9 @@ auto ParseAndValidateAndroidToml(std::string_view tomlText, std::string_view sou
     }
     if (!IsValidReverseDnsIdentifier(desc.m_AppId))
     {
-        errors.push_back({"android_invalid_app_id", "app_id",
-                          "app_id must be a valid reverse-DNS Java identifier (>=2 dot-separated non-keyword segments)"});
+        errors.push_back(
+            {"android_invalid_app_id", "app_id",
+             "app_id must be a valid reverse-DNS Java identifier (>=2 dot-separated non-keyword segments)"});
     }
 
     // namespace
@@ -3036,8 +3064,8 @@ auto ParseAndValidateAndroidToml(std::string_view tomlText, std::string_view sou
     }
     if (!IsValidReverseDnsIdentifier(desc.m_Namespace))
     {
-        errors.push_back({"android_invalid_namespace", "namespace",
-                          "namespace must be a valid reverse-DNS Java identifier"});
+        errors.push_back(
+            {"android_invalid_namespace", "namespace", "namespace must be a valid reverse-DNS Java identifier"});
     }
 
     // name
@@ -3056,8 +3084,8 @@ auto ParseAndValidateAndroidToml(std::string_view tomlText, std::string_view sou
         desc.m_LibraryName = *v;
         if (!IsSafeLibraryName(desc.m_LibraryName))
         {
-            errors.push_back({"android_invalid_library_name", "library_name",
-                              "library_name must match [A-Za-z][A-Za-z0-9_]{0,63}"});
+            errors.push_back(
+                {"android_invalid_library_name", "library_name", "library_name must match [A-Za-z][A-Za-z0-9_]{0,63}"});
         }
     }
     else
@@ -3072,8 +3100,8 @@ auto ParseAndValidateAndroidToml(std::string_view tomlText, std::string_view sou
     }
     if (desc.m_VersionCode < 1 || desc.m_VersionCode > k_MaxVersionCode)
     {
-        errors.push_back({"android_invalid_version_code", "version_code",
-                          "version_code must be between 1 and 2100000000"});
+        errors.push_back(
+            {"android_invalid_version_code", "version_code", "version_code must be between 1 and 2100000000"});
     }
     if (auto v = ReadOptionalString(root, "version_name", "version_name", errors))
     {
@@ -3095,8 +3123,7 @@ auto ParseAndValidateAndroidToml(std::string_view tomlText, std::string_view sou
     }
     if (desc.m_MinSdk < k_MinSupportedAndroidApi || desc.m_MinSdk > k_MaxSupportedAndroidApi)
     {
-        errors.push_back({"android_invalid_min_sdk", "min_sdk",
-                          "min_sdk must be in range [28, 37]"});
+        errors.push_back({"android_invalid_min_sdk", "min_sdk", "min_sdk must be in range [28, 37]"});
     }
     desc.m_TargetSdk = ReadOptionalInt(root, "target_sdk", "target_sdk", errors);
     desc.m_CompileSdk = ReadOptionalInt(root, "compile_sdk", "compile_sdk", errors);
@@ -3106,8 +3133,8 @@ auto ParseAndValidateAndroidToml(std::string_view tomlText, std::string_view sou
     }
     if (desc.m_CompileSdk && *desc.m_CompileSdk < (desc.m_TargetSdk ? *desc.m_TargetSdk : desc.m_MinSdk))
     {
-        errors.push_back({"android_invalid_compile_sdk", "compile_sdk",
-                          "compile_sdk must be >= target_sdk and min_sdk"});
+        errors.push_back(
+            {"android_invalid_compile_sdk", "compile_sdk", "compile_sdk must be >= target_sdk and min_sdk"});
     }
 
     // abis (non-empty, unique, valid)
@@ -3168,8 +3195,8 @@ auto ParseAndValidateAndroidToml(std::string_view tomlText, std::string_view sou
     }
     if (desc.m_ModuleType != "app" && desc.m_ModuleType != "library" && desc.m_ModuleType != "hybrid")
     {
-        errors.push_back({"android_invalid_module_type", "module_type",
-                          "module_type must be \"app\", \"library\", or \"hybrid\""});
+        errors.push_back(
+            {"android_invalid_module_type", "module_type", "module_type must be \"app\", \"library\", or \"hybrid\""});
     }
 
     // native_library & bindings
@@ -3223,14 +3250,14 @@ auto ParseAndValidateAndroidToml(std::string_view tomlText, std::string_view sou
                 const std::string& svc = s->get();
                 if (!Contains(k_AllowedServices, svc))
                 {
-                    errors.push_back({"android_unknown_service", "enabled_services",
-                                      "unknown platform service '" + svc + "'"});
+                    errors.push_back(
+                        {"android_unknown_service", "enabled_services", "unknown platform service '" + svc + "'"});
                     continue;
                 }
                 if (!seenServices.insert(svc).second)
                 {
-                    errors.push_back({"android_duplicate_service", "enabled_services",
-                                      "duplicate enabled service '" + svc + "'"});
+                    errors.push_back(
+                        {"android_duplicate_service", "enabled_services", "duplicate enabled service '" + svc + "'"});
                     continue;
                 }
                 desc.m_EnabledServices.push_back(svc);
@@ -3250,8 +3277,8 @@ auto ParseAndValidateAndroidToml(std::string_view tomlText, std::string_view sou
             const std::string k_Name(k.str());
             if (!Contains(k_AllowedServices, k_Name))
             {
-                errors.push_back({"android_unknown_service", "services." + k_Name,
-                                  "unknown platform service '" + k_Name + "'"});
+                errors.push_back(
+                    {"android_unknown_service", "services." + k_Name, "unknown platform service '" + k_Name + "'"});
                 continue;
             }
             const auto* b = v.as_boolean();
@@ -3314,9 +3341,9 @@ auto LoadAndValidateAndroidProject(const Fs::path& projectRoot)
             {
                 if (agniParsed->contains("android"))
                 {
-                    return std::unexpected(SingleError(
-                        "android_authority_conflict", "agni.toml:[android]",
-                        "single authority violated: android.toml exists alongside [android] in agni.toml"));
+                    return std::unexpected(
+                        SingleError("android_authority_conflict", "agni.toml:[android]",
+                                    "single authority violated: android.toml exists alongside [android] in agni.toml"));
                 }
             }
         }
@@ -3333,7 +3360,7 @@ auto RunAndroidCommand(int argc, const char* const* argv) -> int
     }
     const std::string_view k_Sub = argv[2];
     const int k_SubArgc = argc - 3;
-    const char* const* k_SubArgv = argv + 3;
+    const char* const* subArgv = argv + 3;
     if (k_Sub == "--help" || k_Sub == "-h" || k_Sub == "help")
     {
         PrintAndroidHelp();
@@ -3341,35 +3368,35 @@ auto RunAndroidCommand(int argc, const char* const* argv) -> int
     }
     if (k_Sub == "doctor")
     {
-        return HandleDoctor(k_SubArgc, k_SubArgv);
+        return HandleDoctor(k_SubArgc, subArgv);
     }
     if (k_Sub == "devices")
     {
-        return HandleDevices(k_SubArgc, k_SubArgv);
+        return HandleDevices(k_SubArgc, subArgv);
     }
     if (k_Sub == "build")
     {
-        return HandleBuildOrPackage(k_SubArgc, k_SubArgv, false);
+        return HandleBuildOrPackage(k_SubArgc, subArgv, false);
     }
     if (k_Sub == "package")
     {
-        return HandleBuildOrPackage(k_SubArgc, k_SubArgv, true);
+        return HandleBuildOrPackage(k_SubArgc, subArgv, true);
     }
     if (k_Sub == "run")
     {
-        return HandleRun(k_SubArgc, k_SubArgv);
+        return HandleRun(k_SubArgc, subArgv);
     }
     if (k_Sub == "test")
     {
-        return HandleTest(k_SubArgc, k_SubArgv);
+        return HandleTest(k_SubArgc, subArgv);
     }
     if (k_Sub == "logs")
     {
-        return HandleLogs(k_SubArgc, k_SubArgv);
+        return HandleLogs(k_SubArgc, subArgv);
     }
     if (k_Sub == "validate-manifest")
     {
-        return HandleValidateManifest(k_SubArgc, k_SubArgv);
+        return HandleValidateManifest(k_SubArgc, subArgv);
     }
     std::cerr << "error[android_unknown_subcommand]: unknown subcommand '" << k_Sub << "'\n";
     PrintAndroidHelp();
@@ -3496,7 +3523,7 @@ auto TryRunAndroidNewCommand(int argc, const char* const* argv) -> std::optional
                 customAbis.push_back(*v);
             }
         }
-        else if (!k_Arg.starts_with("-") && destDir.empty())
+        else if (!k_Arg.starts_with('-') && destDir.empty())
         {
             destDir = std::string(k_Arg);
         }
@@ -3525,9 +3552,9 @@ auto TryRunAndroidNewCommand(int argc, const char* const* argv) -> std::optional
     }
     if (opts.m_ModuleType != "app" && opts.m_ModuleType != "library")
     {
-        PrintErrors(SingleError("android_invalid_module_type", "--module-type",
-                                "module-type must be 'app' or 'library'"),
-                    jsonOutput);
+        PrintErrors(
+            SingleError("android_invalid_module_type", "--module-type", "module-type must be 'app' or 'library'"),
+            jsonOutput);
         return 2;
     }
 
@@ -3626,7 +3653,7 @@ auto TryRunAndroidNewCommand(int argc, const char* const* argv) -> std::optional
         root.Set("directory", Json::String(destDir.string()));
         root.Set("preview", Json::Boolean(preview));
         root.Set("update", Json::Boolean(update));
-        auto pushArr = [](Json& obj, std::string key, const std::vector<std::string>& items)
+        const auto k_PushArr = [](Json& obj, std::string key, const std::vector<std::string>& items)
         {
             auto arr = Json::Array();
             for (const auto& s : items)
@@ -3635,10 +3662,10 @@ auto TryRunAndroidNewCommand(int argc, const char* const* argv) -> std::optional
             }
             obj.Set(std::move(key), std::move(arr));
         };
-        pushArr(root, "created", created);
-        pushArr(root, "updated", updated);
-        pushArr(root, "unchanged", unchanged);
-        pushArr(root, "preserved_modified", preservedModified);
+        k_PushArr(root, "created", created);
+        k_PushArr(root, "updated", updated);
+        k_PushArr(root, "unchanged", unchanged);
+        k_PushArr(root, "preserved_modified", preservedModified);
         if (preview)
         {
             root.Set("diff", Json::String(diffReport));

@@ -30,8 +30,8 @@ auto MakeAndroidError(TargetErrorReason reason, std::string message, std::string
 [[nodiscard]]
 auto TrimAscii(std::string_view text) noexcept -> std::string_view
 {
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t' || text.front() == '\r' ||
-                             text.front() == '\n'))
+    while (!text.empty() &&
+           (text.front() == ' ' || text.front() == '\t' || text.front() == '\r' || text.front() == '\n'))
     {
         text.remove_prefix(1);
     }
@@ -322,15 +322,14 @@ auto ResolveAndroidApiLevel(std::span<const AndroidApiConstraint> constraints, b
         }
         if (current.m_ApiLevel != first->m_ApiLevel)
         {
-            return MakeAndroidError(TargetErrorReason::AndroidApiConflict,
-                                    "conflicting Android API levels: " +
-                                        std::string(AndroidApiOriginName(first->m_Origin)) +
-                                        (first->m_Source.empty() ? "" : " (" + first->m_Source + ")") + "=" +
-                                        std::to_string(first->m_ApiLevel) + " vs " +
-                                        std::string(AndroidApiOriginName(current.m_Origin)) +
-                                        (current.m_Source.empty() ? "" : " (" + current.m_Source + ")") + "=" +
-                                        std::to_string(current.m_ApiLevel),
-                                    {}, std::to_string(current.m_ApiLevel));
+            return MakeAndroidError(
+                TargetErrorReason::AndroidApiConflict,
+                "conflicting Android API levels: " + std::string(AndroidApiOriginName(first->m_Origin)) +
+                    (first->m_Source.empty() ? "" : " (" + first->m_Source + ")") + "=" +
+                    std::to_string(first->m_ApiLevel) + " vs " + std::string(AndroidApiOriginName(current.m_Origin)) +
+                    (current.m_Source.empty() ? "" : " (" + current.m_Source + ")") + "=" +
+                    std::to_string(current.m_ApiLevel),
+                {}, std::to_string(current.m_ApiLevel));
         }
     }
 
@@ -343,8 +342,9 @@ auto ResolveAndroidApiLevel(std::span<const AndroidApiConstraint> constraints, b
     if (requireExplicit && first->m_ApiLevel < k_AndroidRuntimeMinApi)
     {
         return MakeAndroidError(TargetErrorReason::AndroidApiConflict,
-                                "Android API level " + std::to_string(first->m_ApiLevel) + " is below minimum "
-                                "supported runtime API " +
+                                "Android API level " + std::to_string(first->m_ApiLevel) +
+                                    " is below minimum "
+                                    "supported runtime API " +
                                     std::to_string(k_AndroidRuntimeMinApi),
                                 {}, std::to_string(first->m_ApiLevel));
     }
@@ -389,8 +389,8 @@ auto ValidateAndroidOperation(const TargetDescription& target, BuildOperation op
     if (hasLto)
     {
         return MakeAndroidError(TargetErrorReason::AndroidOperationUnsupported,
-                                "cross-toolchain LTO is unsupported for Android target '" +
-                                    std::string(k_TargetName) + "'",
+                                "cross-toolchain LTO is unsupported for Android target '" + std::string(k_TargetName) +
+                                    "'",
                                 k_TargetName, "lto");
     }
     if (hasPgo)
@@ -560,10 +560,10 @@ auto ValidateAndroidNdkMetadata(const TargetDescription& target, int apiLevel,
     if (apiLevel < platforms.m_MinApi || apiLevel > platforms.m_MaxApi)
     {
         return MakeAndroidError(TargetErrorReason::AndroidApiConflict,
-                                "Android API level " + std::to_string(apiLevel) +
-                                    " is not supported by NDK revision " + sourceProperties.m_PkgRevision +
-                                    " (supported range " + std::to_string(platforms.m_MinApi) + ".." +
-                                    std::to_string(platforms.m_MaxApi) + ")",
+                                "Android API level " + std::to_string(apiLevel) + " is not supported by NDK revision " +
+                                    sourceProperties.m_PkgRevision + " (supported range " +
+                                    std::to_string(platforms.m_MinApi) + ".." + std::to_string(platforms.m_MaxApi) +
+                                    ")",
                                 k_TargetName, std::to_string(apiLevel));
     }
     const std::string_view k_ExpectedAbi = AndroidAbiName(target);
@@ -614,9 +614,9 @@ auto ValidateAndroidRuntimePackCompatibility(const TargetSdkManifest& manifest, 
         manifest.m_Abi != std::string_view(target.m_Abi) || manifest.m_Libc != "bionic")
     {
         return MakeAndroidError(TargetErrorReason::AndroidAbiMismatch,
-                                "Android runtime pack (" + manifest.m_Profile + ", " + manifest.m_Triple + ", abi=" +
-                                    manifest.m_Abi + ", libc=" + manifest.m_Libc + ") does not match target '" +
-                                    std::string(k_TargetName) + "'",
+                                "Android runtime pack (" + manifest.m_Profile + ", " + manifest.m_Triple +
+                                    ", abi=" + manifest.m_Abi + ", libc=" + manifest.m_Libc +
+                                    ") does not match target '" + std::string(k_TargetName) + "'",
                                 k_TargetName, manifest.m_Profile);
     }
     if (!expectedRuntimeAbi.empty() && manifest.m_RuntimeAbi != expectedRuntimeAbi)
