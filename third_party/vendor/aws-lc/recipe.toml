@@ -7,6 +7,7 @@
 # Rename = native BORINGSSL_PREFIX: pass 2 writes include/openssl/boringssl_prefix_symbols.h (D-C20).
 std = "c11"
 prefix_mode = "boringssl"
+allowed_undefined_coff = ["BCryptGenRandom"]
 include_dirs = ["include", "third_party/s2n-bignum/s2n-bignum-imported/include"]
 sources = [
   "crypto/asn1/a_bitstr.c",

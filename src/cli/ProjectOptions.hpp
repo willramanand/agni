@@ -40,6 +40,7 @@ struct ProjectBuildOptions
     bool m_HotReload = false;
     bool m_Coverage = false;
     bool m_Release = false;
+    bool m_TargetExplicit = false;
     bool m_NoDefaultFeatures = false;
     bool m_AllFeatures = false;
     // Disable the driver's own input-manifest no-op and forward to the compiler.
@@ -130,11 +131,12 @@ struct ProjectRegistryOptions
 
 struct ProjectUpgradeOptions
 {
-    std::string m_Repo, m_ApiUrl;
+    std::string m_Repo, m_ApiUrl, m_ExpectedSha256;
     bool m_Check = false;
     bool m_Force = false;
     bool m_HasRepo = false;
     bool m_HasApiUrl = false;
+    bool m_HasExpectedSha256 = false;
 };
 
 struct ProjectOptions

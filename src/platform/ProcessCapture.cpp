@@ -685,18 +685,41 @@ auto CaptureImpl(const std::vector<std::string>& arguments, size_t limit, bool t
         si.StartupInfo.hStdOutput = k_OutWrite.Get();
         si.StartupInfo.hStdError = k_ErrWrite.Get();
         si.lpAttributeList = attrList;
+        std::wstring wideApp;
+        const wchar_t* appNamePtr = nullptr;
+        if (arguments[0].find('\\') != std::string::npos || arguments[0].find('/') != std::string::npos ||
+            arguments[0].find(':') != std::string::npos)
+        {
+            auto maybeApp = Detail::Utf8ToWide(arguments[0]);
+            if (!maybeApp)
+            {
+                return std::unexpected(maybeApp.error());
+            }
+            const DWORD k_Attrs = GetFileAttributesW(maybeApp->c_str());
+            if (k_Attrs != INVALID_FILE_ATTRIBUTES && (k_Attrs & FILE_ATTRIBUTE_DIRECTORY) == 0U)
+            {
+                wideApp = std::move(*maybeApp);
+                appNamePtr = wideApp.c_str();
+            }
+        }
         PROCESS_INFORMATION pi{};
         BOOL launched = FALSE;
+        DWORD launchErr = 0;
         {
             const std::lock_guard<std::mutex> k_Lock(Detail::SpawnMutex());
             const DWORD k_Flags = EXTENDED_STARTUPINFO_PRESENT | (consoleStdin ? 0 : CREATE_NO_WINDOW) |
                                   CREATE_UNICODE_ENVIRONMENT | (tunePriority ? CREATE_SUSPENDED : 0);
-            launched = CreateProcessW(nullptr, wideCmd->data(), nullptr, nullptr, TRUE, k_Flags,
+            launched = CreateProcessW(appNamePtr, wideCmd->data(), nullptr, nullptr, TRUE, k_Flags,
                                       static_cast<void*>(envBlock.data()), nullptr, &si.StartupInfo, &pi);
+            if (!launched)
+            {
+                launchErr = GetLastError();
+            }
         }
         if (!launched)
         {
-            return std::unexpected("cannot launch " + arguments[0]);
+            return std::unexpected("cannot launch " + arguments[0] + " (win32 error " + std::to_string(launchErr) +
+                                   ")");
         }
         const HandleGuard k_ChildThread(pi.hThread);
         childProcess = HandleGuard(pi.hProcess);

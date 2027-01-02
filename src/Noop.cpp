@@ -1357,7 +1357,8 @@ auto NoopManifestFile(const NoopRequest& request) -> Fs::path
 
 auto DebugPdbMissing(const TargetDescription& target, const std::string& debug, const Fs::path& output) -> bool
 {
-    if (debug == "none" || std::string_view(target.m_Os) != "windows")
+    // Only MSVC COFF links emit a separate `<output>.pdb` sidecar; GNU/UCRT embeds DWARF in the PE image.
+    if (debug == "none" || std::string_view(target.m_Os) != "windows" || std::string_view(target.m_Abi) != "msvc")
     {
         return false;
     }

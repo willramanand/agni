@@ -27,8 +27,8 @@ using Lowering::IrTypes;
 using Lowering::Parameter;
 using Lowering::Ref;
 
-FastX64Sink::FastX64Sink(IrTypes& irTypes, bool isWindows, bool debugLines)
-    : m_Types(irTypes), m_IsWindows(isWindows), m_DebugLines(debugLines)
+FastX64Sink::FastX64Sink(IrTypes& irTypes, bool isWindows, bool debugLines, bool isWindowsGnu)
+    : m_Types(irTypes), m_IsWindows(isWindows), m_IsWindowsGnu(isWindowsGnu), m_DebugLines(debugLines)
 {
     // Reserve module value zero for the null pointer.
     m_ModVals.push_back(ModVal{ModVal::Kind::NullPtr, {}});
@@ -323,7 +323,7 @@ auto FastX64Sink::DbgFileFullPath(const DbgFile& f) const -> std::string
 
 void FastX64Sink::EmitFunction(FastFunc& fn)
 {
-    auto encoded = EncodeFunction(fn, {m_Types, m_ModVals, m_DsoLocalSyms, m_IsWindows, m_DebugLines});
+    auto encoded = EncodeFunction(fn, {m_Types, m_ModVals, m_DsoLocalSyms, m_IsWindows, m_IsWindowsGnu, m_DebugLines});
     if (!encoded.m_Error.empty())
     {
         FailUnsupported(std::move(encoded.m_Error));

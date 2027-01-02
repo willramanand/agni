@@ -33,6 +33,7 @@
 #include "config.hpp"
 #include "DiagnosticRender.hpp"
 #include "LintPolicy.hpp"
+#include "NativeTools.hpp"
 #include "package/AccessPolicy.hpp"
 #include "package/Discovery.hpp"
 #include "package/Error.hpp"
@@ -186,7 +187,23 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
             }
         }
     }
-    if (k_NeedsLink && !Agni::NativeTargetAvailable(*selected))
+    if (k_NeedsLink && Agni::NativeTools::IsBundledManifestBroken())
+    {
+        const auto k_Mode = Agni::NativeTools::ToolchainModeName();
+        if (k_Mode == "invalid")
+        {
+            return std::unexpected(Cp::Error(
+                "PKG0901", "invalid AGNI_TOOLCHAIN_MODE value (expected 'bundled', 'system', or 'development')"));
+        }
+        return std::unexpected(
+            Cp::Error("PKG0901", "bundled portable toolchain manifest toolchain.json is missing or invalid (reason: " +
+                                     std::string(k_ReasonSdkMissing) + "); refusing fallback to system tools"));
+    }
+    const bool k_IsBundledDefaultTarget =
+        (Agni::NativeTools::ToolchainModeName() == "bundled") &&
+        (std::string_view(selected->m_Name) ==
+         std::string_view(Agni::ResolveDefaultTarget(Agni::NativeTools::BundledDefaultProfile()).m_Name));
+    if (k_NeedsLink && (!Agni::NativeTargetAvailable(*selected) || k_IsBundledDefaultTarget))
     {
         const auto& doctor = k_GetDoctor();
         if (doctor.m_Provider != TargetProvider::ExternalSdk ||
@@ -212,7 +229,7 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
             }
         }
     }
-    if (k_NeedsExec && !options.m_Build.m_Runner.empty() && Agni::IsHostTarget(*selected) &&
+    if (k_NeedsExec && !options.m_Build.m_Runner.empty() && Agni::CanRunOnHost(*selected) &&
         options.m_Build.m_TargetSdk.empty())
     {
         const auto k_Exec = ResolveExecutionPlan(*selected, options.m_Build.m_Runner, {});
@@ -221,12 +238,6 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
             return std::unexpected(Cp::Error("PKG0901", "cannot run with --runner " + options.m_Build.m_Runner +
                                                             " (reason: " + k_Exec.m_Reason + "): " + k_Exec.m_Remedy));
         }
-    }
-    if (!options.m_Build.m_TargetSdk.empty() && k_NeedsLink && Agni::IsHostTarget(*selected))
-    {
-        return std::unexpected(Cp::Error(
-            "PKG0901", "explicit --target-sdk for host target '" + options.m_Build.m_Target +
-                           "' cannot fall back to host native (reason: " + std::string(k_ReasonUnsupportedMode) + ")"));
     }
     return options.ValidateForCommand(report);
 }
@@ -246,7 +257,7 @@ auto CustomCacheRoot(const ProjectOptions& options) -> std::expected<Fs::path, C
         return Fs::path();
     }
     std::error_code ec;
-    const auto k_Abs = Fs::absolute(effectiveCacheDir, ec);
+    const auto k_Abs = Fs::absolute(Agni::Utf8ToPath(effectiveCacheDir), ec);
     if (ec)
     {
         return std::unexpected(Cp::Error("PKG0002", "cannot resolve cache directory path"));
@@ -604,6 +615,7 @@ auto ExtractUpgradeStageDir(std::span<const char* const> arguments, std::vector<
         "--error-limit",
         "--exclude",
         "--exclude-tag",
+        "--expected-sha256",
         "--features",
         "--format",
         "--git",
@@ -716,6 +728,10 @@ auto RunUpgradeStaged(const ProjectOptions& options, ProjectReport& report, cons
     {
         return std::unexpected(Cp::Error("PKG0001", "--api-url takes a URL"));
     }
+    if (options.m_Upgrade.m_HasExpectedSha256 && options.m_Upgrade.m_ExpectedSha256.empty())
+    {
+        return std::unexpected(Cp::Error("PKG0001", "--expected-sha256 takes a 64-character hex SHA-256 digest"));
+    }
     Cp::UpgradeOptions opts;
     opts.m_CheckOnly = options.m_Upgrade.m_Check;
     opts.m_Force = options.m_Upgrade.m_Force;
@@ -726,6 +742,7 @@ auto RunUpgradeStaged(const ProjectOptions& options, ProjectReport& report, cons
     opts.m_Repo = options.m_Upgrade.m_Repo;
     opts.m_ApiUrl = options.m_Upgrade.m_ApiUrl;
     opts.m_StageDir = stageDir;
+    opts.m_ExpectedSha256 = options.m_Upgrade.m_ExpectedSha256;
     auto res = Cp::RunUpgrade(opts);
     if (!res)
     {

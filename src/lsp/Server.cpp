@@ -32,6 +32,7 @@
 #include "lsp/Protocol.hpp"
 #include "lsp/Transport.hpp"
 #include "model/LanguageMode.hpp"
+#include "NativeTools.hpp"
 #include "protocol/Json.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceLimits.hpp"
@@ -178,10 +179,12 @@ auto Server::Initialize(const Json& params) -> Json
         const auto* related = published ? published->Get("relatedInformation") : nullptr;
         m_OriginLocations = related && related->AsBoolean();
     }
+    m_Target = &ResolveDefaultTarget(NativeTools::BundledDefaultProfile());
     ApplyHintSettings(params.Get("initializationOptions"));
     if (const auto* name = TargetSetting(params.Get("initializationOptions")))
     {
-        if (const auto* selected = name->empty() ? &HostTarget() : FindTarget(*name))
+        if (const auto* selected =
+                name->empty() ? &ResolveDefaultTarget(NativeTools::BundledDefaultProfile()) : FindTarget(*name))
         {
             m_Target = selected;
         }

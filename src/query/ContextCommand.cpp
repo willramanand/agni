@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "Target.hpp"
+#include "NativeTools.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "doc/Model.hpp"
 #include "model/Ast.hpp"
@@ -1757,7 +1758,7 @@ auto RunContextForTarget(const ContextArgs& args, const ToolchainInfo& toolchain
     Fs::path loadRoot = spec.m_FilePath.parent_path();
     Fs::path baseRoot = spec.m_FilePath.parent_path();
     LanguageMode langMode = k_DefaultLanguageMode;
-    const TargetDescription* targetPtr = &HostTarget();
+    const TargetDescription* targetPtr = &ResolveDefaultTarget(NativeTools::BundledDefaultProfile());
 
     if (args.m_Language.has_value())
     {

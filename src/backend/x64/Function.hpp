@@ -18,6 +18,7 @@ struct FunctionEnvironment
     const std::vector<ModVal>& m_ModuleValues;
     const std::unordered_set<std::string>& m_LocalSymbols;
     bool m_IsWindows;
+    bool m_IsWindowsGnu;
     bool m_DebugLines;
 };
 

@@ -27,6 +27,7 @@
 #include "cli/Runner.hpp"
 #include "cli/SymbolizeSupport.hpp"
 #include "DiagnosticRender.hpp"
+#include "NativeTools.hpp"
 #include "package/Error.hpp"
 #include "package/Features.hpp"
 #include "platform/Files.hpp"
@@ -209,7 +210,8 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         k_FilteredUnitBuild
             ? (entry.m_Name + "-tests-" + Agni::HashHex(filter).substr(0, 8) + std::string(k_TargetExeSuffix))
             : (entry.m_Name + "-tests" + std::string(k_TargetExeSuffix));
-    const bool k_IsForeignTarget = std::string_view(build.m_Selected.m_Name) != Agni::HostTarget().m_Name;
+    const bool k_IsForeignTarget = std::string_view(build.m_Selected.m_Name) !=
+                                   Agni::ResolveDefaultTarget(Agni::NativeTools::BundledDefaultProfile()).m_Name;
     const Fs::path k_TargetBuildRoot =
         k_IsForeignTarget ? (build.m_EffectiveBuildRoot / build.m_Selected.m_Name) : build.m_EffectiveBuildRoot;
     const auto k_Binary =

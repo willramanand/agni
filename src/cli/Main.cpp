@@ -5,6 +5,18 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h> // IWYU pragma: keep
+#include <shellapi.h>
+#endif
 
 #include "cli/AuditCommand.hpp"
 #include "cli/CliHelp.hpp"
@@ -16,6 +28,7 @@
 #include "cli/SymbolizeCommand.hpp"
 #include "cli/TargetDoctor.hpp"
 #include "cli/TerminalMenu.hpp"
+#include "config.hpp"
 #include "driver/FileInvocation.hpp"
 #include "driver/IdentityRecord.hpp"
 #include "ffi/bind_c/BindC.hpp"
@@ -34,9 +47,48 @@
 
 auto main(int argc, char** argv) -> int
 {
+#ifdef _WIN32
+    // Preserve non-ASCII paths and arguments losslessly as UTF-8 on Windows
+    // regardless of the host ANSI codepage.
+    std::vector<std::string> utf8Storage;
+    std::vector<char*> utf8Ptrs;
+    int wargc = 0;
+    if (LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc); wargv != nullptr && wargc > 0)
+    {
+        utf8Storage.reserve(static_cast<std::size_t>(wargc));
+        utf8Ptrs.reserve(static_cast<std::size_t>(wargc) + 1U);
+        for (int i = 0; i < wargc; ++i)
+        {
+            const int k_Len = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, nullptr, 0, nullptr, nullptr);
+            if (k_Len > 1)
+            {
+                std::string s(static_cast<std::size_t>(k_Len - 1), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, s.data(), k_Len, nullptr, nullptr);
+                utf8Storage.push_back(std::move(s));
+            }
+            else
+            {
+                utf8Storage.emplace_back();
+            }
+        }
+        LocalFree(static_cast<HLOCAL>(wargv));
+        for (auto& s : utf8Storage)
+        {
+            utf8Ptrs.push_back(s.data());
+        }
+        utf8Ptrs.push_back(nullptr);
+        argc = wargc;
+        argv = utf8Ptrs.data();
+    }
+#endif
     if (const auto k_Result = Agni::TryCliHelp(argc, argv))
     {
         return *k_Result;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--version")
+    {
+        std::puts("agni " AGNI_COMPILER_VERSION);
+        return 0;
     }
     const auto k_Route = Agni::Cli::RouteCommand(argc, argv);
     if (k_Route == Agni::Cli::CommandRoute::File)

@@ -41,7 +41,7 @@ using Lowering::ThreadLocal;
 class FastX64Sink final : public Sink
 {
 public:
-    FastX64Sink(IrTypes& irTypes, bool isWindows, bool debugLines = false);
+    FastX64Sink(IrTypes& irTypes, bool isWindows, bool debugLines = false, bool isWindowsGnu = false);
 
     // Debug Info Hooks (--debug=lines)
 
@@ -167,6 +167,7 @@ private:
     };
     IrTypes& m_Types;
     bool m_IsWindows = false;
+    bool m_IsWindowsGnu = false;
     bool m_DebugLines = false;
     ObjBuilder m_Obj;
     std::optional<uint32_t> m_TextSec;

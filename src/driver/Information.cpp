@@ -15,6 +15,7 @@
 #include "diagnostics/Recovery.hpp"
 #include "driver/FileRequest.hpp"
 #include "language/feature_inventory.inc"
+#include "NativeTools.hpp"
 #include "Noop.hpp"
 #include "platform/Environment.hpp"
 #include "support/json_escape/JsonEscape.hpp"
@@ -121,8 +122,8 @@ void PrintCapabilities(const TargetDescription& selected, std::string_view expli
            "\",\"language_version\":\"" AGNI_LANGUAGE_VERSION
            "\",\"syntax_addendum_version\":\"" AGNI_SYNTAX_ADDENDUM_VERSION "\",\"llvm_version\":\"" AGNI_LLVM_VERSION
            "\",\"host\":"
-        << Agni::Support::JsonString(HostTarget().m_Name)
-        << ",\"default_profile\":" << Agni::Support::JsonString(HostTarget().m_Name)
+        << Agni::Support::JsonString(HostTarget().m_Name) << ",\"default_profile\":"
+        << Agni::Support::JsonString(ResolveDefaultTarget(NativeTools::BundledDefaultProfile()).m_Name)
         << ",\"portable_flavor\":" << (AGNI_PORTABLE_FLAVOR != 0 ? "true" : "false")
         << ",\"toolchain_mode\":" << Agni::Support::JsonString(ActiveToolchainMode())
         << ",\"formatter\":{\"command\":\"agni "

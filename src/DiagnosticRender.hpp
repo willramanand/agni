@@ -5,6 +5,9 @@
 #include "model/Type.hpp"
 #include "source/SourceFile.hpp"
 
+#include <cstdint>
+#include <filesystem>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -53,5 +56,8 @@ void RenderDiagnosticsHuman(const Source& primarySource,
                             bool color, enum DiagnosticStyle style, bool denyWarnings);
 
 auto Sha256Hex(std::string_view data) -> std::string;
+
+auto Sha256FileHex(const std::filesystem::path& path, uint64_t& outSize,
+                   uint64_t maxBytes = uint64_t{2} * 1024 * 1024 * 1024) -> std::optional<std::string>;
 
 } // namespace Agni

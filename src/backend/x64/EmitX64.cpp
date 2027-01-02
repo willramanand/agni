@@ -52,9 +52,10 @@ auto EmitCguFastX64(const Program& program, const Partition& partition, size_t c
 {
     FastX64Result out;
     const bool k_IsWindows = std::string_view(program.m_Target->m_Os) == "windows";
+    const bool k_IsWindowsGnu = k_IsWindows && std::string_view(program.m_Target->m_Abi) == "gnu";
     const bool k_DebugLines = options.m_Debug == LoweringOptions::Debug::Lines;
     Lowering::IrTypes types;
-    X64::FastX64Sink sink(types, k_IsWindows, k_DebugLines);
+    X64::FastX64Sink sink(types, k_IsWindows, k_DebugLines, k_IsWindowsGnu);
     const auto k_T0 = std::chrono::steady_clock::now();
     auto lowered = Lowering::Lower(program, partition, cgu, options, types, sink);
     const auto k_T1 = std::chrono::steady_clock::now();

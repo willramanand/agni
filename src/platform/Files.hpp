@@ -97,4 +97,31 @@ auto RemoveTreeOrWarn(const std::filesystem::path& path) -> bool;
 auto TryRequireNoLinks(const std::filesystem::path& base, const std::filesystem::path& relative, std::string_view what)
     -> std::expected<void, std::string>;
 
+// Lossless UTF-8 <-> std::filesystem::path conversions (avoids locale-dependent
+// ANSI codepage corruption on Windows when paths contain non-ASCII characters).
+[[nodiscard]]
+inline auto PathToUtf8(const std::filesystem::path& path) -> std::string
+{
+    const std::u8string k_U8 = path.u8string();
+    std::string out;
+    out.reserve(k_U8.size());
+    for (const char8_t k_Ch : k_U8)
+    {
+        out.push_back(static_cast<char>(k_Ch));
+    }
+    return out;
+}
+
+[[nodiscard]]
+inline auto Utf8ToPath(std::string_view utf8) -> std::filesystem::path
+{
+    std::u8string u8;
+    u8.reserve(utf8.size());
+    for (const char k_Ch : utf8)
+    {
+        u8.push_back(static_cast<char8_t>(static_cast<unsigned char>(k_Ch)));
+    }
+    return std::filesystem::path(u8);
+}
+
 } // namespace Agni

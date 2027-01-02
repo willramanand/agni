@@ -559,6 +559,8 @@ if os.name == "nt":
     ]
     _k32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
     _k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _k32.OpenProcess.restype = wintypes.HANDLE
+    _k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     _k32.K32GetProcessMemoryInfo.argtypes = [
         wintypes.HANDLE, ctypes.POINTER(_ProcessMemoryCounters), wintypes.DWORD
     ]
@@ -701,7 +703,9 @@ def read_pid_rss_bytes(pid: int) -> int | None:
     if pid <= 0:
         return None
     if os.name == "nt":
-        handle = _k32.OpenProcess(0x1000 | 0x0400, False, pid)
+        handle = _k32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            handle = _k32.OpenProcess(0x1000 | 0x0400, False, pid)
         if not handle:
             return None
         try:
@@ -799,7 +803,15 @@ def _create_simple_project(root: Path, agni: Path, env: dict[str, str]) -> Path:
     )
     src = root / "src"
     src.mkdir(parents=True, exist_ok=True)
-    (src / "main.agni").write_text(PROBE_MATH_SRC, encoding="utf-8")
+    (src / "main.agni").write_text(
+        "module main;\nimport std::math;\nimport helper;\n\n"
+        "fn main(): i32 {\n"
+        "    let v = helper::base(41);\n"
+        "    if (math::PI > 3.0 && v >= 42) { return 42; }\n"
+        "    return 1;\n"
+        "}\n",
+        encoding="utf-8",
+    )
     (src / "helper.agni").write_text("module helper;\npub fn base(x: i32): i32 { return x + 1; }\n", encoding="utf-8")
     return manifest
 
@@ -1043,13 +1055,24 @@ class SuiteContext:
         sides = {"A": self.control, "B": self.candidate}
         ids = {"A": f"control:{self.control_sha[:12]}", "B": f"candidate:{self.candidate_sha[:12]}"}
 
+        def _apply_mode_env(side: str, env: dict[str, str] | None) -> dict[str, str] | None:
+            ctrl_mode = getattr(self.args, "control_mode", None)
+            if not ctrl_mode or env is None:
+                return env
+            out_env = dict(env)
+            if side == "A":
+                out_env["AGNI_TOOLCHAIN_MODE"] = ctrl_mode
+            else:
+                out_env.pop("AGNI_TOOLCHAIN_MODE", None)
+            return out_env
+
         # Untimed warmups.
         for _ in range(self.args.warmups):
             for side in ("A", "B"):
                 if prepare is not None:
                     prepare(side)
                 cmd, cwd, env = make_cmd(side, sides[side])
-                sample = run_measured(cmd, cwd=cwd, env=env, timeout=self.args.timeout)
+                sample = run_measured(cmd, cwd=cwd, env=_apply_mode_env(side, env), timeout=self.args.timeout)
                 if sample.returncode != expected_rc:
                     return self._blocked(
                         bid,
@@ -1066,7 +1089,7 @@ class SuiteContext:
                 if prepare is not None:
                     prepare(side)
                 cmd, cwd, env = make_cmd(side, sides[side])
-                sample = run_measured(cmd, cwd=cwd, env=env, timeout=self.args.timeout)
+                sample = run_measured(cmd, cwd=cwd, env=_apply_mode_env(side, env), timeout=self.args.timeout)
                 digest = sha256_bytes((sample.stdout + "\0" + sample.stderr).encode("utf-8", errors="replace"))
                 self.record_sample(
                     pair_id=pair_id,
@@ -1211,7 +1234,12 @@ class SuiteContext:
         out_a = self.work / f"rt_a{EXE}"
         out_b = self.work / f"rt_b{EXE}"
         for side, compiler, out in (("A", self.control, out_a), ("B", self.candidate, out_b)):
-            env = _isolated_env(self.work / f"home_{side.lower()}")
+            extra_m = {}
+            if getattr(self.args, "control_mode", None) and side == "A":
+                extra_m["AGNI_TOOLCHAIN_MODE"] = self.args.control_mode
+            env = _isolated_env(self.work / f"home_{side.lower()}", extra=extra_m)
+            if side == "B" and getattr(self.args, "control_mode", None):
+                env.pop("AGNI_TOOLCHAIN_MODE", None)
             res = run_measured([str(compiler), "build", str(src), "--release", "-o", str(out)], cwd=self.work, env=env, timeout=self.args.timeout)
             if res.returncode != 0 or not out.is_file():
                 self._blocked("B07", "generated-app-runtime", f"failed compiling runtime probe for {side}: exit {res.returncode}")
@@ -1223,13 +1251,40 @@ class SuiteContext:
         self._run_paired_workload("B07", "generated-app-runtime", "warm", make_cmd, expected_rc=r0.returncode)
 
     def run_b08(self) -> None:
-        merged: list[tuple[int, float, float]] = []
+        per_scenario: dict[str, dict] = {}
+        worst_status = "PASS"
+        worst_ratio = 0.0
+        worst_id = ""
+        worst_entries: list[tuple[int, float, float]] = []
         for src_id in ("B02", "B03", "B04", "B05", "B06"):
-            merged.extend(self.memory_by_scenario.get(src_id, []))
-        if not merged:
+            entries = self.memory_by_scenario.get(src_id, [])
+            if not entries:
+                continue
+            pairs = [(c, b) for _, c, b in entries]
+            sessions = [s for s, _, _ in entries]
+            med_r = paired_median_ratio(pairs)
+            lo, hi = paired_bootstrap_ci(pairs, sessions=sessions, stat="median_ratio", resamples=self.args.resamples, seed=self.args.seed)
+            st = evaluate_ratio_gate(lo, hi, RATIO_BUDGETS["B08"], available=True)
+            per_scenario[src_id] = {"pairs": len(pairs), "ratio": med_r, "ci_low": lo, "ci_high": hi, "status": st}
+            if med_r is not None and med_r >= worst_ratio:
+                worst_ratio = med_r
+                worst_id = src_id
+                worst_entries = entries
+            if st == "FAIL":
+                worst_status = "FAIL"
+            elif st == "INCONCLUSIVE" and worst_status != "FAIL":
+                worst_status = "INCONCLUSIVE"
+        if not per_scenario:
             self._blocked("B08", "peak-rss-memory", "no peak RSS samples collected from B02-B06")
             return
-        self._finalize_paired("B08", "peak-rss-B02-B06", "bytes", merged, include_tail=False)
+        summary = self._finalize_paired("B08", f"peak-rss-worst:{worst_id}", "bytes", worst_entries, include_tail=False)
+        summary["Status"] = worst_status
+        summary["Per_scenario_rss"] = per_scenario
+        summary["Actual_evidence"] = "; ".join(
+            f"{k}:{v['ratio']:.3f}({v['status']})" for k, v in sorted(per_scenario.items()) if v["ratio"] is not None
+        )
+        self.summaries["B08"] = summary
+        self.details["B08"] = summary
 
     def run_b09(self) -> None:
         out_a = self.work / f"rt_a{EXE}"
@@ -1373,7 +1428,23 @@ class SuiteContext:
         self.details["B13"] = summary
 
     def run_b14(self) -> None:
-        self._blocked("B14", "optional-extended-archives", "conditional target; not produced")
+        summary = {
+            "Scenario": "optional-extended-archives",
+            "Comparison": self.comparison,
+            "Unit": "bytes",
+            "Pairs": 0,
+            "Host": self.host_label,
+            "Target": self.target,
+            "Mode": self.mode,
+            "Artifact_SHA256": self.candidate_sha,
+            "Run_ID": self.run_id,
+            "Owner": self.args.owner,
+            "Status": "NOT_APPLICABLE",
+            "Actual_evidence": "conditional target; optional extended/minimal split archives not produced",
+            "Review_notes": "N/A unless extended/minimal split archives are enabled in release plan",
+        }
+        self.summaries["B14"] = summary
+        self.details["B14"] = summary
 
     def run_b15(self) -> None:
         samples_ms: list[float] = []
@@ -1423,38 +1494,53 @@ class SuiteContext:
         if not archive or not archive.is_file():
             self._blocked("B16", "offline-extract-first-release", "no --archive path provided")
             return
-        extract_dir = self.work / "b16_extract"
-        _clean_dir(extract_dir)
-        extract_dir.mkdir(parents=True, exist_ok=True)
-        t0 = time.perf_counter_ns()
-        try:
-            shutil.unpack_archive(str(archive), str(extract_dir))
-        except (shutil.ReadError, OSError) as exc:
-            self._blocked("B16", "offline-extract-first-release", f"unpack failed: {exc}")
-            return
-        extract_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
-        bins = list(extract_dir.rglob(f"agni{EXE}"))
-        if not bins:
-            self._blocked("B16", "offline-extract-first-release", "extracted archive contains no bin/agni executable")
-            return
-        extracted_agni = bins[0]
-        proj = self.work / "b16_proj"
-        _clean_dir(proj)
-        man = _create_simple_project(proj, extracted_agni, {})
-        env = _isolated_env(self.work / "b16_home")
-        t1 = time.perf_counter_ns()
-        build_res = run_measured([str(extracted_agni), "run", "--release", "--offline", "--manifest-path", str(man)], cwd=proj, env=env, timeout=self.args.timeout)
-        run_ms = (time.perf_counter_ns() - t1) / 1_000_000.0
-        total_ms = extract_ms + run_ms
+        trials = min(max(3, self.args.pairs // 5), 20)
+        totals_ms: list[float] = []
+        extract_ms_list: list[float] = []
+        new_build_ms_list: list[float] = []
+        for idx in range(trials):
+            extract_dir = self.work / f"b16_extract_{idx}"
+            _clean_dir(extract_dir)
+            extract_dir.mkdir(parents=True, exist_ok=True)
+            t0 = time.perf_counter_ns()
+            try:
+                shutil.unpack_archive(str(archive), str(extract_dir))
+            except (shutil.ReadError, OSError) as exc:
+                self._blocked("B16", "offline-extract-first-release", f"unpack failed: {exc}")
+                return
+            extract_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
+            bins = list(extract_dir.rglob(f"agni{EXE}"))
+            if not bins:
+                self._blocked("B16", "offline-extract-first-release", "extracted archive contains no bin/agni executable")
+                return
+            extracted_agni = bins[0]
+            proj_parent = self.work / f"b16_proj_{idx}"
+            _clean_dir(proj_parent)
+            proj_parent.mkdir(parents=True, exist_ok=True)
+            env = _isolated_env(self.work / f"b16_home_{idx}")
+            t1 = time.perf_counter_ns()
+            r_new = run_measured([str(extracted_agni), "new", "hello_b16"], cwd=proj_parent, env=env, timeout=60)
+            proj = proj_parent / "hello_b16"
+            r_run = run_measured([str(extracted_agni), "run", "--release", "--offline"], cwd=proj, env=env, timeout=self.args.timeout) if r_new.returncode == 0 else r_new
+            run_ms = (time.perf_counter_ns() - t1) / 1_000_000.0
+            _clean_dir(extract_dir)
+            if r_new.returncode != 0 or r_run.returncode != 0:
+                self._blocked("B16", "offline-extract-first-release", f"trial {idx} failed rc_new={r_new.returncode} rc_run={r_run.returncode}")
+                return
+            extract_ms_list.append(extract_ms)
+            new_build_ms_list.append(run_ms)
+            totals_ms.append(extract_ms + run_ms)
+        p95 = nearest_rank_p95(totals_ms)
+        med = statistics.median(totals_ms)
         budget, _ = TARGET_BUDGETS_ABSOLUTE["B16"]
-        status = "PASS" if (build_res.returncode == 42 and total_ms <= budget) else "FAIL"
+        status = "PASS" if (p95 is not None and p95 <= budget) else "FAIL"
         summary = {
-            "Scenario": "offline-extract-first-release",
+            "Scenario": "offline-extract-new-first-release",
             "Comparison": self.comparison,
             "Unit": "ms",
-            "Pairs": 1,
-            "Candidate_median": f"{total_ms:.2f}",
-            "Candidate_p95": f"{total_ms:.2f}",
+            "Pairs": trials,
+            "Candidate_median": f"{med:.2f}",
+            "Candidate_p95": f"{p95:.2f}" if p95 is not None else "",
             "Host": self.host_label,
             "Target": self.target,
             "Mode": self.mode,
@@ -1462,8 +1548,8 @@ class SuiteContext:
             "Run_ID": self.run_id,
             "Owner": self.args.owner,
             "Status": status,
-            "Actual_evidence": f"extract={extract_ms:.1f}ms; first_release_run={run_ms:.1f}ms rc={build_res.returncode}",
-            "Review_notes": "single trial; replicate >=20 times for release p95",
+            "Actual_evidence": f"{trials} trials: extract_med={statistics.median(extract_ms_list):.1f}ms; new+release_run_med={statistics.median(new_build_ms_list):.1f}ms; total_p95={p95:.1f}ms",
+            "Review_notes": f"budget <= {budget:.0f}ms p95 across extract -> agni new -> agni run --release",
         }
         self.summaries["B16"] = summary
         self.details["B16"] = summary
@@ -1492,8 +1578,15 @@ class SuiteContext:
             for dp, _, fns in os.walk(root, topdown=False):
                 d = Path(dp)
                 for fn in fns:
+                    p = d / fn
+                    if p.is_symlink():
+                        continue
                     try:
-                        os.chmod(d / fn, stat.S_IREAD if readonly else (stat.S_IREAD | stat.S_IWRITE))
+                        if os.name == "nt":
+                            os.chmod(p, stat.S_IREAD if readonly else (stat.S_IREAD | stat.S_IWRITE))
+                        else:
+                            mode = stat.S_IMODE(p.lstat().st_mode)
+                            os.chmod(p, (mode & ~0o222) if readonly else (mode | 0o200))
                     except OSError:
                         pass
                 try:
@@ -1523,22 +1616,44 @@ class SuiteContext:
         _chmod_ro(ro_copy, True)
         strace_exe = shutil.which("strace") if os.name != "nt" else None
         trace_log = self.out / "b17_strace.log"
+        selftest_log = self.out / "b17_selftest.log"
         net_attempts = 0
+        self_test_passed = False
+        trace_captured = False
+        if strace_exe:
+            # Collector self-test: prove strace records an AF_INET socket call on this host.
+            st_res = run_measured(
+                [
+                    strace_exe, "-f", "-e", "trace=connect,sendto,socket", "-o", str(selftest_log),
+                    sys.executable, "-c", "import socket; s=socket.socket(socket.AF_INET, socket.SOCK_STREAM); s.close()",
+                ],
+                cwd=self.work,
+                timeout=30,
+            )
+            if st_res.returncode == 0 and selftest_log.is_file():
+                st_txt = selftest_log.read_text(encoding="utf-8", errors="replace")
+                self_test_passed = "AF_INET" in st_txt
         try:
             cmd = [str(cand_ro), "build", "--manifest-path", str(man), "--offline"]
-            if strace_exe:
+            if strace_exe and self_test_passed:
                 cmd = [strace_exe, "-f", "-e", "trace=connect,sendto,socket", "-o", str(trace_log), *cmd]
+                trace_captured = True
             res = run_measured(cmd, cwd=proj, env=env, timeout=self.args.timeout)
         finally:
             _chmod_ro(ro_copy, False)
         after = _snap(ro_copy)
         mutated = before != after
-        if strace_exe and trace_log.is_file():
+        if trace_captured and trace_log.is_file():
             for line in trace_log.read_text(encoding="utf-8", errors="replace").splitlines():
-                if "connect(" in line and "AF_INET" in line:
+                if "connect(" in line and ("AF_INET" in line or "AF_INET6" in line):
                     net_attempts += 1
-        trace_note = f"strace net_attempts={net_attempts}" if strace_exe else "no strace on host; filesystem/env isolation verified only"
-        ok = (res.returncode == 0) and (not mutated) and (net_attempts == 0)
+        if not trace_captured:
+            status_b17 = "BLOCKED"
+            trace_note = "syscall/network tracer unavailable on host (strace/ETW collector required for B17 PASS)"
+        else:
+            ok = (res.returncode == 0) and (not mutated) and (net_attempts == 0) and self_test_passed
+            status_b17 = "PASS" if ok else "FAIL"
+            trace_note = f"strace self_test={self_test_passed} net_attempts={net_attempts}"
         summary = {
             "Scenario": "isolation-readonly-offline",
             "Comparison": self.comparison,
@@ -1551,9 +1666,11 @@ class SuiteContext:
             "Artifact_SHA256": self.candidate_sha,
             "Run_ID": self.run_id,
             "Owner": self.args.owner,
-            "Status": "PASS" if ok else "FAIL",
+            "Status": status_b17,
+            "trace_captured": trace_captured,
+            "self_test_passed": self_test_passed,
             "Actual_evidence": f"build_rc={res.returncode}; ro_mutated={mutated}; {trace_note}",
-            "Review_notes": "zero writes to distribution root and zero unexpected AF_INET connects required",
+            "Review_notes": "zero writes to distribution root and verified syscall/network trace with self-test required",
         }
         self.summaries["B17"] = summary
         self.details["B17"] = summary
@@ -1569,7 +1686,13 @@ class SuiteContext:
             "module main;\nfn main(): i32 { return 7; }\n", encoding="utf-8"
         )
         daemon_id = f"agni-b18-{self.run_id}"
-        sock = rf"\\.\pipe\{daemon_id}" if os.name == "nt" else str(Path(tempfile.gettempdir()) / f"{daemon_id[:16]}.sock")
+        sock_dir: Path | None = None
+        if os.name == "nt":
+            sock = rf"\\.\pipe\{daemon_id}"
+        else:
+            sock_dir = Path(tempfile.mkdtemp(prefix="agni-b18-"))
+            os.chmod(sock_dir, 0o700)
+            sock = str(sock_dir / "d.sock")
         env = _isolated_env(home, daemon=True, extra={"AGNI_DAEMON_ID": daemon_id, "AGNI_DAEMON_SOCKET": sock})
         direct_env = _isolated_env(home, daemon=False, extra={"AGNI_DAEMON_ID": daemon_id, "AGNI_DAEMON_SOCKET": sock})
 
@@ -1580,7 +1703,7 @@ class SuiteContext:
             self._blocked("B18", "daemon-100-alternating-rss", f"direct check failed rc_a={dir_a.returncode} rc_b={dir_b.returncode}")
             return
 
-        start = run_measured([str(self.candidate), "daemon", "start"], cwd=self.work, env=env, timeout=30)
+        start = subprocess.run([str(self.candidate), "daemon", "start"], cwd=self.work, env=env, capture_output=True, text=True, timeout=30)
         if start.returncode != 0:
             self._blocked("B18", "daemon-100-alternating-rss", f"daemon start failed rc={start.returncode}: {start.stderr.strip()[:160]}")
             return
@@ -1603,6 +1726,24 @@ class SuiteContext:
                 pass
             return None
 
+        def _daemon_status_rss() -> int | None:
+            st = run_measured([str(self.candidate), "daemon", "status", "--format", "json"], cwd=self.work, env=env, timeout=15)
+            if st.returncode != 0 or not st.stdout.strip():
+                return None
+            try:
+                data = json.loads(st.stdout)
+                budget = data.get("budget")
+                if isinstance(budget, dict):
+                    obs = budget.get("observed_rss_bytes")
+                    if isinstance(obs, int) and obs > 0:
+                        return obs
+                rss_mib = data.get("rss_mib")
+                if isinstance(rss_mib, (int, float)) and rss_mib > 0:
+                    return int(rss_mib * 1024 * 1024)
+            except ValueError:
+                pass
+            return None
+
         rss_early: list[int] = []
         rss_late: list[int] = []
         mismatches = 0
@@ -1619,18 +1760,24 @@ class SuiteContext:
                 res = run_measured([str(self.candidate), "check", "--manifest-path", str(man), "--offline", "--daemon"], cwd=proj, env=env, timeout=60)
                 if res.returncode != want_rc:
                     mismatches += 1
-                if pid is not None and i % 10 == 9:
-                    rss = read_pid_rss_bytes(pid)
+                if i % 10 == 9:
+                    rss = read_pid_rss_bytes(pid) if pid is not None else None
+                    if rss is None:
+                        rss = _daemon_status_rss()
                     if rss is not None:
                         (rss_early if i < 30 else rss_late).append(rss)
         finally:
-            run_measured([str(self.candidate), "daemon", "stop"], cwd=self.work, env=env, timeout=15)
+            subprocess.run([str(self.candidate), "daemon", "stop"], cwd=self.work, env=env, capture_output=True, text=True, timeout=15)
+            if sock_dir is not None:
+                shutil.rmtree(sock_dir, ignore_errors=True)
 
         rss_ratio: float | None = None
         if rss_early and rss_late and statistics.median(rss_early) > 0:
             rss_ratio = float(statistics.median(rss_late)) / float(statistics.median(rss_early))
-        rss_ok = True if rss_ratio is None else (rss_ratio <= RATIO_BUDGETS["B18"])
-        status = "PASS" if (mismatches == 0 and rss_ok) else "FAIL"
+        if rss_ratio is None:
+            status = "BLOCKED" if mismatches == 0 else "FAIL"
+        else:
+            status = "PASS" if (mismatches == 0 and rss_ratio <= RATIO_BUDGETS["B18"]) else "FAIL"
         summary = {
             "Scenario": "daemon-100-alternating-rss",
             "Comparison": self.comparison,
@@ -1653,27 +1800,38 @@ class SuiteContext:
     def run_b19(self) -> None:
         proj_a = self.work / "b19_a"
         proj_b = self.work / "b19_b"
-        man_a = _create_simple_project(proj_a, self.control or self.candidate, {})
-        man_b = _create_simple_project(proj_b, self.candidate, {})
+        man_a, _ = _create_c_project(proj_a)
+        man_b, _ = _create_c_project(proj_b)
         home_a = self.work / "home_a"
         home_b = self.work / "home_b"
+        counter = {"n": 0}
 
         def prepare(side: str) -> None:
+            counter["n"] += 1
             proj = proj_a if side == "A" else proj_b
-            exe_path = proj / ".agni" / "build" / "dev" / f"bench_simple{EXE}"
-            if exe_path.is_file():
-                exe_path.unlink()
+            # Mutate ONLY the C native implementation (leaving Agni sources & C header unchanged)
+            # to exercise a true native-archive relink without rebuilding pure Agni CGUs.
+            (proj / "calc" / "calc.c").write_text(
+                f'#include "calc.h"\nint native_add(int a, int b) {{ return a + b + ({counter["n"]} % 7); }}\n',
+                encoding="utf-8",
+            )
 
         def make_cmd(side: str, exe: Path):
             man = man_a if side == "A" else man_b
             env = _isolated_env(home_a if side == "A" else home_b)
             return [str(exe), "build", "--manifest-path", str(man), "--offline"], man.parent, env
 
-        self._run_paired_workload("B19", "link-only-rebuild", "warm-objects", make_cmd, prepare=prepare)
+        self._run_paired_workload("B19", "native-input-relink", "warm-objects", make_cmd, prepare=prepare)
 
     def run_b20(self) -> None:
-        if not self.tail_sources:
-            self._blocked("B20", "tail-p95-ratio", "no paired workloads with tail samples ran")
+        missing_sources = [sid for sid in B20_SOURCE_IDS if sid not in self.tail_sources]
+        if missing_sources:
+            self._blocked(
+                "B20",
+                "tail-p95-ratio",
+                f"incomplete B20 source set; missing {', '.join(missing_sources)}",
+            )
+            self.details["B20"]["missing_sources"] = missing_sources
             return
         worst_status = "PASS"
         worst_ratio = 0.0
@@ -1756,6 +1914,18 @@ class SuiteContext:
         raw_csv = self.out / "raw_samples.csv"
         write_raw_samples_csv(raw_csv, self.raw_rows)
 
+        archive_sha = getattr(self.args, "archive_sha256", None) or None
+        source_commit = getattr(self.args, "source_commit", None) or None
+        descriptor_path = getattr(self.args, "descriptor", None) or None
+        if descriptor_path:
+            dp = Path(descriptor_path)
+            if dp.is_file():
+                desc = json.loads(dp.read_text(encoding="utf-8"))
+                archive_sha = archive_sha or desc.get("archive", {}).get("sha256")
+                source_commit = source_commit or desc.get("sourceCommit")
+        if not archive_sha and self.args.archive and Path(self.args.archive).is_file():
+            archive_sha = sha256_file(Path(self.args.archive))
+
         summary_doc = {
             "schema": SCHEMA,
             "run_id": self.run_id,
@@ -1765,6 +1935,9 @@ class SuiteContext:
             "aa_check": bool(self.args.aa_check),
             "candidate": str(self.candidate),
             "candidate_sha256": self.candidate_sha,
+            "archive_sha256": archive_sha,
+            "source_commit": source_commit,
+            "descriptor_path": str(Path(descriptor_path).resolve()) if descriptor_path else None,
             "control": str(self.control) if self.control else None,
             "control_sha256": self.control_sha,
             "seed": self.args.seed,
@@ -1773,6 +1946,7 @@ class SuiteContext:
             "warmups": self.args.warmups,
             "resamples": self.args.resamples,
             "host": self.host_meta,
+            "strict": bool(getattr(self.args, "strict", False) or getattr(self.args, "require_all", False)),
             "raw_sample_count": len(self.raw_rows),
             "raw_samples_csv": str(raw_csv),
             "results": self.details,
@@ -1804,11 +1978,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--target", help="Target profile label")
     p.add_argument("--abi", help="ABI label (e.g. sysv-glibc, msvc, gnu-ucrt)")
     p.add_argument("--mode", default="portable", help="Toolchain mode (portable|system|dev)")
+    p.add_argument("--control-mode", default="", help="Optional AGNI_TOOLCHAIN_MODE override for side A control (e.g. system)")
     p.add_argument("--owner", default="toolchain-qual")
     p.add_argument("--run-id", help="Explicit run identifier")
     p.add_argument("--image-digest", help="Container/VM image digest if applicable")
     p.add_argument("--archive", help="Portable host archive path (for B13/B16)")
     p.add_argument("--sdk-archive", help="Additional SDK archive path (for B13)")
+    p.add_argument("--descriptor", help="Candidate descriptor JSON to bind report identity")
+    p.add_argument("--archive-sha256", help="Frozen candidate archive SHA-256")
+    p.add_argument("--source-commit", help="Full 40-char git commit SHA")
+    p.add_argument("--strict", action="store_true",
+                   help="Fail closed (exit 1) if any selected scenario is not PASS or conditional NOT_APPLICABLE")
+    p.add_argument("--require-all", action="store_true",
+                   help="Require every selected scenario to complete without BLOCKED/INCONCLUSIVE/NOT_RUN (implies --strict)")
+    p.add_argument("--allow-advisory-miss", action="store_true",
+                   help="Permit ADVISORY_MISS in --strict mode (only after explicit disposition review)")
     p.add_argument("--csv-template", help="Path to Agni-Self-Contained-Toolchain-Benchmark-Matrix.csv")
     p.add_argument("--scenarios", default=",".join(ALL_IDS), help="Comma-separated list of B01..B20")
     return p.parse_args(argv)
@@ -1829,7 +2013,25 @@ def main(argv: list[str] | None = None) -> int:
             st = item.get("Status", "UNKNOWN")
             counts[st] = counts.get(st, 0) + 1
         print(f"benchmark_suite: run_id={doc['run_id']} raw_samples={doc['raw_sample_count']} counts={counts}")
-        return 1 if counts.get("FAIL", 0) > 0 else 0
+        if counts.get("FAIL", 0) > 0:
+            return 1
+        if args.strict or args.require_all:
+            ok_statuses = {"PASS", "NOT_APPLICABLE"}
+            if args.allow_advisory_miss:
+                ok_statuses.add("ADVISORY_MISS")
+            missing = [bid for bid in selected if bid not in doc["results"]]
+            bad = [
+                f"{bid}:{doc['results'][bid].get('Status')}"
+                for bid in selected
+                if bid in doc["results"] and doc["results"][bid].get("Status") not in ok_statuses
+            ]
+            if missing or bad:
+                print(
+                    f"benchmark_suite: strict failure missing={missing} non_passing={bad}",
+                    file=sys.stderr,
+                )
+                return 1
+        return 0
     finally:
         if scratch:
             shutil.rmtree(scratch, ignore_errors=True)

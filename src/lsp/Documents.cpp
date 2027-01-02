@@ -19,6 +19,7 @@
 #include "lsp/Server.hpp"
 #include "lsp/Worker.hpp"
 #include "model/Display.hpp"
+#include "NativeTools.hpp"
 #include "protocol/Json.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/Span.hpp"
@@ -195,7 +196,8 @@ void Server::DidChangeConfiguration(const Json& params)
     {
         return;
     }
-    const auto* selected = name->empty() ? &HostTarget() : FindTarget(*name);
+    const auto* selected =
+        name->empty() ? &ResolveDefaultTarget(NativeTools::BundledDefaultProfile()) : FindTarget(*name);
     if (!selected)
     {
         ShowMessage(1, "unknown Agni target profile '" + *name + "'; keeping '" + m_Target->m_Name + "'");

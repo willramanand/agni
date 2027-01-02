@@ -339,9 +339,9 @@ auto TryCreateProject(const Fs::path& destination, bool library) -> std::expecte
     {
         return Internal::PackageError("", ok.error());
     }
-    if (auto ok =
-            TryWriteWholeFile(destination / k_Entry, library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
-                                                             : "module main;\n\nfn main(): i32 { return 0; }\n");
+    if (auto ok = TryWriteWholeFile(destination / k_Entry,
+                                    library ? "module lib;\n\npub fn value(): i32 {\n    return 42;\n}\n"
+                                            : "module main;\n\nfn main(): i32 {\n    return 0;\n}\n");
         !ok)
     {
         return Internal::PackageError("", ok.error());

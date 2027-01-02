@@ -1044,5 +1044,6 @@ add_test(NAME toolchain-inventory-tests COMMAND "${Python3_EXECUTABLE}" -IB "${C
 add_test(NAME stage-host-llvm-tests COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stage_host_llvm.py")
 add_test(NAME toolchain-trust-py-tests COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_toolchain_trust.py")
 add_test(NAME portable-toolchain-tests COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_portable_toolchain.py")
+add_test(NAME candidate-evaluator-tests COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_candidate_evaluator.py")
 add_test(NAME native-tool-lookups COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_native_tool_lookups.py")
-set_tests_properties(toolchain-inventory-tests stage-host-llvm-tests toolchain-trust-py-tests portable-toolchain-tests native-tool-lookups PROPERTIES LABELS fast)
+set_tests_properties(toolchain-inventory-tests stage-host-llvm-tests toolchain-trust-py-tests portable-toolchain-tests candidate-evaluator-tests native-tool-lookups PROPERTIES LABELS fast)

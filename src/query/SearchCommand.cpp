@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "Target.hpp"
+#include "NativeTools.hpp"
 #include "protocol/Json.hpp"
 #include "query/LanguageSelect.hpp"
 #include "query/ProjectQuery.hpp"
@@ -758,7 +759,7 @@ auto ResolveTargetPtrFromName(std::string_view targetName) -> const TargetDescri
             return k_Found;
         }
     }
-    return &HostTarget();
+    return &ResolveDefaultTarget(NativeTools::BundledDefaultProfile());
 }
 
 auto ResolveTargetPtr(const ModeSelection& modeSel) -> const TargetDescription*

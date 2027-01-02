@@ -92,6 +92,11 @@ FORBIDDEN_MSVC_DLL_RE = re.compile(
 )
 
 REQUIRED_RUNTIME_VARIANTS = ("O0", "O0_TRACE", "O2", "O2_TRACE")
+MINGW_EMPTY_STUB_ARCHIVES: frozenset[str] = frozenset({
+    "libdelayimp.a",
+    "libssp.a",
+    "libssp_nonshared.a",
+})
 SUPPORTED_MANDATORY_EXTENSIONS: frozenset[str] = frozenset()
 GLIBC_EMPTY_STUB_ARCHIVES: frozenset[str] = frozenset({
     "libanl.a",
@@ -687,6 +692,8 @@ def _verify_coff_and_directives(
             raw = path.read_bytes()
             if raw[:8] == b"!<arch>\n":
                 if len(raw) <= 8:
+                    if Path(rel).name in MINGW_EMPTY_STUB_ARCHIVES:
+                        continue  # known MinGW-w64/llvm-mingw empty stub archive
                     raise SdkVerifyError(f"unexpected empty archive in {rel}")
                 _check_ar_members_coff(path, machine_id, rel)
             else:
@@ -911,20 +918,33 @@ def _probe_link_and_inspect_coff(
         _check_coff_object(dll_obj.read_bytes(), expected["coffMachineId"], "probe_dll.o")
 
         lib_flags = [f"-L{d}" for d in lib_dirs]
+        has_libgcc = any((d / "libgcc.a").is_file() for d in lib_dirs)
         link_base = [
             clang,
             "--no-default-config",
             f"--target={triple}",
             f"--sysroot={sysroot}",
+            "-fuse-ld=lld",
             f"--ld-path={lld}",
             *lib_flags,
         ]
+        tail_libs: list[str] = []
+        if not has_libgcc:
+            link_base.append("-nodefaultlibs")
+            tail_libs = [
+                "-lmingw32", "-lmingwex", "-lucrt",
+                "-lkernel32", "-lsynchronization", "-ladvapi32", "-lbcrypt", "-lws2_32",
+            ]
+            if any((d / "libclang_rt.builtins-x86_64.a").is_file() for d in lib_dirs):
+                tail_libs.append("-lclang_rt.builtins-x86_64")
+            if any((d / "libunwind.a").is_file() for d in lib_dirs):
+                tail_libs.append("-lunwind")
         _run(
-            [*link_base, str(exe_obj), str(runtime_o2), str(builtins_a), "-o", str(exe_out)],
+            [*link_base, str(exe_obj), str(runtime_o2), str(builtins_a), *tail_libs, "-o", str(exe_out)],
             env=env,
         )
         _run(
-            [*link_base, "-shared", str(dll_obj), str(runtime_o2), str(builtins_a), "-o", str(dll_out)],
+            [*link_base, "-shared", str(dll_obj), str(runtime_o2), str(builtins_a), *tail_libs, "-o", str(dll_out)],
             env=env,
         )
 

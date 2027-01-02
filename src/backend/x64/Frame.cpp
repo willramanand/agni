@@ -190,7 +190,7 @@ void FunctionEncoder::EmitPrologue(uint64_t totalFrame)
         if (m_Environment.m_IsWindows)
         {
             m_Assembler.MovImm64(Reg::Rax, totalFrame);
-            m_Assembler.CallSym("__chkstk");
+            m_Assembler.CallSym(m_Environment.m_IsWindowsGnu ? "___chkstk_ms" : "__chkstk");
             m_Assembler.SubRr(8, Reg::Rsp, Reg::Rax);
         }
         else

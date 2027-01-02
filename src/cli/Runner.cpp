@@ -121,7 +121,7 @@ auto ResolveExecutionPlan(const TargetDescription& target, std::string_view expl
     ExecutionPlan plan;
     if (explicitRunner.empty())
     {
-        if (Agni::IsHostTarget(target))
+        if (Agni::CanRunOnHost(target))
         {
             plan.m_Mode = ExecutionMode::Direct;
             return plan;

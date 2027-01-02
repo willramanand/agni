@@ -1159,6 +1159,31 @@ auto PlanCoffGnuCrossLink(const CrossLinkOptions& options) -> std::expected<Cros
             driver.push_back("-l" + std::string(k_Lib));
         }
     }
+    const auto k_HasSdkArchive = [&](std::string_view filename) -> bool
+    {
+        std::error_code ec;
+        if (!options.m_Sdk.m_Sysroot.empty() && Fs::is_regular_file(options.m_Sdk.m_Sysroot / "lib" / filename, ec))
+        {
+            return true;
+        }
+        for (const auto& libRoot : options.m_Sdk.m_LibraryRoots)
+        {
+            ec.clear();
+            if (!libRoot.empty() && Fs::is_regular_file(libRoot / filename, ec))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (k_HasSdkArchive("libclang_rt.builtins-x86_64.a") && !HasLibArg(driver, "clang_rt.builtins-x86_64"))
+    {
+        driver.emplace_back("-lclang_rt.builtins-x86_64");
+    }
+    if (k_HasSdkArchive("libunwind.a") && !HasLibArg(driver, "unwind"))
+    {
+        driver.emplace_back("-lunwind");
+    }
 
     const bool k_HadRsp = !options.m_ResponseFile.empty();
     auto wrapped = k_HadRsp ? WithResponseFile(std::move(driver), options.m_ResponseFile, ResponseFileFlavor::Gnu)

@@ -262,9 +262,7 @@ def checked_stat(path):
 
 def _expected_metadata(directory: Path, target=None, abi=None, crt=None):
     spec = resolve_target_spec(target, abi=abi, crt=crt)
-    # Use base layout for native/vendor_c compatibility, then override TARGET when spec is given.
-    base_target = None if (spec and spec["profile"] == "windows-x64-gnu") else (spec["profile"] if spec else None)
-    manifest, archives, metadata = vendor_c.stage_layout(directory, target=base_target)
+    manifest, archives, metadata = vendor_c.stage_layout(directory, target=spec["profile"] if spec else None)
     if spec:
         metadata["TARGET"] = format_target_marker(spec)
         metadata["RECIPE"] = f"{vendor_c.recipe_digest(directory)}\n"
@@ -356,9 +354,7 @@ def _stage_built_for_spec(directory: Path, built_dir: Path, candidate_root: Path
             raise vendor_c.Refused(
                 f"stage {manifest['name']}: built triple {built_triple!r} does not match expected {spec['triple']!r}"
             )
-        if built_prof != spec["profile"] and not (
-            spec["profile"] == "windows-x64-gnu" and built_triple == "x86_64-w64-windows-gnu"
-        ):
+        if built_prof != spec["profile"]:
             raise vendor_c.Refused(
                 f"stage {manifest['name']}: built for {built_prof!r}, expected {spec['profile']!r}"
             )

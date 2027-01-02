@@ -18,6 +18,7 @@ defines_unix = ["HAVE_USLEEP=1", "HAVE_LOCALTIME_R=1", "HAVE_GMTIME_R=1"]
 allowed_undefined = ["strcspn", "strspn"]
 allowed_undefined_coff = [
   # Windows kernel32 / CRT APIs used by SQLite's os_win & threading
+  "_localtime64",
   "AreFileApisANSI",
   "CloseHandle",
   "CreateFileMappingW",

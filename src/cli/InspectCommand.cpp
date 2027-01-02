@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "Target.hpp"
+#include "NativeTools.hpp"
 #include "borrow/Check.hpp"
 #include "borrow/Facts.hpp"
 #include "diagnostics/Recovery.hpp"
@@ -527,7 +528,7 @@ auto ResolveTargetPtr(const InspectArgs& args, std::string& errorMessage) -> con
 {
     if (!args.m_Target.has_value())
     {
-        return &HostTarget();
+        return &ResolveDefaultTarget(NativeTools::BundledDefaultProfile());
     }
     const TargetDescription* found = FindTarget(*args.m_Target);
     if (!found)

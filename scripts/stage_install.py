@@ -548,13 +548,22 @@ def verify_portable(
         caps = json.loads(run("capabilities", "--format", "json"))
         if caps.get("component") != "agni" or caps.get("compiler") != "agni":
             raise ValueError("expected a unified portable Agni installation")
+        if caps.get("portable_flavor") is not True:
+            raise ValueError(f"expected portable_flavor=true, got {caps.get('portable_flavor')!r}")
+        if caps.get("toolchain_mode") != "bundled":
+            raise ValueError(f"expected toolchain_mode='bundled', got {caps.get('toolchain_mode')!r}")
+        if caps.get("default_profile") != host_target:
+            raise ValueError(
+                f"expected default_profile={host_target!r}, got {caps.get('default_profile')!r}"
+            )
         src = work / "portable_probe.agni"
         src.write_text(
             "module main;\nimport std::math;\nfn main(): i32 { if (math::PI > 3.0) { return 42; } return 1; }\n",
             encoding="utf-8",
         )
         out = work / ("portable_probe.exe" if windows else "portable_probe")
-        run("build", src, "--target", host_target, "-o", out, "--format", "json")
+        # Zero-flag native build: must select host_target automatically via toolchain.json defaultProfile.
+        run("build", src, "-o", out, "--format", "json")
         prog = subprocess.run([out], cwd=work, env=env, stdin=subprocess.DEVNULL,
                               capture_output=True, timeout=30)
         if prog.returncode != 42:
@@ -605,12 +614,19 @@ def main():
                     _copy_tree_regular_only(args.llvm_stage, prefix / "lib/agni/llvm")
                 if args.target_sdk is not None:
                     _copy_tree_regular_only(args.target_sdk, prefix / "share/agni/targets" / host_target)
+                # Portable archives carry target-specific vendors strictly inside the target SDK,
+                # never in a flat host lib/agni/vendor tree.
+                flat_vendor = prefix / "lib/agni/vendor"
+                if flat_vendor.exists():
+                    shutil.rmtree(flat_vendor)
                 for doc_name in ("README.md", "LICENSE"):
                     dst = prefix / doc_name
                     if not dst.is_file():
                         src = ROOT / doc_name
                         if src.is_file():
                             shutil.copyfile(src, dst)
+                        elif args.release:
+                            raise ValueError(f"missing required release file {doc_name} at {src}")
                         else:
                             dst.write_text(f"Agni portable toolchain ({doc_name})\n", encoding="utf-8")
                 ver = args.version.strip().lstrip("v") or "0.0.0"
