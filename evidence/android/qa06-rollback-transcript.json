@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "requirement": "QA-06/ISO-06",
+  "passed": true,
+  "steps": [
+    {
+      "step": "offline_install_v1",
+      "ok": true,
+      "result": "1.0.0"
+    },
+    {
+      "step": "staged_update_v2",
+      "ok": true,
+      "result": "1.1.0"
+    },
+    {
+      "step": "corrupt_v3_rejected_v2_preserved",
+      "ok": true,
+      "result": "rejected_corrupt_pack:digest mismatch for libagni_runtime_arm64.a",
+      "active": "1.1.0"
+    },
+    {
+      "step": "rollback_to_v1_state_compatible",
+      "ok": true,
+      "result": "1.0.0",
+      "app_state": {
+        "schema": 1,
+        "route": "/notes/42",
+        "draft": "saved"
+      }
+    }
+  ]
+}
