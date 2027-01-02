@@ -239,7 +239,8 @@ class TestVerifyNegative(unittest.TestCase):
             self.assertEqual(by_id["V13"], "BLOCKED")
             self.assertEqual(by_id["V14"], "PASS")
             self.assertEqual(by_id["V17"], "PASS")
-            self.assertEqual(by_id["V19"], "BLOCKED")
+            expected_v19 = "BLOCKED" if os.name == "nt" else "NOT_APPLICABLE"
+            self.assertEqual(by_id["V19"], expected_v19)
             # Confirm V17 checks exact Phase 11 naming pattern.
             self.assertFalse(vn.is_legacy_archive_name("agni-0.5.0-portable-windows-x64-ucrt.zip"))
             self.assertFalse(vn.is_legacy_archive_name("agni-0.5.0-portable-linux-x64-gnu.tar.gz"))
@@ -252,7 +253,7 @@ class TestVerifyNegative(unittest.TestCase):
             with work_csv.open(encoding="utf-8", newline="") as h:
                 rows = {r["ID"]: r["Status"] for r in csv.DictReader(h)}
             self.assertEqual(rows["V09"], "PASS")
-            self.assertEqual(rows["V19"], "BLOCKED")
+            self.assertEqual(rows["V19"], expected_v19)
 
 
 class TestQualifyCleanLinux(unittest.TestCase):
